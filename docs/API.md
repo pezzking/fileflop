@@ -1,0 +1,124 @@
+# Using Fileflop from a script
+
+A script or another program can use Fileflop as you with a **key for other programs**. A key works with what you
+may see and do at that moment, and never with more: when an admin switches your account off, or it is past its
+last day, your keys stop working too.
+
+## Making a key
+
+In Fileflop, open Settings, find "Keys for other programs" and press "New key…". Give it a name (the program it is
+for), choose "Look only" or "Look and change", and if you like a last day. The key is shown once, right after it
+is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is ended
+("End it") and replaced by a new one. A person can have up to 20 keys; an admin sees everyone's keys (never the
+keys themselves) on the Keys page of the control panel and can end any of them.
+
+## Sending it
+
+The key goes in one header, on every request:
+
+    Authorization: Bearer ffk_…
+
+Never in the address and never in a cookie. No sign-in and no cookie are needed. Every request that changes
+something (a POST) also carries the header `X-Fileflop: 1`, as the page's own requests do; without it the answer is
+`403 Refused.`
+
+What a key can't do, whatever its kind: make, list or end keys, change a password, anything in the control panel,
+sign in or out. Those need the page. A look-only key is refused every change. A wrong or ended key gets `401`;
+five of those from one address in a minute make that address wait a minute (also for passwords).
+
+## The requests that matter
+
+In these examples Fileflop is at `https://files.example.com`. Paths start at the top of a place with `/`. The
+answers are JSON; `jq` picks out what is wanted.
+
+```sh
+FF=https://files.example.com
+KEY=ffk_…                      # your key
+```
+
+**Your places** (your own files, shared sections, mounts, folders shared with you) and who you are:
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" "$FF/api/state" | jq '{me: .me.name, places: [.roots[] | {id, name, kind, writable}]}'
+```
+
+Every other request names a place by its `id`. Your own files are the one of kind `Home`:
+
+```sh
+ROOT=$(curl -s -H "Authorization: Bearer $KEY" "$FF/api/state" | jq -r '.roots[] | select(.kind == "Home") | .id')
+```
+
+**Upload a file** into a folder (`dir`). A name that is taken is never overwritten: the new file is then called
+`report (2).txt`. Write a space in `name` or `dir` as `%20`.
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" --data-binary @report.txt "$FF/api/upload?root=$ROOT&dir=/&name=report.txt" | jq -r .text
+```
+
+**Make a folder**, and **move** things into it:
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" -d "{\"root\":\"$ROOT\",\"op\":{\"NewFolder\":{\"dir\":\"/\",\"name\":\"Reports\"}}}" "$FF/api/op"
+curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" -d "{\"root\":\"$ROOT\",\"op\":{\"Move\":{\"paths\":[\"/report.txt\"],\"target\":\"/Reports\"}}}" "$FF/api/op" | jq -r .text
+```
+
+**List a folder:**
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/list" --data-urlencode "root=$ROOT" --data-urlencode "path=/Reports" | jq -r '.[] | "\(.name)  \(.size) bytes"'
+```
+
+**Download a file** (a folder comes as a zip file):
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/file" --data-urlencode "root=$ROOT" --data-urlencode "path=/Reports/report.txt" -d mode=download -o copy.txt
+curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/file" --data-urlencode "root=$ROOT" --data-urlencode "path=/Reports" -d mode=download -o Reports.zip
+```
+
+**Search** by name: `index` gives every file and folder of a place (up to 300,000), and the script picks:
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/index" --data-urlencode "root=$ROOT" | jq -r '.[] | select(.name | test("report"; "i")) | .path'
+```
+
+**Search inside files** (when an admin has it on): the files of a place holding all the words, each with the line
+found (`line` 0 for PDFs and office files). `on` false: it is switched off; `ready` false: the server is still reading
+files.
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/search" --data-urlencode "root=$ROOT" --data-urlencode "q=budget march" | jq -r '.hits[] | "\(.entry.path): \(.text)"'
+```
+
+**Save a new version of a file** that an editor knows (the control panel's Editors page lists them): ask for its
+`stamp` and the `editor` (with `dir` and `name`), then send the bytes with the stamp. When the file was changed
+since, the answer is 409 with `conflict: "changed"` and nothing is written (`how=overwrite` writes anyway); the old
+version goes to the trash. `how=new` makes a new file and is refused when the name is taken; `how=copy` takes a free
+name. The answer has the file's new `stamp`.
+
+```sh
+INFO=$(curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/edit" --data-urlencode "root=$ROOT" --data-urlencode "path=/Reports/plan.docx")
+Q=$(jq -r '"root=\(.root|@uri)&dir=\(.dir|@uri)&name=\(.name|@uri)&editor=\(.editor)&stamp=\(.stamp)"' <<<"$INFO")
+curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" --data-binary @plan.docx "$FF/api/edit/save?$Q&how=save" | jq .
+```
+
+**Move to the trash** (it can be put back on the page):
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" -d "{\"root\":\"$ROOT\",\"op\":{\"Trash\":{\"paths\":[\"/Reports/report.txt\"]}}}" "$FF/api/op" | jq -r .text
+```
+
+Other operations go to `/api/op` the same way: `Rename {path, name}`, `Copy {paths, target}`, `Zip {paths, name}`,
+`Unzip {path}`, `Duplicate {paths}`. The messages are written down in `crates/shared/src/api.rs` (`Op`).
+
+## When something is refused
+
+The answer is a plain sentence, with:
+
+| Status | Meaning |
+|---|---|
+| 401 | The key is wrong or ended, or its account is switched off or past its last day |
+| 403 | Not allowed: a look-only key, something keys can't do, a right of yours that is off, or `X-Fileflop` missing |
+| 404 | Not there, or not one of your places |
+| 429 | Too many wrong keys or passwords from this address: wait a minute |
+
+What a key did is in the activity log under your name, "with the key" and its name.

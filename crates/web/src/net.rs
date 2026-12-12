@@ -1,0 +1,396 @@
+//! Talking to the server, and the few things only the browser can do: downloads, new tabs,
+//! choosing files and going to another address.
+//!
+//! Outside the browser (the picture program, `picture.rs`) the same requests go to a server on this
+//! computer, one after the other, and the browser-only things do nothing.
+
+pub enum Body {
+    Empty,
+    Json(String),
+    #[cfg(target_arch = "wasm32")]
+    File(web_sys::File),
+}
+
+/// What the connection that brings the server's news says.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub enum Signal {
+    /// It is open (again).
+    Open,
+    /// It broke; the browser tries again by itself.
+    Lost,
+    /// One piece of news, as the server wrote it.
+    News(String),
+}
+
+const UNREACHABLE: &str = "The server can't be reached. Check the connection and try again.";
+
+/// "/api/list?root=...&path=..." with every value encoded.
+pub fn url(path: &str, params: &[(&str, &str)]) -> String {
+    let mut out = path.to_string();
+    for (i, (k, v)) in params.iter().enumerate() {
+        out.push(if i == 0 { '?' } else { '&' });
+        out.push_str(k);
+        out.push('=');
+        out.push_str(&encode(v));
+    }
+    out
+}
+
+/// A value made safe for an address: everything but letters, digits and `-_.!~*'()` becomes %XX
+/// (the same as the browser's `encodeURIComponent`).
+pub fn encode(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[usize::from(b >> 4)] as char);
+            out.push(HEX[usize::from(b & 15)] as char);
+        }
+    }
+    out
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use browser::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use local::*;
+
+#[cfg(target_arch = "wasm32")]
+mod browser {
+    use super::{Body, UNREACHABLE};
+    use fileflop_shared::api::CHANGE_HEADER;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+
+    fn window() -> Option<web_sys::Window> {
+        web_sys::window()
+    }
+
+    /// Lets something that waits for the server run beside the drawing.
+    pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
+        wasm_bindgen_futures::spawn_local(work);
+    }
+
+    /// Sends a request to the server; the answer's status and body.
+    pub async fn fetch(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
+        let fail = |_: JsValue| UNREACHABLE.to_string();
+        let init = web_sys::RequestInit::new();
+        init.set_method(method);
+        init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        let headers = web_sys::Headers::new().map_err(fail)?;
+        if method != "GET" {
+            headers.set(CHANGE_HEADER, &page_name()).map_err(fail)?;
+        }
+        match body {
+            Body::Empty => {}
+            Body::Json(text) => {
+                headers.set("Content-Type", "application/json").map_err(fail)?;
+                init.set_body(&JsValue::from_str(&text));
+            }
+            Body::File(file) => init.set_body(&file),
+        }
+        init.set_headers(&headers);
+        let request = web_sys::Request::new_with_str_and_init(url, &init).map_err(fail)?;
+        let w = window().ok_or(UNREACHABLE)?;
+        let response: web_sys::Response = JsFuture::from(w.fetch_with_request(&request)).await.map_err(fail)?.dyn_into().map_err(fail)?;
+        let status = response.status();
+        let buffer = JsFuture::from(response.array_buffer().map_err(fail)?).await.map_err(fail)?;
+        Ok((status, js_sys::Uint8Array::new(&buffer).to_vec()))
+    }
+
+    thread_local! {
+        static PAGE: String = {
+            let n = (js_sys::Math::random() * 1e15) as u64;
+            format!("p{n:x}{:x}", (js_sys::Math::random() * 1e15) as u64)
+        };
+        static NEWS: std::cell::RefCell<Option<web_sys::EventSource>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// This open page's own name (made up when it starts), sent with every change so the server
+    /// doesn't tell the page about what it did itself.
+    pub fn page_name() -> String {
+        PAGE.with(|p| p.clone())
+    }
+
+    /// Opens the connection on which the server tells this page what changed. `on` gets what arrives.
+    pub fn listen(on: impl Fn(super::Signal) + 'static) {
+        stop_listening();
+        let Ok(source) = web_sys::EventSource::new(&super::url("/api/events", &[("me", &page_name())])) else { return };
+        let on = std::rc::Rc::new(on);
+        let (a, b, c) = (on.clone(), on.clone(), on);
+        let message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+            if let Some(text) = e.data().as_string() {
+                a(super::Signal::News(text));
+            }
+        });
+        let open = Closure::<dyn FnMut()>::new(move || b(super::Signal::Open));
+        let error = Closure::<dyn FnMut()>::new(move || c(super::Signal::Lost));
+        source.set_onmessage(Some(message.as_ref().unchecked_ref()));
+        source.set_onopen(Some(open.as_ref().unchecked_ref()));
+        source.set_onerror(Some(error.as_ref().unchecked_ref()));
+        // (The closures live as long as the page: three small ones per sign-in.)
+        message.forget();
+        open.forget();
+        error.forget();
+        NEWS.with(|n| *n.borrow_mut() = Some(source));
+    }
+
+    pub fn stop_listening() {
+        NEWS.with(|n| {
+            if let Some(source) = n.borrow_mut().take() {
+                source.set_onmessage(None);
+                source.set_onopen(None);
+                source.set_onerror(None);
+                source.close();
+            }
+        });
+    }
+
+    /// Where files dragged in from the computer are held right now, in the browser's own measure
+    /// (`start.js` notes it down).
+    pub fn file_drag_at() -> Option<(f32, f32)> {
+        let at = js_sys::Reflect::get(&window()?.into(), &JsValue::from_str("fileflopDragAt")).ok()?;
+        let at: js_sys::Array = at.dyn_into().ok()?;
+        Some((at.get(0).as_f64()? as f32, at.get(1).as_f64()? as f32))
+    }
+
+    /// Says whether Ctrl+F is the page's own just now (a pad is open): `start.js` then keeps the
+    /// browser's own find from opening as well.
+    pub fn own_find(on: bool) {
+        if let Some(w) = window() {
+            let _ = js_sys::Reflect::set(&w.into(), &JsValue::from_str("fileflopOwnFind"), &JsValue::from_bool(on));
+        }
+    }
+
+    /// Lets the browser save what the address hands out.
+    pub fn download(address: &str) {
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
+        let Ok(a) = doc.create_element("a") else { return };
+        let Ok(a) = a.dyn_into::<web_sys::HtmlAnchorElement>() else { return };
+        a.set_href(address);
+        a.set_download("");
+        a.click();
+    }
+
+    /// What follows `#` in the page's address (a link from a mail), or empty.
+    pub fn fragment() -> String {
+        window().and_then(|w| w.location().hash().ok()).unwrap_or_default()
+    }
+
+    /// Opens an address in a new tab of the browser.
+    pub fn open_tab(address: &str) {
+        if let Some(w) = window() {
+            let _ = w.open_with_url_and_target_and_features(address, "_blank", "noopener");
+        }
+    }
+
+    /// Leaves the page for another address (the sign-in provider).
+    pub fn go_to(address: &str) {
+        if let Some(w) = window() {
+            let _ = w.location().set_href(address);
+        }
+    }
+
+    /// Asks the person to choose files; `chosen` gets them (never called when they cancel).
+    pub fn pick_files(chosen: impl FnOnce(Vec<web_sys::File>) + 'static) {
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
+        let Ok(input) = doc.create_element("input") else { return };
+        let Ok(input) = input.dyn_into::<web_sys::HtmlInputElement>() else { return };
+        input.set_type("file");
+        input.set_multiple(true);
+        let held = input.clone();
+        let mut chosen = Some(chosen);
+        let on_change = Closure::<dyn FnMut()>::new(move || {
+            let mut files = Vec::new();
+            if let Some(list) = held.files() {
+                for i in 0..list.length() {
+                    if let Some(f) = list.get(i) {
+                        files.push(f);
+                    }
+                }
+            }
+            if let Some(done) = chosen.take() {
+                if !files.is_empty() {
+                    done(files);
+                }
+            }
+        });
+        input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
+        // (The closure lives as long as the page: one small one per time files are chosen.)
+        on_change.forget();
+        input.click();
+    }
+
+    /// Asks the person to choose a folder; `chosen` gets its files, each with its path inside the folder's
+    /// parent ("Trip/Day 1/a.jpg"), as the browser gives it. (Never called when they cancel, or for an empty folder.)
+    pub fn pick_folder(chosen: impl FnOnce(Vec<(String, Body)>) + 'static) {
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
+        let Ok(input) = doc.create_element("input") else { return };
+        let Ok(input) = input.dyn_into::<web_sys::HtmlInputElement>() else { return };
+        input.set_type("file");
+        let _ = input.set_attribute("webkitdirectory", "");
+        let held = input.clone();
+        let mut chosen = Some(chosen);
+        let on_change = Closure::<dyn FnMut()>::new(move || {
+            let mut files = Vec::new();
+            if let Some(list) = held.files() {
+                for i in 0..list.length() {
+                    if let Some(f) = list.get(i) {
+                        let path = js_sys::Reflect::get(&f, &JsValue::from_str("webkitRelativePath")).ok().and_then(|v| v.as_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| f.name());
+                        files.push((path, Body::File(f)));
+                    }
+                }
+            }
+            if let Some(done) = chosen.take() {
+                if !files.is_empty() {
+                    done(files);
+                }
+            }
+        });
+        input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
+        on_change.forget();
+        input.click();
+    }
+
+    /// What a file chosen on the computer holds.
+    pub async fn read_file(file: &web_sys::File) -> Result<Vec<u8>, String> {
+        let buffer = JsFuture::from(file.array_buffer()).await.map_err(|_| "That file can't be read.".to_string())?;
+        Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod local {
+    use super::{Body, UNREACHABLE};
+    use fileflop_shared::api::CHANGE_HEADER;
+    use std::cell::RefCell;
+    use std::future::Future;
+    use std::io::Read;
+    use std::pin::Pin;
+    use std::sync::Mutex;
+    use std::task::{Context, Waker};
+    use std::time::Duration;
+
+    /// The longest one request may take, and the most that is read of an answer.
+    const TIME_LIMIT: Duration = Duration::from_secs(30);
+    const MOST_BYTES: u64 = 64 * 1024 * 1024;
+
+    /// The server being asked ("http://127.0.0.1:<port>") and the session it gave.
+    static SERVER: Mutex<(String, Option<String>)> = Mutex::new((String::new(), None));
+
+    type Work = Pin<Box<dyn Future<Output = ()>>>;
+    thread_local! {
+        /// What was started and hasn't run yet. It runs between two frames (`run_waiting`), never in
+        /// the middle of what started it.
+        static WAITING: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Says which server to ask. Only an address on this computer is taken.
+    pub fn connect(address: &str) -> Result<(), String> {
+        let address = address.trim_end_matches('/');
+        if !address.starts_with("http://127.0.0.1:") {
+            return Err("Pictures are only taken of a server on this computer.".into());
+        }
+        *SERVER.lock().unwrap_or_else(|e| e.into_inner()) = (address.to_string(), None);
+        Ok(())
+    }
+
+    pub fn spawn(work: impl Future<Output = ()> + 'static) {
+        WAITING.with(|w| w.borrow_mut().push(Box::pin(work)));
+    }
+
+    /// How much is still to be asked.
+    pub fn waiting() -> usize {
+        WAITING.with(|w| w.borrow().len())
+    }
+
+    /// Runs what was started since the last time, to its end.
+    pub fn run_waiting() {
+        let work: Vec<Work> = WAITING.with(|w| w.borrow_mut().drain(..).collect());
+        let mut context = Context::from_waker(Waker::noop());
+        for mut one in work {
+            // (A request here answers before it returns, so nothing ever has to wait; the count is a guard.)
+            for _ in 0..1000 {
+                if one.as_mut().poll(&mut context).is_ready() {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub async fn fetch(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
+        fetch_now(method, url, body)
+    }
+
+    /// Sends a request and waits for the answer: its status and body.
+    pub fn fetch_now(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
+        let (server, session) = SERVER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if server.is_empty() {
+            return Err(UNREACHABLE.into());
+        }
+        let agent = ureq::AgentBuilder::new().timeout(TIME_LIMIT).redirects(0).build();
+        let mut request = agent.request(method, &format!("{server}{url}"));
+        if method != "GET" {
+            request = request.set(CHANGE_HEADER, &page_name());
+        }
+        if let Some(session) = &session {
+            request = request.set("Cookie", session);
+        }
+        let answer = match body {
+            Body::Empty => request.call(),
+            Body::Json(text) => request.set("Content-Type", "application/json").send_string(&text),
+        };
+        let answer = match answer {
+            Ok(a) => a,
+            Err(ureq::Error::Status(_, a)) => a,
+            Err(_) => return Err(UNREACHABLE.into()),
+        };
+        // The session the server hands out is kept, as a browser keeps its cookie.
+        if let Some(cookie) = answer.header("Set-Cookie").and_then(|c| c.split(';').next()) {
+            if cookie.contains('=') {
+                SERVER.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(cookie.trim().to_string());
+            }
+        }
+        let status = answer.status();
+        let mut bytes = Vec::new();
+        answer.into_reader().take(MOST_BYTES).read_to_end(&mut bytes).map_err(|_| UNREACHABLE.to_string())?;
+        Ok((status, bytes))
+    }
+
+    pub fn page_name() -> String {
+        "picture".into()
+    }
+
+    // What only a browser can do does nothing here.
+    pub fn listen(_on: impl Fn(super::Signal) + 'static) {}
+    pub fn file_drag_at() -> Option<(f32, f32)> {
+        None
+    }
+    pub fn stop_listening() {}
+    pub fn own_find(_on: bool) {}
+    pub fn download(_address: &str) {}
+    pub fn open_tab(_address: &str) {}
+    pub fn go_to(_address: &str) {}
+    pub fn fragment() -> String {
+        String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{encode, url};
+
+    #[test]
+    fn values_in_addresses_are_encoded() {
+        assert_eq!(encode("plain-Name_1.txt"), "plain-Name_1.txt");
+        assert_eq!(encode("a b&c=d#e?f/g%h+i"), "a%20b%26c%3Dd%23e%3Ff%2Fg%25h%2Bi");
+        assert_eq!(encode("Füße 日本.txt"), "F%C3%BC%C3%9Fe%20%E6%97%A5%E6%9C%AC.txt");
+        assert_eq!(encode("it's (1)!~*"), "it's%20(1)!~*");
+        assert_eq!(url("/api/state", &[]), "/api/state");
+        assert_eq!(url("/api/list", &[("root", "home"), ("path", "Photos/2024 & more")]), "/api/list?root=home&path=Photos%2F2024%20%26%20more");
+    }
+}

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fileflop
+  labels:
+    # Fileflop runs as uid 10001 without extra rights, so the strictest level fits.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -1,0 +1,92 @@
+//! The names of the settings the server takes from its environment (plan 025), known to the page too:
+//! it shows a setting given this way as "set by the environment" and offers no way to change it.
+//!
+//! Sign-in through an organisation (OpenID Connect) and a directory (LDAP), and e-mail, are one variable
+//! per field. Shared sections and mounts are numbered: `FILEFLOP_SECTION_1_NAME`, `FILEFLOP_MOUNT_2_KIND`.
+//! A secret is also taken from a file: `FILEFLOP_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc`.
+
+use serde::{Deserialize, Serialize};
+
+pub const OIDC_ENABLED: &str = "FILEFLOP_OIDC_ENABLED";
+pub const OIDC_ISSUER: &str = "FILEFLOP_OIDC_ISSUER";
+pub const OIDC_CLIENT_ID: &str = "FILEFLOP_OIDC_CLIENT_ID";
+pub const OIDC_CLIENT_SECRET: &str = "FILEFLOP_OIDC_CLIENT_SECRET";
+pub const OIDC_CREATE_ACCOUNTS: &str = "FILEFLOP_OIDC_CREATE_ACCOUNTS";
+
+pub const LDAP_ENABLED: &str = "FILEFLOP_LDAP_ENABLED";
+pub const LDAP_ADDRESS: &str = "FILEFLOP_LDAP_ADDRESS";
+pub const LDAP_STARTTLS: &str = "FILEFLOP_LDAP_STARTTLS";
+pub const LDAP_BIND_DN: &str = "FILEFLOP_LDAP_BIND_DN";
+pub const LDAP_BIND_PASSWORD: &str = "FILEFLOP_LDAP_BIND_PASSWORD";
+pub const LDAP_BASE: &str = "FILEFLOP_LDAP_BASE";
+pub const LDAP_FILTER: &str = "FILEFLOP_LDAP_FILTER";
+pub const LDAP_ID_ATTRIBUTE: &str = "FILEFLOP_LDAP_ID_ATTRIBUTE";
+pub const LDAP_NAME_ATTRIBUTE: &str = "FILEFLOP_LDAP_NAME_ATTRIBUTE";
+pub const LDAP_MEMBER_GROUP: &str = "FILEFLOP_LDAP_MEMBER_GROUP";
+pub const LDAP_ADMIN_GROUP: &str = "FILEFLOP_LDAP_ADMIN_GROUP";
+pub const LDAP_JOIN_BY_NAME: &str = "FILEFLOP_LDAP_JOIN_BY_NAME";
+pub const LDAP_CREATE_ACCOUNTS: &str = "FILEFLOP_LDAP_CREATE_ACCOUNTS";
+/// Not `…_CA_FILE`: a name ending in `_FILE` means "the value is in this file".
+pub const LDAP_CA_CERT: &str = "FILEFLOP_LDAP_CA_CERT";
+
+pub const MAIL_ENABLED: &str = "FILEFLOP_MAIL_ENABLED";
+pub const MAIL_HOST: &str = "FILEFLOP_MAIL_HOST";
+pub const MAIL_PORT: &str = "FILEFLOP_MAIL_PORT";
+pub const MAIL_SECURITY: &str = "FILEFLOP_MAIL_SECURITY";
+pub const MAIL_USER: &str = "FILEFLOP_MAIL_USER";
+pub const MAIL_PASSWORD: &str = "FILEFLOP_MAIL_PASSWORD";
+pub const MAIL_FROM_ADDRESS: &str = "FILEFLOP_MAIL_FROM_ADDRESS";
+pub const MAIL_FROM_NAME: &str = "FILEFLOP_MAIL_FROM_NAME";
+pub const MAIL_PUBLIC_URL: &str = "FILEFLOP_MAIL_PUBLIC_URL";
+
+pub const OIDC: &[&str] = &[OIDC_ENABLED, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_CREATE_ACCOUNTS];
+pub const LDAP: &[&str] = &[LDAP_ENABLED, LDAP_ADDRESS, LDAP_STARTTLS, LDAP_BIND_DN, LDAP_BIND_PASSWORD, LDAP_BASE, LDAP_FILTER, LDAP_ID_ATTRIBUTE, LDAP_NAME_ATTRIBUTE, LDAP_MEMBER_GROUP, LDAP_ADMIN_GROUP, LDAP_JOIN_BY_NAME, LDAP_CREATE_ACCOUNTS, LDAP_CA_CERT];
+pub const MAIL: &[&str] = &[MAIL_ENABLED, MAIL_HOST, MAIL_PORT, MAIL_SECURITY, MAIL_USER, MAIL_PASSWORD, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_PUBLIC_URL];
+
+/// The fields of a numbered shared section (`FILEFLOP_SECTION_<n>_<field>`).
+pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS"];
+/// The fields of a numbered mount (`FILEFLOP_MOUNT_<n>_<field>`).
+pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASSWORD", "FTP_DIR", "WRITABLE"];
+
+/// Secrets: each also taken from a file named by `<name>_FILE`, and never written down or shown.
+pub fn is_secret(name: &str) -> bool {
+    matches!(name, OIDC_CLIENT_SECRET | LDAP_BIND_PASSWORD | MAIL_PASSWORD | "FILEFLOP_ADMIN_PASSWORD") || (name.starts_with("FILEFLOP_MOUNT_") && name.ends_with("_FTP_PASSWORD"))
+}
+
+/// What the environment gives, as an admin's page is told (no values: those are in the settings).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EnvView {
+    /// The variables in use for sign-in and e-mail.
+    pub set: Vec<String>,
+    /// Fields that stay as they are because a secret beside them is set by the environment (a password
+    /// is only sent to the server it was given for): the variables they would have.
+    pub held: Vec<String>,
+    /// Shared sections and mounts made from the environment: their ids.
+    pub places: Vec<String>,
+}
+
+impl EnvView {
+    /// Why a field can't be changed on the page, for its hover text; None: it can.
+    pub fn lock(&self, name: &str) -> Option<String> {
+        if self.set.iter().any(|s| s == name) {
+            Some(format!("Set by the environment: {name}"))
+        } else if self.held.iter().any(|s| s == name) {
+            Some("Kept as it is: the password beside it comes from the environment".into())
+        } else {
+            None
+        }
+    }
+    pub fn locked(&self, name: &str) -> bool {
+        self.lock(name).is_some()
+    }
+    pub fn any(&self, names: &[&str]) -> bool {
+        names.iter().any(|n| self.locked(n))
+    }
+    pub fn all(&self, names: &[&str]) -> bool {
+        names.iter().all(|n| self.locked(n))
+    }
+    pub fn is_place(&self, id: &str) -> bool {
+        self.places.iter().any(|p| p == id)
+    }
+}

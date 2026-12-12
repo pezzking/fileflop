@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fileflop
+spec:
+  # One: Fileflop keeps its state in /data (a ReadWriteOnce volume) and sessions in memory.
+  replicas: 1
+  strategy:
+    type: Recreate   # the old pod lets go of the volume before the new one starts
+  template:
+    spec:
+      automountServiceAccountToken: false   # Fileflop never talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fileflop
+          image: ghcr.io/pezzking/fileflop
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # The address people use: sharing links and OpenID Connect sign-in are made with it.
+            - name: FILEFLOP_PUBLIC_URL
+              value: https://files.example.com
+            # The helpers (LibreOffice above all) write their own scratch files under HOME.
+            - name: HOME
+              value: /tmp
+            - name: FILEFLOP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: fileflop-admin
+                  key: password
+                  optional: true
+          # Settings from the environment (see the README): plain ones from the ConfigMap in settings.yaml,
+          # secrets as files from the Secret "fileflop-secrets", read through the …_FILE variables there.
+          envFrom:
+            - configMapRef:
+                name: fileflop-settings
+                optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            # Thumbnails of videos and office documents take the most; LibreOffice wants about 500 Mi on its own.
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: secrets
+              mountPath: /run/secrets/fileflop
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: fileflop-secrets
+            optional: true
+            defaultMode: 0440   # readable by Fileflop's group (fsGroup 10001)
+        - name: data
+          persistentVolumeClaim:
+            claimName: fileflop-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi

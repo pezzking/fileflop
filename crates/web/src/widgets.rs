@@ -1,0 +1,388 @@
+//! Small drawn controls shared by Fileflop's screens.
+
+use crate::icons::{self, Icon};
+use crate::theme::{font, mono, Pal};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui};
+use std::sync::Arc;
+
+/// One line of text, cut with "…" when it's wider than `width`.
+pub fn elided(p: &egui::Painter, text: &str, font: egui::FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap.max_width = width.max(8.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    p.layout_job(job)
+}
+
+pub fn text_width(p: &egui::Painter, text: &str, font: egui::FontId) -> f32 {
+    p.layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x
+}
+
+/// The colour run and text colour of the main button, set by the theme (None: Fileflop's own violet to cyan).
+static MAIN_COLORS: std::sync::Mutex<(Option<[Color32; 2]>, Color32)> = std::sync::Mutex::new((None, Color32::WHITE));
+
+pub fn set_main_colors(grad: Option<[Color32; 2]>, on: Color32) {
+    if let Ok(mut m) = MAIN_COLORS.lock() {
+        *m = (grad, on);
+    }
+}
+
+fn main_colors() -> (Option<[Color32; 2]>, Color32) {
+    MAIN_COLORS.lock().map(|m| *m).unwrap_or((None, Color32::WHITE))
+}
+
+/// A rounded rectangle filled with the theme's colour run (Fileflop's own: violet to cyan).
+pub fn gradient_rect(p: &egui::Painter, rect: Rect, radius: f32, dim: f32) {
+    let mut mesh = egui::Mesh::default();
+    let (grad, _) = main_colors();
+    let color = |pos: Pos2| {
+        let t = (pos.x - rect.min.x) / rect.width().max(1.0) * 0.75 + (pos.y - rect.min.y) / rect.height().max(1.0) * 0.25;
+        let c = match grad {
+            Some([a, b]) => {
+                let m = crate::theme::mix(a, b, t.clamp(0.0, 1.0));
+                [m.r() as f32 / 255.0, m.g() as f32 / 255.0, m.b() as f32 / 255.0]
+            }
+            None => crate::logo::gradient(t * 0.9),
+        };
+        Color32::from_rgb((c[0] * 255.0 * dim) as u8, (c[1] * 255.0 * dim) as u8, (c[2] * 255.0 * dim) as u8)
+    };
+    mesh.colored_vertex(rect.center(), color(rect.center()));
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let corners = [(rect.max.x - r, rect.max.y - r, 0.0f32), (rect.min.x + r, rect.max.y - r, 90.0), (rect.min.x + r, rect.min.y + r, 180.0), (rect.max.x - r, rect.min.y + r, 270.0)];
+    let steps = 8;
+    for (cx, cy, start) in corners {
+        for i in 0..=steps {
+            let a = (start + 90.0 * i as f32 / steps as f32).to_radians();
+            let pos = Pos2::new(cx + r * a.cos(), cy + r * a.sin());
+            mesh.colored_vertex(pos, color(pos));
+        }
+    }
+    let n = (4 * (steps + 1)) as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// The main button: gradient, white text, an optional icon.
+pub fn primary_button(ui: &mut Ui, label: &str, icon: Option<Icon>, width: Option<f32>) -> Response {
+    let f = font(14.5);
+    let tw = text_width(ui.painter(), label, f.clone());
+    let w = width.unwrap_or(tw + if icon.is_some() { 54.0 } else { 32.0 });
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 36.0), Sense::click());
+    let dim = if resp.is_pointer_button_down_on() { 0.85 } else if resp.hovered() { 1.0 } else { 0.94 };
+    gradient_rect(ui.painter(), rect, 10.0, dim);
+    let ink = main_colors().1;
+    let content = tw + if icon.is_some() { 24.0 } else { 0.0 };
+    let mut x = rect.center().x - content / 2.0;
+    if let Some(i) = icon {
+        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(x, rect.center().y - 8.5), egui::vec2(17.0, 17.0)), i, ink);
+        x += 24.0;
+    }
+    ui.painter().text(Pos2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, label, f, ink);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A quiet button with an optional icon; `danger` turns it red.
+pub fn soft_button(ui: &mut Ui, label: &str, icon: Option<Icon>, pal: &Pal, danger: bool) -> Response {
+    let f = font(13.5);
+    let tw = text_width(ui.painter(), label, f.clone());
+    let w = tw + if icon.is_some() { 46.0 } else { 26.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 32.0), Sense::click());
+    let ink = if danger { pal.danger } else { pal.text };
+    let fill = if resp.hovered() { pal.hover } else { pal.raised };
+    ui.painter().rect(rect, CornerRadius::same(9), fill, Stroke::new(1.0, if danger && resp.hovered() { pal.danger } else { pal.border }), StrokeKind::Inside);
+    let mut x = rect.min.x + 13.0;
+    if let Some(i) = icon {
+        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(x - 2.0, rect.center().y - 8.0), egui::vec2(16.0, 16.0)), i, ink);
+        x += 20.0;
+    }
+    ui.painter().text(Pos2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, label, f, ink);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A square button that is only an icon.
+pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, enabled: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
+    let ink = if !enabled {
+        pal.faint.gamma_multiply(0.5)
+    } else if active {
+        pal.accent
+    } else if resp.hovered() {
+        pal.text
+    } else {
+        pal.subtle
+    };
+    if active {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), pal.accent_soft);
+    } else if resp.hovered() && enabled {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), pal.hover);
+    }
+    icons::draw(ui.painter(), rect.shrink(7.0), icon, ink);
+    let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
+    resp.on_hover_text(tip)
+}
+
+/// A row of the side list: icon, words, and a number at the end.
+pub fn nav_row(ui: &mut Ui, icon: Icon, label: &str, count: Option<String>, active: bool, pal: &Pal) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), Sense::click());
+    let p = ui.painter();
+    if active {
+        p.rect_filled(rect, CornerRadius::same(9), pal.accent_soft);
+    } else if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(9), pal.hover);
+    }
+    let ink = if active { pal.accent } else { pal.subtle };
+    icons::draw(p, Rect::from_min_size(Pos2::new(rect.min.x + 10.0, rect.center().y - 9.0), egui::vec2(18.0, 18.0)), icon, ink);
+    let mut right = rect.max.x - 10.0;
+    if let Some(c) = count {
+        let f = font(11.5);
+        let w = text_width(p, &c, f.clone());
+        p.text(Pos2::new(right, rect.center().y), egui::Align2::RIGHT_CENTER, c, f, pal.faint);
+        right -= w + 8.0;
+    }
+    let g = elided(p, label, font(14.0), if active { pal.text } else { pal.text.gamma_multiply(0.92) }, right - rect.min.x - 38.0);
+    p.galley(Pos2::new(rect.min.x + 38.0, rect.center().y - g.size().y / 2.0), g, pal.text);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A line of a menu: icon and words. Closes the menu when chosen.
+pub fn menu_row(ui: &mut Ui, icon: Icon, label: &str, pal: &Pal, danger: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 30.0), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(7), pal.hover);
+    }
+    let ink = if danger { pal.danger } else { pal.text };
+    icons::draw(p, Rect::from_min_size(Pos2::new(rect.min.x + 8.0, rect.center().y - 8.0), egui::vec2(16.0, 16.0)), icon, if danger { pal.danger } else { pal.subtle });
+    p.text(Pos2::new(rect.min.x + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, label, font(13.5), ink);
+    if resp.clicked() {
+        ui.close();
+        return true;
+    }
+    false
+}
+
+pub fn menu_line(ui: &mut Ui, pal: &Pal) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 9.0), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, pal.border));
+}
+
+/// A small rounded label (a tag). Returns true when its × was pressed.
+pub fn chip(ui: &mut Ui, text: &str, pal: &Pal, removable: bool) -> bool {
+    let f = font(12.0);
+    let tw = text_width(ui.painter(), text, f.clone()).min(180.0);
+    let w = tw + if removable { 34.0 } else { 18.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), if removable { Sense::click() } else { Sense::hover() });
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(12), pal.accent_soft);
+    let g = elided(p, text, f, pal.accent, 180.0);
+    p.galley(Pos2::new(rect.min.x + 9.0, rect.center().y - g.size().y / 2.0), g, pal.accent);
+    if removable {
+        let x = Rect::from_center_size(Pos2::new(rect.max.x - 13.0, rect.center().y), egui::vec2(9.0, 9.0));
+        icons::draw(p, x, Icon::Close, if resp.hovered() { pal.text } else { pal.accent });
+        return resp.on_hover_text("Remove this tag").clicked();
+    }
+    false
+}
+
+/// Several choices in one rounded bar; returns the one pressed.
+pub fn segmented(ui: &mut Ui, choices: &[(&str, &str)], current: &str, pal: &Pal) -> Option<String> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (key, label) in choices {
+            let f = font(13.5);
+            let w = text_width(ui.painter(), label, f.clone()) + 28.0;
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 32.0), Sense::click());
+            let on = *key == current;
+            let fill = if on { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
+            ui.painter().rect(rect, CornerRadius::same(9), fill, Stroke::new(1.0, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, *label, f, if on { pal.accent } else { pal.text });
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                picked = Some(key.to_string());
+            }
+        }
+    });
+    picked
+}
+
+/// A small heading in capitals.
+pub fn caption(ui: &mut Ui, text: &str, pal: &Pal) {
+    ui.label(egui::RichText::new(text.to_uppercase()).font(font(11.0)).color(pal.faint).extra_letter_spacing(0.8));
+}
+
+/// A card: a rounded panel with a border.
+pub fn card<R>(ui: &mut Ui, pal: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(pal.card)
+        .stroke(Stroke::new(1.0, pal.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, add)
+        .inner
+}
+
+/// A line to type in, with what it is for written above it.
+pub fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool, hint: &str, pal: &Pal) -> Response {
+    if !label.is_empty() {
+        ui.label(RichText::new(label).font(font(12.5)).color(pal.subtle));
+    }
+    ui.add(egui::TextEdit::singleline(value).password(secret).hint_text(hint).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)))
+}
+
+/// A setting the server's environment gives, where its field would be: the value as plain text, as high as
+/// a field so rows of two stay level, with a small quiet lock at the end (`tip` on hover). A secret shows
+/// only that it is set.
+pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, tip: &str, pal: &Pal) -> Response {
+    if !label.is_empty() {
+        ui.label(RichText::new(label).font(font(12.5)).color(pal.subtle));
+    }
+    let h = ui.painter().layout_no_wrap("Ag".into(), font(14.0), pal.text).size().y + 14.0;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
+    let p = ui.painter();
+    p.rect(rect, CornerRadius::same(6), pal.raised, Stroke::NONE, StrokeKind::Inside);
+    let lock = Rect::from_center_size(Pos2::new(rect.max.x - 15.0, rect.center().y), egui::vec2(12.0, 12.0));
+    icons::draw(p, lock, Icon::Lock, pal.faint);
+    let (text, color) = if secret { ("Set", pal.subtle) } else if value.is_empty() { ("Empty", pal.faint) } else { (value, pal.text) };
+    let g = elided(p, text, font(14.0), color, rect.width() - 44.0);
+    p.galley(Pos2::new(rect.min.x + 10.0, rect.center().y - g.size().y / 2.0), g, color);
+    resp.on_hover_text(tip)
+}
+
+/// The small quiet lock of something the environment sets, with `tip` on hover.
+pub fn lock_mark(ui: &mut Ui, tip: &str, pal: &Pal) {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::hover());
+    icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
+    resp.on_hover_text(tip);
+}
+
+/// A switch the server's environment gives: its box and words as readable as a locked field's text, not to
+/// be changed, with the same lock.
+pub fn locked_check(ui: &mut Ui, on: bool, label: &str, tip: &str, pal: &Pal) {
+    let resp = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 20.0), Sense::hover());
+            let tick = Rect::from_center_size(r.center(), egui::vec2(15.0, 15.0));
+            ui.painter().rect(tick, CornerRadius::same(4), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+            if on {
+                icons::draw(ui.painter(), tick.shrink(2.5), Icon::Check, pal.subtle);
+            }
+            ui.add(egui::Label::new(RichText::new(label).color(pal.text)).wrap());
+            let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 20.0), Sense::hover());
+            icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
+        })
+        .response;
+    resp.on_hover_text(tip);
+}
+
+/// A field, or, when the environment sets it (`name`, its variable), the value locked.
+#[allow(clippy::too_many_arguments)]
+pub fn env_field(ui: &mut Ui, env: &fileflop_shared::env::EnvView, name: &str, label: &str, value: &mut String, secret: bool, hint: &str, pal: &Pal) {
+    match env.lock(name) {
+        Some(tip) => {
+            locked_field(ui, label, value, secret, &tip, pal);
+        }
+        None => {
+            field(ui, label, value, secret, hint, pal);
+        }
+    }
+}
+
+/// A checkbox, or, when the environment sets it, the switch locked.
+pub fn env_check(ui: &mut Ui, env: &fileflop_shared::env::EnvView, name: &str, on: &mut bool, label: &str, pal: &Pal) {
+    match env.lock(name) {
+        Some(tip) => locked_check(ui, *on, label, &tip, pal),
+        None => {
+            ui.checkbox(on, label);
+        }
+    }
+}
+
+/// The one line on a card that has settings from the environment ("Settings", "Sections", …).
+pub fn env_line(ui: &mut Ui, what: &str, pal: &Pal) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 16.0), Sense::hover());
+        icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
+        ui.add(egui::Label::new(RichText::new(format!("{what} with a lock are set by the environment Fileflop runs in, and are changed there.")).font(font(12.5)).color(pal.subtle)).wrap());
+    });
+}
+
+/// A short answer under a form: red when something is wrong, green when it went well.
+pub fn note(ui: &mut Ui, text: &str, bad: bool, pal: &Pal) {
+    ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(if bad { pal.danger } else { pal.good })).wrap());
+}
+
+/// Small grey words that explain.
+pub fn small(ui: &mut Ui, text: &str, pal: &Pal) {
+    ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(pal.subtle)).wrap());
+}
+
+/// A small label in a rounded outline ("Admin", "look only").
+pub fn tag(ui: &mut Ui, text: &str, pal: &Pal) {
+    let w = text_width(ui.painter(), text, font(11.5)) + 16.0;
+    let (r, _) = ui.allocate_exact_size(egui::vec2(w, 22.0), Sense::hover());
+    ui.painter().rect(r, CornerRadius::same(11), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, font(11.5), pal.subtle);
+}
+
+/// A folder of the server that was chosen, or that none is yet.
+pub fn folder_line(ui: &mut Ui, folder: &Option<String>, pal: &Pal) {
+    let text = folder.clone().unwrap_or_else(|| "No folder chosen yet".into());
+    ui.add(egui::Label::new(RichText::new(text).font(mono(12.0)).color(if folder.is_some() { pal.text } else { pal.faint })).wrap());
+}
+
+/// A rating as five small circles, filled up to `current`. Returns the rating chosen with a click:
+/// a click on the current one takes it away (0). `enabled` false: only shown.
+pub fn rating_marks(ui: &mut Ui, current: u8, pal: &Pal, enabled: bool) -> Option<u8> {
+    let (size, gap) = (14.0, 6.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(5.0 * size + 4.0 * gap, 18.0), if enabled { Sense::click() } else { Sense::hover() });
+    let mark_at = |x: f32| -> u8 { (((x - rect.min.x) / (size + gap)).floor() as i32 + 1).clamp(1, 5) as u8 };
+    let hovered = resp.hover_pos().filter(|_| enabled).map(|p| mark_at(p.x));
+    let p = ui.painter();
+    for i in 1..=5u8 {
+        let c = Pos2::new(rect.min.x + size / 2.0 + (i - 1) as f32 * (size + gap), rect.center().y);
+        let lit = hovered.map(|h| i <= h).unwrap_or(i <= current);
+        if lit {
+            p.circle_filled(c, size / 2.0, if hovered.is_some() && i > current { pal.star.gamma_multiply(0.6) } else { pal.star });
+        } else {
+            p.circle_stroke(c, size / 2.0 - 0.75, Stroke::new(1.5, pal.faint));
+        }
+    }
+    let words = match (enabled, current) {
+        (true, 0) => "Click to rate, one to five".to_string(),
+        (true, n) => format!("Rated {n} of 5. Click it again to take it away"),
+        (false, 0) => "No rating".to_string(),
+        (false, n) => format!("Rated {n} of 5"),
+    };
+    let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }.on_hover_text(words);
+    if enabled && resp.clicked() {
+        let n = resp.interact_pointer_pos().map(|p| mark_at(p.x))?;
+        return Some(if n == current { 0 } else { n });
+    }
+    None
+}
+
+/// A row of a list to tick: a box, the words, and a few grey words at the end. Returns true when clicked.
+pub fn tick_row(ui: &mut Ui, label: &str, right: &str, on: bool, pal: &Pal) -> bool {
+    let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::click());
+    if on {
+        ui.painter().rect_filled(row, CornerRadius::same(7), pal.accent_soft);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(row, CornerRadius::same(7), pal.hover);
+    }
+    let tick = Rect::from_min_size(Pos2::new(row.min.x + 8.0, row.center().y - 8.0), egui::vec2(16.0, 16.0));
+    ui.painter().rect(tick, CornerRadius::same(4), if on { pal.accent } else { pal.card }, Stroke::new(1.0, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
+    if on {
+        icons::draw(ui.painter(), tick.shrink(2.0), Icon::Check, pal.on_accent);
+    }
+    let rw = if right.is_empty() { 0.0 } else { text_width(ui.painter(), right, font(12.0)) + 8.0 };
+    let g = elided(ui.painter(), label, font(13.5), pal.text, row.width() - 40.0 - rw);
+    ui.painter().galley(Pos2::new(row.min.x + 32.0, row.center().y - g.size().y / 2.0), g, pal.text);
+    if !right.is_empty() {
+        ui.painter().text(Pos2::new(row.max.x - 8.0, row.center().y), Align2::RIGHT_CENTER, right, font(12.0), pal.subtle);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}

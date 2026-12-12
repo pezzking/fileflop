@@ -1,0 +1,191 @@
+# Working on Fileflop
+
+Fileflop is a server (Rust) and a page drawn with [egui](https://github.com/emilk/egui) in WebAssembly, shipped as
+one Docker image. You need Rust (stable, <https://rustup.rs>) and, for the image, Docker with buildx. The tests need
+no network.
+
+## Build and run
+
+Without Docker, against a scratch data folder (never your own home folder):
+
+```sh
+rustup target add wasm32-unknown-unknown                 # once
+cargo install --locked wasm-bindgen-cli@<version>        # once; the version of wasm-bindgen in Cargo.lock
+scripts/web.sh                                           # the page, into target/web
+FILEFLOP_DATA=/tmp/fileflop-scratch cargo run -p fileflop-server
+```
+
+Then open http://localhost:8080. `scripts/web.sh dev` builds the page faster, unoptimised.
+
+```sh
+cargo test                # the tests; they use scratch folders only, and start their own servers on free ports
+cargo run -p fileflop-server -- --version
+```
+
+A picture of the page without a browser, for checking how a change looks:
+
+```sh
+cargo run -- --screenshot shots/now.png                  # dark (Ember); shots/ is ignored by git
+FILEFLOP_SHOT_THEME=sand FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot shots/small.png
+FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_ZOOM=1.5 cargo run -- --screenshot shots/settings.png
+FILEFLOP_SHOT_CLICK="1210,29" cargo run -- --screenshot shots/details.png   # click there first (up to three, "x,y;x,y")
+FILEFLOP_SHOT_PLACE=panel:sign-in FILEFLOP_SHOT_SCROLL=2000 cargo run -- --screenshot shots/ldap.png   # a page of the control panel, scrolled down
+FILEFLOP_SHOT_PLACE=panel FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot shots/panel-list.png   # the control panel's list, in a small window
+FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings cargo run -- --screenshot shots/member.png   # signed in as a member (riley)
+FILEFLOP_SHOT_DRAG="518,395;315,200" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/drag.png   # a drag, still held
+FILEFLOP_SHOT_TILES=1 cargo run -- --screenshot shots/tiles.png # the files as tiles instead of a list
+FILEFLOP_SHOT_MAIL=1 FILEFLOP_SHOT_PLACE=panel:mail cargo run -- --screenshot shots/mail.png   # made-up mail settings and mail log
+FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --screenshot shots/comments.png   # made-up comments; a file's Comments tab
+FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 cargo run -- --screenshot shots/keys.png   # made-up keys, and a new one's box (=1: without it; panel:keys too)
+FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
+FILEFLOP_SHOT_LINKS=1 FILEFLOP_SHOT_LOOKS=1 FILEFLOP_SHOT_PLACE=panel:links cargo run -- --screenshot shots/links.png   # two sharing links, a name and a picture of its own (FILEFLOP_SHOT_FEATURES=off: the four features off)
+FILEFLOP_SHOT_FIELDS=1 FILEFLOP_SHOT_PLACE="search:invoice" FILEFLOP_SHOT_CLICK="335,170" cargo run -- --screenshot shots/fields.png   # made-up sets of fields and values (=columns: two as list columns; panel:fields)
+FILEFLOP_SHOT_ENV=1 FILEFLOP_SHOT_PLACE=panel:sign-in cargo run -- --screenshot shots/env.png   # made-up settings from the environment, shown locked
+FILEFLOP_SHOT_PLACE=search FILEFLOP_SHOT_SEARCH=shelves cargo run -- --screenshot shots/search.png   # a search, with what was found inside files
+FILEFLOP_SHOT_SIZE=640x520 FILEFLOP_SHOT_CLICK="34,29" FILEFLOP_SHOT_SCROLL=600 FILEFLOP_SHOT_SCROLL_AT="180,190" cargo run -- --screenshot shots/side.png   # the side list, scrolled
+```
+
+It starts a second, private server for the picture (a scratch data folder that is removed afterwards, a free port
+on this computer only, an admin whose password is made up for the one run, the sample files), draws the page
+signed in, in a window that doesn't take the focus, and saves it. A Fileflop that is running, and `FILEFLOP_DATA`,
+are left alone. This is the server's `picture` feature: on for `cargo build`, off in the image
+(`--no-default-features`), which stays without window code.
+
+What the server reads from its environment:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `FILEFLOP_DATA` | `data` (`/data` in the image) | Everything Fileflop keeps: accounts, settings, homes, thumbnails |
+| `FILEFLOP_ADDR` | `0.0.0.0:8080` | Where it listens |
+| `FILEFLOP_WEB` | `target/web` (`/usr/share/fileflop/web` in the image) | The page's files |
+| `FILEFLOP_PUBLIC_URL` | `http://localhost:8080` | The address people use: for sharing links, sign-in through a provider, and `Secure` cookies when it is https |
+| `FILEFLOP_ADMIN_PASSWORD` | not set | Only on a first start with no accounts: makes an admin called `admin` with this password |
+| `FILEFLOP_LOG_DAYS` | `90` | Days the activity log (`<data>/log/<day>.jsonl`) is kept |
+| `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
+| `FILEFLOP_OIDC_…`, `FILEFLOP_LDAP_…`, `FILEFLOP_MAIL_…`, `FILEFLOP_SECTION_<n>_…`, `FILEFLOP_MOUNT_<n>_…` | not set | Sign-in, e-mail, sections and mounts (the README has the table). Read by `env.rs` at every start; the names are in `crates/shared/src/env.rs` |
+
+Settings from the environment (`env.rs`): `http::start` takes them as an `env::Env` (`serve` the process's own; tests
+and the picture program make one up, so no test depends on whoever runs it). They go into the accounts in memory;
+`Accounts::save` writes `env::for_disk` instead, which puts the file's own values back where the environment sets
+them and leaves out its sections and mounts (only their ids and names are kept, in `env_places`, to tell at the
+next start which are gone). The page learns what is set from `AdminView::env` and draws it with
+`widgets::env_field`/`env_check`; the server refuses a change in `env::guard` and `env::not_a_place_of_it`.
+`FILEFLOP_SHOT_ENV=1` gives the picture program made-up ones (`FILEFLOP_SHOT_PLACE=panel:sign-in`, `panel:mail`,
+`panel:sections`).
+
+## The image
+
+```sh
+docker build -t fileflop .                                  # this computer's platform
+docker run --rm -p 8080:8080 -v fileflop-data:/data fileflop
+docker build --build-arg WITH_OFFICE=0 -t fileflop .       # without LibreOffice (much smaller; no office thumbnails)
+```
+
+The Rust build runs on the build computer's own platform and makes the server for amd64 and arm64 with
+cargo-zigbuild, so building both on a Mac needs no emulation for Rust. The page is built once (it is the same for
+both). The image is Debian (slim) with the helper programs Fileflop uses for thumbnails, and runs as uid 10001 with
+`/data` as its volume.
+
+## Making a release
+
+```sh
+scripts/release.sh --build-only   # both platforms, the programs looked inside, the image tried; nothing leaves this computer
+git tag -a v<version> -m "Fileflop <version>" && git push origin v<version>   # the release: GitHub Actions does the rest
+```
+
+Pushing the tag starts `.github/workflows/release.yml`, which runs `scripts/release.sh --ci`: the tests, the image for
+both platforms, the looks inside, the try, then the push of `ghcr.io/pezzking/fileflop:<version>` and `:latest` and
+the GitHub release. The version is the one in `Cargo.toml` (raise it first; the tag must be `v` plus that version and
+sit on a commit of main), and the notes are `docs/releases/<version>.md`, which must be there. Every push to main
+runs the tests (`.github/workflows/ci.yml`); the same workflow, started by hand with "image" ticked, also builds and
+tries the image without publishing anything. `scripts/release.sh` without an option does a release by hand from a
+computer, after a question. Names that must never appear in a program go, one per line, in
+`plans/never-publish.txt`; the script stops when it finds one (on a computer that has that file).
+
+## How a request is kept safe
+
+- Every `/api` request except the state, the name and looks (`looks`, `looks/picture`), making the first admin, and signing in and out needs a session or a key (`ff_session`: `HttpOnly`, `SameSite=Strict`,
+  `Secure` when the public address is https). Every request that changes something must carry the `X-Fileflop`
+  header, which a page on another site can't send without the browser asking Fileflop first (and it never agrees).
+- The page names files by a folder (`root`) and a path inside it. The server finds the folder among the person's
+  own (`accounts::roots_for`), joins the path, resolves links and `..`, and refuses anything that lands outside it
+  or in Fileflop's own `.fileflop` folder (`api::Place::find`, `share::inside`). A folder someone shared with the
+  person is one more such folder (`RootKind::Shared`, from `accounts::shares`), checked the same way with that
+  folder as the limit; what only its owner may do (the trash, sharing links) is refused there (`sharing.rs`).
+- What a person may do (upload, download, sharing links, sharing with people, the Scratchpad, emptying the
+  trash, the space of their home) is worked out at every request from the accounts (`Accounts::rights_of`)
+  and checked where the request is handled in `api.rs` and `sharing.rs`; the page only hides what is off.
+- A key for other programs (`Authorization: Bearer ffk_…`, kept as a SHA-256 in the accounts) is checked in
+  one place, `http::handle`, by `keys::check` (the key, its last day, its person's account, the slow-down) and
+  `keys::may_reach`: a list of the routes keys may reach (`LOOK`, `CHANGE`), so a new route is closed to keys until
+  it is added there; a look-only key is refused every change. A session cookie sent with a key is not looked at.
+- Searching inside files (`search.rs`) answers for one place of the person (`api::place`, as listing): the index
+  only suggests files; each one is looked up again in that place, must be the same file, unchanged since it was
+  read, and holds the words when read again, or it isn't shown. Hidden files and `.fileflop` are never read.
+- Editors (`editors.rs`): an editor is in `<data>/editors/<name>/` when its `index.html` is there (an admin's own
+  build), otherwise in the image's `FILEFLOP_EDITORS/<name>/` (`/usr/share/fileflop/editors`, read-only, made by
+  `scripts/editors.sh` from the zips pinned in `editors.lock`; unset while developing, so only the stand-in and own
+  builds are found). A big file may be there only as `<file>.br`: sent as it is to a browser that takes brotli, unpacked
+  while sent to one that doesn't. The Features switch "Editing in the browser" refuses `/edit`, `/editors/` and
+  `/api/edit…` (`control::editing_on`, `control::gate`).
+  `/editors/<name>/` serves only regular files inside that one folder (links
+  resolved, the editor's folder itself not a link, `..` and dot names refused), only to people signed in, each with
+  its type, `nosniff`, and a policy that lets it reach only its own folder and be framed only by Fileflop. Its own
+  rights are still those of the page: it runs at Fileflop's address, so the policy is a second fence, not the
+  first. `<data>/editors` is one of Fileflop's own folders (`store::own_folders`): no place, section, mount, upload,
+  move, zip or search reaches into it. Saving (`POST /api/edit/save`) goes through `api::place` like an upload (look
+  only, the upload right, the space left, a size limit), writes into a hidden file beside the file
+  (`.fileflop-saving-…`, never listed, zipped or read by anything else) and renames it over the file only when it is
+  still the file that was opened (`stamp`); the old one goes to the trash first.
+- Files shown in the browser are sent with a `sandbox` policy, and kinds a browser would run (HTML, SVG, scripts)
+  as plain text.
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `crates/server/src/main.rs` | Starts the server, `--version`, `--health`, `--screenshot` |
+| `crates/server/src/http.rs` | The web server: sessions, the page's files, sign-in through a provider, handing on requests |
+| `crates/server/src/api.rs` | Everything under `/api`: listing, files, changes, uploads, settings, people and places |
+| `crates/server/src/live.rs` | The news for open pages (`/api/events`): who is told what changed, and watching open folders |
+| `crates/server/src/pads.rs` | The Scratchpad on the server: pads on disk, open pads in memory, taking edits in order, history |
+| `crates/shared/src/pad.rs` | The Scratchpad's messages, and how a page keeps its text in step (tested here, without a browser) |
+| `crates/web/src/pads.rs` | The Scratchpad's page: the list, removed pads, the editor with line numbers and find, the history |
+| `crates/server/src/store.rs` | Where things are kept under `FILEFLOP_DATA` |
+| `crates/server/src/accounts.rs` | People, groups, shared sections, mounts; who sees which section, what each person may do (`rights_of`); passwords (argon2); finding the account of someone the provider or the directory vouches for |
+| `crates/server/src/oidc.rs` | Sign-in through an OpenID Connect provider |
+| `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Try it" button |
+| `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip |
+| `crates/server/src/thumbs.rs` | Thumbnails and previews, with the helper programs |
+| `crates/server/src/share.rs` | Sharing links (`/s/...`) |
+| `crates/server/src/comments.rs`, `crates/shared/src/comments.rs`, `crates/web/src/comments.rs` | Comments on files and folders: kept beside the notes, who may read and write them, following moves and the trash; the Comments tab and the count marks |
+| `crates/server/src/mail.rs`, `crates/web/src/panel/mail.rs` | E-mail: the mail server's settings, the queue and its one sending thread, who gets which mail, the test mail, the mail log (`log/mail.jsonl`); the control panel's E-mail page. The picture program's server never sends mail |
+| `crates/server/src/collections.rs`, `crates/shared/src/collections.rs`, `crates/web/src/collections.rs` | Collections: each person's own named sets of things from any of their places, kept in their home; following files of the home; every thing found again in its own place when shown or read (a shown collection reads its things as the place `collection:<id>`); the side-list block, the dialogs, the details |
+| `crates/server/src/control.rs`, `crates/web/src/panel/features.rs`, `looks.rs`, `links.rs` | The control panel's own (plan 022): switches for whole features, checked on the server for everyone (`gate`, `comments_on`, `links_on`); this Fileflop's name, picture (`config/picture.png`, a PNG made by Fileflop from what was given) and default theme, the only things given before signing in (`GET /api/looks`, `/api/looks/picture`); every sharing link of everyone (`GET /api/links/all`), named by an id made from the token, never the token |
+| `crates/server/src/fields.rs`, `crates/shared/src/fields.rs`, `crates/web/src/fields.rs`, `crates/web/src/panel/field_sets.rs` | Fields of one's own on files: the sets (kept in the server's settings, admins only), the checks of every value by kind, values kept with the file's notes (`Meta::fields`, changed only by `Op::Fields`) and following moves and the trash, removing a set's values from every place; the details panel's fields and "Add details", field columns, searching `name:value`; the control panel's page |
+| `crates/server/src/search.rs`, `crates/shared/src/search.rs`, `crates/web/src/inside.rs`, `crates/web/src/panel/search.rs` | Searching inside files: the index (words in memory; which files were read, and the text of PDFs and office files, in `<data>/index`), its thread, following the hub's changed folders and a look through everything every ten minutes; answering one place of a person, each file found looked up again there (`Place::find`) and read again; the found lines on the page; the control panel's Searching page |
+| `crates/server/src/sharing.rs` | Sharing a folder with other people: giving, ending, following a rename or the trash |
+| `crates/server/src/keys.rs`, `crates/web/src/panel/keys.rs` | Keys for other programs: making, ending, checking a request's key, the routes keys may reach; the Settings card and the Keys page. For scripts: `docs/API.md` |
+| `crates/server/src/env.rs`, `crates/shared/src/env.rs` | Settings from the environment: reading them at the start with the control panel's checks, what is locked, what is written |
+| `crates/server/src/log.rs` | The activity log (what is written, never secrets; reading it), and the wait after too many wrong passwords |
+| `crates/server/src/ftp.rs`, `nfs.rs` | FTP and NFS mounts |
+| `crates/server/src/demo.rs` | The sample files offered on the first start |
+| `crates/server/src/editors.rs`, `crates/server/src/editor_names.rs`, `crates/server/edit/`, `crates/web/src/editors.rs`, `crates/web/src/panel/editors.rs` | "Edit in …": the editors Fileflop knows (`editor_names.rs`, the one table of their names and endings), serving `/editors/<name>/`, the page `/edit` (`edit/edit.html`, `.js`, `.css`: the bar, the messages with the editor in its frame, the questions when saving), `GET /api/edit` and `POST /api/edit/save`; the menu row and the details button; the control panel's Editors page; `editors.lock` and `scripts/editors.sh`: the four editors put in the image (plan 026). Tested with a stand-in editor (`crates/server/tests/editor/samplecraft`, known only to debug builds and tests) |
+| `crates/server/src/picture.rs` | `--screenshot`: the private server a picture is taken of |
+| `crates/server/src/tests.rs` | Tests of what touches files, and of the whole server |
+| `crates/shared/src/api.rs` | The messages between page and server |
+| `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting, wording; notes about files, choices, settings |
+| `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; the logo |
+| `crates/web/src/lib.rs` | Starts the page in the browser |
+| `crates/web/src/app.rs` | The page's state and what happens on a click |
+| `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |
+| `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
+| `crates/web/src/views.rs` | The main screen: side list, top bar, tiles and rows, details panel |
+| `crates/web/src/pages.rs` | Shared by me (folders and sharing links), sharing with people, trash, settings (a person's own), one file, dialogs |
+| `crates/web/src/admin.rs` | Signing in, looking into an FTP mount |
+| `crates/web/src/panel/mod.rs` | The control panel for admins: its frame, the list of pages (`PAGES`) and which one is shown |
+| `crates/web/src/panel/*.rs` | One page each: `people.rs`, `groups.rs` (groups, and the rights of people and groups), `sign_in.rs` (OpenID Connect and LDAP), `sections.rs` (shared sections and mounts; a member's mounts in Settings too), `files.rs` (thumbnails), `field_sets.rs` (fields on files), `mail.rs` (e-mail), `log.rs` (the activity log; a person's own sign-ins in Settings) |
+| `crates/web/src/widgets.rs`, `theme.rs`, `themes.rs`, `icons.rs` | Drawing: controls, colours and sizes, the 15 extra themes, icons |
+| `crates/web/static/` | `index.html` and `start.js`, which load the page |
+| `Dockerfile`, `scripts/release.sh`, `scripts/web.sh` | The image, its release, the page for local runs |
+| `deploy/` | Examples: Docker Compose and Kubernetes |

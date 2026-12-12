@@ -1,0 +1,48 @@
+# Build output (Cargo.lock is kept: this is a program)
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+perf.data*
+flamegraph.svg
+
+# Images and packages made for releases
+*.oci.tar
+*.docker.tar
+*.zip
+*.tar.gz
+
+# Plans: kept here, never in git
+/plans/
+
+# Screenshots and scratch files
+/shots/
+/tmp/
+*.log
+
+# Never publish: logins, certificates, people's files and settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+/data/
+/settings.json
+/users.json
+admin-password.txt
+
+# Systems and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.iml
+*.swp
+*~

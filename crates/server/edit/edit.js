@@ -1,0 +1,422 @@
+// The framing page of "Edit in …" (crates/server/src/editors.rs): asks Fileflop which editor opens the file,
+// loads that editor in a frame with `?host=parent`, hands it the file when it says it is ready, and takes
+// every file it saves to the server. Messages are taken only from that frame's own window, on Fileflop's own
+// address, and sent only there. Everything from the address or the server goes on the page as text.
+'use strict';
+
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const me = 'edit-' + Math.random().toString(36).slice(2, 10);
+  const ORIGIN = location.origin;
+
+  /** What is open: the place, the folder, the file's name and the stamp of the version the editor has. */
+  let current = null;
+  /** What the server said about the file (`GET /api/edit`). */
+  let info = null;
+  /** Saving over the file is allowed (else copies go to the home, or nothing can be saved). */
+  let maySave = false;
+  let editorDirty = false;
+  let saving = 0;
+  let failed = false;
+  let opened = false;
+  /** A save waits for the person to choose (a dialog is open). */
+  let asking = false;
+  /** Something was saved since the page opened. */
+  let savedOnce = false;
+  let queue = Promise.resolve();
+  let toastTimer = 0;
+
+  // ───────── showing ─────────
+
+  function el(tag, text, cls) {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+
+  function setState() {
+    let state = 'saved';
+    let text = savedOnce ? 'Saved' : 'No changes';
+    if (asking) {
+      state = 'asking';
+      text = 'Not saved yet';
+    } else if (saving > 0) {
+      state = 'saving';
+      text = 'Saving';
+    } else if (failed) {
+      state = 'failed';
+      text = 'Not saved';
+    } else if (editorDirty) {
+      state = 'unsaved';
+      text = 'Unsaved changes';
+    } else if (!opened) {
+      state = 'opening';
+      text = 'Opening';
+    } else if (!maySave && info && !info.copies) {
+      state = 'look';
+      text = 'Look only';
+    }
+    $('state').dataset.state = state;
+    $('state').title = text;
+    $('state-text').textContent = text;
+  }
+
+  function where(i) {
+    const dir = i.dir === '/' ? '' : i.dir.replace(/^\//, '').split('/').join(' › ');
+    return dir ? i.place + ' › ' + dir : i.place;
+  }
+
+  function showFile() {
+    $('name').textContent = current.name;
+    $('where').textContent = where({ place: current.place, dir: current.dir });
+    document.title = current.name + ' · Fileflop';
+    // Back to the folder the file is in (the page opens `#open=<place>&path=<folder>`, as links in mails do).
+    $('back').href = '/#open=' + encodeURIComponent(current.root) + '&path=' + encodeURIComponent(current.dir);
+  }
+
+  /** A whole-page message instead of the editor: a heading, a sentence, and what can be done. */
+  function message(title, text, actions) {
+    $('loading').hidden = true;
+    $('frame').hidden = true;
+    $('state').hidden = true;
+    $('message-title').textContent = title;
+    $('message-text').textContent = text;
+    const box = $('message-actions');
+    box.replaceChildren();
+    for (const a of actions || []) box.append(a);
+    $('message').hidden = false;
+  }
+
+  function linkButton(text, href, main) {
+    const a = el('a', text, 'button' + (main ? ' main' : ''));
+    a.href = href;
+    return a;
+  }
+
+  function button(text, main, onClick) {
+    const b = el('button', text, main ? 'main' : undefined);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+  }
+
+  /** Asks, with buttons; resolves with the chosen one's key (the last one, or Escape: "cancel"). */
+  function ask(title, text, choices) {
+    return new Promise((resolve) => {
+      $('dialog-title').textContent = title;
+      $('dialog-text').textContent = text;
+      const box = $('dialog-actions');
+      box.replaceChildren();
+      const done = (key) => {
+        $('dialog').hidden = true;
+        document.removeEventListener('keydown', onKey, true);
+        asking = false;
+        setState();
+        resolve(key);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          done('cancel');
+        }
+      };
+      for (const c of choices) box.append(button(c.text, c.main, () => done(c.key)));
+      document.addEventListener('keydown', onKey, true);
+      asking = true;
+      setState();
+      $('dialog').hidden = false;
+      const main = box.querySelector('button.main') || box.querySelector('button');
+      if (main) main.focus();
+    });
+  }
+
+  // ───────── talking to Fileflop ─────────
+
+  async function problemText(r) {
+    try {
+      const t = (await r.text()).trim();
+      if (t && t.length < 400 && !t.startsWith('<')) return t;
+    } catch (_) { /* (nothing to read) */ }
+    return 'Fileflop answered with an error (' + r.status + ').';
+  }
+
+  async function getInfo(root, path) {
+    const r = await fetch('/api/edit?' + new URLSearchParams({ root, path }), { credentials: 'same-origin', cache: 'no-store' });
+    if (r.status === 401) {
+      const e = new Error('Sign in to Fileflop first, then open the file again.');
+      e.signIn = true;
+      throw e;
+    }
+    if (!r.ok) throw new Error(await problemText(r));
+    return r.json();
+  }
+
+  async function getBytes() {
+    const r = await fetch('/api/file?' + new URLSearchParams({ root: current.root, path: current.path, mode: 'raw' }), { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) throw new Error(await problemText(r));
+    return r.arrayBuffer();
+  }
+
+  /** Sends a file to the server; the answer, or a conflict to ask about, or an error with plain words. */
+  async function put(how, root, dir, name, bytes) {
+    const q = new URLSearchParams({ root, dir, name, how, stamp: how === 'save' ? current.stamp : '', editor: info.editor });
+    let r;
+    try {
+      r = await fetch('/api/edit/save?' + q, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Fileflop': me, 'Content-Type': 'application/octet-stream' },
+        body: new Blob([bytes]),
+      });
+    } catch (_) {
+      return { error: 'Fileflop couldn\'t be reached. Check the connection and try again.' };
+    }
+    if (r.status === 409) {
+      try {
+        return { conflict: await r.json() };
+      } catch (_) {
+        return { error: 'Fileflop refused the save.' };
+      }
+    }
+    if (r.status === 401) return { error: 'You were signed out. Sign in to Fileflop in another tab, then try again.' };
+    if (!r.ok) return { error: await problemText(r) };
+    return { saved: await r.json() };
+  }
+
+  // ───────── the editor ─────────
+
+  function frame() {
+    return $('frame');
+  }
+
+  function toEditor(message, transfer) {
+    const w = frame().contentWindow;
+    if (w) w.postMessage(message, ORIGIN, transfer || []);
+  }
+
+  async function sendFile() {
+    try {
+      const fresh = await getInfo(current.root, current.path);
+      current.stamp = fresh.stamp;
+      const bytes = await getBytes();
+      toEditor({ type: info.prefix + ':open', name: current.name, bytes }, [bytes]);
+      opened = true;
+      $('loading').hidden = true;
+      setState();
+    } catch (e) {
+      message('The file couldn\'t be read', e.message, [linkButton('Back to Fileflop', '/', true)]);
+    }
+  }
+
+  function download(name, bytes) {
+    const url = URL.createObjectURL(new Blob([bytes]));
+    const a = el('a');
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  function dirOf(path) {
+    const at = path.lastIndexOf('/');
+    return at <= 0 ? '/' : path.slice(0, at);
+  }
+
+  /** One file the editor handed over: where it goes, asked about when it would replace something else. */
+  async function takeSave(m) {
+    let bytes = m.bytes;
+    if (bytes instanceof ArrayBuffer) {
+      bytes = new Uint8Array(bytes);
+    } else if (!(bytes instanceof Uint8Array)) {
+      return;
+    }
+    const name = String(m.name || '').split(/[\\/]/).pop().trim() || current.name;
+    // The opened file is replaced without asking only when the editor saves it under the name it was sent
+    // (or last saved as, or the name it knows a copy by that was stored under another) and says it isn't an
+    // export. Anything else is a file of its own beside it.
+    const isDoc = (name === current.name || name === current.alias) && m.export !== true;
+    const becomesDoc = isDoc || m.saveAs === true || m.export === false;
+    const target = isDoc ? current.name : name;
+    let how;
+    let root = current.root;
+    let dir = current.dir;
+    if (!maySave) {
+      if (!info.copies) {
+        const pick = await ask('This can\'t be saved here', info.why || 'You can look at this file, but not save it.', [
+          { key: 'download', text: 'Download it' },
+          { key: 'cancel', text: 'Close', main: true },
+        ]);
+        if (pick === 'download') download(target, bytes);
+        return;
+      }
+      how = 'keep';
+    } else {
+      how = isDoc ? 'save' : 'new';
+    }
+    saving++;
+    setState();
+    try {
+      for (;;) {
+        const answer = await put(how, root, dir, target, bytes);
+        if (answer.saved) {
+          const s = answer.saved;
+          failed = false;
+          savedOnce = true;
+          if (becomesDoc) {
+            // (Stored under another name than the editor gave it: its next saves of that name come here.)
+            current = { root: s.root, path: s.path, dir: dirOf(s.path), name: s.name, alias: s.name === name ? undefined : name, stamp: s.stamp, place: how === 'keep' ? 'My files' : current.place };
+            if (how === 'keep') {
+              maySave = true;
+              $('note').hidden = true;
+            }
+            showFile();
+          }
+          toEditor({ type: info.prefix + ':saved', name: s.name });
+          // (An export or another file of the editor's: a file of its own beside the one being edited.)
+          if (!becomesDoc && how === 'new') toast('Saved "' + s.name + '" beside it');
+          else if (!(isDoc && how === 'save')) toast(s.text);
+          return;
+        }
+        if (answer.conflict) {
+          const c = answer.conflict;
+          let pick;
+          if (c.conflict === 'changed') {
+            pick = await ask('Someone else changed this file', c.text + ' Which version should stay?', [
+              { key: 'cancel', text: 'Keep theirs' },
+              { key: 'copy', text: 'Save mine as a copy' },
+              { key: 'overwrite', text: 'Keep mine', main: true },
+            ]);
+          } else if (c.conflict === 'gone') {
+            pick = await ask('The file isn\'t there any more', c.text, [
+              { key: 'cancel', text: 'Don\'t save' },
+              { key: 'copy', text: 'Save as a copy' },
+              { key: 'new', text: 'Save it here again', main: true },
+            ]);
+          } else {
+            pick = await ask('A file with this name exists', c.text + ' Replace it? The old one goes to the trash.', [
+              { key: 'cancel', text: 'Don\'t save' },
+              { key: 'copy', text: 'Keep both' },
+              { key: 'replace', text: 'Replace it', main: true },
+            ]);
+          }
+          if (pick === 'cancel') {
+            failed = true;
+            return;
+          }
+          how = pick;
+          continue;
+        }
+        failed = true;
+        setState();
+        const pick = await ask('Not saved', answer.error, [
+          { key: 'download', text: 'Download it' },
+          { key: 'cancel', text: 'Close' },
+          { key: 'again', text: 'Try again', main: true },
+        ]);
+        if (pick === 'again') continue;
+        if (pick === 'download') download(target, bytes);
+        return;
+      }
+    } finally {
+      saving--;
+      setState();
+    }
+  }
+
+  function onMessage(e) {
+    // Only the editor's frame, only on Fileflop's own address, only its own messages.
+    if (e.source !== frame().contentWindow || e.origin !== ORIGIN || !info) return;
+    const m = e.data;
+    if (!m || typeof m !== 'object' || typeof m.type !== 'string' || !m.type.startsWith(info.prefix + ':')) return;
+    switch (m.type.slice(info.prefix.length + 1)) {
+      case 'ready':
+        clearTimeout(startTimer);
+        sendFile();
+        break;
+      case 'save':
+        queue = queue.then(() => takeSave(m)).catch(() => {
+          failed = true;
+          setState();
+        });
+        break;
+      case 'dirty':
+        editorDirty = m.dirty === true;
+        if (editorDirty) failed = false;
+        setState();
+        break;
+      case 'failed':
+        clearTimeout(startTimer);
+        message(info.editor_name + ' couldn\'t start', (typeof m.error === 'string' && m.error ? m.error + ' ' : '') + 'Your browser may lack what it needs (WebGPU or WebGL2). Try another browser.', [linkButton('Back to Fileflop', '/', true)]);
+        break;
+      default:
+        break;
+    }
+  }
+
+  let startTimer = 0;
+
+  async function start() {
+    setState();
+    const root = params.get('root') || '';
+    const path = params.get('path') || '';
+    if (!root || !path) {
+      message('Nothing to open', 'Open a file from Fileflop with "Edit in", in the file\'s menu.', [linkButton('Back to Fileflop', '/', true)]);
+      return;
+    }
+    $('name').textContent = path.split('/').pop();
+    try {
+      info = await getInfo(root, path);
+    } catch (e) {
+      if (e.signIn) {
+        message('Sign in first', e.message, [linkButton('Go to Fileflop', '/', true)]);
+      } else {
+        message('This file can\'t be opened here', e.message, [linkButton('Back to Fileflop', '/', true)]);
+      }
+      return;
+    }
+    current = { root: info.root, path: info.path, dir: info.dir, name: info.name, stamp: info.stamp, place: info.place };
+    maySave = info.may_save;
+    showFile();
+    if (!maySave) {
+      $('note').textContent = info.copies
+        ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
+        : 'You can look at this file, but changes can\'t be saved. ' + info.why;
+      $('note').hidden = false;
+    }
+    $('loading-text').textContent = 'Starting ' + info.editor_name;
+    setState();
+    window.addEventListener('message', onMessage);
+    const f = frame();
+    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox');
+    f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen');
+    f.title = info.editor_name;
+    f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams({ host: 'parent', author: info.author });
+    startTimer = setTimeout(() => {
+      message(info.editor_name + ' didn\'t start', 'It didn\'t answer within a minute. Reload to try again; if it stays like this, an admin can check its files in the control panel, under Editors.', [
+        button('Reload', true, () => location.reload()),
+        linkButton('Back to Fileflop', '/'),
+      ]);
+    }, 60000);
+  }
+
+  window.addEventListener('beforeunload', (e) => {
+    if (editorDirty || saving > 0 || failed) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  start();
+})();

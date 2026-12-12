@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fileflop</title>
+<link rel="icon" href="/logo.png">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1117; }
+  @media (prefers-color-scheme: light) { html, body { background: #f7f8fc; } }
+  canvas#fileflop { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; }
+  #loading { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center;
+             font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #8b93a7; text-align: center; padding: 24px; }
+  #loading img { width: 64px; height: 64px; }
+</style>
+</head>
+<body>
+<canvas id="fileflop"></canvas>
+<div id="loading"><img src="/logo.png" alt=""><span id="loading-text">Opening Fileflop…</span>
+  <noscript>Fileflop needs JavaScript to be switched on in this browser.</noscript></div>
+<script type="module" src="/start.js"></script>
+</body>
+</html>

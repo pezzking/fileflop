@@ -1,0 +1,535 @@
+//! Takes a picture of the page without a browser (`fileflop --screenshot <file.png>`): draws the same
+//! screens in a window that never takes the focus, asking a server on this computer, and saves what
+//! was drawn as a PNG. For checking how a change looks; not part of the image.
+//!
+//! Test aids: FILEFLOP_SHOT_SIZE=WxH (default 1280x800) and FILEFLOP_SHOT_THEME=<a theme's id>
+//! (default: Ember, the dark look of "Like the system"), FILEFLOP_SHOT_ZOOM=1.5,
+//! FILEFLOP_SHOT_PLACE=settings, pads, panel (the control panel's list, in a small window) or panel:<page>
+//! (a page of it: people, sign-in, sections, files) (the page to show), and FILEFLOP_SHOT_CLICK="x,y;x,y" (places clicked one
+//! after the other before the picture, in the page's own measure, to open a menu or a panel), and
+//! FILEFLOP_SHOT_SCROLL=600 (scrolls the page down that far after the clicks, to show what is lower), and
+//! FILEFLOP_SHOT_DRAG="x,y;x,y" (drags from the first place to the second after the clicks; with
+//! FILEFLOP_SHOT_DRAG_HOLD=1 it isn't let go, so the picture shows the drag), and FILEFLOP_SHOT_AS=member (signed
+//! in as a member, "riley", whom the admin adds first). On a page of the control panel, a few made-up people
+//! are added first, for the table of people. FILEFLOP_SHOT_SHARE=1: the admin shares "Projects" with riley
+//! (look only) and "Photos" with jo (to change) first, so "Shared with me" and "Shared by me"
+//! (FILEFLOP_SHOT_PLACE=shared) have something to show. FILEFLOP_SHOT_COMMENTS=1: a few made-up comments
+//! (the admin shares "Documents" with riley, and both write some), so the Comments tab and the count
+//! marks have something to show.
+//! With people (a page of the control panel, a member,
+//! or sharing), two made-up groups and two shared sections are made too, and "Projects" is shared with a
+//! group. FILEFLOP_SHOT_RIGHTS=off: riley may not upload, download, make links, share, use the Scratchpad or
+//! empty the trash. FILEFLOP_SHOT_KEYS=1: a few made-up keys for other programs (Settings, panel:keys);
+//! FILEFLOP_SHOT_KEYS=shown: also the box of a new key, with a made-up key.
+//! FILEFLOP_SHOT_PLACE=collection: the first of the sample collections, open.
+//! FILEFLOP_SHOT_LINKS=1: the admin makes two sharing links first (for panel:links).
+//! FILEFLOP_SHOT_LOOKS=1: this Fileflop is called "Team files" and has a made-up picture of its own.
+//! FILEFLOP_SHOT_FEATURES=off: sharing links, the Scratchpad, comments and folder uploads are switched off.
+//! FILEFLOP_SHOT_FIELDS=1: two made-up sets of fields ("Invoice", tied to pdf, with one field taken out;
+//! "Photo"), with values on "Invoice 0042.pdf" and "Dunes.jpg" (and, as a member, on a pdf of riley's own);
+//! =columns: the list shows two of them as columns too. FILEFLOP_SHOT_PLACE=search:<words>: those searched.
+//! FILEFLOP_SHOT_PLACE=search: the search for FILEFLOP_SHOT_SEARCH (default "shelves", a word inside a sample file).
+//! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
+//! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
+//! "Edit in Samplecraft" and panel:editors has one found.
+
+use crate::app::FileflopApp;
+use crate::net::{self, Body};
+use crate::theme;
+use eframe::egui;
+use fileflop_shared::api::FirstRun;
+use fileflop_shared::meta::Prefs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The picture is taken after this many frames at the earliest, so nothing is still fading in.
+pub const FRAMES: u32 = 120;
+/// If the page is still waiting for the server after this long, the picture is taken as it is.
+const WAIT_FOR_SERVER: Duration = Duration::from_secs(25);
+/// If the picture hasn't come back after this long, the try is given up.
+const GIVE_UP: Duration = Duration::from_secs(60);
+
+pub struct Picture {
+    /// "http://127.0.0.1:<port>": a server that was started for this picture and has no accounts yet.
+    pub server: String,
+    /// Where the PNG goes.
+    pub file: PathBuf,
+    /// The first admin that is made on that server, with the sample files.
+    pub name: String,
+    pub password: String,
+    /// A scratch folder of that server's, for made-up shared sections.
+    pub sections: PathBuf,
+}
+
+type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
+
+/// Makes the first admin on the server as the page would, draws the page signed in, and saves the picture.
+pub fn take(picture: Picture) -> Result<(), String> {
+    net::connect(&picture.server)?;
+    let first = FirstRun { name: picture.name.clone(), password: picture.password.clone(), samples: true };
+    ask("/api/first", &first)?;
+    let wanted = std::env::var("FILEFLOP_SHOT_THEME").unwrap_or_else(|_| theme::AUTO_DARK.to_string());
+    let zoom = std::env::var("FILEFLOP_SHOT_ZOOM").ok().and_then(|z| z.parse().ok()).unwrap_or(1.0);
+    if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) {
+        sample_people(&picture)?;
+    }
+    let member = std::env::var("FILEFLOP_SHOT_AS").as_deref() == Ok("member");
+    let share = std::env::var("FILEFLOP_SHOT_SHARE").is_ok();
+    let password = format!("{}-member", picture.password);
+    if member || share {
+        ask("/api/admin", &fileflop_shared::api::AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.clone(), admin: false })?;
+    }
+    if share {
+        use fileflop_shared::api::{AdminOp, ShareOp};
+        ask("/api/admin", &AdminOp::AddPerson { name: "jo".into(), display: "Jo".into(), password: password.clone(), admin: false })?;
+        ask("/api/share", &ShareOp::Give { path: "/Projects".into(), to: vec!["riley".into()], writable: false, groups: Vec::new() })?;
+        ask("/api/share", &ShareOp::Give { path: "/Photos".into(), to: vec!["jo".into()], writable: true, groups: Vec::new() })?;
+    }
+    if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) || member || share {
+        sample_groups(&picture, share)?;
+    }
+    if member && std::env::var("FILEFLOP_SHOT_RIGHTS").as_deref() == Ok("off") {
+        use fileflop_shared::api::{AdminOp, Rights};
+        let id = person_id("riley")?;
+        let off = Rights { upload: false, download: false, links: false, share: false, pad: false, empty_trash: false, space_mb: 0 };
+        ask("/api/admin", &AdminOp::SetRights { id, group: false, rights: off })?;
+    }
+    if std::env::var("FILEFLOP_SHOT_COMMENTS").is_ok() {
+        sample_comments(&picture, &password, !(member || share))?;
+    }
+    if std::env::var("FILEFLOP_SHOT_KEYS").is_ok() {
+        sample_keys(&picture)?;
+    }
+    if std::env::var("FILEFLOP_SHOT_MAIL").is_ok() {
+        sample_mail(&picture)?;
+    }
+    sample_control_panel()?;
+    let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
+    if member {
+        // The page is drawn signed in as the member.
+        ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+    }
+    // The files as a list, as a new person sees them; FILEFLOP_SHOT_TILES=1: as tiles.
+    let grid = std::env::var("FILEFLOP_SHOT_TILES").is_ok();
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, col_fields, ..Prefs::default() })?;
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Fileflop")
+        .with_inner_size(window_size())
+        // A check must never take the focus from what the person is doing.
+        .with_active(false);
+    #[cfg(target_os = "windows")]
+    {
+        viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        viewport = viewport.with_visible(true);
+    }
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, ..Default::default() };
+    #[cfg(target_os = "macos")]
+    {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            builder.with_activate_ignoring_other_apps(false);
+        }));
+    }
+
+    let outcome: Outcome = Arc::new(Mutex::new(None));
+    let (file, seen) = (picture.file.clone(), outcome.clone());
+    eframe::run_native(
+        "fileflop",
+        options,
+        Box::new(move |cc| {
+            // Nothing may still be fading in when the picture is taken.
+            cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false }))
+        }),
+    )
+    .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
+    let result = outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
+    result.unwrap_or_else(|| Err("The window was closed before the picture was taken.".into()))
+}
+
+/// A few made-up people for the control panel's table: some signed in once, one past their last day,
+/// one switched off. Signing them in changes the session, so the admin signs in again afterwards.
+fn sample_people(picture: &Picture) -> Result<(), String> {
+    use fileflop_shared::api::AdminOp;
+    let password = format!("{}-sample", picture.password);
+    let people = [
+        ("alice", "Alice Example", "alice@example.com", "Example Ltd", "Looks after the shared sections.", "", true, true),
+        ("casey", "Casey Lane", "casey@example.org", "Sample Works", "", "2027-06-30", false, true),
+        ("jordan", "Jordan Park", "jordan@example.net", "Example Ltd", "Left in the spring.", "2026-04-30", false, false),
+        ("morgan", "", "", "", "", "", false, false),
+        ("taylor", "Taylor Stone", "taylor@example.com", "", "", "", false, true),
+    ];
+    for (name, display, _, _, _, _, admin, _) in people {
+        ask("/api/admin", &AdminOp::AddPerson { name: name.into(), display: display.into(), password: password.clone(), admin })?;
+    }
+    for (name, _, _, _, _, _, _, signs_in) in people {
+        if signs_in {
+            ask("/api/sign-in", &serde_json::json!({ "name": name, "password": password }))?;
+        }
+    }
+    ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    let view: fileflop_shared::api::AdminView = match net::fetch_now("GET", "/api/admin", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused the list of people ({status})")),
+    };
+    for (name, display, email, company, note, ends_on, _, _) in people {
+        let Some(u) = view.users.iter().find(|u| u.name == name) else { continue };
+        ask("/api/admin", &AdminOp::SetDetails { id: u.id.clone(), display: display.into(), email: email.into(), company: company.into(), note: note.into(), ends_on: ends_on.into() })?;
+        if name == "morgan" {
+            ask("/api/admin", &AdminOp::SetDisabled { id: u.id.clone(), disabled: true })?;
+        }
+    }
+    Ok(())
+}
+
+/// Made-up mail settings (with a made-up password) and an address for the admin. The picture's server
+/// never sends a mail, whatever is set; its mail log shows made-up lines.
+fn sample_mail(picture: &Picture) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, MailSecurity, MailSettings};
+    let id = person_id(&picture.name)?;
+    ask("/api/admin", &AdminOp::SetDetails { id, display: String::new(), email: format!("{}@example.com", picture.name), company: String::new(), note: String::new(), ends_on: String::new() })?;
+    let settings = MailSettings {
+        enabled: true,
+        host: "mail.example.com".into(),
+        port: 587,
+        security: MailSecurity::StartTls,
+        user: "fileflop@example.com".into(),
+        password: Some(format!("{}-mail", picture.password)),
+        from_address: "fileflop@example.com".into(),
+        from_name: "Fileflop".into(),
+        public_url: String::new(),
+    };
+    ask("/api/admin", &AdminOp::SaveMail(settings))
+}
+
+/// Made-up comments: the admin's on two things of their own, riley's on a file of "Documents", which the
+/// admin shares with riley (look only). The admin is signed in again afterwards.
+fn sample_comments(picture: &Picture, password: &str, add_riley: bool) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, RootKind, ShareOp, State};
+    use fileflop_shared::comments::{CommentOp, CommentRequest};
+    if add_riley {
+        ask("/api/admin", &AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
+    }
+    ask("/api/share", &ShareOp::Give { path: "/Documents".into(), to: vec!["riley".into()], writable: false, groups: Vec::new() })?;
+    let root_of = |kind: RootKind| -> Result<String, String> {
+        let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+            (status, _) => return Err(format!("The server refused its state ({status})")),
+        };
+        state.roots.into_iter().find(|r| r.kind == kind).map(|r| r.id).ok_or_else(|| "a place for the comments is missing".to_string())
+    };
+    let say = |root: &str, path: &str, text: &str| ask("/api/comment", &CommentRequest { root: root.into(), path: path.into(), op: CommentOp::Add { text: text.into() } });
+    let home = root_of(RootKind::Home)?;
+    say(&home, "/Welcome to Fileflop.md", "Read this first, then keep it or throw it away.")?;
+    say(&home, "/Welcome to Fileflop.md", "The part about the trash is worth knowing.")?;
+    say(&home, "/Documents", "The spring catalogue goes in here once it is ready.")?;
+    say(&home, "/", "Tidy up before the end of the month.")?;
+    ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+    let shared = root_of(RootKind::Shared)?;
+    say(&shared, "/Meeting notes.md", "I can bring the budget sheet on Monday.")?;
+    say(&shared, "/Meeting notes.md", "Five photos for the website are picked: the sunset, the dunes and three of the city at dusk. Tell me if you would rather have the sea.")?;
+    ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    say(&home, "/Documents/Meeting notes.md", "Thanks, that helps. The sea can wait for the summer page.")?;
+    Ok(())
+}
+
+/// Made-up keys for other programs: two of the admin's, and on a page of the control panel one each of
+/// alice and taylor (made up there). The keys themselves are dropped at once; the box of a new key shows a
+/// made-up one (FILEFLOP_SHOT_KEYS=shown).
+fn sample_keys(picture: &Picture) -> Result<(), String> {
+    use fileflop_shared::api::KeyOp;
+    let make = |name: &str, change: bool, last_day: &str| ask("/api/keys", &KeyOp::Make { name: name.into(), change, last_day: last_day.into() });
+    make("Backup script", true, "")?;
+    make("Calendar sync", false, "2027-06-30")?;
+    if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) {
+        let password = format!("{}-sample", picture.password);
+        for (person, key, change) in [("alice", "Photo frame", false), ("taylor", "Nightly copy", true)] {
+            ask("/api/sign-in", &serde_json::json!({ "name": person, "password": password }))?;
+            make(key, change, "")?;
+        }
+        ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    }
+    Ok(())
+}
+
+/// Plan 022's made-up things: sharing links, a name and a picture, features switched off.
+fn sample_control_panel() -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, Features, Op, OpRequest, RootKind, State};
+    if std::env::var("FILEFLOP_SHOT_LINKS").is_ok() {
+        let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+            (status, _) => return Err(format!("The server refused its state ({status})")),
+        };
+        let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+        for (path, days) in [("/Photos/Sea morning.jpg", Some(7)), ("/Projects/Website", None)] {
+            ask("/api/op", &OpRequest { root: home.clone(), op: Op::Link { path: path.into(), days } })?;
+        }
+    }
+    if std::env::var("FILEFLOP_SHOT_LOOKS").is_ok() {
+        ask("/api/admin", &AdminOp::SetLooks { name: "Team files".into(), theme: String::new() })?;
+        // A made-up picture: a round blue-green mark.
+        let img = image::RgbaImage::from_fn(96, 96, |x, y| {
+            let (dx, dy) = (x as f32 - 47.5, y as f32 - 47.5);
+            if dx * dx + dy * dy < 46.0 * 46.0 { image::Rgba([30, (120 + x) as u8, (200 - y) as u8, 255]) } else { image::Rgba([0, 0, 0, 0]) }
+        });
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        ask("/api/admin", &AdminOp::SetPicture { bytes })?;
+    }
+    if std::env::var("FILEFLOP_SHOT_FEATURES").as_deref() == Ok("off") {
+        ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false }))?;
+    }
+    Ok(())
+}
+
+/// The id of a person, as the admin's view has it.
+fn person_id(name: &str) -> Result<String, String> {
+    let view: fileflop_shared::api::AdminView = match net::fetch_now("GET", "/api/admin", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused the list of people ({status})")),
+    };
+    view.users.iter().find(|u| u.name == name).map(|u| u.id.clone()).ok_or_else(|| format!("{name} isn't there"))
+}
+
+/// Two made-up groups (one filled at sign-in, one with rights switched off), a section only for one of
+/// them and one for everyone; with `share`, "Projects" is shared with a group too.
+fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, Rights, SectionGroup, ShareOp};
+    ask("/api/admin", &AdminOp::AddGroup { name: "Designers".into() })?;
+    ask("/api/admin", &AdminOp::AddGroup { name: "Staff".into() })?;
+    let view: fileflop_shared::api::AdminView = match net::fetch_now("GET", "/api/admin", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused the admin's view ({status})")),
+    };
+    let id_of = |name: &str| view.groups.iter().find(|g| g.name == name).map(|g| g.id.clone()).unwrap_or_default();
+    let (designers, staff) = (id_of("Designers"), id_of("Staff"));
+    let ids = |names: &[&str]| -> Vec<String> { view.users.iter().filter(|u| names.contains(&u.name.as_str())).map(|u| u.id.clone()).collect() };
+    ask("/api/admin", &AdminOp::SetMembers { id: designers.clone(), members: ids(&["alice", "casey", "riley"]) })?;
+    ask("/api/admin", &AdminOp::SetMembers { id: staff.clone(), members: ids(&["alice", "casey", "jordan", "taylor", "riley"]) })?;
+    ask("/api/admin", &AdminOp::SetGroupDirectory { id: staff.clone(), directory: true })?;
+    ask("/api/admin", &AdminOp::SetRights { id: designers.clone(), group: true, rights: Rights { pad: false, space_mb: 500, ..Rights::default() } })?;
+    for (name, everyone, groups) in [("Design", false, vec![SectionGroup { id: designers.clone(), writable: true }, SectionGroup { id: staff.clone(), writable: false }]), ("Handbook", true, Vec::new())] {
+        let folder = picture.sections.join(name);
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        ask("/api/admin", &AdminOp::AddSection { name: name.into(), folder: folder.to_string_lossy().to_string(), writable: false, everyone, groups })?;
+    }
+    if share {
+        ask("/api/share", &ShareOp::Give { path: "/Projects".into(), to: Vec::new(), writable: false, groups: vec![designers] })?;
+    }
+    Ok(())
+}
+
+/// Made-up sets of fields and values (FILEFLOP_SHOT_FIELDS). Gives back the columns the list is to show
+/// (with "columns").
+fn sample_fields(password: &str, member: bool) -> Result<Vec<String>, String> {
+    use fileflop_shared::api::{AdminOp, Op, OpRequest, RootKind, State};
+    use fileflop_shared::fields::{column_id, Field, FieldKind, FieldSet};
+    let f = |name: &str, kind: FieldKind, choices: &[&str]| Field { id: String::new(), name: name.into(), kind, choices: choices.iter().map(|c| c.to_string()).collect(), removed: false };
+    let state = || -> Result<State, String> {
+        match net::fetch_now("GET", "/api/state", Body::Empty)? {
+            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+            (status, _) => Err(format!("The server refused its state ({status})")),
+        }
+    };
+    let invoice = FieldSet { id: String::new(), name: "Invoice".into(), endings: vec!["pdf".into()], fields: vec![f("Number", FieldKind::Text, &[]), f("Date", FieldKind::Date, &[]), f("Amount", FieldKind::Number, &[]), f("Paid", FieldKind::YesNo, &[]), f("State", FieldKind::Choice, &["Open", "Paid", "Late"]), f("Order", FieldKind::Text, &[])] };
+    ask("/api/admin", &AdminOp::SaveFieldSet(invoice))?;
+    ask("/api/admin", &AdminOp::SaveFieldSet(FieldSet { id: String::new(), name: "Photo".into(), endings: Vec::new(), fields: vec![f("Place", FieldKind::Text, &[]), f("Taken", FieldKind::Date, &[])] }))?;
+    // "Order" taken out again: kept, hidden.
+    let sets = state()?.server.field_sets;
+    let mut invoice = sets.iter().find(|s| s.name == "Invoice").cloned().ok_or("no set")?;
+    invoice.fields.retain(|f| f.name != "Order");
+    ask("/api/admin", &AdminOp::SaveFieldSet(invoice.clone()))?;
+    let photo = sets.iter().find(|s| s.name == "Photo").cloned().ok_or("no set")?;
+    let id = |s: &FieldSet, name: &str| s.fields.iter().find(|f| f.name == name).map(|f| f.id.clone()).unwrap_or_default();
+    let give = |root: &str, path: &str, s: &FieldSet, values: &[(&str, &str)]| {
+        let values = values.iter().map(|(k, v)| (id(s, k), v.to_string())).collect();
+        ask("/api/op", &OpRequest { root: root.into(), op: Op::Fields { path: path.into(), set: s.id.clone(), values, remove: false } })
+    };
+    let home_of = |st: &State| st.roots.iter().find(|r| r.kind == RootKind::Home).map(|r| r.id.clone()).ok_or("no home".to_string());
+    let home = home_of(&state()?)?;
+    give(&home, "/Documents/Invoice 0042.pdf", &invoice, &[("Number", "2026-014"), ("Date", "2026-11-30"), ("Amount", "330.00"), ("Paid", "no"), ("State", "Open")])?;
+    give(&home, "/Photos/Dunes.jpg", &photo, &[("Place", "Sand hills"), ("Taken", "2026-08-14")])?;
+    if member {
+        // A pdf of riley's own, with its fields.
+        ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+        let theirs = home_of(&state()?)?;
+        let url = net::url("/api/upload", &[("root", &theirs), ("dir", "/"), ("name", "Invoice 0043.pdf")]);
+        match net::fetch_now("POST", &url, Body::Json("%PDF-1.4 made up".into()))? {
+            (200..=299, _) => {}
+            (status, _) => return Err(format!("The server refused the upload ({status})")),
+        }
+        give(&theirs, "/Invoice 0043.pdf", &invoice, &[("Number", "2026-015"), ("Amount", "80"), ("Paid", "yes"), ("State", "Paid")])?;
+    }
+    Ok(if std::env::var("FILEFLOP_SHOT_FIELDS").as_deref() == Ok("columns") { vec![column_id(&invoice.id, &id(&invoice, "Number")), column_id(&invoice.id, &id(&invoice, "Paid"))] } else { Vec::new() })
+}
+
+/// One change sent to the server before the page starts; anything but "done" is a failure.
+fn ask<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {
+    let text = serde_json::to_string(body).map_err(|e| e.to_string())?;
+    match net::fetch_now("POST", url, Body::Json(text))? {
+        (200..=299, _) => Ok(()),
+        (status, bytes) => Err(format!("The server refused {url} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+    }
+}
+
+/// 1280×800, or FILEFLOP_SHOT_SIZE=WxH.
+fn window_size() -> [f32; 2] {
+    std::env::var("FILEFLOP_SHOT_SIZE")
+        .ok()
+        .and_then(|v| {
+            let (w, h) = v.split_once('x')?;
+            Some([w.parse().ok()?, h.parse().ok()?])
+        })
+        .unwrap_or([1280.0, 800.0])
+}
+
+/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture.
+fn clicks() -> Vec<egui::Pos2> {
+    let text = std::env::var("FILEFLOP_SHOT_CLICK").unwrap_or_default();
+    text.split(';')
+        .filter_map(|c| {
+            let (x, y) = c.split_once(',')?;
+            Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
+        })
+        .take(3)
+        .collect()
+}
+
+/// The frame at which the click with this number goes down (it comes up on the next one).
+fn click_frame(n: usize) -> u32 {
+    40 + 20 * n as u32
+}
+
+/// The page, with a count of its frames.
+struct Taker {
+    app: FileflopApp,
+    frames: u32,
+    started: Instant,
+    asked: bool,
+    file: PathBuf,
+    outcome: Outcome,
+    clicks: Vec<egui::Pos2>,
+    place_set: bool,
+}
+
+impl Taker {
+    fn finish(&self, ctx: &egui::Context, result: Result<(), String>) {
+        *self.outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+impl eframe::App for Taker {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        for (n, pos) in self.clicks.iter().enumerate() {
+            let down = click_frame(n);
+            if self.frames + 1 == down {
+                raw.events.push(egui::Event::PointerMoved(*pos));
+            }
+            if self.frames == down || self.frames == down + 1 {
+                raw.events.push(egui::Event::PointerButton { pos: *pos, button: egui::PointerButton::Primary, pressed: self.frames == down, modifiers: Default::default() });
+            }
+        }
+        // FILEFLOP_SHOT_DRAG="x,y;x,y": pressed at the first place, moved to the second over some frames,
+        // let go there (FILEFLOP_SHOT_DRAG_HOLD=1: kept held, so the picture shows the drag itself).
+        if let Ok(text) = std::env::var("FILEFLOP_SHOT_DRAG") {
+            let ends: Vec<egui::Pos2> = text.split(';').filter_map(|c| c.split_once(',')).filter_map(|(x, y)| Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))).collect();
+            if let [from, to] = ends[..] {
+                let start = click_frame(self.clicks.len()) + 6;
+                let hold = std::env::var("FILEFLOP_SHOT_DRAG_HOLD").is_ok();
+                let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+                match self.frames {
+                    f if f + 1 == start => raw.events.push(egui::Event::PointerMoved(from)),
+                    f if f == start => raw.events.push(button(from, true)),
+                    f if f > start && f <= start + 10 => raw.events.push(egui::Event::PointerMoved(from + (to - from) * ((f - start) as f32 / 10.0))),
+                    f if f == start + 12 && !hold => raw.events.push(button(to, false)),
+                    f if f > start + 10 && hold => raw.events.push(egui::Event::PointerMoved(to + egui::vec2((f % 2) as f32, 0.0))),
+                    _ => {}
+                }
+            }
+        }
+        if let Some(down) = std::env::var("FILEFLOP_SHOT_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+            // Over the middle of the page, a little after the last click.
+            let at = click_frame(self.clicks.len()) + 5;
+            // (FILEFLOP_SHOT_SCROLL_AT="x,y": over that place instead, the side list say.)
+            let middle = std::env::var("FILEFLOP_SHOT_SCROLL_AT").ok().and_then(|t| t.split_once(',').and_then(|(x, y)| Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)))).unwrap_or_else(|| ctx.content_rect().center());
+            if self.frames + 1 == at {
+                raw.events.push(egui::Event::PointerMoved(middle));
+            }
+            if self.frames == at {
+                raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -down), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() });
+            }
+        }
+        self.app.raw_input_hook(ctx, raw);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // What the last frame asked of the server is asked now, between two frames.
+        net::run_waiting();
+        if !self.place_set && self.frames >= 20 && self.app.settled() {
+            self.place_set = true;
+            match std::env::var("FILEFLOP_SHOT_PLACE").as_deref() {
+                Ok("settings") => self.app.go(crate::app::Place::Settings),
+                Ok("pads") => self.app.go(crate::app::Place::Pads),
+                Ok("shared") => self.app.go(crate::app::Place::Shared),
+                Ok("collection") => {
+                    if let Some(c) = self.app.collections.list.first() {
+                        self.app.go(crate::app::Place::Collection(c.id.clone()));
+                    }
+                }
+                Ok(p) if p.starts_with("search:") => {
+                    self.app.go(crate::app::Place::Search);
+                    self.app.search = p["search:".len()..].to_string();
+                    self.app.refresh_items();
+                }
+                Ok("search") => {
+                    self.app.search = std::env::var("FILEFLOP_SHOT_SEARCH").unwrap_or_else(|_| "shelves".into());
+                    self.app.go(crate::app::Place::Search);
+                }
+                Ok("panel") => self.app.open_panel(None),
+                Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
+                _ => {}
+            }
+        }
+        self.app.ui(ui, frame);
+
+        let ctx = ui.ctx().clone();
+        self.frames += 1;
+        // Keep drawing though the window is not in front.
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
+        ctx.request_repaint();
+        if self.outcome.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if self.asked {
+            if self.started.elapsed() > GIVE_UP {
+                self.finish(&ctx, Err("The picture never arrived.".into()));
+            }
+            return;
+        }
+        if self.frames >= FRAMES && (self.app.settled() || self.started.elapsed() > WAIT_FOR_SERVER) {
+            self.asked = true;
+            let (file, outcome, wake) = (self.file.clone(), self.outcome.clone(), ctx.clone());
+            ctx.request_screenshot(move |image| {
+                let (w, h) = (image.width() as u32, image.height() as u32);
+                let mut bytes = Vec::with_capacity((w * h * 4) as usize);
+                for p in &image.pixels {
+                    bytes.extend_from_slice(&p.to_array());
+                }
+                let saved = match image::RgbaImage::from_raw(w, h, bytes) {
+                    Some(img) => img.save_with_format(&file, image::ImageFormat::Png).map_err(|e| format!("The picture couldn't be saved: {e}")),
+                    None => Err("The picture came back in a size that doesn't fit.".into()),
+                };
+                *outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(saved);
+                wake.request_repaint();
+            });
+        }
+    }
+}

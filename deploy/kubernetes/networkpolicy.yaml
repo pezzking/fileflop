@@ -1,0 +1,17 @@
+# Only the ingress controller reaches Fileflop. Change the namespace label if your controller lives elsewhere.
+# Going out is left open: OpenID Connect providers and FTP mounts can be anywhere. To close it, add an Egress
+# policy with DNS, your provider's address on 443, and your FTP servers (21 and their passive ports).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fileflop
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - port: 8080

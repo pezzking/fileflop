@@ -1,0 +1,421 @@
+//! What Fileflop remembers: each person's choices, the server's settings, and the notes about files
+//! (stars, tags, notes, links, the trash), kept per folder.
+
+use crate::model::SortKey;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::model::OWN_DIR;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Path, PathBuf};
+
+/// One person's choices: how things look. Kept by the server, so they follow the person to any browser.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    /// "auto", "fileflop-night", "fileflop-day", or the id of one of the fifteen themes.
+    pub theme: String,
+    pub grid: bool,
+    pub sort_key: SortKey,
+    pub sort_ascending: bool,
+    pub show_hidden: bool,
+    pub details: bool,
+    /// The side list is shown (a small window has its own button for it).
+    pub side: bool,
+    /// The Scratchpad's list of pads is shown beside the pad.
+    pub pads_list: bool,
+    /// How big the whole page is drawn: 1.0 is 100 %. Kept between `ZOOM_MIN` and `ZOOM_MAX`.
+    pub zoom: f32,
+    /// Which columns the list shows beside the name (a narrow window may still leave some out).
+    pub col_size: bool,
+    pub col_kind: bool,
+    pub col_changed: bool,
+    pub col_rating: bool,
+    /// Which mails the person wants: a folder shared with them, a comment on their files, their account
+    /// ending soon.
+    pub mail_shared: bool,
+    pub mail_comments: bool,
+    pub mail_ending: bool,
+    /// Fields of one's own shown as columns of the list ("set id/field id", see `fields::column_id`).
+    pub col_fields: Vec<String>,
+}
+
+/// The steps the zoom buttons go through, smallest and biggest first and last.
+pub const ZOOM_STEPS: [f32; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+pub const ZOOM_MIN: f32 = 0.8;
+pub const ZOOM_MAX: f32 = 2.0;
+
+/// A zoom that can be used whatever was stored or asked for.
+pub fn zoom_in_range(z: f32) -> f32 {
+    if z.is_finite() {
+        z.clamp(ZOOM_MIN, ZOOM_MAX)
+    } else {
+        1.0
+    }
+}
+
+/// The next step up (`up`) or down from `z`; the same value at either end.
+pub fn zoom_step(z: f32, up: bool) -> f32 {
+    let z = zoom_in_range(z);
+    let next = if up { ZOOM_STEPS.iter().copied().find(|s| *s > z + 0.005) } else { ZOOM_STEPS.iter().rev().copied().find(|s| *s < z - 0.005) };
+    next.unwrap_or(z)
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { theme: "auto".into(), grid: false, sort_key: SortKey::Name, sort_ascending: true, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new() }
+    }
+}
+
+/// What the admin sets for everyone.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerSettings {
+    /// Off: links are kept but nobody can use them.
+    pub sharing: bool,
+    /// Helper programs that may draw thumbnails (by name: "ffmpeg", "soffice", ...); missing = allowed.
+    pub helpers: BTreeMap<String, bool>,
+    /// Whole features, for everyone, admins too. Off: what exists is kept, but can't be reached.
+    /// The Scratchpad.
+    pub pads: bool,
+    /// Comments on files and folders.
+    pub comments: bool,
+    /// Uploading a folder with what is inside it (files alone can still be uploaded).
+    pub folder_uploads: bool,
+    /// Opening files in a web editor, "Edit in …" (plans 002 and 026).
+    pub editing: bool,
+    /// This Fileflop's name, on the sign-in page and at the head of the side list; empty: "Fileflop".
+    pub name: String,
+    /// The theme of people who haven't chosen one (their choice is "auto"); empty: like the system.
+    pub theme: String,
+    /// When its own picture was put in (seconds since 1970); 0: none, Fileflop's own logo is shown.
+    pub picture: u64,
+    /// Sets of fields of one's own for files, defined by admins (see `fields.rs`).
+    pub field_sets: Vec<crate::fields::FieldSet>,
+    /// Searching inside files (an index of their text, kept in the data folder).
+    pub search: bool,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true }
+    }
+}
+
+impl ServerSettings {
+    pub fn helper_allowed(&self, name: &str) -> bool {
+        self.helpers.get(name).copied().unwrap_or(true)
+    }
+
+    /// The name shown.
+    pub fn shown_name(&self) -> &str {
+        if self.name.trim().is_empty() {
+            DEFAULT_NAME
+        } else {
+            self.name.trim()
+        }
+    }
+}
+
+/// The name of a Fileflop that hasn't been given one.
+pub const DEFAULT_NAME: &str = "Fileflop";
+/// The longest name a Fileflop may be given, in characters.
+pub const MOST_NAME: usize = 40;
+
+/// The themes a person or an admin can choose ("auto" aside): Fileflop's own two, then the fifteen.
+/// (The page has their colours; the server only checks a theme is one of these.)
+pub const THEME_IDS: [&str; 17] = [
+    "fileflop-night", "fileflop-day", "light", "harbour", "porcelain", "stone", "moss", "ink", "sand", "dune", "sage", "dark", "graphite", "indigo", "evergreen", "abyss", "ember",
+];
+
+/// A name for this Fileflop as given: trimmed, 1 to `MOST_NAME` characters, no control characters.
+/// It is only ever shown as text.
+pub fn valid_name(name: &str) -> Result<String, String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("Give it a name, or choose \"Back to Fileflop's own\".".into());
+    }
+    if n.chars().count() > MOST_NAME {
+        return Err(format!("A name has at most {MOST_NAME} characters."));
+    }
+    if n.chars().any(|c| c.is_control()) {
+        return Err("A name is one line of plain text.".into());
+    }
+    Ok(n.to_string())
+}
+
+/// A sharing link: whoever has the address can download the file (or the folder's files).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Link {
+    pub token: String,
+    /// Path inside the home folder.
+    pub path: String,
+    pub created: u64,
+    /// Seconds since 1970; none = never.
+    pub expires: Option<u64>,
+    #[serde(default)]
+    pub downloads: u64,
+    /// The id of the person who made it; empty for links made before this was kept.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+}
+
+impl Link {
+    pub fn expired(&self, now: u64) -> bool {
+        self.expires.map(|t| now >= t).unwrap_or(false)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TrashItem {
+    pub id: String,
+    pub name: String,
+    /// Where it was, inside the home folder.
+    pub from: String,
+    pub deleted: u64,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+/// The highest rating.
+pub const MAX_RATING: u8 = 5;
+
+/// A search word asking for a rating: "rating:4" means four or more. None when it is another word
+/// (or a number that isn't a rating).
+pub fn rating_word(word: &str) -> Option<u8> {
+    let n = word.trim().to_lowercase().strip_prefix("rating:")?.parse::<u8>().ok()?;
+    (n <= MAX_RATING).then_some(n)
+}
+
+/// What is typed in the search box: the words to find in names and tags, and the least rating asked for
+/// with "rating:N" (0: any).
+pub fn search_words(text: &str) -> (Vec<String>, u8) {
+    let mut least = 0;
+    let mut words = Vec::new();
+    for w in text.to_lowercase().split_whitespace() {
+        match rating_word(w) {
+            Some(n) => least = least.max(n),
+            None => words.push(w.to_string()),
+        }
+    }
+    (words, least)
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Meta {
+    pub stars: BTreeSet<String>,
+    pub tags: BTreeMap<String, Vec<String>>,
+    pub notes: BTreeMap<String, String>,
+    /// One to five; nothing kept for "no rating".
+    pub ratings: BTreeMap<String, u8>,
+    pub links: Vec<Link>,
+    pub trash: Vec<TrashItem>,
+    /// How many comments each file or folder has, filled in by the server when it answers (comments are
+    /// kept in a file of their own); none of it is kept here.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub comments: BTreeMap<String, u32>,
+    /// Values of fields of one's own (see `fields.rs`). Only changed by the server, field by field
+    /// (`Op::Fields`); never taken from the page's `Op::Notes`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, crate::fields::FileFields>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Meta {
+    fn path(home: &Path) -> PathBuf {
+        home.join(OWN_DIR).join("meta.json")
+    }
+
+    pub fn load(home: &Path) -> Meta {
+        std::fs::read_to_string(Self::path(home)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, home: &Path) {
+        let path = Self::path(home);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(path, text);
+        }
+    }
+}
+
+impl Meta {
+    /// A file or folder got a new place: its star, tags, note and links follow (and those of what's inside).
+    pub fn moved(&mut self, from: &str, to: &str) {
+        let swap = |key: &str| -> Option<String> {
+            if key == from {
+                Some(to.to_string())
+            } else {
+                key.strip_prefix(from).filter(|rest| rest.starts_with('/')).map(|rest| format!("{to}{rest}"))
+            }
+        };
+        self.stars = self.stars.iter().map(|k| swap(k).unwrap_or_else(|| k.clone())).collect();
+        self.tags = std::mem::take(&mut self.tags).into_iter().map(|(k, v)| (swap(&k).unwrap_or(k), v)).collect();
+        self.notes = std::mem::take(&mut self.notes).into_iter().map(|(k, v)| (swap(&k).unwrap_or(k), v)).collect();
+        self.ratings = std::mem::take(&mut self.ratings).into_iter().map(|(k, v)| (swap(&k).unwrap_or(k), v)).collect();
+        self.fields = std::mem::take(&mut self.fields).into_iter().map(|(k, v)| (swap(&k).unwrap_or(k), v)).collect();
+        for l in &mut self.links {
+            if let Some(n) = swap(&l.path) {
+                l.path = n;
+            }
+        }
+    }
+
+    /// A file or folder is gone: forget what was noted about it (links too: they'd lead nowhere).
+    pub fn removed(&mut self, rel: &str) {
+        let hit = |key: &str| key == rel || key.strip_prefix(rel).map(|r| r.starts_with('/')).unwrap_or(false);
+        self.stars.retain(|k| !hit(k));
+        self.tags.retain(|k, _| !hit(k));
+        self.notes.retain(|k, _| !hit(k));
+        self.ratings.retain(|k, _| !hit(k));
+        self.fields.retain(|k, _| !hit(k));
+        self.links.retain(|l| !hit(&l.path));
+    }
+
+    /// 0 when it has none.
+    pub fn rating(&self, rel: &str) -> u8 {
+        self.ratings.get(rel).copied().unwrap_or(0)
+    }
+
+    /// 0 takes the rating away; more than five counts as five.
+    pub fn set_rating(&mut self, rel: &str, n: u8) {
+        if n == 0 {
+            self.ratings.remove(rel);
+        } else {
+            self.ratings.insert(rel.to_string(), n.min(MAX_RATING));
+        }
+    }
+
+    pub fn link_for(&self, rel: &str) -> Option<&Link> {
+        self.links.iter().find(|l| l.path == rel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_kept_before_the_switches_load_with_everything_on() {
+        let old = r#"{"sharing":false,"helpers":{"ffmpeg":false}}"#;
+        let s: ServerSettings = serde_json::from_str(old).unwrap();
+        assert!(!s.sharing && !s.helper_allowed("ffmpeg"));
+        assert!(s.pads && s.comments && s.folder_uploads && s.editing, "a switch that wasn't kept is on");
+        assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), (DEFAULT_NAME, "", 0));
+    }
+
+    #[test]
+    fn names_of_a_fileflop() {
+        assert_eq!(valid_name("  Team files "), Ok("Team files".to_string()));
+        assert!(valid_name("   ").is_err());
+        assert!(valid_name(&"x".repeat(MOST_NAME + 1)).is_err());
+        assert!(valid_name(&"é".repeat(MOST_NAME)).is_ok(), "characters are counted, not bytes");
+        assert!(valid_name("two\nlines").is_err());
+        assert_eq!(valid_name("<b>Files</b>"), Ok("<b>Files</b>".to_string()), "kept as it is: it is only shown as text");
+    }
+
+    #[test]
+    fn links_kept_before_their_maker_was_kept_still_load() {
+        let old = r#"{"token":"AbCdEfGhIjKlMnOpQrStUv","path":"a.txt","created":5,"expires":null,"downloads":3}"#;
+        let l: Link = serde_json::from_str(old).unwrap();
+        assert_eq!((l.by.as_str(), l.downloads), ("", 3));
+    }
+
+    #[test]
+    fn choices_kept_before_there_was_a_zoom_still_load() {
+        let old = r#"{"theme":"stone","grid":false,"sort_key":"Name","sort_ascending":true,"show_hidden":false,"details":true}"#;
+        let p: Prefs = serde_json::from_str(old).unwrap();
+        assert_eq!(p.theme, "stone");
+        assert_eq!(p.zoom, 1.0);
+    }
+
+    #[test]
+    fn choices_kept_before_there_were_columns_still_load() {
+        let old = r#"{"theme":"moss","grid":false,"sort_key":"Size","sort_ascending":false,"show_hidden":true,"details":false,"zoom":1.25}"#;
+        let p: Prefs = serde_json::from_str(old).unwrap();
+        assert_eq!((p.theme.as_str(), p.grid, p.zoom), ("moss", false, 1.25));
+        assert!(p.col_size && p.col_kind && p.col_changed && !p.col_rating, "the columns of before; rating off");
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&Prefs { col_kind: false, col_rating: true, ..p }).unwrap()).unwrap();
+        assert!(!back.col_kind && back.col_rating);
+    }
+
+    #[test]
+    fn notes_kept_before_there_were_ratings_still_load() {
+        let old = r#"{"stars":["a.txt"],"tags":{"a.txt":["x"]},"notes":{"a.txt":"hi"},"links":[],"trash":[]}"#;
+        let m: Meta = serde_json::from_str(old).unwrap();
+        assert!(m.stars.contains("a.txt") && m.tags.contains_key("a.txt") && m.notes.contains_key("a.txt"));
+        assert!(m.ratings.is_empty());
+        assert_eq!(m.rating("a.txt"), 0);
+    }
+
+    #[test]
+    fn notes_and_settings_kept_before_there_were_fields_still_load() {
+        let old = r#"{"stars":[],"tags":{},"notes":{},"ratings":{"a.pdf":3},"links":[],"trash":[]}"#;
+        let m: Meta = serde_json::from_str(old).unwrap();
+        assert!(m.fields.is_empty() && m.rating("a.pdf") == 3);
+        let s: ServerSettings = serde_json::from_str(r#"{"sharing":false,"helpers":{}}"#).unwrap();
+        assert!(!s.sharing && s.field_sets.is_empty());
+        let p: Prefs = serde_json::from_str(r#"{"theme":"moss","col_rating":true}"#).unwrap();
+        assert!(p.col_rating && p.col_fields.is_empty());
+    }
+
+    #[test]
+    fn field_values_follow_and_end() {
+        let mut m = Meta::default();
+        m.fields.entry("Old/a.pdf".into()).or_default().entry("s1".into()).or_default().insert("f1".into(), "7".into());
+        m.moved("Old", "New");
+        assert_eq!(m.fields["New/a.pdf"]["s1"]["f1"], "7");
+        assert!(!m.fields.contains_key("Old/a.pdf"));
+        m.removed("New");
+        assert!(m.fields.is_empty());
+    }
+
+    #[test]
+    fn ratings_follow_and_end() {
+        let mut m = Meta::default();
+        m.set_rating("Old/a.txt", 4);
+        m.set_rating("Old", 2);
+        m.set_rating("Older/b.txt", 9);
+        assert_eq!(m.rating("Older/b.txt"), MAX_RATING);
+        m.moved("Old", "New");
+        assert_eq!((m.rating("New/a.txt"), m.rating("New"), m.rating("Old/a.txt")), (4, 2, 0));
+        assert_eq!(m.rating("Older/b.txt"), 5, "a name that only starts the same stays");
+        m.set_rating("New", 0);
+        assert!(!m.ratings.contains_key("New"));
+        m.removed("New");
+        assert_eq!(m.rating("New/a.txt"), 0);
+        assert_eq!(m.rating("Older/b.txt"), 5);
+    }
+
+    #[test]
+    fn rating_words() {
+        assert_eq!(rating_word("rating:4"), Some(4));
+        assert_eq!(rating_word("Rating:0"), Some(0));
+        assert_eq!(rating_word("rating:9"), None);
+        assert_eq!(rating_word("rating:x"), None);
+        assert_eq!(rating_word("ratings"), None);
+    }
+
+    #[test]
+    fn search_takes_the_rating_out_of_the_words() {
+        assert_eq!(search_words("Beach rating:4"), (vec!["beach".to_string()], 4));
+        assert_eq!(search_words("rating:3 rating:5"), (Vec::<String>::new(), 5));
+        assert_eq!(search_words("rating:7 sea"), (vec!["rating:7".to_string(), "sea".to_string()], 0));
+    }
+
+    #[test]
+    fn zoom_stays_between_its_ends() {
+        assert_eq!(zoom_in_range(0.1), ZOOM_MIN);
+        assert_eq!(zoom_in_range(9.0), ZOOM_MAX);
+        assert_eq!(zoom_in_range(f32::NAN), 1.0);
+        assert_eq!(zoom_in_range(1.25), 1.25);
+        assert_eq!(zoom_step(1.0, true), 1.1);
+        assert_eq!(zoom_step(1.0, false), 0.9);
+        assert_eq!(zoom_step(1.05, true), 1.1);
+        assert_eq!(zoom_step(ZOOM_MAX, true), ZOOM_MAX);
+        assert_eq!(zoom_step(ZOOM_MIN, false), ZOOM_MIN);
+    }
+}

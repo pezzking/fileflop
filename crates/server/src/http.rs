@@ -1,0 +1,485 @@
+//! The web server: who is signed in, the page's files, and handing each request to the right place.
+
+use crate::accounts::{Accounts, User};
+use crate::share::{header, url_decode};
+use crate::store;
+use crate::thumbs::Helpers;
+use fileflop_shared::api::CHANGE_HEADER;
+use fileflop_shared::meta::ServerSettings;
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tiny_http::{Method, Request, Response, Server};
+
+/// Requests handled at the same time.
+const WORKERS: usize = 16;
+/// A sign-in lasts this long without being used.
+pub const SESSION_SECONDS: u64 = 30 * 24 * 3600;
+/// A sign-in at the provider has this long to come back.
+const PROVIDER_SECONDS: u64 = 600;
+/// A JSON request body is at most this big (uploads are not JSON and have no limit here).
+const MOST_JSON: u64 = 8 * 1024 * 1024;
+const SESSION_COOKIE: &str = "ff_session";
+const PROVIDER_COOKIE: &str = "ff_signin";
+
+pub struct Session {
+    pub user: String,
+    pub expires: u64,
+}
+
+pub struct Pending {
+    pub started: crate::oidc::Started,
+    pub expires: u64,
+    /// What went wrong, shown on the sign-in screen after the browser came back.
+    pub error: Option<String>,
+}
+
+pub struct App {
+    pub accounts: Mutex<Accounts>,
+    pub settings: Mutex<ServerSettings>,
+    pub sessions: Mutex<HashMap<String, Session>>,
+    pub pending: Mutex<HashMap<String, Pending>>,
+    pub found: Helpers,
+    /// The open pages, and what they are told by themselves.
+    pub hub: crate::live::Hub,
+    /// The Scratchpad's pads that are open.
+    pub pads: crate::pads::Pads,
+    pub web_dir: PathBuf,
+    pub public_url: String,
+    /// The mails waiting to be sent, and the mail log.
+    pub mail: crate::mail::Mailer,
+    /// The index for searching inside files.
+    pub search: crate::search::Search,
+}
+
+impl App {
+    pub fn helpers(&self) -> Helpers {
+        let s = self.settings.lock().unwrap().clone();
+        self.found.allowed(|k| s.helper_allowed(k))
+    }
+
+    pub fn secure(&self) -> bool {
+        self.public_url.starts_with("https://")
+    }
+
+}
+
+fn address() -> String {
+    std::env::var("FILEFLOP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into())
+}
+
+/// The health check of the image: asks this machine's server for /healthz.
+pub fn healthy() -> bool {
+    use std::io::Write;
+    let port = address().rsplit(':').next().and_then(|p| p.parse::<u16>().ok()).unwrap_or(8080);
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_secs(2)) else { return false };
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+    if s.write_all(b"GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut answer = String::new();
+    let _ = s.read_to_string(&mut answer);
+    answer.starts_with("HTTP/1.1 200") || answer.starts_with("HTTP/1.0 200")
+}
+
+pub fn serve() -> Result<(), String> {
+    serve_with(crate::env::Env::of_process())
+}
+
+/// Serves with settings from `env` (sign-in, e-mail, sections, mounts, the first admin's password) instead
+/// of the process's own: the whole-server test gives a made-up one.
+pub fn serve_with(env: crate::env::Env) -> Result<(), String> {
+    let (_, workers) = start(&address(), false, &env)?;
+    for w in workers {
+        let _ = w.join();
+    }
+    Ok(())
+}
+
+/// Starts answering on `addr` and gives back the port and the threads that answer.
+///
+/// `alone`: a server for this computer only, as the picture program starts one: its own address is the
+/// one people are told, and no account is made from the environment.
+/// `env`: the settings given by the environment (env.rs).
+pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec<std::thread::JoinHandle<()>>), String> {
+    // Listen first: a start that fails (the port is taken) leaves no folders behind.
+    let server = Arc::new(Server::http(addr).map_err(|e| format!("can't listen on {addr}: {e}"))?);
+    let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
+    let data = store::data_dir();
+    for d in [store::config_dir(), store::homes_dir(), store::work_dir()] {
+        std::fs::create_dir_all(&d).map_err(|e| format!("{} can't be made: {e}", d.display()))?;
+    }
+    // Scratch files of a run that ended badly.
+    if let Ok(rd) = std::fs::read_dir(store::work_dir()) {
+        for item in rd.flatten() {
+            let _ = std::fs::remove_dir_all(item.path()).or_else(|_| std::fs::remove_file(item.path()));
+        }
+    }
+    // A secret's file that can't be read stops the start: better than running without it.
+    crate::env::files_readable(env)?;
+    let mut accounts = Accounts::load();
+    if accounts.users.is_empty() && !alone {
+        // The first admin can be made from the environment (the image's way of starting ready).
+        // (Also from a file: FILEFLOP_ADMIN_PASSWORD_FILE.)
+        match env.value("FILEFLOP_ADMIN_PASSWORD") {
+            Ok(Some(pw)) => {
+                let user = accounts.add_user("admin", "", Some(&pw), crate::accounts::Role::Admin, None, &store::homes_dir())?;
+                let _ = std::fs::create_dir_all(&user.home);
+                accounts.save()?;
+                eprintln!("fileflop: made the first admin, \"admin\", with the password from FILEFLOP_ADMIN_PASSWORD");
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("fileflop: {e}"),
+        }
+    }
+    // Sign-in, e-mail, sections and mounts from the environment: it wins at every start.
+    let applied = crate::env::apply(&mut accounts, env);
+    for line in &applied.lines {
+        eprintln!("{line}");
+    }
+    if applied.save {
+        accounts.save()?;
+    }
+    let web_dir = std::env::var_os("FILEFLOP_WEB").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/web"));
+    let public_url = if alone {
+        format!("http://127.0.0.1:{port}")
+    } else {
+        std::env::var("FILEFLOP_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()).unwrap_or_else(|_| "http://localhost:8080".into())
+    };
+    let app = Arc::new(App {
+        accounts: Mutex::new(accounts),
+        settings: Mutex::new(store::load_settings()),
+        sessions: Mutex::new(HashMap::new()),
+        pending: Mutex::new(HashMap::new()),
+        found: Helpers::detect(),
+        hub: Default::default(),
+        pads: Default::default(),
+        web_dir,
+        public_url,
+        mail: if alone { crate::mail::Mailer::silent() } else { Default::default() },
+        search: crate::search::Search::new(&data),
+    });
+    // (The mail log's place is fixed now, on this thread.)
+    app.mail.log_path();
+    if !alone {
+        eprintln!("fileflop {}: listening on {addr}, data in {}, page from {}", env!("CARGO_PKG_VERSION"), data.display(), app.web_dir.display());
+    }
+    crate::live::watch(app.clone());
+    crate::pads::watch(app.clone());
+    crate::search::start(app.clone());
+    // The web editors' big files, packed once so browsers fetch a quarter of them.
+    crate::editors::pack_all();
+    if !alone {
+        crate::mail::watch(app.clone());
+    }
+    let mut workers = Vec::new();
+    for _ in 0..WORKERS {
+        let (server, app) = (server.clone(), app.clone());
+        workers.push(std::thread::spawn(move || {
+            while let Ok(req) = server.recv() {
+                handle(req, &app);
+            }
+        }));
+    }
+    Ok((port, workers))
+}
+
+// ───────────────────────── small helpers ─────────────────────────
+
+pub fn now() -> u64 {
+    crate::model::now()
+}
+
+/// The value of a query parameter.
+pub fn query(req: &Request, name: &str) -> Option<String> {
+    let q = req.url().split_once('?')?.1;
+    q.split('&').filter_map(|pair| pair.split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| url_decode(&v.replace('+', " ")))
+}
+
+pub fn cookie(req: &Request, name: &str) -> Option<String> {
+    req.headers().iter().filter(|h| h.field.equiv("Cookie")).flat_map(|h| h.value.as_str().split(';')).filter_map(|c| c.trim().split_once('=')).find(|(k, _)| *k == name).map(|(_, v)| v.to_string())
+}
+
+fn has_header(req: &Request, name: &'static str) -> bool {
+    req.headers().iter().any(|h| h.field.equiv(name))
+}
+
+pub type Answer = Response<std::io::Cursor<Vec<u8>>>;
+
+fn hardened<R: Read>(r: Response<R>) -> Response<R> {
+    r.with_header(header("X-Content-Type-Options", "nosniff")).with_header(header("Referrer-Policy", "no-referrer")).with_header(header("X-Frame-Options", "DENY"))
+}
+
+pub fn json<T: serde::Serialize>(value: &T) -> Answer {
+    let body = serde_json::to_vec(value).unwrap_or_default();
+    Response::from_data(body).with_header(header("Content-Type", "application/json")).with_header(header("Cache-Control", "no-store"))
+}
+
+/// A refusal with a sentence the page shows as it is.
+pub fn problem(status: u16, text: &str) -> Answer {
+    Response::from_data(text.as_bytes().to_vec()).with_status_code(status).with_header(header("Content-Type", "text/plain; charset=utf-8")).with_header(header("Cache-Control", "no-store"))
+}
+
+pub fn read_json<T: serde::de::DeserializeOwned>(req: &mut Request) -> Result<T, Answer> {
+    let mut body = Vec::new();
+    req.as_reader().take(MOST_JSON + 1).read_to_end(&mut body).map_err(|_| problem(400, "The request couldn't be read."))?;
+    if body.len() as u64 > MOST_JSON {
+        return Err(problem(413, "The request is too big."));
+    }
+    serde_json::from_slice(&body).map_err(|_| problem(400, "The request couldn't be read."))
+}
+
+fn redirect(to: &str) -> Answer {
+    Response::from_data(Vec::new()).with_status_code(303).with_header(header("Location", to)).with_header(header("Cache-Control", "no-store"))
+}
+
+pub fn session_cookie(app: &App, token: &str, seconds: u64) -> tiny_http::Header {
+    let secure = if app.secure() { "; Secure" } else { "" };
+    header("Set-Cookie", &format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}{secure}"))
+}
+
+/// Signs a person in: a new session, and the cookie that carries it. Every way in comes through here, so
+/// the person's last sign-in is written here. (Called without holding the accounts.)
+pub fn start_session(app: &App, user: &str) -> tiny_http::Header {
+    {
+        let mut a = app.accounts.lock().unwrap();
+        a.signed_in_now(user);
+        // (Not being able to write the time down is no reason to keep someone out.)
+        let _ = a.save();
+    }
+    let token = format!("{}{}", crate::share::new_token(), crate::share::new_token());
+    let mut sessions = app.sessions.lock().unwrap();
+    let t = now();
+    sessions.retain(|_, s| s.expires > t);
+    sessions.insert(token.clone(), Session { user: user.to_string(), expires: t + SESSION_SECONDS });
+    session_cookie(app, &token, SESSION_SECONDS)
+}
+
+pub fn end_session(app: &App, req: &Request) -> tiny_http::Header {
+    if let Some(token) = cookie(req, SESSION_COOKIE) {
+        app.sessions.lock().unwrap().remove(&token);
+        app.hub.end_session(&token);
+    }
+    session_cookie(app, "", 0)
+}
+
+/// Who sent this request: a signed-in person whose account still works.
+pub fn signed_in(app: &App, req: &Request) -> Option<User> {
+    let token = cookie(req, SESSION_COOKIE)?;
+    let id = {
+        let mut sessions = app.sessions.lock().unwrap();
+        let s = sessions.get_mut(&token)?;
+        if s.expires <= now() {
+            sessions.remove(&token);
+            return None;
+        }
+        s.expires = now() + SESSION_SECONDS;
+        s.user.clone()
+    };
+    // Switched off or past its last day: the session is worth nothing any more.
+    app.accounts.lock().unwrap().user(&id).filter(|u| u.works()).cloned()
+}
+
+// ───────────────────────── the page ─────────────────────────
+
+fn content_type(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
+        "css" => "text/css; charset=utf-8",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The page's own files: only names made of plain characters, only from the page's folder.
+fn page_file(req: Request, app: &App, name: &str) {
+    let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) && !name.starts_with('.');
+    let path = app.web_dir.join(name);
+    match (ok, std::fs::File::open(&path)) {
+        (true, Ok(file)) => {
+            let mut r = Response::from_file(file).with_header(header("Content-Type", content_type(name))).with_header(header("Cache-Control", "no-cache"));
+            if name == "index.html" {
+                r = r.with_header(header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+            }
+            let _ = req.respond(hardened(r));
+        }
+        _ if name == "index.html" => {
+            let _ = req.respond(hardened(problem(503, "The page isn't here: build it first (see docs/DEVELOPING.md), or set FILEFLOP_WEB.")));
+        }
+        _ => {
+            let _ = req.respond(hardened(problem(404, "Not found.")));
+        }
+    }
+}
+
+fn logo(req: Request) {
+    let (n, px) = crate::logo::rgba(192);
+    let mut png = Vec::new();
+    if let Some(img) = image::RgbaImage::from_raw(n, n, px) {
+        let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+    }
+    let _ = req.respond(hardened(Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "max-age=86400"))));
+}
+
+// ───────────────────────── signing in at the provider ─────────────────────────
+
+fn redirect_address(app: &App) -> String {
+    format!("{}/oidc/callback", app.public_url)
+}
+
+fn provider_start(req: Request, app: &App) {
+    let config = {
+        let a = app.accounts.lock().unwrap();
+        a.provider.enabled.then(|| a.provider.config.clone())
+    };
+    let key = crate::share::new_token();
+    let t = now();
+    let secure = if app.secure() { "; Secure" } else { "" };
+    // (SameSite=Lax: the provider sends the browser back here from its own site.)
+    let cookie = header("Set-Cookie", &format!("{PROVIDER_COOKIE}={key}; Path=/; HttpOnly; SameSite=Lax; Max-Age={PROVIDER_SECONDS}{secure}"));
+    let started = match config {
+        None => Err("Signing in through the organisation is switched off.".to_string()),
+        Some(c) => crate::oidc::start(&c, &redirect_address(app)),
+    };
+    let mut pending = app.pending.lock().unwrap();
+    pending.retain(|_, p| p.expires > t);
+    match started {
+        Ok(s) => {
+            let to = s.address.clone();
+            pending.insert(key, Pending { started: s, expires: t + PROVIDER_SECONDS, error: None });
+            let _ = req.respond(hardened(redirect(&to).with_header(cookie)));
+        }
+        Err(e) => {
+            let empty = crate::oidc::Started { address: String::new(), state: String::new(), nonce: String::new(), verifier: String::new() };
+            pending.insert(key, Pending { started: empty, expires: t + PROVIDER_SECONDS, error: Some(e) });
+            let _ = req.respond(hardened(redirect("/").with_header(cookie)));
+        }
+    }
+}
+
+fn provider_back(req: Request, app: &App) {
+    let key = cookie(&req, PROVIDER_COOKIE).unwrap_or_default();
+    let from = crate::log::address(&req);
+    let query = req.url().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
+    let started = app.pending.lock().unwrap().remove(&key).filter(|p| p.expires > now() && !p.started.state.is_empty());
+    let config = app.accounts.lock().unwrap().provider.config.clone();
+    let result = match started {
+        None => Err("The sign-in took too long or was started elsewhere. Please try again.".to_string()),
+        Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started).and_then(|identity| {
+            let mut a = app.accounts.lock().unwrap();
+            crate::env::first_admin_made(&a)?;
+            let user = a.user_for_identity(&identity, &store::homes_dir())?;
+            a.save()?;
+            let _ = std::fs::create_dir_all(&user.home);
+            Ok(user)
+        }),
+    };
+    match result {
+        Ok(user) => {
+            crate::log::signed_in(&user, &from, "at the organisation");
+            let c = start_session(app, &user.id);
+            let _ = req.respond(hardened(redirect("/").with_header(c)));
+        }
+        Err(e) => {
+            crate::log::refused(&Accounts::default(), "", &from, "at the organisation");
+            app.pending.lock().unwrap().insert(key, Pending { started: crate::oidc::Started { address: String::new(), state: String::new(), nonce: String::new(), verifier: String::new() }, expires: now() + PROVIDER_SECONDS, error: Some(e) });
+            let _ = req.respond(hardened(redirect("/")));
+        }
+    }
+}
+
+/// What went wrong at the provider for this browser, once.
+pub fn provider_error(app: &App, req: &Request) -> Option<String> {
+    let key = cookie(req, PROVIDER_COOKIE)?;
+    let mut pending = app.pending.lock().unwrap();
+    let error = pending.get(&key)?.error.clone()?;
+    pending.remove(&key);
+    Some(error)
+}
+
+// ───────────────────────── every request ─────────────────────────
+
+/// The page that sent a change, by the name it gave itself, so its own change isn't told back to it.
+pub fn page_of(req: &Request) -> String {
+    let named = req.headers().iter().find(|h| h.field.equiv(CHANGE_HEADER)).map(|h| h.value.as_str().to_string());
+    crate::live::page_name(&named.or_else(|| query(req, "me")).unwrap_or_default())
+}
+
+fn handle(req: Request, app: &Arc<App>) {
+    let path = req.url().split('?').next().unwrap_or("").to_string();
+    let method = req.method().clone();
+    if path == "/healthz" {
+        let _ = req.respond(problem(200, "ok"));
+        return;
+    }
+    if path.starts_with("/s/") {
+        let places: Vec<PathBuf> = crate::control::link_places(&app.accounts.lock().unwrap()).into_iter().map(|p| p.folder).collect();
+        let sharing = app.settings.lock().unwrap().sharing;
+        let from = crate::log::address(&req);
+        if let Some((folder, file)) = crate::share::handle(req, &places, sharing) {
+            crate::log::link_used(app, &folder, &file, &from);
+        }
+        return;
+    }
+    if path.starts_with("/api/") {
+        // A change must carry the header that a page of another site can't add.
+        if method != Method::Get && method != Method::Head && !has_header(&req, CHANGE_HEADER) {
+            let _ = req.respond(hardened(problem(403, "Refused.")));
+            return;
+        }
+        let route = path.trim_start_matches("/api/").to_string();
+        // A key for other programs (`Authorization: Bearer`): it alone says who this is — a session cookie
+        // sent with it is not looked at — and it reaches only what keys may (keys.rs). Every /api request
+        // passes here, so this is the one place keys are let in.
+        let key = match crate::keys::check(app, &req) {
+            Ok(k) => k,
+            Err(a) => return respond(req, a),
+        };
+        if let Some((_, k)) = &key {
+            if let Err(a) = crate::keys::may_reach(&route, &method, k) {
+                return respond(req, a);
+            }
+        }
+        let _noted = key.as_ref().map(|(u, k)| crate::log::with_key(&u.id, &k.name));
+        if route == "events" && method == Method::Get {
+            // The news for this open page: the connection stays open, on a thread of its own.
+            if let Some((user, k)) = key {
+                let page = page_of(&req);
+                return crate::live::stream(req, app.clone(), user.id, crate::keys::stream_of(&k.id), page);
+            }
+            return match (signed_in(app, &req), cookie(&req, SESSION_COOKIE)) {
+                (Some(user), Some(session)) => {
+                    let page = page_of(&req);
+                    crate::live::stream(req, app.clone(), user.id, session, page)
+                }
+                _ => respond(req, problem(401, "Please sign in again.")),
+            };
+        }
+        crate::api::handle(req, app, &method, &route, key.map(|(u, _)| u));
+        return;
+    }
+    if method != Method::Get && method != Method::Head {
+        let _ = req.respond(hardened(problem(405, "Not here.")));
+        return;
+    }
+    match path.as_str() {
+        "/" | "/index.html" => page_file(req, app, "index.html"),
+        "/logo.png" | "/favicon.ico" => logo(req),
+        "/oidc/start" => provider_start(req, app),
+        "/oidc/callback" => provider_back(req, app),
+        // "Edit in …": the framing page and the editors' own files (editors.rs).
+        "/edit" | "/edit/edit.js" | "/edit/edit.css" | "/edit/theme.css" => crate::editors::page(req, app, &path),
+        p if p.starts_with("/editors/") => crate::editors::serve(req, app),
+        p => page_file(req, app, p.trim_start_matches('/')),
+    }
+}
+
+/// Sends an answer with the usual protective headers.
+pub fn respond<R: Read>(req: Request, r: Response<R>) {
+    let _ = req.respond(hardened(r));
+}

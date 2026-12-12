@@ -1,0 +1,42 @@
+[package]
+name = "fileflop-web"
+description = "Fileflop's page: the screens, drawn with egui in the browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fileflop-shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image = { workspace = true, default-features = false, features = ["png"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+# (Dropped files arrive as the browser's own file handles, sent on without being read into memory.)
+egui = { version = "0.37", features = ["web_file"] }
+web-time = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "Location", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement",
+    "HtmlAnchorElement", "File", "FileList", "Blob", "Request", "RequestInit", "RequestCredentials", "Response",
+    "Headers", "Url", "Event", "EventTarget", "Storage", "Navigator", "Clipboard", "EventSource", "MessageEvent",
+] }
+
+# Outside the browser the page is only drawn for pictures (`fileflop --screenshot`): in a window that never
+# takes the focus, asking a server on this computer. That is the feature `picture`, which only the server's
+# own `picture` feature turns on; the page for the browser is built without it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "2", default-features = false, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", optional = true }
+
+[features]
+picture = ["eframe/x11", "eframe/wayland", "dep:ureq", "dep:winit"]

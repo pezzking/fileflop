@@ -1,0 +1,679 @@
+//! Sign-in through an LDAP directory: the settings, and checking a name and password there.
+//!
+//! The usual way, "search, then bind": Fileflop connects with TLS (`ldaps://`, or StartTLS on
+//! `ldap://`), signs in as its service account, looks the person up under the base with the admin's
+//! filter (the typed name escaped, RFC 4515), and needs exactly one entry. Then it signs in as that
+//! entry with the typed password. That password is used for that one step and dropped: it is never
+//! kept, written down or logged. Every step has a time limit.
+//!
+//! Errors are plain sentences made here, never the library's text, so no password or reply of the
+//! directory ends up on the page or in a log.
+
+use ldap3::{LdapConn, LdapConnSettings, LdapError, Scope, SearchEntry, SearchOptions};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The time limit of connecting (with TLS) and of each step after it.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// A CA certificate file is at most this big.
+const MOST_CA_BYTES: u64 = 1024 * 1024;
+/// The attribute an entry's e-mail address is read from (the same in OpenLDAP and Active Directory).
+const MAIL: &str = "mail";
+
+/// What an admin sets on the settings page. Kept with the accounts (that file is readable by Fileflop only).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub enabled: bool,
+    /// `ldaps://host:636`, or `ldap://host:389` with StartTLS.
+    pub address: String,
+    /// Use StartTLS on an `ldap://` address. Without it, `ldap://` only works to this computer (for tests).
+    pub starttls: bool,
+    /// The service account that looks people up. Empty: look up without signing in (anonymous).
+    pub bind_dn: String,
+    pub bind_password: String,
+    /// Where people are looked for, e.g. `ou=people,dc=example,dc=com`.
+    pub base: String,
+    /// `{name}` is replaced by the typed name, escaped.
+    pub filter: String,
+    /// The directory's own unchanging id for a person: `entryUUID` (OpenLDAP), `objectGUID` (Active Directory).
+    pub id_attribute: String,
+    pub name_attribute: String,
+    /// Only members of this group may sign in (its DN). Empty: everyone the filter finds.
+    pub member_group: String,
+    /// Members of this group are admins, the others members (its DN). Empty: admins are made by hand.
+    pub admin_group: String,
+    /// Someone of the directory whose sign-in name is already an account's joins that account.
+    pub join_by_name: bool,
+    /// Someone of the directory who signs in for the first time gets an account.
+    pub create_accounts: bool,
+    /// A CA certificate (PEM) inside the data folder, for a directory whose certificate a private CA made.
+    pub ca_file: String,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            enabled: false,
+            address: String::new(),
+            starttls: true,
+            bind_dn: String::new(),
+            bind_password: String::new(),
+            base: String::new(),
+            filter: "(uid={name})".into(),
+            id_attribute: "entryUUID".into(),
+            name_attribute: "cn".into(),
+            member_group: String::new(),
+            admin_group: String::new(),
+            join_by_name: false,
+            create_accounts: false,
+            ca_file: String::new(),
+        }
+    }
+}
+
+/// Without the service password.
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("enabled", &self.enabled)
+            .field("address", &self.address)
+            .field("starttls", &self.starttls)
+            .field("bind_dn", &self.bind_dn)
+            .field("bind_password", &if self.bind_password.is_empty() { "not set" } else { "set" })
+            .field("base", &self.base)
+            .field("filter", &self.filter)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Someone the directory knows, after their password was checked there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Person {
+    /// The directory's id for them (see `Settings::id_attribute`); the DN when the entry has none.
+    pub id: String,
+    pub dn: String,
+    pub display: String,
+    /// The entry's `mail`, when it has one (only ever kept with the account, never written out).
+    pub email: String,
+    /// In the admin group, when one is set. None: no admin group.
+    pub admin: Option<bool>,
+    /// The names (`cn`) of the directory's groups the person is in, when they were asked for (some
+    /// Fileflop group is filled by the directory). None: not asked; Fileflop's groups stay as they are.
+    pub groups: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failure {
+    /// No such person, or the wrong password: the same words as a wrong local password.
+    Wrong,
+    /// The directory didn't answer (switched off, the network, the time limit).
+    Unreachable,
+    /// The password was right, but the person isn't in the group that may sign in.
+    NotMember,
+    /// The settings or the directory are wrong; a plain sentence for the admin, without secrets.
+    Broken(String),
+}
+
+impl Failure {
+    /// What the sign-in screen says.
+    pub fn text(&self) -> String {
+        match self {
+            Failure::Wrong => crate::accounts::WRONG.into(),
+            Failure::Unreachable => "The directory can't be reached. Try again later, or sign in with a Fileflop password.".into(),
+            Failure::NotMember => "You aren't in the group that may use Fileflop. Ask an admin.".into(),
+            Failure::Broken(_) => "Signing in through the directory isn't working. Ask an admin.".into(),
+        }
+    }
+    /// What an admin is told (the "Try it" button, the server's log).
+    pub fn for_admin(&self) -> String {
+        match self {
+            Failure::Wrong => "Nobody with that name, or the password isn't right.".into(),
+            Failure::Unreachable => "The directory can't be reached (nothing answers at that address, or not within 10 seconds).".into(),
+            Failure::NotMember => "The password is right, but this person isn't in the group that may sign in.".into(),
+            Failure::Broken(s) => s.clone(),
+        }
+    }
+}
+
+/// A value put into a search filter, escaped (RFC 4515) so nobody can change the filter by typing
+/// brackets, stars or backslashes: `*` `(` `)` `\` and NUL become `\2a` `\28` `\29` `\5c` `\00`.
+pub fn escape_filter(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '*' => out.push_str("\\2a"),
+            '(' => out.push_str("\\28"),
+            ')' => out.push_str("\\29"),
+            '\\' => out.push_str("\\5c"),
+            '\0' => out.push_str("\\00"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The admin's filter with the typed name put in, escaped.
+pub fn filter_for(template: &str, name: &str) -> String {
+    template.replace("{name}", &escape_filter(name))
+}
+
+/// The host of an `ldap://` or `ldaps://` address, and whether it is secure.
+fn split_address(address: &str) -> Result<(bool, String), String> {
+    let a = address.trim();
+    let (tls, rest) = if let Some(r) = a.strip_prefix("ldaps://") {
+        (true, r)
+    } else if let Some(r) = a.strip_prefix("ldap://") {
+        (false, r)
+    } else {
+        return Err("The address of the directory starts with ldaps:// (or ldap:// with StartTLS), like ldaps://ldap.example.com.".into());
+    };
+    let hostport = rest.strip_suffix('/').unwrap_or(rest);
+    // "host", "host:port", "[::1]" or "[::1]:port".
+    let (host, port) = match hostport.strip_prefix('[') {
+        Some(h) => match h.split_once(']') {
+            Some((host, after)) => (host, after.strip_prefix(':').map(Some).unwrap_or(if after.is_empty() { None } else { Some("x") })),
+            None => ("", None),
+        },
+        None => match hostport.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (hostport, None),
+        },
+    };
+    let port_ok = port.map(|p| p.parse::<u16>().map(|n| n > 0).unwrap_or(false)).unwrap_or(true);
+    let host_ok = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) && (hostport.starts_with('[') || !host.contains(':'));
+    let ok = host_ok && port_ok;
+    if !ok {
+        return Err("The address of the directory isn't valid. It looks like ldaps://ldap.example.com or ldap://192.0.2.10:389.".into());
+    }
+    Ok((tls, host.to_lowercase()))
+}
+
+fn is_this_computer(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+/// Whether the settings can be used; a plain sentence when not.
+pub fn check(s: &Settings) -> Result<(), String> {
+    let (tls, host) = split_address(&s.address)?;
+    if !tls && !s.starttls && !is_this_computer(&host) {
+        return Err("Without TLS, passwords would cross the network readable. Use ldaps://, or switch StartTLS on.".into());
+    }
+    if s.base.trim().is_empty() {
+        return Err("Say where people are looked for (the base), like ou=people,dc=example,dc=com.".into());
+    }
+    let f = s.filter.trim();
+    if !f.contains("{name}") || !f.starts_with('(') || !f.ends_with(')') {
+        return Err("The filter needs {name} where the typed name goes, like (uid={name}).".into());
+    }
+    if ldap3::parse_filter(filter_for(f, "x")).is_err() {
+        return Err("The filter can't be read. It looks like (uid={name}) or (&(objectClass=person)(uid={name})).".into());
+    }
+    if s.id_attribute.trim().is_empty() || s.name_attribute.trim().is_empty() {
+        return Err("Name the attributes for the id and the full name (entryUUID and cn are usual).".into());
+    }
+    if !s.bind_dn.trim().is_empty() && s.bind_password.is_empty() {
+        return Err("The service account needs its password.".into());
+    }
+    if !s.ca_file.trim().is_empty() {
+        ca_path(&s.ca_file)?;
+    }
+    Ok(())
+}
+
+/// The CA certificate file: only inside the data folder.
+fn ca_path(file: &str) -> Result<std::path::PathBuf, String> {
+    let wrong = "The CA certificate must be a file inside Fileflop's data folder (/data in the image).";
+    let data = crate::store::data_dir();
+    let data = data.canonicalize().unwrap_or(data);
+    let p = Path::new(file.trim());
+    let p = if p.is_absolute() { p.to_path_buf() } else { data.join(p) };
+    let p = p.canonicalize().map_err(|_| "The CA certificate file isn't there.".to_string())?;
+    if !p.starts_with(&data) || !p.is_file() {
+        return Err(wrong.into());
+    }
+    Ok(p)
+}
+
+fn tls_config(s: &Settings) -> Result<Option<Arc<rustls::ClientConfig>>, Failure> {
+    if s.ca_file.trim().is_empty() {
+        return Ok(None);
+    }
+    use rustls::pki_types::{pem::PemObject, CertificateDer};
+    use std::io::Read;
+    let path = ca_path(&s.ca_file).map_err(Failure::Broken)?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path).and_then(|f| f.take(MOST_CA_BYTES).read_to_end(&mut bytes)).map_err(|_| Failure::Broken("The CA certificate file can't be read.".into()))?;
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in CertificateDer::pem_slice_iter(&bytes) {
+        let cert = cert.map_err(|_| Failure::Broken("The CA certificate file isn't a PEM certificate.".into()))?;
+        roots.add(cert).map_err(|_| Failure::Broken("The CA certificate in that file can't be used.".into()))?;
+    }
+    if roots.is_empty() {
+        return Err(Failure::Broken("The CA certificate file holds no certificate.".into()));
+    }
+    let provider = Arc::new(ring_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Failure::Broken("TLS can't be set up.".into()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(Some(Arc::new(config)))
+}
+
+/// The crypto of TLS: ring, as ureq uses. (rustls marks it old because it has no post-quantum key
+/// exchange; its other choice, aws-lc-rs, would bring a C build into the cross-built image.)
+#[allow(deprecated)]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+/// What went wrong with the connection, in plain words (never the library's own text).
+fn connect_failure(e: &LdapError) -> Failure {
+    match e {
+        LdapError::Io { source } => {
+            if source.get_ref().map(|inner| inner.is::<rustls::Error>()).unwrap_or(false) {
+                if let Some(rustls::Error::InvalidCertificate(c)) = source.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()) {
+                    return Failure::Broken(match c {
+                        rustls::CertificateError::NotValidForName | rustls::CertificateError::NotValidForNameContext { .. } => "The directory's certificate is for another name than the one in the address.".into(),
+                        rustls::CertificateError::Expired | rustls::CertificateError::ExpiredContext { .. } => "The directory's certificate has expired.".into(),
+                        _ => "The directory's certificate isn't trusted. If a private CA made it, give that CA's certificate.".into(),
+                    });
+                }
+                return Failure::Broken("A secure connection to the directory couldn't be made (TLS).".into());
+            }
+            Failure::Unreachable
+        }
+        LdapError::Timeout { .. } | LdapError::EndOfStream | LdapError::ResultRecv { .. } | LdapError::OpSend { .. } => Failure::Unreachable,
+        LdapError::Rustls { .. } | LdapError::DNSName { .. } => Failure::Broken("A secure connection to the directory couldn't be made (TLS).".into()),
+        LdapError::LdapResult { result } if result.rc == 2 || result.rc == 52 => Failure::Broken("The directory doesn't offer StartTLS here. Use ldaps://.".into()),
+        LdapError::LdapResult { result } => Failure::Broken(format!("The directory refused the connection (code {}).", result.rc)),
+        _ => Failure::Broken("The connection to the directory couldn't be made.".into()),
+    }
+}
+
+/// A failed step after connecting: lost connection or time limit, or the directory's answer code.
+fn step_failure(e: &LdapError, what: &str) -> Failure {
+    match e {
+        LdapError::LdapResult { result } => Failure::Broken(format!("{what} (code {}).", result.rc)),
+        LdapError::FilterParsing => Failure::Broken("The filter can't be read.".into()),
+        _ => Failure::Unreachable,
+    }
+}
+
+struct Directory {
+    conn: LdapConn,
+}
+
+impl Directory {
+    fn open(s: &Settings) -> Result<Directory, Failure> {
+        let (tls, host) = split_address(&s.address).map_err(Failure::Broken)?;
+        if !tls && !s.starttls && !is_this_computer(&host) {
+            return Err(Failure::Broken("Plain ldap:// without StartTLS is only allowed to this computer.".into()));
+        }
+        let mut settings = LdapConnSettings::new().set_conn_timeout(TIMEOUT).set_starttls(!tls && s.starttls);
+        if let Some(config) = tls_config(s)? {
+            settings = settings.set_config(config);
+        } else {
+            // The library's own TLS settings take the process's crypto provider: ring, as for ureq.
+            let _ = ring_provider().install_default();
+        }
+        let conn = LdapConn::with_settings(settings, s.address.trim()).map_err(|e| connect_failure(&e))?;
+        Ok(Directory { conn })
+    }
+
+    /// Signs in as `dn`. The answer code says whether the password was right (49: it wasn't).
+    fn bind(&mut self, dn: &str, password: &str) -> Result<u32, Failure> {
+        let r = self.conn.with_timeout(TIMEOUT).simple_bind(dn, password).map_err(|e| step_failure(&e, "Signing in at the directory failed"))?;
+        Ok(r.rc)
+    }
+
+    fn service_bind(&mut self, s: &Settings) -> Result<(), Failure> {
+        if s.bind_dn.trim().is_empty() {
+            return Ok(());
+        }
+        match self.bind(s.bind_dn.trim(), &s.bind_password)? {
+            0 => Ok(()),
+            49 => Err(Failure::Broken("The directory refused the service account's name or password.".into())),
+            rc => Err(Failure::Broken(format!("The directory refused the service account (code {rc})."))),
+        }
+    }
+
+    /// The one entry the filter finds for `name`.
+    fn find(&mut self, s: &Settings, name: &str) -> Result<Person, Failure> {
+        let filter = filter_for(s.filter.trim(), name);
+        let attrs = [s.id_attribute.trim(), s.name_attribute.trim(), MAIL];
+        let r = self
+            .conn
+            .with_search_options(SearchOptions::new().sizelimit(2).timelimit(TIMEOUT.as_secs() as i32))
+            .with_timeout(TIMEOUT)
+            .search(s.base.trim(), Scope::Subtree, &filter, attrs.to_vec())
+            .map_err(|e| step_failure(&e, "Looking the person up failed"))?;
+        let (entries, result) = (r.0, r.1);
+        match result.rc {
+            0 => {}
+            4 => return Err(Failure::Broken("More than one entry of the directory matches that name. Make the filter stricter.".into())),
+            32 => return Err(Failure::Broken("The base isn't in the directory.".into())),
+            rc => return Err(Failure::Broken(format!("Looking the person up failed (code {rc})."))),
+        }
+        if entries.len() > 1 {
+            return Err(Failure::Broken("More than one entry of the directory matches that name. Make the filter stricter.".into()));
+        }
+        let Some(raw) = entries.into_iter().next() else { return Err(Failure::Wrong) };
+        let entry = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| SearchEntry::construct(raw))).map_err(|_| Failure::Broken("The directory's answer can't be read.".into()))?;
+        if entry.dn.trim().is_empty() {
+            return Err(Failure::Wrong);
+        }
+        let first = |attr: &str| -> Option<String> {
+            let key = entry.attrs.keys().find(|k| k.eq_ignore_ascii_case(attr));
+            if let Some(v) = key.and_then(|k| entry.attrs[k].first()).filter(|v| !v.trim().is_empty()) {
+                return Some(v.clone());
+            }
+            let key = entry.bin_attrs.keys().find(|k| k.eq_ignore_ascii_case(attr));
+            key.and_then(|k| entry.bin_attrs[k].first()).filter(|v| !v.is_empty()).map(|v| v.iter().map(|b| format!("{b:02x}")).collect())
+        };
+        let id = first(s.id_attribute.trim()).map(|v| format!("{}:{v}", s.id_attribute.trim().to_lowercase())).unwrap_or_else(|| format!("dn:{}", entry.dn.to_lowercase()));
+        let display = first(s.name_attribute.trim()).unwrap_or_default();
+        // (Text only: a binary value is never an address.)
+        let email = entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(MAIL)).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default();
+        Ok(Person { id, dn: entry.dn.clone(), display, email, admin: None, groups: None })
+    }
+
+    /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`.
+    fn in_group(&mut self, group: &str, dn: &str, name: &str) -> Result<bool, Failure> {
+        let (dn, name) = (escape_filter(dn), escape_filter(name));
+        let filter = format!("(|(member={dn})(uniqueMember={dn})(memberUid={name}))");
+        let r = self
+            .conn
+            .with_timeout(TIMEOUT)
+            .search(group.trim(), Scope::Base, &filter, vec!["1.1"])
+            .map_err(|e| step_failure(&e, "Looking at the group failed"))?;
+        match r.1.rc {
+            0 => Ok(!r.0.is_empty()),
+            32 => Err(Failure::Broken(format!("The group {} isn't in the directory.", group.trim()))),
+            rc => Err(Failure::Broken(format!("Looking at the group failed (code {rc})."))),
+        }
+    }
+
+    /// The names of the groups the entry `dn` (signing in as `name`) is a member of: groups found under
+    /// the directory's top (the `dc=` part of the base) that name it as `member`, `uniqueMember` or `memberUid`.
+    fn group_names(&mut self, s: &Settings, dn: &str, name: &str) -> Result<Vec<String>, Failure> {
+        let (dn, name) = (escape_filter(dn), escape_filter(name));
+        let filter = format!("(|(member={dn})(uniqueMember={dn})(memberUid={name}))");
+        let r = self
+            .conn
+            .with_search_options(SearchOptions::new().sizelimit(1000).timelimit(TIMEOUT.as_secs() as i32))
+            .with_timeout(TIMEOUT)
+            .search(&top_of(s.base.trim()), Scope::Subtree, &filter, vec!["cn"])
+            .map_err(|e| step_failure(&e, "Looking for the person's groups failed"))?;
+        match r.1.rc {
+            // (4: more than the size limit; the ones that came are used.)
+            0 | 4 => {}
+            rc => return Err(Failure::Broken(format!("Looking for the person's groups failed (code {rc})."))),
+        }
+        let mut names = Vec::new();
+        for raw in r.0 {
+            let Ok(entry) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| SearchEntry::construct(raw))) else { continue };
+            let cn = entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case("cn")).map(|(_, v)| v.clone()).unwrap_or_default();
+            names.extend(cn.into_iter().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()));
+        }
+        Ok(names)
+    }
+
+    fn groups(&mut self, s: &Settings, person: &mut Person, name: &str) -> Result<bool, Failure> {
+        let member = if s.member_group.trim().is_empty() { true } else { self.in_group(&s.member_group, &person.dn, name)? };
+        if !s.admin_group.trim().is_empty() {
+            person.admin = Some(self.in_group(&s.admin_group, &person.dn, name)?);
+        }
+        Ok(member)
+    }
+
+    fn close(mut self) {
+        let _ = self.conn.with_timeout(TIMEOUT).unbind();
+    }
+}
+
+/// Where groups are looked for: the `dc=` part at the end of the base ("ou=people,dc=example,dc=com" gives
+/// "dc=example,dc=com"), or the whole base when it has none.
+fn top_of(base: &str) -> String {
+    let parts: Vec<&str> = base.split(',').map(str::trim).collect();
+    match parts.iter().position(|p| p.to_lowercase().starts_with("dc=")) {
+        Some(i) if parts[i..].iter().all(|p| p.to_lowercase().starts_with("dc=")) => parts[i..].join(","),
+        _ => base.to_string(),
+    }
+}
+
+/// Checks a name and password at the directory. The password is only used for the one bind.
+pub fn sign_in(s: &Settings, name: &str, password: &str) -> Result<Person, Failure> {
+    sign_in_with(s, name, password, false)
+}
+
+/// The same, and with `want_groups` the names of the person's groups too (after the password was right).
+pub fn sign_in_with(s: &Settings, name: &str, password: &str, want_groups: bool) -> Result<Person, Failure> {
+    let name = name.trim();
+    // Many directories take a bind with an empty password as "anonymous", which would let anyone in.
+    if password.is_empty() || name.is_empty() {
+        return Err(Failure::Wrong);
+    }
+    let mut d = Directory::open(s)?;
+    let result = (|| {
+        d.service_bind(s)?;
+        let mut person = d.find(s, name)?;
+        // The groups are read as the service account, but only count once the password was right.
+        let member = d.groups(s, &mut person, name)?;
+        let names = if want_groups { Some(d.group_names(s, &person.dn, name)?) } else { None };
+        match d.bind(&person.dn, password)? {
+            0 => {}
+            49 => return Err(Failure::Wrong),
+            rc => return Err(Failure::Broken(format!("The directory refused the sign-in (code {rc})."))),
+        }
+        if !member {
+            return Err(Failure::NotMember);
+        }
+        person.groups = names;
+        Ok(person)
+    })();
+    d.close();
+    result
+}
+
+/// Finds a person of the directory by name, without their password (to link an account by hand).
+pub fn look_up(s: &Settings, name: &str) -> Result<Person, Failure> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Failure::Wrong);
+    }
+    let mut d = Directory::open(s)?;
+    let result = (|| {
+        d.service_bind(s)?;
+        let mut person = d.find(s, name)?;
+        d.groups(s, &mut person, name)?;
+        Ok(person)
+    })();
+    d.close();
+    result
+}
+
+// ───────────────────────── the server's side ─────────────────────────
+
+use fileflop_shared::api::{DirectorySettings, DirectoryView};
+
+/// The settings for the page: never the service password, only whether there is one.
+pub fn view(s: &Settings) -> DirectoryView {
+    DirectoryView {
+        settings: DirectorySettings {
+            enabled: s.enabled,
+            address: s.address.clone(),
+            starttls: s.starttls,
+            bind_dn: s.bind_dn.clone(),
+            bind_password: None,
+            base: s.base.clone(),
+            filter: s.filter.clone(),
+            id_attribute: s.id_attribute.clone(),
+            name_attribute: s.name_attribute.clone(),
+            member_group: s.member_group.clone(),
+            admin_group: s.admin_group.clone(),
+            join_by_name: s.join_by_name,
+            create_accounts: s.create_accounts,
+            ca_file: s.ca_file.clone(),
+        },
+        has_password: !s.bind_password.is_empty(),
+    }
+}
+
+/// The settings from the page over the ones there are. An empty service password keeps the old one,
+/// but only for the same service account at the same address: the kept password is never sent to
+/// another server than the one it was typed for.
+pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
+    let bind_dn = n.bind_dn.trim().to_string();
+    let bind_password = match n.bind_password {
+        Some(p) if !p.is_empty() => p,
+        _ if bind_dn == old.bind_dn && n.address.trim() == old.address => old.bind_password.clone(),
+        _ => String::new(),
+    };
+    let or = |v: String, default: &str| if v.trim().is_empty() { default.to_string() } else { v.trim().to_string() };
+    Settings {
+        enabled: n.enabled,
+        address: n.address.trim().to_string(),
+        starttls: n.starttls,
+        bind_dn,
+        bind_password,
+        base: n.base.trim().to_string(),
+        filter: or(n.filter, "(uid={name})"),
+        id_attribute: or(n.id_attribute, "entryUUID"),
+        name_attribute: or(n.name_attribute, "cn"),
+        member_group: n.member_group.trim().to_string(),
+        admin_group: n.admin_group.trim().to_string(),
+        join_by_name: n.join_by_name,
+        create_accounts: n.create_accounts,
+        ca_file: n.ca_file.trim().to_string(),
+    }
+}
+
+/// Signs in through the directory for the sign-in screen (after the local password didn't fit):
+/// checks the password there without holding the accounts, then finds or makes the account.
+pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: &str) -> Result<crate::accounts::User, String> {
+    let want_groups = app.accounts.lock().unwrap().groups.iter().any(|g| g.directory);
+    let person = sign_in_with(s, name, password, want_groups).map_err(|f| {
+        if matches!(f, Failure::Broken(_) | Failure::Unreachable) {
+            eprintln!("fileflop: sign-in through the directory: {}", f.for_admin());
+        }
+        f.text()
+    })?;
+    let mut a = app.accounts.lock().unwrap();
+    if !a.ldap.enabled {
+        return Err(crate::accounts::WRONG.into());
+    }
+    crate::env::first_admin_made(&a)?;
+    let user = a.user_for_ldap(name, &person, &crate::store::homes_dir())?;
+    a.save()?;
+    let _ = std::fs::create_dir_all(&user.home);
+    Ok(user)
+}
+
+/// The "Try it" button: the settings as typed, a name and a password. Makes no account and no session.
+pub fn try_it(app: &crate::http::App, t: fileflop_shared::api::DirectoryTry) -> String {
+    let old = app.accounts.lock().unwrap().ldap.clone();
+    let s = merged(&old, t.settings);
+    if let Err(e) = check(&s) {
+        return e;
+    }
+    let person = if t.password.is_empty() { look_up(&s, &t.name) } else { sign_in(&s, &t.name, &t.password) };
+    match person {
+        Err(Failure::Wrong) if t.password.is_empty() => "Nobody with that name was found.".into(),
+        Err(f) => f.for_admin(),
+        Ok(p) => {
+            // What would happen, on a copy of the accounts.
+            let mut a = app.accounts.lock().unwrap().clone();
+            a.ldap = s;
+            let scratch = std::env::temp_dir().join("fileflop-ldap-try-unused");
+            let how = if t.password.is_empty() { "Found (the password wasn't tried)" } else { "The password is right" };
+            let shown = if p.display.is_empty() { p.dn.clone() } else { format!("{} ({})", p.display, p.dn) };
+            match a.user_for_ldap(&t.name, &p, &scratch) {
+                Ok(u) => {
+                    let new = app.accounts.lock().unwrap().user(&u.id).is_none();
+                    let role = if u.is_admin() { "an admin" } else { "a member" };
+                    format!("{how}: {shown}. Would sign in as \"{}\", {role}{}.", u.name, if new { ", in a new account" } else { "" })
+                }
+                Err(e) => format!("{how}: {shown}. But: {e}"),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_names_cant_change_the_filter() {
+        assert_eq!(escape_filter("alice"), "alice");
+        assert_eq!(top_of("ou=people,dc=example,dc=com"), "dc=example,dc=com");
+        assert_eq!(top_of("dc=example, dc=com"), "dc=example,dc=com");
+        assert_eq!(top_of("o=example"), "o=example");
+        assert_eq!(top_of("cn=x,dc=example,ou=odd"), "cn=x,dc=example,ou=odd");
+        assert_eq!(escape_filter("*"), "\\2a");
+        assert_eq!(escape_filter("a)(uid=*"), "a\\29\\28uid=\\2a");
+        assert_eq!(escape_filter("back\\slash"), "back\\5cslash");
+        assert_eq!(escape_filter("nul\0"), "nul\\00");
+        assert_eq!(escape_filter("Zoë"), "Zoë");
+        assert_eq!(filter_for("(uid={name})", "*)(|(uid=*"), "(uid=\\2a\\29\\28|\\28uid=\\2a)");
+        // What comes out is still one filter, with the name as one plain value.
+        let f = filter_for("(&(objectClass=person)(uid={name}))", "x)(objectClass=*");
+        assert!(ldap3::parse_filter(&f).is_ok());
+        assert!(!f.contains("(objectClass=*"));
+    }
+
+    #[test]
+    fn an_empty_password_is_refused_before_anything() {
+        // The address leads nowhere: if a connection were tried, the answer would be another one.
+        let s = Settings { enabled: true, address: "ldaps://192.0.2.1".into(), base: "dc=example,dc=com".into(), ..Settings::default() };
+        let t = std::time::Instant::now();
+        assert_eq!(sign_in(&s, "alice", ""), Err(Failure::Wrong));
+        assert_eq!(sign_in(&s, "  ", "a password"), Err(Failure::Wrong));
+        assert!(t.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn only_secure_addresses() {
+        let ok = |a: &str, starttls: bool| check(&Settings { address: a.into(), starttls, base: "dc=example,dc=com".into(), ..Settings::default() });
+        assert!(ok("ldaps://ldap.example.com", false).is_ok());
+        assert!(ok("ldaps://ldap.example.com:636/", false).is_ok());
+        assert!(ok("ldap://ldap.example.com", true).is_ok());
+        assert!(ok("ldap://ldap.example.com", false).is_err(), "plain LDAP over the network is refused");
+        assert!(ok("ldap://192.0.2.10:389", false).is_err());
+        assert!(ok("ldap://127.0.0.1:3389", false).is_ok(), "plain LDAP only to this computer");
+        assert!(ok("ldap://localhost", false).is_ok());
+        assert!(ok("ldapi:///var/run/slapd", false).is_err());
+        assert!(ok("https://ldap.example.com", false).is_err());
+        assert!(ok("ldaps://", false).is_err());
+        assert!(ok("ldaps://ldap.example.com/dc=x?uid", false).is_err());
+        let bad_filter = Settings { address: "ldaps://ldap.example.com".into(), base: "dc=example,dc=com".into(), filter: "(uid=alice)".into(), ..Settings::default() };
+        assert!(check(&bad_filter).is_err(), "a filter without {{name}} is refused");
+    }
+
+    #[test]
+    fn the_kept_service_password_only_goes_where_it_was_typed_for() {
+        let old = Settings { address: "ldaps://ldap.example.com".into(), bind_dn: "cn=svc,dc=example,dc=com".into(), bind_password: "kept-pw".into(), ..Settings::default() };
+        let page = view(&old).settings;
+        assert_eq!(page.bind_password, None, "the page never gets it");
+        assert_eq!(merged(&old, page.clone()).bind_password, "kept-pw");
+        assert_eq!(merged(&old, DirectorySettings { address: "ldaps://192.0.2.9".into(), ..page.clone() }).bind_password, "");
+        assert_eq!(merged(&old, DirectorySettings { bind_dn: "cn=other,dc=example,dc=com".into(), ..page.clone() }).bind_password, "");
+        assert_eq!(merged(&old, DirectorySettings { bind_password: Some("new-pw".into()), ..page }).bind_password, "new-pw");
+    }
+
+    #[test]
+    fn no_secret_in_any_text() {
+        let s = Settings { bind_password: "service-secret-123".into(), ..Settings::default() };
+        assert!(!format!("{s:?}").contains("service-secret-123"));
+        let fails = [Failure::Wrong, Failure::Unreachable, Failure::NotMember, Failure::Broken("x".into())];
+        for f in &fails {
+            assert!(!f.text().contains("secret") && !f.for_admin().contains("service-secret-123"));
+        }
+        // Wrong name and wrong password read the same as a wrong local password.
+        assert_eq!(Failure::Wrong.text(), crate::accounts::WRONG);
+    }
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fileflop</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/edit/edit.css">
+<link rel="stylesheet" href="/edit/theme.css">
+<script src="/edit/edit.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <img class="logo" src="/logo.png" alt="" width="22" height="22">
+  <div class="file">
+    <span class="name" id="name"></span>
+    <span class="where" id="where"></span>
+  </div>
+  <div class="state" id="state" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="state-text">Opening</span></div>
+  <a class="back" id="back" href="/">Back to Fileflop</a>
+</header>
+<div class="note" id="note" hidden></div>
+<main class="stage">
+  <iframe id="frame" title="Editor"></iframe>
+  <div class="loading" id="loading"><span class="spinner" aria-hidden="true"></span><span id="loading-text">Opening the file</span></div>
+  <section class="message" id="message" hidden>
+    <h1 id="message-title"></h1>
+    <p id="message-text"></p>
+    <div class="actions" id="message-actions"></div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="dialog-back" id="dialog" hidden>
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-text">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-text"></p>
+    <div class="actions" id="dialog-actions"></div>
+  </div>
+</div>
+</body>
+</html>

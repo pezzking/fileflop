@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Samplecraft</title>
+  <!-- A stand-in editor for trying Fileflop's "Edit in …" (crates/server/src/editors.rs). It is built like
+       the real editors' web builds: a page that starts a hashed module from a script of its own, a small
+       WebAssembly file fetched as it runs, a module worker, styles in the page. Never shipped. -->
+  <link rel="modulepreload" href="./samplecraft-5a3c9e1f0b7d2468.js">
+  <link rel="preload" href="./samplecraft-5a3c9e1f0b7d2468_bg.wasm" as="fetch" type="application/wasm" crossorigin="">
+  <style>
+    html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; background: #f3f1ec; color: #222; }
+    body { display: flex; flex-direction: column; }
+    #tools { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid #ccc; flex-wrap: wrap; }
+    #name { font-weight: 600; margin-right: auto; }
+    #text { flex: 1; margin: 0; border: 0; padding: 12px; font: 15px/1.5 ui-monospace, monospace; resize: none; background: #fff; }
+    #checks { padding: 6px 10px; font-size: 12px; color: #555; border-top: 1px solid #ccc; }
+    #checks span { margin-right: 14px; }
+  </style>
+</head>
+<body>
+  <div id="tools">
+    <span id="name">No file yet</span>
+    <button id="save" type="button">Save</button>
+    <input id="as" type="text" placeholder="Other name" size="16">
+    <button id="save-as" type="button">Save as</button>
+    <button id="export" type="button">Export</button>
+  </div>
+  <textarea id="text" spellcheck="false"></textarea>
+  <div id="checks">
+    <span>wasm: <b id="wasm">no</b></span>
+    <span>worker: <b id="worker">no</b></span>
+    <span>outside request: <b id="outside">not tried</b></span>
+    <span>host: <b id="host">none</b></span>
+    <span>author: <b id="author"></b></span>
+    <span>saved: <b id="saved"></b></span>
+  </div>
+  <script type="module">
+import init from './samplecraft-5a3c9e1f0b7d2468.js';
+await init({ module_or_path: './samplecraft-5a3c9e1f0b7d2468_bg.wasm' });
+  </script>
+</body>
+</html>

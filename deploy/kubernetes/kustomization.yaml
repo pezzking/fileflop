@@ -1,0 +1,44 @@
+# Fileflop on Kubernetes: an example. Change the host in ingress.yaml and FILEFLOP_PUBLIC_URL in deployment.yaml,
+# then:   kubectl apply -k deploy/kubernetes
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: fileflop
+
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - settings.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+
+# The first admin's password, read only while no account exists. Optional: without it, the page asks for the first
+# admin. Make it from a file kept out of git:
+#   printf '%s' 'a long password' > admin-password.txt
+#   and uncomment below (or: kubectl -n fileflop create secret generic fileflop-admin --from-file=password=admin-password.txt)
+# secretGenerator:
+#   - name: fileflop-admin
+#     files:
+#       - password=admin-password.txt
+#     options:
+#       disableNameSuffixHash: true
+
+# Secrets for the settings in settings.yaml, each a file (kept out of git) the pod sees in /run/secrets/fileflop:
+#   - name: fileflop-secrets
+#     files:
+#       - oidc-secret=oidc-secret.txt
+#       - mail-password=mail-password.txt
+#     options:
+#       disableNameSuffixHash: true
+# (They go under the same secretGenerator as the admin's password.)
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: fileflop
+      app.kubernetes.io/part-of: fileflop
+    includeSelectors: true
+
+images:
+  - name: ghcr.io/pezzking/fileflop
+    newTag: "0.1.0"

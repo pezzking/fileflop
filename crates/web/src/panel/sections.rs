@@ -1,0 +1,276 @@
+//! The control panel's page of shared sections and mounts. A member sees the mounts part of it in
+//! Settings, for FTP mounts of their own.
+
+use crate::app::{Dialog, FileflopApp};
+use crate::icons::{self, Icon};
+use crate::theme::{font, mono};
+use crate::widgets::*;
+use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
+use fileflop_shared::api::{AdminOp, MountKind, NewMount};
+
+pub const PAGE: super::Page = super::Page { id: "sections", title: "Sections and mounts", line: "Folders people see in the side list, and files brought in from elsewhere.", icon: Icon::Server, draw: FileflopApp::sections_and_mounts };
+
+impl FileflopApp {
+
+    pub fn sections_and_mounts(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let admin = self.is_admin();
+        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
+        let my_name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
+
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Shared sections", &pal);
+            small(ui, "A shared section is a folder people see in the side list: everyone, or only the groups you choose.", &pal);
+            let env = self.admin.env.clone();
+            if admin && self.admin.sections.iter().any(|s| env.is_place(&s.id)) {
+                env_line(ui, "Sections", &pal);
+            }
+            ui.add_space(4.0);
+            if self.admin.sections.is_empty() {
+                small(ui, "There are none yet.", &pal);
+            }
+            for s in self.admin.sections.clone() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 30.0), Sense::hover());
+                    icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), Icon::People, pal.accent);
+                    ui.label(RichText::new(&s.name).font(font(14.0)).color(pal.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if admin && env.is_place(&s.id) {
+                            lock_mark(ui, "Set by the environment: FILEFLOP_SECTION_…", &pal);
+                        } else if admin && icon_button(ui, Icon::Trash, "Stop sharing this folder (its files stay)", &pal, false, true).clicked() {
+                            self.dialog = Some(Dialog::RemovePlace { id: s.id.clone(), name: s.name.clone(), section: true });
+                        }
+                    });
+                });
+                if !s.folder.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(30.0);
+                        ui.add(egui::Label::new(RichText::new(&s.folder).font(mono(11.0)).color(pal.faint)).truncate());
+                    });
+                }
+                if admin {
+                    self.section_access(ui, &s.id, s.everyone, s.writable, &s.groups);
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.add_space(30.0);
+                        tag(ui, if s.writable { "you may change" } else { "you look only" }, &pal);
+                    });
+                }
+                ui.add_space(4.0);
+            }
+            if admin {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Add a shared section").font(font(13.5)).color(pal.text));
+                field(ui, "", &mut self.forms.section_name, false, "Its name, for example Team", &pal);
+                ui.horizontal(|ui| {
+                    if soft_button(ui, "Choose its folder…", Some(Icon::Folder), &pal, false).clicked() {
+                        self.open_folder_chooser(true);
+                    }
+                    folder_line(ui, &self.forms.section_folder, &pal);
+                });
+                small(ui, "A folder of the server, for example a volume given to the container.", &pal);
+                ui.label(RichText::new("Who sees it").font(font(12.5)).color(pal.subtle));
+                let all = self.admin.groups.clone();
+                Self::access_editor(ui, &pal, &all, &mut self.forms.groups.new_section_groups_only, &mut self.forms.groups.new_section_groups);
+                if !self.forms.groups.new_section_groups_only {
+                    ui.checkbox(&mut self.forms.section_writable, "Members may change what's in it (admins always may)");
+                }
+                ui.add_space(4.0);
+                if soft_button(ui, "Add section", Some(Icon::Plus), &pal, false).clicked() {
+                    let name = self.forms.section_name.trim().to_string();
+                    match (&self.forms.section_folder, name.is_empty()) {
+                        (_, true) => self.forms.place_error = Some("Give the section a name.".into()),
+                        (None, _) => self.forms.place_error = Some("Choose the section's folder.".into()),
+                        (Some(f), _) => {
+                            let g = &self.forms.groups;
+                            let op = AdminOp::AddSection { name, folder: f.clone(), writable: self.forms.section_writable, everyone: !g.new_section_groups_only, groups: if g.new_section_groups_only { g.new_section_groups.clone() } else { Vec::new() } };
+                            self.admin_op(op, |app, r| match r {
+                                Ok(()) => {
+                                    app.forms.section_name.clear();
+                                    app.forms.section_folder = None;
+                                    app.forms.place_error = None;
+                                    app.forms.groups.new_section_groups_only = false;
+                                    app.forms.groups.new_section_groups.clear();
+                                }
+                                Err(e) => app.forms.place_error = Some(e),
+                            });
+                        }
+                    }
+                }
+            }
+        });
+        ui.add_space(10.0);
+
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Mounts", &pal);
+            small(ui, if admin { "A mount brings files from elsewhere into the side list: another folder of the server, a network folder, or an FTP server." } else { "A mount brings the files of an FTP server into your side list." }, &pal);
+            let env = self.admin.env.clone();
+            if admin && self.admin.mounts.iter().any(|m| env.is_place(&m.id)) {
+                env_line(ui, "Mounts", &pal);
+            }
+            ui.add_space(4.0);
+            let mounts = self.admin.mounts.clone();
+            if mounts.is_empty() {
+                small(ui, "There are none yet.", &pal);
+            }
+            for m in mounts {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 30.0), Sense::hover());
+                    icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), Icon::Server, pal.accent);
+                    ui.label(RichText::new(&m.name).font(font(14.0)).color(pal.text));
+                    tag(ui, match m.kind {
+                        MountKind::Folder => "folder",
+                        MountKind::Nfs => "network folder",
+                        MountKind::Ftp => "FTP",
+                    }, &pal);
+                    if !m.writable {
+                        tag(ui, "look only", &pal);
+                    }
+                    let whose = if m.everyone { "everyone".to_string() } else if m.owner.is_empty() || m.owner == my_name { "only you".to_string() } else { format!("only {}", m.owner) };
+                    tag(ui, &whose, &pal);
+                    if m.managed {
+                        tag(ui, if m.connected { "connected" } else { "not connected" }, &pal);
+                    }
+                    let mine = !m.everyone && (m.owner.is_empty() || m.owner == my_name);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if admin && env.is_place(&m.id) {
+                            lock_mark(ui, "Set by the environment: FILEFLOP_MOUNT_…", &pal);
+                        } else if (admin || mine) && icon_button(ui, Icon::Trash, "Take this mount away (its files stay where they are)", &pal, false, true).clicked() {
+                            self.dialog = Some(Dialog::RemovePlace { id: m.id.clone(), name: m.name.clone(), section: false });
+                        }
+                        if m.managed && m.connected && (admin || mine) && soft_button(ui, "Disconnect", None, &pal, false).clicked() {
+                            let name = m.name.clone();
+                            self.admin_op(AdminOp::Disconnect { id: m.id.clone() }, move |app, r| match r {
+                                Ok(()) => app.toast(format!("\"{name}\" is disconnected")),
+                                Err(e) => app.oops(e),
+                            });
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.add_space(30.0);
+                    ui.add(egui::Label::new(RichText::new(&m.place).font(mono(11.0)).color(pal.faint)).truncate());
+                });
+                ui.add_space(4.0);
+            }
+            let _ = &me;
+
+            ui.add_space(6.0);
+            ui.label(RichText::new("Add a mount").font(font(13.5)).color(pal.text));
+            if !admin {
+                self.forms.mount_kind = MountKind::Ftp;
+            } else {
+                let kind = match self.forms.mount_kind {
+                    MountKind::Folder => "folder",
+                    MountKind::Nfs => "nfs",
+                    MountKind::Ftp => "ftp",
+                };
+                if let Some(pick) = segmented(ui, &[("folder", "Folder of the server"), ("nfs", "Network folder (NFS)"), ("ftp", "FTP server")], kind, &pal) {
+                    self.forms.mount_kind = match pick.as_str() {
+                        "nfs" => MountKind::Nfs,
+                        "folder" => MountKind::Folder,
+                        _ => MountKind::Ftp,
+                    };
+                    self.forms.place_error = None;
+                }
+            }
+            ui.add_space(4.0);
+            field(ui, "", &mut self.forms.mount_name, false, "Its name, for example Archive", &pal);
+            match self.forms.mount_kind {
+                MountKind::Folder => {
+                    ui.horizontal(|ui| {
+                        if soft_button(ui, "Choose the folder…", Some(Icon::Folder), &pal, false).clicked() {
+                            self.open_folder_chooser(false);
+                        }
+                        folder_line(ui, &self.forms.mount_folder, &pal);
+                    });
+                    small(ui, "Any folder the server can open, for example a volume given to the container.", &pal);
+                }
+                MountKind::Nfs => {
+                    field(ui, "The network folder, as server:/folder", &mut self.forms.nfs_source, false, "nas.example.org:/volume1/files", &pal);
+                    small(ui, "Fileflop asks the system to connect it when it is opened. In a container that is usually not allowed: then connect it as a volume of the container and choose that folder here instead:", &pal);
+                    ui.horizontal(|ui| {
+                        if soft_button(ui, "Already connected at…", Some(Icon::Folder), &pal, false).clicked() {
+                            self.open_folder_chooser(false);
+                        }
+                        folder_line(ui, &self.forms.mount_folder, &pal);
+                    });
+                }
+                MountKind::Ftp => {
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Server", &mut self.forms.ftp_host, false, "files.example.org", &pal);
+                        field(&mut cols[1], "Port", &mut self.forms.ftp_port, false, "21", &pal);
+                    });
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Name on the server (empty: anonymous)", &mut self.forms.ftp_user, false, "", &pal);
+                        field(&mut cols[1], "Password", &mut self.forms.ftp_password, true, "", &pal);
+                    });
+                    field(ui, "Start in this folder on the server (optional)", &mut self.forms.ftp_dir, false, "/office", &pal);
+                    small(ui, "Plain FTP sends the name and password unprotected. Use it only on a network you trust.", &pal);
+                }
+            }
+            ui.checkbox(&mut self.forms.mount_writable, "People may change what's in it");
+            if admin {
+                ui.checkbox(&mut self.forms.mount_everyone, "For everyone (otherwise only for you)");
+            }
+            if let Some(e) = &self.forms.place_error {
+                note(ui, e, true, &pal);
+            }
+            ui.add_space(4.0);
+            if soft_button(ui, "Add mount", Some(Icon::Plus), &pal, false).clicked() {
+                let f = &self.forms;
+                let n = NewMount {
+                    name: f.mount_name.clone(),
+                    kind: f.mount_kind,
+                    folder: f.mount_folder.clone().unwrap_or_default(),
+                    nfs_source: f.nfs_source.clone(),
+                    ftp_host: f.ftp_host.clone(),
+                    ftp_port: f.ftp_port.clone(),
+                    ftp_user: f.ftp_user.clone(),
+                    ftp_password: f.ftp_password.clone(),
+                    ftp_dir: f.ftp_dir.clone(),
+                    writable: f.mount_writable,
+                    everyone: f.mount_everyone,
+                };
+                if n.kind == MountKind::Folder && n.folder.is_empty() {
+                    self.forms.place_error = Some("Choose the folder.".into());
+                } else {
+                    self.admin_op(AdminOp::AddMount(n), |app, r| match r {
+                        Ok(()) => {
+                            let f = &mut app.forms;
+                            f.mount_name.clear();
+                            f.mount_folder = None;
+                            f.nfs_source.clear();
+                            f.ftp_host.clear();
+                            f.ftp_user.clear();
+                            f.ftp_password.clear();
+                            f.ftp_dir.clear();
+                            f.place_error = None;
+                        }
+                        Err(e) => app.forms.place_error = Some(e),
+                    });
+                }
+            }
+        });
+    }
+
+    fn open_folder_chooser(&mut self, section: bool) {
+        let start = "/".to_string();
+        self.dialog = Some(Dialog::PickFolder { section, list: None, error: None });
+        self.pick_folder_at(start);
+    }
+
+    /// Takes a shared section or a mount out of Fileflop. Files are never deleted by this.
+    pub fn remove_place(&mut self, id: &str, section: bool) {
+        self.admin_op(AdminOp::RemovePlace { id: id.to_string(), section }, |app, r| {
+            if let Err(e) = r {
+                app.oops(e);
+            }
+        });
+    }
+}

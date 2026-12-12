@@ -1,0 +1,217 @@
+//! Sharing links: `/s/<token>` hands out the file or folder a person shared, to whoever has the link,
+//! without signing in. Nothing outside the folder the link was made in is ever served.
+
+use crate::model;
+use crate::store::Meta;
+use std::path::{Path, PathBuf};
+use tiny_http::{Header, Method, Request, Response};
+
+/// Letters and digits in a link's secret part.
+pub const TOKEN_LENGTH: usize = 22;
+/// A shared folder lists at most this many files.
+const LIST_CAP: usize = 2000;
+
+pub fn new_token() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut out = String::new();
+    let mut buf = [0u8; 64];
+    while out.len() < TOKEN_LENGTH {
+        if getrandom::fill(&mut buf).is_err() {
+            break;
+        }
+        // (Bytes of 248 and up are skipped, so every character is equally likely.)
+        for b in buf.iter().filter(|b| **b < 248) {
+            if out.len() < TOKEN_LENGTH {
+                out.push(ALPHABET[(*b as usize) % ALPHABET.len()] as char);
+            }
+        }
+    }
+    out
+}
+
+pub fn esc(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+pub fn url_encode(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+pub fn url_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |b: u8| (b as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+pub fn header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name.as_bytes(), value.as_bytes()).unwrap_or_else(|_| Header::from_bytes(&b"X-Fileflop"[..], &b"1"[..]).unwrap())
+}
+
+fn page(title: &str, body: &str) -> String {
+    format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>{title} · Fileflop</title><style>
+body{{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#0f1117;color:#e8eaf0;display:flex;min-height:100vh;align-items:center;justify-content:center}}
+.card{{background:#171a23;border:1px solid #272b38;border-radius:18px;padding:32px;width:min(560px,calc(100vw - 48px));box-shadow:0 20px 60px rgba(0,0,0,.4)}}
+.brand{{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px;margin-bottom:22px;color:#aab2c8}}
+.brand img{{width:28px;height:28px}}
+h1{{font-size:22px;margin:0 0 4px;word-break:break-word}} p{{color:#8b93a7;margin:0 0 22px}}
+a.btn{{display:inline-block;background:linear-gradient(120deg,#6e40fa,#3375ff 55%,#1ad6cc);color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:12px}}
+ul{{list-style:none;padding:0;margin:0 0 22px;max-height:50vh;overflow:auto;border:1px solid #272b38;border-radius:12px}}
+li{{display:flex;justify-content:space-between;gap:16px;padding:10px 14px;border-bottom:1px solid #20242f}} li:last-child{{border:0}}
+li a{{color:#9db4ff;text-decoration:none;word-break:break-word}} li span{{color:#6b7385;white-space:nowrap}}
+</style></head><body><div class="card"><div class="brand"><img src="/logo.png" alt="">Fileflop</div>{body}</div></body></html>"#
+    )
+}
+
+fn respond_page(req: Request, status: u16, title: &str, body: &str) {
+    let _ = req.respond(Response::from_string(page(title, body)).with_status_code(status).with_header(header("Content-Type", "text/html; charset=utf-8")).with_header(header("Cache-Control", "no-store")));
+}
+
+fn not_found(req: Request) {
+    respond_page(req, 404, "Not found", "<h1>Nothing here</h1><p>This link doesn't exist, or sharing was stopped.</p>");
+}
+
+/// A path really inside `root` (links pointing elsewhere are refused), never Fileflop's own folder, nor a
+/// file on its way in.
+pub fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
+    let root = root.canonicalize().ok()?;
+    let real = path.canonicalize().ok()?;
+    if !real.starts_with(&root) {
+        return None;
+    }
+    if real.strip_prefix(&root).ok()?.components().any(|c| model::is_own(&c.as_os_str().to_string_lossy())) {
+        return None;
+    }
+    Some(real)
+}
+
+pub fn send_file(req: Request, path: &Path, name: &str) {
+    match std::fs::File::open(path) {
+        Ok(file) => {
+            let safe: String = name.chars().map(|c| if c.is_ascii() && c != '"' && c != '\\' && !c.is_control() { c } else { '_' }).collect();
+            let disposition = format!("attachment; filename=\"{safe}\"; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"));
+            let _ = req.respond(Response::from_file(file).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Content-Disposition", &disposition)).with_header(header("X-Content-Type-Options", "nosniff")));
+        }
+        Err(_) => not_found(req),
+    }
+}
+
+/// Answers `/s/...`. `places`: every folder a link can be made in (homes, sections, mounts).
+/// Gives back the folder and the path (inside it) of a file it sent, for the activity log.
+pub fn handle(req: Request, places: &[PathBuf], sharing: bool) -> Option<(PathBuf, String)> {
+    if *req.method() != Method::Get && *req.method() != Method::Head {
+        let _ = req.respond(Response::from_string("Only downloads here.").with_status_code(405));
+        return None;
+    }
+    let url = req.url().split('?').next().unwrap_or("").to_string();
+    if !sharing {
+        respond_page(req, 503, "Sharing is off", "<h1>Sharing is switched off</h1><p>The links are kept, but nobody can use them right now.</p>");
+        return None;
+    }
+    let mut parts = url.trim_start_matches('/').splitn(3, '/');
+    if parts.next() != Some("s") {
+        not_found(req);
+        return None;
+    }
+    let token = parts.next().unwrap_or("").to_string();
+    let rest = parts.next().unwrap_or("").to_string();
+
+    let found = if token.len() == TOKEN_LENGTH {
+        places.iter().find_map(|home| Meta::load(home).links.into_iter().find(|l| l.token == token).map(|l| (home.clone(), l)))
+    } else {
+        None
+    };
+    let Some((home, link)) = found else {
+        not_found(req);
+        return None;
+    };
+    if link.expired(model::now()) {
+        respond_page(req, 410, "Link ended", "<h1>This link has ended</h1><p>Ask the person who sent it for a new one.</p>");
+        return None;
+    }
+    let Some(target) = inside(&home, &model::abs(&home, &link.path)) else {
+        not_found(req);
+        return None;
+    };
+    let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+    let count = |_: ()| {
+        crate::with_meta(&home, |meta| {
+            if let Some(l) = meta.links.iter_mut().find(|l| l.token == token) {
+                l.downloads += 1;
+            }
+        });
+    };
+
+    if target.is_file() {
+        if rest == "download" {
+            count(());
+            send_file(req, &target, &name);
+            return Some((home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &target)));
+        }
+        if !rest.is_empty() {
+            not_found(req);
+            return None;
+        }
+        let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        let body = format!("<h1>{}</h1><p>{}</p><a class=\"btn\" href=\"/s/{}/download\">Download</a>", esc(&name), model::human_size(size), esc(&token));
+        respond_page(req, 200, &esc(&name), &body);
+        return None;
+    }
+
+    // A shared folder: its files, each with its own download.
+    if let Some(inner) = rest.strip_prefix("f/") {
+        let wanted = model::abs(&target, &url_decode(inner));
+        return match inside(&target, &wanted) {
+            Some(p) if p.is_file() => {
+                count(());
+                let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                send_file(req, &p, &n);
+                Some((home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &p)))
+            }
+            _ => {
+                not_found(req);
+                None
+            }
+        };
+    }
+    if !rest.is_empty() {
+        not_found(req);
+        return None;
+    }
+    let mut files: Vec<_> = model::walk(&target, false, LIST_CAP).into_iter().filter(|e| !e.is_dir).collect();
+    files.sort_by(|a, b| model::natural_cmp(&model::rel(&target, &a.path), &model::rel(&target, &b.path)));
+    let mut list = String::new();
+    for f in &files {
+        let rel = model::rel(&target, &f.path);
+        list.push_str(&format!("<li><a href=\"/s/{}/f/{}\">{}</a><span>{}</span></li>", esc(&token), url_encode(&rel), esc(&rel), model::human_size(f.size)));
+    }
+    let body = if files.is_empty() {
+        format!("<h1>{}</h1><p>This folder is empty.</p>", esc(&name))
+    } else {
+        format!("<h1>{}</h1><p>{} files</p><ul>{list}</ul>", esc(&name), files.len())
+    };
+    respond_page(req, 200, &esc(&name), &body);
+    None
+}

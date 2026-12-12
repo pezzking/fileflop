@@ -1,0 +1,977 @@
+//! Settings from the environment (plan 025): sign-in through an organisation (OpenID Connect) and a
+//! directory (LDAP), e-mail, shared sections and mounts, given as `FILEFLOP_<PART>_<FIELD>` variables
+//! (names in `fileflop_shared::env`), for Docker Compose and Kubernetes.
+//!
+//! - The environment wins at every start. What it sets is locked: the page shows it as "set by the
+//!   environment", and the server refuses a change to it (`guard`, `not_a_place_of_it`).
+//! - Each value passes the same checks as in the control panel. A wrong one is said in the server's output
+//!   by the variable's name, never its value, and that part stays as it was.
+//! - Nothing from the environment is written to the data folder: `for_disk` gives the accounts file its own
+//!   values back, and leaves out the sections and mounts made from the environment (they are made again at
+//!   every start, with ids made from their names). Only their ids and names are kept, to tell at the next
+//!   start which of them are gone.
+//! - Secrets also come from files (`<name>_FILE`), and stay in memory: never written, logged or shown.
+
+use crate::accounts::{Accounts, Mount, MountKind, Provider, Section};
+use fileflop_shared::api::SectionGroup;
+use fileflop_shared::env::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// A value that wasn't text (the reader says so by the variable's name).
+const NOT_TEXT: &str = "\u{0}not text";
+
+/// The `FILEFLOP_` variables a server starts with. Tests and the picture program make their own.
+#[derive(Clone, Default)]
+pub struct Env(BTreeMap<String, String>);
+
+impl Env {
+    pub fn of_process() -> Env {
+        let mut m = BTreeMap::new();
+        // (`vars_os`: `vars` would stop the program at a name or value that isn't text.)
+        for (k, v) in std::env::vars_os() {
+            let Some(k) = k.to_str() else { continue };
+            if k.starts_with("FILEFLOP_") {
+                m.insert(k.to_string(), v.into_string().unwrap_or_else(|_| NOT_TEXT.to_string()));
+            }
+        }
+        Env(m)
+    }
+
+    #[cfg(any(test, feature = "picture"))]
+    pub fn of(pairs: &[(&str, &str)]) -> Env {
+        Env(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    /// Whether `name` (or its file) is given at all. An empty variable counts as not given.
+    fn given(&self, name: &str) -> bool {
+        self.0.get(name).is_some_and(|v| !v.is_empty()) || (is_secret(name) && self.0.get(&format!("{name}_FILE")).is_some_and(|v| !v.is_empty()))
+    }
+
+    /// The value of `name`: from the variable, or for a secret from the file `<name>_FILE` names (without
+    /// the line end at its end). The error is a line for the output, naming the variable, never the value.
+    pub fn value(&self, name: &str) -> Result<Option<String>, String> {
+        let plain = self.0.get(name).filter(|v| !v.is_empty());
+        let file_name = format!("{name}_FILE");
+        let file = if is_secret(name) { self.0.get(&file_name).filter(|v| !v.is_empty()) } else { None };
+        match (plain, file) {
+            (Some(_), Some(_)) => Err(format!("{name} and {file_name} are both set. Keep one of them.")),
+            (Some(v), None) if v == NOT_TEXT => Err(format!("{name} isn't text.")),
+            (Some(v), None) => Ok(Some(v.clone())),
+            (None, Some(path)) if path == NOT_TEXT => Err(format!("{file_name} isn't text.")),
+            (None, Some(path)) => {
+                let text = std::fs::read_to_string(path.trim()).map_err(|_| format!("{file_name}: that file can't be read."))?;
+                let text = text.trim_end_matches(['\n', '\r']);
+                if text.is_empty() {
+                    return Err(format!("{file_name}: that file is empty."));
+                }
+                Ok(Some(text.to_string()))
+            }
+            (None, None) => Ok(None),
+        }
+    }
+}
+
+/// Every secret's file (`<name>_FILE`) can be read and holds something; else the start stops with a
+/// sentence naming the variable (never what is in the file).
+pub fn files_readable(env: &Env) -> Result<(), String> {
+    for (name, path) in &env.0 {
+        let Some(secret) = name.strip_suffix("_FILE") else { continue };
+        if !is_secret(secret) || path.is_empty() {
+            continue;
+        }
+        if path == NOT_TEXT {
+            return Err(format!("{name} isn't text. Fileflop doesn't start."));
+        }
+        match std::fs::read_to_string(path.trim()) {
+            Err(_) => return Err(format!("{name} names a file that isn't there or can't be read. Fileflop doesn't start without it.")),
+            Ok(t) if t.trim_end_matches(['\n', '\r']).is_empty() => return Err(format!("{name} names an empty file. Fileflop doesn't start without the secret in it.")),
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// The parts of the accounts the environment sets field by field.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Parts {
+    pub provider: Provider,
+    pub ldap: crate::ldap::Settings,
+    pub mail: crate::mail::Settings,
+}
+
+impl Parts {
+    pub fn of(a: &Accounts) -> Parts {
+        Parts { provider: a.provider.clone(), ldap: a.ldap.clone(), mail: a.mail.clone() }
+    }
+    fn put(self, a: &mut Accounts) {
+        a.provider = self.provider;
+        a.ldap = self.ldap;
+        a.mail = self.mail;
+    }
+}
+
+/// A shared section or mount made from the environment, as the accounts file remembers it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Before {
+    pub id: String,
+    pub name: String,
+    pub section: bool,
+}
+
+/// One made from the environment now: its id, its variables (`FILEFLOP_SECTION_2`), and its name.
+#[derive(Clone)]
+pub struct Place {
+    pub id: String,
+    pub var: String,
+    pub name: String,
+    pub section: bool,
+}
+
+/// What the environment set at this start, kept with the accounts in memory (never written as it is).
+#[derive(Clone, Default)]
+pub struct State {
+    /// The variables in use for sign-in and e-mail.
+    pub set: Vec<String>,
+    /// Fields kept as they are because the secret beside them comes from the environment.
+    pub held: Vec<String>,
+    /// Passwords of the file not used, because the environment names another server: written back as
+    /// they were, unless a new one was typed.
+    dropped: Vec<String>,
+    /// Sign-in and e-mail as the accounts file has them: what is written back.
+    file: Parts,
+    pub places: Vec<Place>,
+    /// Sections and mounts made in the control panel that have the name of one of the environment's:
+    /// set aside while it is there, written back as they were (with where they were in the list).
+    covered_sections: Vec<(usize, Section)>,
+    covered_mounts: Vec<(usize, Mount)>,
+}
+
+/// Names only: never a value.
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State").field("set", &self.set).field("held", &self.held).field("places", &self.places.iter().map(|p| &p.var).collect::<Vec<_>>()).finish_non_exhaustive()
+    }
+}
+
+impl State {
+    pub fn place(&self, id: &str) -> Option<&Place> {
+        self.places.iter().find(|p| p.id == id)
+    }
+    fn locked(&self, name: &str) -> bool {
+        self.set.iter().any(|s| s == name) || self.held.iter().any(|s| s == name)
+    }
+    /// What an admin's page is told.
+    pub fn view(&self) -> EnvView {
+        EnvView { set: self.set.clone(), held: self.held.clone(), places: self.places.iter().map(|p| p.id.clone()).collect() }
+    }
+}
+
+// ───────────────────────── one field at a time ─────────────────────────
+
+fn flag(v: &str) -> Result<bool, String> {
+    match v.trim().to_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err("is 1 or 0 (true or false).".into()),
+    }
+}
+
+/// Sets one field from its variable's value. The error says what is wrong without the value.
+fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
+    let t = v.trim().to_string();
+    let (o, l, m) = (&mut p.provider, &mut p.ldap, &mut p.mail);
+    match name {
+        OIDC_ENABLED => o.enabled = flag(v)?,
+        OIDC_ISSUER => o.config.issuer = t,
+        OIDC_CLIENT_ID => o.config.client_id = t,
+        OIDC_CLIENT_SECRET => o.config.client_secret = v.to_string(),
+        OIDC_CREATE_ACCOUNTS => o.create_accounts = flag(v)?,
+        LDAP_ENABLED => l.enabled = flag(v)?,
+        LDAP_ADDRESS => l.address = t,
+        LDAP_STARTTLS => l.starttls = flag(v)?,
+        LDAP_BIND_DN => l.bind_dn = t,
+        LDAP_BIND_PASSWORD => l.bind_password = v.to_string(),
+        LDAP_BASE => l.base = t,
+        LDAP_FILTER => l.filter = t,
+        LDAP_ID_ATTRIBUTE => l.id_attribute = t,
+        LDAP_NAME_ATTRIBUTE => l.name_attribute = t,
+        LDAP_MEMBER_GROUP => l.member_group = t,
+        LDAP_ADMIN_GROUP => l.admin_group = t,
+        LDAP_JOIN_BY_NAME => l.join_by_name = flag(v)?,
+        LDAP_CREATE_ACCOUNTS => l.create_accounts = flag(v)?,
+        LDAP_CA_CERT => l.ca_file = t,
+        MAIL_ENABLED => m.enabled = flag(v)?,
+        MAIL_HOST => m.host = t.to_lowercase(),
+        MAIL_PORT => m.port = t.parse().map_err(|_| "is a port number, like 465 or 587.".to_string())?,
+        MAIL_SECURITY => {
+            m.security = match t.to_lowercase().as_str() {
+                "tls" => fileflop_shared::api::MailSecurity::Tls,
+                "starttls" => fileflop_shared::api::MailSecurity::StartTls,
+                "none" => fileflop_shared::api::MailSecurity::None,
+                _ => return Err("is tls, starttls or none.".into()),
+            }
+        }
+        MAIL_USER => m.user = t,
+        MAIL_PASSWORD => m.password = v.to_string(),
+        MAIL_FROM_ADDRESS => m.from_address = t,
+        MAIL_FROM_NAME => m.from_name = crate::mail::clean_line(&t, 80),
+        MAIL_PUBLIC_URL => m.public_url = t.trim_end_matches('/').to_string(),
+        _ => return Err("isn't a setting Fileflop knows.".into()),
+    }
+    Ok(())
+}
+
+/// Copies one field, by its variable, from `from` to `to`.
+fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
+    let (o, l, m) = (&mut to.provider, &mut to.ldap, &mut to.mail);
+    let (fo, fl, fm) = (&from.provider, &from.ldap, &from.mail);
+    match name {
+        OIDC_ENABLED => o.enabled = fo.enabled,
+        OIDC_ISSUER => o.config.issuer = fo.config.issuer.clone(),
+        OIDC_CLIENT_ID => o.config.client_id = fo.config.client_id.clone(),
+        OIDC_CLIENT_SECRET => o.config.client_secret = fo.config.client_secret.clone(),
+        OIDC_CREATE_ACCOUNTS => o.create_accounts = fo.create_accounts,
+        LDAP_ENABLED => l.enabled = fl.enabled,
+        LDAP_ADDRESS => l.address = fl.address.clone(),
+        LDAP_STARTTLS => l.starttls = fl.starttls,
+        LDAP_BIND_DN => l.bind_dn = fl.bind_dn.clone(),
+        LDAP_BIND_PASSWORD => l.bind_password = fl.bind_password.clone(),
+        LDAP_BASE => l.base = fl.base.clone(),
+        LDAP_FILTER => l.filter = fl.filter.clone(),
+        LDAP_ID_ATTRIBUTE => l.id_attribute = fl.id_attribute.clone(),
+        LDAP_NAME_ATTRIBUTE => l.name_attribute = fl.name_attribute.clone(),
+        LDAP_MEMBER_GROUP => l.member_group = fl.member_group.clone(),
+        LDAP_ADMIN_GROUP => l.admin_group = fl.admin_group.clone(),
+        LDAP_JOIN_BY_NAME => l.join_by_name = fl.join_by_name,
+        LDAP_CREATE_ACCOUNTS => l.create_accounts = fl.create_accounts,
+        LDAP_CA_CERT => l.ca_file = fl.ca_file.clone(),
+        MAIL_ENABLED => m.enabled = fm.enabled,
+        MAIL_HOST => m.host = fm.host.clone(),
+        MAIL_PORT => m.port = fm.port,
+        MAIL_SECURITY => m.security = fm.security,
+        MAIL_USER => m.user = fm.user.clone(),
+        MAIL_PASSWORD => m.password = fm.password.clone(),
+        MAIL_FROM_ADDRESS => m.from_address = fm.from_address.clone(),
+        MAIL_FROM_NAME => m.from_name = fm.from_name.clone(),
+        MAIL_PUBLIC_URL => m.public_url = fm.public_url.clone(),
+        _ => {}
+    }
+}
+
+/// The fields a secret is only sent with: while the secret comes from the environment, they stay as they
+/// are, so it never goes to another server than the one it was given for.
+fn beside(secret: &str) -> &'static [&'static str] {
+    match secret {
+        OIDC_CLIENT_SECRET => &[OIDC_ISSUER, OIDC_CLIENT_ID],
+        LDAP_BIND_PASSWORD => &[LDAP_ADDRESS, LDAP_BIND_DN],
+        MAIL_PASSWORD => &[MAIL_HOST, MAIL_PORT, MAIL_USER],
+        _ => &[],
+    }
+}
+
+// ───────────────────────── the checks of the control panel ─────────────────────────
+
+/// Someone can always get in when the sign-in service or the directory is away: an admin with a password.
+/// (With no accounts yet, the first one is made with a password, and is an admin.)
+fn an_admin_can_get_in(a: &Accounts) -> bool {
+    a.users.is_empty() || a.users.iter().any(|u| u.password.is_some() && u.is_admin() && u.works())
+}
+
+/// Nobody comes in through a provider or a directory before the first admin is made on Fileflop's own page,
+/// with a password (sign-in can be switched on by the environment before anyone has an account; the first
+/// account would be an admin without one).
+pub fn first_admin_made(a: &Accounts) -> Result<(), String> {
+    if a.users.is_empty() {
+        Err("Fileflop has no admin yet. The first one is made on Fileflop's own page, with a password.".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Sign-in through an organisation, switched on: can it be used?
+pub fn check_oidc(a: &Accounts, p: &Provider) -> Result<(), String> {
+    if p.config.client_id.trim().is_empty() {
+        return Err("The client ID is missing.".into());
+    }
+    if !an_admin_can_get_in(a) {
+        return Err("Give an admin a password first, so someone can always get in when the sign-in service is away.".into());
+    }
+    crate::oidc::check_issuer(&p.config.issuer)
+}
+
+/// Sign-in through a directory, switched on: can it be used?
+pub fn check_ldap(a: &Accounts, s: &crate::ldap::Settings) -> Result<(), String> {
+    if !an_admin_can_get_in(a) {
+        return Err("Give an admin a password first, so someone can always get in when the directory is away.".into());
+    }
+    crate::ldap::check(s)
+}
+
+// ───────────────────────── reading it at the start ─────────────────────────
+
+/// What the start does with the environment: the lines for the server's output, and whether the accounts
+/// file should be written (the list of places made from the environment changed).
+pub struct Applied {
+    pub lines: Vec<String>,
+    pub save: bool,
+}
+
+/// Takes the settings the environment gives into the accounts, as they were just read from their file.
+pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
+    let mut out: Vec<String> = Vec::new();
+    let mut state = State { file: Parts::of(a), ..Default::default() };
+    for name in env.0.keys() {
+        if !known(name) {
+            out.push(format!("{name} isn't a setting Fileflop knows; it is left out."));
+        }
+    }
+    let mut parts = Parts::of(a);
+    let mut used: Vec<&str> = Vec::new();
+    let parts_list: [(&[&str], &str, &str); 3] = [(OIDC, OIDC_ENABLED, "Sign-in through your organisation"), (LDAP, LDAP_ENABLED, "Sign-in through a directory"), (MAIL, MAIL_ENABLED, "E-mail")];
+    for (names, enabled, what) in parts_list {
+        if part(a, env, &mut parts, &mut state, &mut out, names, enabled, what) {
+            used.push(what);
+        }
+    }
+    parts.put(a);
+    for s in state.set.clone() {
+        for b in beside(&s) {
+            if !state.set.iter().any(|x| x == b) && !state.held.iter().any(|x| x == b) {
+                state.held.push(b.to_string());
+            }
+        }
+    }
+    let tried_sections = sections(a, env, &mut state, &mut out);
+    let tried_mounts = mounts(a, env, &mut state, &mut out);
+    let (s, m) = (state.places.iter().filter(|p| p.section).count(), state.places.iter().filter(|p| !p.section).count());
+    if s > 0 {
+        used.push(if s == 1 { "1 shared section" } else { "shared sections" });
+    }
+    if m > 0 {
+        used.push(if m == 1 { "1 mount" } else { "mounts" });
+    }
+    // Places the environment made before and doesn't any more: gone from Fileflop, their files untouched.
+    for b in &a.env_places {
+        // (Nor one that is back under its id: a section of the control panel it had set aside.)
+        let back = a.sections.iter().any(|x| x.id == b.id) || a.mounts.iter().any(|x| x.id == b.id);
+        if back || state.place(&b.id).is_some() || (b.section && tried_sections.contains(&b.name.to_lowercase())) || (!b.section && tried_mounts.contains(&b.name.to_lowercase())) {
+            continue;
+        }
+        let what = if b.section { "shared section" } else { "mount" };
+        out.push(format!("The {what} \"{}\" was set by the environment and no longer is: it is no longer in Fileflop. Its folder and files are untouched.", b.name));
+    }
+    if !used.is_empty() {
+        out.push(format!("From the environment: {}.", used.join(", ")));
+    }
+    let now: Vec<Before> = state.places.iter().map(|p| Before { id: p.id.clone(), name: p.name.clone(), section: p.section }).collect();
+    let save = now != a.env_places;
+    a.env = state;
+    Applied { lines: out.into_iter().map(|l| format!("fileflop: {l}")).collect(), save }
+}
+
+/// Is this a variable Fileflop reads? Only the parts read here are looked at: the others are read elsewhere.
+fn known(name: &str) -> bool {
+    let plain = name.strip_suffix("_FILE").filter(|n| is_secret(n)).unwrap_or(name);
+    if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_"].iter().any(|p| plain.starts_with(p)) {
+        return OIDC.contains(&plain) || LDAP.contains(&plain) || MAIL.contains(&plain);
+    }
+    for (prefix, fields) in [("FILEFLOP_SECTION_", SECTION_FIELDS), ("FILEFLOP_MOUNT_", MOUNT_FIELDS)] {
+        if let Some(rest) = plain.strip_prefix(prefix) {
+            return match rest.split_once('_') {
+                Some((n, field)) => n.parse::<u32>().is_ok() && !n.starts_with('+') && fields.contains(&field),
+                None => false,
+            };
+        }
+    }
+    true
+}
+
+/// One part (sign-in through an organisation, a directory, or e-mail): all its variables are used, or none.
+/// Giving any of them switches the part on, unless its `…_ENABLED` says 0. True when it was used.
+#[allow(clippy::too_many_arguments)]
+fn part(a: &Accounts, env: &Env, parts: &mut Parts, state: &mut State, out: &mut Vec<String>, names: &[&str], enabled: &str, what: &str) -> bool {
+    let mut next = parts.clone();
+    let mut set: Vec<String> = Vec::new();
+    let mut wrong: Vec<String> = Vec::new();
+    for name in names {
+        match env.value(name) {
+            Ok(Some(v)) => match set_field(&mut next, name, &v) {
+                Ok(()) => set.push(name.to_string()),
+                Err(e) => wrong.push(format!("{name} {e}")),
+            },
+            Ok(None) => {}
+            Err(e) => wrong.push(e),
+        }
+    }
+    if set.is_empty() && wrong.is_empty() {
+        return false;
+    }
+    if !env.given(enabled) {
+        let _ = set_field(&mut next, enabled, "1");
+        set.push(enabled.to_string());
+    }
+    // A password kept in the file goes only to the server it was given for: when the environment names
+    // another one (and not the password), it isn't used.
+    for secret in names.iter().filter(|n| is_secret(n) && !set.iter().any(|s| s == *n)) {
+        let moved = beside(secret).iter().any(|b| {
+            let mut probe = next.clone();
+            copy_field(&mut probe, &state.file, b);
+            set.iter().any(|s| s == b) && serde_json::to_value(&probe).ok() != serde_json::to_value(&next).ok()
+        });
+        if moved {
+            let _ = set_field(&mut next, secret, "");
+            state.dropped.push(secret.to_string());
+        }
+    }
+    let checked = if !wrong.is_empty() {
+        Err(wrong)
+    } else {
+        let on = match enabled {
+            OIDC_ENABLED => next.provider.enabled.then(|| check_oidc(a, &next.provider)),
+            LDAP_ENABLED => next.ldap.enabled.then(|| check_ldap(a, &next.ldap)),
+            _ => next.mail.enabled.then(|| crate::mail::check(&next.mail)),
+        };
+        match on {
+            Some(Err(e)) => Err(vec![format!("{}: {e}", set.iter().filter(|s| s.as_str() != enabled).cloned().collect::<Vec<_>>().join(", "))]),
+            _ => Ok(()),
+        }
+    };
+    match checked {
+        Err(lines) => {
+            out.extend(lines);
+            out.push(format!("{what} from the environment isn't used: it stays as it was."));
+            false
+        }
+        Ok(()) => {
+            *parts = next;
+            state.set.extend(set);
+            true
+        }
+    }
+}
+
+/// The numbers of the sections or mounts given (`FILEFLOP_SECTION_<n>_…`), in order.
+fn numbers(env: &Env, prefix: &str) -> Vec<u32> {
+    let mut v: Vec<u32> = env.0.keys().filter_map(|k| k.strip_prefix(prefix)?.split_once('_')?.0.parse().ok()).collect();
+    v.dedup();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// An id made from the name, the same at every start (rights, collections and links refer to it).
+pub fn id_from_name(kind: &str, name: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(format!("fileflop {kind} {}", name.trim().to_lowercase()).as_bytes());
+    format!("{kind}{}", h.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+/// The shared sections of the environment. Returns the names (in small letters) of those it tried to
+/// make, made or not.
+fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>) -> Vec<String> {
+    let mut tried = Vec::new();
+    for n in numbers(env, "FILEFLOP_SECTION_") {
+        let p = format!("FILEFLOP_SECTION_{n}");
+        let mut wrong: Vec<String> = Vec::new();
+        let mut get = |field: &str| -> Option<String> {
+            match env.value(&format!("{p}_{field}")) {
+                Ok(v) => v.map(|v| v.trim().to_string()),
+                Err(e) => {
+                    wrong.push(e);
+                    None
+                }
+            }
+        };
+        let (name, folder, writable, everyone, groups) = (get("NAME"), get("FOLDER"), get("WRITABLE"), get("EVERYONE"), get("GROUPS"));
+        let mut flag_of = |field: &str, v: Option<String>| v.and_then(|v| flag(&v).map_err(|e| wrong.push(format!("{p}_{field} {e}"))).ok());
+        let (writable, everyone) = (flag_of("WRITABLE", writable).unwrap_or(false), flag_of("EVERYONE", everyone));
+        let Some(name) = name else {
+            wrong.push(format!("{p}_NAME is missing: every section needs a name."));
+            report(out, &wrong, &p, "shared section");
+            continue;
+        };
+        tried.push(name.to_lowercase());
+        if folder.is_none() {
+            wrong.push(format!("{p}_FOLDER is missing: every section needs a folder of the server."));
+        }
+        let derived = id_from_name("s", &name);
+        if state.places.iter().any(|x| x.section && x.name.to_lowercase() == name.to_lowercase()) {
+            wrong.push(format!("{p}_NAME: another section of the environment has the same name."));
+        }
+        // Groups by their names: they must be in Fileflop already (made on the Groups page).
+        let mut chosen: Vec<SectionGroup> = Vec::new();
+        for g in groups.iter().flat_map(|g| g.split(',')).map(str::trim).filter(|g| !g.is_empty()) {
+            match a.groups.iter().find(|x| x.name.to_lowercase() == g.to_lowercase()) {
+                Some(x) if !chosen.iter().any(|c| c.id == x.id) => chosen.push(SectionGroup { id: x.id.clone(), writable }),
+                Some(_) => {}
+                None => {
+                    wrong.push(format!("{p}_GROUPS names a group Fileflop doesn't have. Make it on the Groups page of the control panel, then start Fileflop again."));
+                    break;
+                }
+            }
+        }
+        if !wrong.is_empty() {
+            report(out, &wrong, &p, "shared section");
+            continue;
+        }
+        // A section of the control panel with the same name is set aside while this one is there.
+        let at = a.sections.iter().position(|s| s.name.to_lowercase() == name.to_lowercase() && state.place(&s.id).is_none());
+        let covered = at.map(|i| (i, a.sections.remove(i)));
+        match crate::api::free_folder(a, folder.as_deref().unwrap_or_default()) {
+            Err(e) => {
+                if let Some((i, s)) = covered {
+                    a.sections.insert(i, s);
+                }
+                report(out, &[format!("{p}_FOLDER: {e}")], &p, "shared section");
+            }
+            Ok(folder) => {
+                let id = covered.as_ref().map(|(_, s)| s.id.clone()).unwrap_or(derived);
+                let section = Section { id: id.clone(), name: name.clone(), folder, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen };
+                match covered {
+                    Some((i, old)) => {
+                        out.push(format!("{p}_NAME: the section of that name made in the control panel is set aside while this one is set (it comes back when the variable goes; its folder is untouched)."));
+                        a.sections.insert(i, section);
+                        state.covered_sections.push((i, old));
+                    }
+                    None => a.sections.push(section),
+                }
+                state.places.push(Place { id, var: p.clone(), name, section: true });
+            }
+        }
+    }
+    tried
+}
+
+/// The mounts of the environment: for everyone, of no one person. Returns the names (in small letters)
+/// of those it tried to make.
+fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>) -> Vec<String> {
+    let mut tried = Vec::new();
+    for n in numbers(env, "FILEFLOP_MOUNT_") {
+        let p = format!("FILEFLOP_MOUNT_{n}");
+        let mut wrong: Vec<String> = Vec::new();
+        let mut get = |field: &str| -> Option<String> {
+            match env.value(&format!("{p}_{field}")) {
+                Ok(v) => v.map(|v| if field == "FTP_PASSWORD" { v } else { v.trim().to_string() }),
+                Err(e) => {
+                    wrong.push(e);
+                    None
+                }
+            }
+        };
+        let fields: BTreeMap<&str, String> = MOUNT_FIELDS.iter().filter_map(|f| get(f).map(|v| (*f, v))).collect();
+        let field = |f: &str| fields.get(f).cloned().unwrap_or_default();
+        let Some(name) = fields.get("NAME").cloned() else {
+            wrong.push(format!("{p}_NAME is missing: every mount needs a name."));
+            report(out, &wrong, &p, "mount");
+            continue;
+        };
+        tried.push(name.to_lowercase());
+        let writable = match fields.get("WRITABLE") {
+            Some(v) => flag(v).map_err(|e| wrong.push(format!("{p}_WRITABLE {e}"))).unwrap_or(false),
+            None => false,
+        };
+        let kind = match field("KIND").to_lowercase().as_str() {
+            "" | "folder" => MountKind::Folder,
+            "nfs" => MountKind::Nfs,
+            "ftp" => MountKind::Ftp,
+            _ => {
+                wrong.push(format!("{p}_KIND is folder, nfs or ftp."));
+                MountKind::Folder
+            }
+        };
+        if state.places.iter().any(|x| !x.section && x.name.to_lowercase() == name.to_lowercase()) {
+            wrong.push(format!("{p}_NAME: another mount of the environment has the same name."));
+        }
+        if !wrong.is_empty() {
+            report(out, &wrong, &p, "mount");
+            continue;
+        }
+        let at = a.mounts.iter().position(|m| m.everyone && m.name.to_lowercase() == name.to_lowercase() && state.place(&m.id).is_none());
+        let covered = at.map(|i| (i, a.mounts.remove(i)));
+        let id = covered.as_ref().map(|(_, m)| m.id.clone()).unwrap_or_else(|| id_from_name("m", &name));
+        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), writable, everyone: true, owner: String::new() };
+        // The same checks as for a mount added in the control panel.
+        let made: Result<(), String> = match kind {
+            MountKind::Folder if field("FOLDER").is_empty() => Err(format!("{p}_FOLDER is missing: a mount of a folder needs it.")),
+            MountKind::Folder => crate::api::free_folder(a, &field("FOLDER")).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
+            MountKind::Nfs if !field("FOLDER").is_empty() => crate::api::free_folder(a, &field("FOLDER")).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
+            MountKind::Nfs => crate::nfs::valid_source(&field("NFS_SOURCE")).map(|()| {
+                m.nfs_source = field("NFS_SOURCE");
+                m.folder = crate::store::data_dir().join("mounts").join(&id);
+            }).map_err(|e| format!("{p}_NFS_SOURCE: {e}")),
+            MountKind::Ftp => crate::ftp::check_host(&field("FTP_HOST")).map_err(|e| format!("{p}_FTP_HOST: {e}")).and_then(|()| {
+                let port = crate::ftp::port_of(&field("FTP_PORT")).map_err(|e| format!("{p}_FTP_PORT: {e}"))?;
+                m.ftp = crate::ftp::Target { host: field("FTP_HOST"), port, user: field("FTP_USER"), password: field("FTP_PASSWORD"), dir: field("FTP_DIR") };
+                Ok(())
+            }),
+        };
+        match made {
+            Err(e) => {
+                if let Some((i, old)) = covered {
+                    a.mounts.insert(i, old);
+                }
+                report(out, &[e], &p, "mount");
+            }
+            Ok(()) => {
+                match covered {
+                    Some((i, old)) => {
+                        out.push(format!("{p}_NAME: the mount of that name made in the control panel is set aside while this one is set (it comes back when the variable goes)."));
+                        a.mounts.insert(i, m);
+                        state.covered_mounts.push((i, old));
+                    }
+                    None => a.mounts.push(m),
+                }
+                state.places.push(Place { id, var: p, name, section: false });
+            }
+        }
+    }
+    tried
+}
+
+fn report(out: &mut Vec<String>, wrong: &[String], p: &str, what: &str) {
+    out.extend(wrong.iter().cloned());
+    out.push(format!("{p}_…: this {what} isn't made."));
+}
+
+// ───────────────────────── writing, and changes from the page ─────────────────────────
+
+/// The accounts as they are written to their file: sign-in and e-mail with the file's own values where the
+/// environment sets them (so no secret of it is written), without the sections and mounts it made, with
+/// those it set aside back where they were.
+pub fn for_disk(a: &Accounts) -> Accounts {
+    let mut d = a.clone();
+    let s = &a.env;
+    let mut parts = Parts::of(a);
+    for name in &s.set {
+        copy_field(&mut parts, &s.file, name);
+    }
+    for name in &s.dropped {
+        let mut probe = parts.clone();
+        let _ = set_field(&mut probe, name, "");
+        if serde_json::to_value(&probe).ok() == serde_json::to_value(&parts).ok() {
+            copy_field(&mut parts, &s.file, name);
+        }
+    }
+    parts.put(&mut d);
+    d.sections.retain(|x| s.place(&x.id).is_none());
+    d.mounts.retain(|x| s.place(&x.id).is_none());
+    for (i, x) in &s.covered_sections {
+        d.sections.insert((*i).min(d.sections.len()), x.clone());
+    }
+    for (i, x) in &s.covered_mounts {
+        d.mounts.insert((*i).min(d.mounts.len()), x.clone());
+    }
+    d.env_places = s.places.iter().map(|p| Before { id: p.id.clone(), name: p.name.clone(), section: p.section }).collect();
+    d.env = State::default();
+    d
+}
+
+/// A change of sign-in or e-mail from the control panel (`next`: the settings as they would be), refused
+/// when it changes something the environment sets, or a field kept because of a secret it sets.
+/// `secret_typed`: a new secret was typed. What the environment sets is then put into `next` again.
+pub fn guard(a: &Accounts, names: &[&str], next: &mut Parts, secret_typed: bool) -> Result<(), String> {
+    let s = &a.env;
+    let now = Parts::of(a);
+    let json = |p: &Parts| serde_json::to_value(p).unwrap_or_default();
+    for name in names.iter().filter(|n| s.locked(n)) {
+        let changed = if is_secret(name) {
+            secret_typed
+        } else {
+            let mut probe = next.clone();
+            copy_field(&mut probe, &now, name);
+            json(&probe) != json(next)
+        };
+        if changed {
+            return Err(if s.set.iter().any(|x| x == name) {
+                format!("That is set by the environment ({name}), so it can't be changed here.")
+            } else {
+                format!("That stays as it is while the password beside it comes from the environment ({name} is kept).")
+            });
+        }
+    }
+    for name in names.iter().filter(|n| s.locked(n)) {
+        copy_field(next, &now, name);
+    }
+    Ok(())
+}
+
+/// A shared section or mount made from the environment can't be changed or removed in the control panel.
+pub fn not_a_place_of_it(a: &Accounts, id: &str) -> Result<(), String> {
+    match a.env.place(id) {
+        Some(p) => Err(format!("That one is set by the environment ({}_…), so it can't be changed here.", p.var)),
+        None => Ok(()),
+    }
+}
+
+/// A new section's name, not taken by one of the environment's.
+pub fn name_free(a: &Accounts, name: &str) -> Result<(), String> {
+    let taken = a.sections.iter().any(|s| a.env.place(&s.id).is_some() && s.name.to_lowercase() == name.trim().to_lowercase());
+    if taken {
+        Err("A section of that name is set by the environment. Choose another name.".into())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::Role;
+    use crate::store;
+    use crate::tests::scratch;
+
+    const SECRET: &str = "env-secret-Zq81";
+
+    /// A scratch data folder for the thread, with an admin who has a password.
+    fn start(name: &str) -> (crate::tests::Scratch, Accounts) {
+        let d = scratch(name);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        std::fs::create_dir_all(store::homes_dir()).unwrap();
+        let mut a = Accounts::default();
+        a.add_user("alice", "", Some("a long password"), Role::Admin, None, &store::homes_dir()).unwrap();
+        (d, a)
+    }
+
+    fn joined(r: &Applied) -> String {
+        r.lines.join("\n")
+    }
+
+    #[test]
+    fn each_part_is_read_from_a_made_up_environment() {
+        let (d, mut a) = start("env-parts");
+        let secret_file = d.join("mail-secret");
+        std::fs::write(&secret_file, format!("{SECRET}\n")).unwrap();
+        let env = Env::of(&[
+            (OIDC_ISSUER, "https://login.example.com/realms/office"),
+            (OIDC_CLIENT_ID, "fileflop"),
+            (OIDC_CLIENT_SECRET, SECRET),
+            (LDAP_ADDRESS, "ldaps://ldap.example.com"),
+            (LDAP_BASE, "ou=people,dc=example,dc=com"),
+            (LDAP_JOIN_BY_NAME, "yes"),
+            (MAIL_HOST, "Mail.Example.com"),
+            (MAIL_PORT, "587"),
+            (MAIL_SECURITY, "starttls"),
+            (MAIL_USER, "fileflop"),
+            ("FILEFLOP_MAIL_PASSWORD_FILE", secret_file.to_str().unwrap()),
+            (MAIL_FROM_ADDRESS, "fileflop@example.com"),
+        ]);
+        let r = apply(&mut a, &env);
+        assert!(a.provider.enabled && a.provider.config.client_id == "fileflop" && a.provider.config.client_secret == SECRET, "{}", joined(&r));
+        assert!(a.ldap.enabled && a.ldap.join_by_name && a.ldap.base == "ou=people,dc=example,dc=com");
+        assert!(a.mail.enabled && a.mail.host == "mail.example.com" && a.mail.port == 587 && a.mail.password == SECRET, "the file's line end is dropped");
+        assert_eq!(a.mail.security, fileflop_shared::api::MailSecurity::StartTls);
+        assert!(joined(&r).contains("From the environment: Sign-in through your organisation, Sign-in through a directory, E-mail."));
+        let v = a.env.view();
+        assert!(v.set.contains(&OIDC_ENABLED.to_string()) && v.set.contains(&MAIL_PASSWORD.to_string()), "switched on by being given");
+        assert!(v.lock(LDAP_FILTER).is_none(), "what isn't given stays changeable");
+        assert!(v.held.is_empty(), "every field beside a secret is set here");
+        assert!(!joined(&r).contains(SECRET));
+        // Written down: none of it, and the file's own values stay.
+        a.save().unwrap();
+        let text = std::fs::read_to_string(store::accounts_path().unwrap()).unwrap();
+        assert!(!text.contains(SECRET) && !text.contains("login.example.com") && !text.contains("mail.example.com"), "{text}");
+        let back = Accounts::load();
+        assert!(!back.provider.enabled && !back.mail.enabled);
+        assert!(!format!("{:?}", a.env).contains(SECRET));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_wrong_value_leaves_its_part_as_it_was_and_names_the_variable() {
+        let (_d, mut a) = start("env-wrong");
+        a.mail.from_name = "Team files".into();
+        let env = Env::of(&[(MAIL_HOST, "mail.example.com"), (MAIL_PORT, "lots"), (MAIL_FROM_ADDRESS, "fileflop@example.com"), (LDAP_ADDRESS, "ldap://ldap.example.com"), (LDAP_STARTTLS, "0"), (LDAP_BASE, "dc=example"), (LDAP_BIND_PASSWORD, SECRET), (OIDC_CLIENT_ID, "fileflop"), ("FILEFLOP_OIDC_CLIENT_SECRET_FILE", "/nowhere/at/all"), ("FILEFLOP_MAIL_HOSTNAME", "x")]);
+        let r = apply(&mut a, &env);
+        let text = joined(&r);
+        assert!(text.contains("FILEFLOP_MAIL_PORT is a port number") && text.contains("E-mail from the environment isn't used"), "{text}");
+        assert!(!a.mail.enabled && a.mail.host.is_empty() && a.mail.from_name == "Team files", "mail as it was");
+        // The panel's check (no TLS only to this computer), said with the variables, not the values.
+        assert!(text.contains("Without TLS") && text.contains("FILEFLOP_LDAP_ADDRESS") && !a.ldap.enabled, "{text}");
+        assert!(text.contains("FILEFLOP_OIDC_CLIENT_SECRET_FILE: that file can't be read.") && !a.provider.enabled);
+        assert!(text.contains("FILEFLOP_MAIL_HOSTNAME isn't a setting Fileflop knows"));
+        for value in [SECRET, "lots", "ldap.example.com", "/nowhere/at/all"] {
+            assert!(!text.contains(value), "{value} isn't said");
+        }
+        assert!(a.env.set.is_empty() && !text.contains("From the environment"));
+        // Both a secret and its file: neither is used.
+        let r = apply(&mut a, &Env::of(&[(MAIL_PASSWORD, SECRET), ("FILEFLOP_MAIL_PASSWORD_FILE", "/x")]));
+        assert!(joined(&r).contains("FILEFLOP_MAIL_PASSWORD and FILEFLOP_MAIL_PASSWORD_FILE are both set"));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_secret_file_that_cant_be_read_stops_the_start() {
+        let d = scratch("env-files");
+        let good = d.join("good");
+        std::fs::write(&good, format!("{SECRET}\r\n")).unwrap();
+        std::fs::write(d.join("empty"), "\n").unwrap();
+        let good = good.to_string_lossy().to_string();
+        assert!(files_readable(&Env::of(&[("FILEFLOP_LDAP_BIND_PASSWORD_FILE", &good), ("FILEFLOP_LDAP_BASE", "/not/a/file")])).is_ok());
+        assert_eq!(Env::of(&[("FILEFLOP_ADMIN_PASSWORD_FILE", &good)]).value("FILEFLOP_ADMIN_PASSWORD").unwrap().as_deref(), Some(SECRET), "the line end is dropped");
+        let missing = files_readable(&Env::of(&[("FILEFLOP_MOUNT_2_FTP_PASSWORD_FILE", "/nowhere/secret")])).unwrap_err();
+        assert!(missing.contains("FILEFLOP_MOUNT_2_FTP_PASSWORD_FILE") && missing.contains("doesn't start") && !missing.contains("/nowhere"), "{missing}");
+        let empty = d.join("empty").to_string_lossy().to_string();
+        assert!(files_readable(&Env::of(&[("FILEFLOP_MAIL_PASSWORD_FILE", &empty)])).unwrap_err().contains("empty file"));
+    }
+
+    #[test]
+    fn a_change_to_what_the_environment_sets_is_refused_and_others_allowed() {
+        let (_d, mut a) = start("env-guard");
+        apply(&mut a, &Env::of(&[(MAIL_HOST, "mail.example.com"), (MAIL_USER, "fileflop"), (MAIL_PASSWORD, SECRET), (MAIL_FROM_ADDRESS, "fileflop@example.com")]));
+        assert_eq!(a.env.held, vec![MAIL_PORT.to_string()], "the port stays while the password comes from the environment");
+        let change = |a: &Accounts, f: &dyn Fn(&mut Parts), typed: bool| {
+            let mut next = Parts::of(a);
+            f(&mut next);
+            guard(a, MAIL, &mut next, typed).map(|()| next)
+        };
+        let e = change(&a, &|p| p.mail.host = "other.example.com".into(), false).unwrap_err();
+        assert!(e.contains("FILEFLOP_MAIL_HOST") && e.contains("set by the environment"), "{e}");
+        assert!(change(&a, &|p| p.mail.port = 2525, false).unwrap_err().contains("password beside it"));
+        assert!(change(&a, &|_| {}, true).unwrap_err().contains("FILEFLOP_MAIL_PASSWORD"), "a typed password");
+        let next = change(&a, &|p| p.mail.from_name = "Team files".into(), false).expect("not set by the environment");
+        assert_eq!((next.mail.from_name.as_str(), next.mail.password.as_str()), ("Team files", SECRET));
+        // Nothing set: everything can change.
+        let mut b = Accounts::default();
+        let mut next = Parts::of(&b);
+        next.mail.host = "x.example.com".into();
+        assert!(guard(&b, MAIL, &mut next, true).is_ok());
+        b.mail = next.mail;
+        assert_eq!(b.mail.host, "x.example.com");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn sections_and_mounts_keep_their_ids_and_stay_out_of_the_file() {
+        let (d, mut a) = start("env-places");
+        for f in ["handbook", "archive", "panel"] {
+            std::fs::create_dir_all(d.join(f)).unwrap();
+        }
+        a.add_group("Design").unwrap();
+        let folder = |f: &str| d.join(f).to_string_lossy().to_string();
+        let (handbook, archive) = (folder("handbook"), folder("archive"));
+        let env = Env::of(&[
+            ("FILEFLOP_SECTION_1_NAME", "Handbook"),
+            ("FILEFLOP_SECTION_1_FOLDER", &handbook),
+            ("FILEFLOP_SECTION_1_GROUPS", "design"),
+            ("FILEFLOP_SECTION_1_WRITABLE", "1"),
+            ("FILEFLOP_MOUNT_3_NAME", "Archive"),
+            ("FILEFLOP_MOUNT_3_FOLDER", &archive),
+            ("FILEFLOP_MOUNT_4_NAME", "Old server"),
+            ("FILEFLOP_MOUNT_4_KIND", "ftp"),
+            ("FILEFLOP_MOUNT_4_FTP_HOST", "files.example.com"),
+            ("FILEFLOP_MOUNT_4_FTP_PASSWORD", SECRET),
+        ]);
+        a.sections.push(Section { id: "s1".into(), name: "Panel".into(), folder: d.join("panel"), writable: false, everyone: true, groups: Vec::new() });
+        let r = apply(&mut a, &env);
+        assert!(r.save, "a new list of places is written");
+        let s = a.sections.iter().find(|s| s.name == "Handbook").expect("made");
+        assert!(!s.everyone && s.groups.len() == 1 && s.groups[0].writable, "for its group only: {s:?}");
+        let ids: Vec<String> = a.env.places.iter().map(|p| p.id.clone()).collect();
+        assert_eq!(ids, vec![id_from_name("s", "handbook"), id_from_name("m", "Archive"), id_from_name("m", "old server")]);
+        assert!(a.mounts.iter().all(|m| m.everyone && m.owner.is_empty()));
+        assert!(joined(&r).contains("1 shared section, mounts"));
+        assert!(not_a_place_of_it(&a, &ids[0]).unwrap_err().contains("FILEFLOP_SECTION_1_"));
+        assert!(not_a_place_of_it(&a, "s1").is_ok());
+        assert!(name_free(&a, " handbook ").is_err() && name_free(&a, "Other").is_ok());
+        a.save().unwrap();
+        let text = std::fs::read_to_string(store::accounts_path().unwrap()).unwrap();
+        assert!(!text.contains(SECRET), "no FTP password");
+        let back = Accounts::load();
+        assert_eq!(back.sections.len(), 1, "only the panel's section is written");
+        assert_eq!(back.env_places.len(), 3, "the ids and names of the environment's are remembered");
+        // A second start: the same ids, and nothing new to write.
+        let mut again = Accounts::load();
+        let r = apply(&mut again, &env);
+        assert!(!r.save);
+        assert_eq!(again.env.places.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), ids);
+        // A third, with one mount gone: said, and its folder untouched.
+        let fewer = Env::of(&[("FILEFLOP_SECTION_1_NAME", "Handbook"), ("FILEFLOP_SECTION_1_FOLDER", &handbook), ("FILEFLOP_SECTION_1_GROUPS", "Design"), ("FILEFLOP_MOUNT_4_NAME", "Old server"), ("FILEFLOP_MOUNT_4_KIND", "ftp"), ("FILEFLOP_MOUNT_4_FTP_HOST", "files.example.com")]);
+        let mut third = Accounts::load();
+        let r = apply(&mut third, &fewer);
+        assert!(r.save && joined(&r).contains("The mount \"Archive\" was set by the environment and no longer is"), "{}", joined(&r));
+        assert!(d.join("archive").is_dir() && third.mounts.iter().all(|m| m.name != "Archive"));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_section_of_the_panel_with_the_same_name_is_set_aside_and_comes_back() {
+        let (d, mut a) = start("env-clash");
+        for f in ["team-old", "team-new", "taken"] {
+            std::fs::create_dir_all(d.join(f)).unwrap();
+        }
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team-old"), writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s2".into(), name: "Taken".into(), folder: d.join("taken"), writable: false, everyone: true, groups: Vec::new() });
+        a.save().unwrap();
+        let team_new = d.join("team-new").to_string_lossy().to_string();
+        let taken = d.join("taken").to_string_lossy().to_string();
+        let env = Env::of(&[("FILEFLOP_SECTION_1_NAME", "team"), ("FILEFLOP_SECTION_1_FOLDER", &team_new), ("FILEFLOP_SECTION_2_NAME", "Elsewhere"), ("FILEFLOP_SECTION_2_FOLDER", &taken), ("FILEFLOP_SECTION_3_FOLDER", &team_new)]);
+        let mut now = Accounts::load();
+        let r = apply(&mut now, &env);
+        let text = joined(&r);
+        assert!(text.contains("FILEFLOP_SECTION_1_NAME: the section of that name made in the control panel is set aside"), "{text}");
+        assert!(text.contains("FILEFLOP_SECTION_2_FOLDER: That folder is already shared or mounted.") && text.contains("FILEFLOP_SECTION_2_…: this shared section isn't made."));
+        assert!(text.contains("FILEFLOP_SECTION_3_NAME is missing"));
+        let team = now.sections.iter().find(|s| s.name == "team").unwrap();
+        assert_eq!(team.id, "s1", "it takes the id of the one it sets aside, so what refers to it still does");
+        assert!(team.folder.ends_with("team-new") && now.sections.len() == 2);
+        now.save().unwrap();
+        let back = Accounts::load();
+        assert_eq!(back.sections.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect::<Vec<_>>(), vec![("s1", "Team"), ("s2", "Taken")], "the panel's own, as it was");
+        let mut later = Accounts::load();
+        let r = apply(&mut later, &Env::default());
+        assert!(later.sections[0].folder.ends_with("team-old"), "back when the variable goes");
+        assert!(!joined(&r).contains("no longer"), "not said to be gone: {}", joined(&r));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_kept_password_isnt_sent_to_another_server_the_environment_names() {
+        let (_d, mut a) = start("env-moved");
+        a.mail = crate::mail::Settings { host: "mail.example.com".into(), user: "fileflop".into(), password: SECRET.into(), from_address: "fileflop@example.com".into(), ..Default::default() };
+        let mut same = a.clone();
+        apply(&mut same, &Env::of(&[(MAIL_HOST, "mail.example.com")]));
+        assert_eq!(same.mail.password, SECRET, "the same server: kept");
+        let r = apply(&mut a, &Env::of(&[(MAIL_HOST, "other.example.com")]));
+        assert!(!a.mail.enabled && a.mail.password == SECRET, "not used, so as it was: {}", joined(&r));
+        assert!(joined(&r).contains("needs its password"));
+        let mut anon = a.clone();
+        anon.mail.user.clear();
+        apply(&mut anon, &Env::of(&[(MAIL_HOST, "other.example.com")]));
+        assert!(anon.mail.enabled && anon.mail.password.is_empty(), "another server: without the kept password");
+        anon.save().unwrap();
+        assert!(std::fs::read_to_string(store::accounts_path().unwrap()).unwrap().contains(SECRET), "the file keeps its own");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn nobody_gets_in_through_a_provider_before_the_first_admin_is_made() {
+        let d = scratch("env-nobody");
+        let mut a = Accounts::default();
+        a.provider.create_accounts = true;
+        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), groups: None };
+        assert!(first_admin_made(&a).unwrap_err().contains("no admin yet"));
+        a.add_user("alice", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+        assert!(first_admin_made(&a).is_ok());
+        assert!(a.user_for_identity(&who, &d.join("homes")).is_ok_and(|u| !u.is_admin()), "then a member");
+    }
+
+    #[test]
+    fn oidc_needs_an_admin_with_a_password_unless_there_is_nobody_yet() {
+        let d = scratch("env-first");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        let env = Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop")]);
+        let mut nobody = Accounts::default();
+        apply(&mut nobody, &env);
+        assert!(nobody.provider.enabled, "the first account is made with a password");
+        let mut a = Accounts::default();
+        a.add_user("alice", "", None, Role::Admin, None, &d.join("homes")).unwrap();
+        let r = apply(&mut a, &env);
+        assert!(!a.provider.enabled && joined(&r).contains("Give an admin a password first"));
+        let mut off = Accounts::default();
+        off.add_user("alice", "", None, Role::Admin, None, &d.join("homes")).unwrap();
+        apply(&mut off, &Env::of(&[(OIDC_ENABLED, "0"), (OIDC_CLIENT_ID, "fileflop")]));
+        assert!(!off.provider.enabled && off.env.set.contains(&OIDC_ENABLED.to_string()), "switched off and locked so");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+}

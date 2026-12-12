@@ -1,0 +1,2085 @@
+//! Checks of the parts that touch the person's files: names, trash, zip, 3D models, sharing links.
+
+use crate::model::{self, SortKey};
+use crate::store::{Link, Meta};
+use fileflop_shared::api::CHANGE_HEADER;
+use crate::{ops, share, stl};
+use std::io::{Read, Write};
+use std::path::PathBuf;
+
+/// A folder for one check, removed again when the check ends.
+pub(crate) struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(crate) fn scratch(name: &str) -> Scratch {
+    let d = std::env::temp_dir().join(format!("fileflop-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    Scratch(d)
+}
+
+#[test]
+fn free_names_count_up() {
+    let d = scratch("names");
+    std::fs::write(d.join("Report.pdf"), "a").unwrap();
+    assert_eq!(ops::free_path(&d, "Report.pdf"), d.join("Report (2).pdf"));
+    std::fs::write(d.join("Report (2).pdf"), "a").unwrap();
+    assert_eq!(ops::free_path(&d, "Report.pdf"), d.join("Report (3).pdf"));
+    assert_eq!(ops::free_path(&d, "Other.txt"), d.join("Other.txt"));
+    assert!(ops::valid_name("a/b").is_err());
+    assert!(ops::valid_name("  ").is_err());
+    assert!(ops::valid_name(".fileflop").is_err());
+    assert!(ops::valid_name("Holiday 2026").is_ok());
+}
+
+#[test]
+fn natural_order_and_folders_first() {
+    let d = scratch("sort");
+    for n in ["File 10.txt", "file 2.txt", "File 1.txt"] {
+        std::fs::write(d.join(n), "x").unwrap();
+    }
+    std::fs::create_dir(d.join("zzz")).unwrap();
+    std::fs::create_dir(d.join(".fileflop")).unwrap();
+    std::fs::write(d.join(".hidden"), "x").unwrap();
+    let mut items = model::list_dir(&d, false);
+    model::sort(&mut items, SortKey::Name, true);
+    let names: Vec<&str> = items.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["zzz", "File 1.txt", "file 2.txt", "File 10.txt"]);
+    assert_eq!(model::list_dir(&d, true).len(), 5, "hidden files show when asked, Fileflop's own folder never");
+    assert_eq!(model::human_size(999), "999 bytes");
+    assert_eq!(model::human_size(1500), "1.5 KB");
+    assert_eq!(model::human_size(80_000_000), "80.0 MB");
+}
+
+#[test]
+fn sorting_by_rating_keeps_folders_first() {
+    let e = |name: &str, is_dir: bool| model::Entry { path: PathBuf::from(format!("/{name}")), name: name.into(), is_dir, size: 0, modified: 0, kind: model::kind_of(name, is_dir) };
+    let rating = |e: &model::Entry| match e.name.as_str() { "b.txt" => 5, "c.txt" => 2, "Z" => 3, _ => 0 };
+    let mut items = vec![e("a.txt", false), e("b.txt", false), e("c.txt", false), e("Y", true), e("Z", true)];
+    model::sort_rated(&mut items, SortKey::Rating, false, rating);
+    let names: Vec<&str> = items.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Z", "Y", "b.txt", "c.txt", "a.txt"]);
+    model::sort_rated(&mut items, SortKey::Rating, true, rating);
+    let names: Vec<&str> = items.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Y", "Z", "a.txt", "c.txt", "b.txt"]);
+}
+
+#[test]
+fn moving_keeps_both_and_never_goes_into_itself() {
+    let home = scratch("move");
+    std::fs::create_dir_all(home.join("A/inner")).unwrap();
+    std::fs::create_dir_all(home.join("B")).unwrap();
+    std::fs::write(home.join("note.txt"), "one").unwrap();
+    std::fs::write(home.join("B/note.txt"), "two").unwrap();
+    // A folder can't be dropped into itself or into a folder inside it.
+    assert!(ops::move_into(&home.join("A"), &home.join("A")).is_err());
+    assert!(ops::move_into(&home.join("A"), &home.join("A/inner")).is_err());
+    assert!(home.join("A/inner").is_dir());
+    // Dropped where it already is: nothing happens.
+    assert_eq!(ops::move_into(&home.join("note.txt"), &home).unwrap(), home.join("note.txt"));
+    // A name that is taken: both are kept, nothing is overwritten.
+    let moved = ops::move_into(&home.join("note.txt"), &home.join("B")).unwrap();
+    assert_eq!(moved, home.join("B/note (2).txt"));
+    assert_eq!(std::fs::read_to_string(home.join("B/note.txt")).unwrap(), "two");
+    assert_eq!(std::fs::read_to_string(&moved).unwrap(), "one");
+    // A folder into a folder, with what is in it.
+    let moved = ops::move_into(&home.join("A"), &home.join("B")).unwrap();
+    assert!(moved.join("inner").is_dir() && !home.join("A").exists());
+}
+
+#[test]
+fn trash_and_put_back() {
+    let home = scratch("trash");
+    std::fs::create_dir_all(home.join("Docs")).unwrap();
+    let file = home.join("Docs").join("note.txt");
+    std::fs::write(&file, "hello").unwrap();
+    let mut meta = Meta::default();
+    meta.stars.insert("Docs/note.txt".into());
+    meta.set_rating("Docs/note.txt", 3);
+    meta.links.push(Link { token: "t".into(), path: "Docs/note.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() });
+
+    ops::trash(&home, &mut meta, &file).unwrap();
+    assert!(!file.exists());
+    assert_eq!(meta.trash.len(), 1);
+    assert!(meta.links.is_empty(), "a link to a trashed file stops");
+    assert!(meta.stars.contains("Docs/note.txt"), "the star waits for it to come back");
+    assert_eq!(meta.rating("Docs/note.txt"), 3, "and the rating");
+
+    // Its old place is taken meanwhile: it comes back under a free name, and the star follows.
+    std::fs::write(&file, "newer").unwrap();
+    let id = meta.trash[0].id.clone();
+    let back = ops::restore(&home, &mut meta, &id).unwrap();
+    assert_eq!(back, home.join("Docs").join("note (2).txt"));
+    assert_eq!(std::fs::read_to_string(&back).unwrap(), "hello");
+    assert!(meta.trash.is_empty());
+    assert!(meta.stars.contains("Docs/note (2).txt"));
+    assert_eq!(meta.rating("Docs/note (2).txt"), 3);
+
+    ops::trash(&home, &mut meta, &back).unwrap();
+    let id = meta.trash[0].id.clone();
+    ops::purge(&home, &mut meta, &id).unwrap();
+    assert!(meta.trash.is_empty() && !meta.stars.contains("Docs/note (2).txt"));
+    assert!(meta.ratings.is_empty(), "deleted for good: the rating goes too");
+}
+
+#[test]
+fn notes_follow_a_renamed_folder() {
+    let mut meta = Meta::default();
+    meta.stars.insert("Old/a.txt".into());
+    meta.stars.insert("Older/a.txt".into());
+    meta.tags.insert("Old".into(), vec!["x".into()]);
+    meta.set_rating("Old/a.txt", 5);
+    meta.set_rating("Old", 2);
+    meta.moved("Old", "New");
+    assert!(meta.stars.contains("New/a.txt") && meta.stars.contains("Older/a.txt"));
+    assert!(meta.tags.contains_key("New"));
+    assert_eq!((meta.rating("New/a.txt"), meta.rating("New"), meta.rating("Old/a.txt")), (5, 2, 0));
+}
+
+#[test]
+fn a_folder_size_counts_only_what_is_inside_and_stops_in_time() {
+    use std::time::Duration;
+    let d = scratch("size");
+    let home = d.join("home");
+    std::fs::create_dir_all(home.join("A/deep")).unwrap();
+    std::fs::create_dir_all(home.join(model::OWN_DIR).join("trash")).unwrap();
+    std::fs::write(home.join("A/one.txt"), b"12345").unwrap();
+    std::fs::write(home.join("A/deep/two.txt"), b"1234567890").unwrap();
+    std::fs::write(home.join("A/.hidden"), b"123").unwrap();
+    std::fs::write(home.join(model::OWN_DIR).join("trash/old.bin"), vec![0u8; 1000]).unwrap();
+    // Outside the home: a big folder and a file, reached by links from inside.
+    std::fs::create_dir_all(d.join("outside")).unwrap();
+    std::fs::write(d.join("outside/big.bin"), vec![0u8; 50_000]).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(d.join("outside"), home.join("A/to-outside")).unwrap();
+        std::os::unix::fs::symlink(d.join("outside/big.bin"), home.join("A/big-link.bin")).unwrap();
+        // A link back to its own folder (a loop), and one to a file inside: counted once, as the file.
+        std::os::unix::fs::symlink(home.join("A"), home.join("A/deep/loop")).unwrap();
+        std::os::unix::fs::symlink(home.join("A/one.txt"), home.join("A/one-again.txt")).unwrap();
+        std::fs::hard_link(home.join("A/deep/two.txt"), home.join("A/two-hard.txt")).unwrap();
+    }
+    let s = ops::folder_size(&home.join("A"), Duration::from_secs(5), 1000);
+    assert!(s.complete);
+    assert_eq!((s.files, s.bytes), (3, 18), "one, two and the hidden file; nothing through links, the hard link once");
+    // The home itself: Fileflop's own folder (the trash) is left out.
+    let s = ops::folder_size(&home, Duration::from_secs(5), 1000);
+    assert_eq!((s.files, s.bytes, s.complete), (3, 18, true));
+    // The limits: a count, and a time.
+    let s = ops::folder_size(&home.join("A"), Duration::from_secs(5), 2);
+    assert!(!s.complete && s.files <= 2);
+    let s = ops::folder_size(&home.join("A"), Duration::ZERO, 1000);
+    assert!(!s.complete && s.files == 0);
+}
+
+#[test]
+fn copy_move_rename() {
+    let home = scratch("copy");
+    std::fs::create_dir_all(home.join("A/inner")).unwrap();
+    std::fs::write(home.join("A/inner/x.txt"), "x").unwrap();
+    std::fs::create_dir_all(home.join("B")).unwrap();
+    let copy = ops::copy_into(&home.join("A"), &home.join("B"), &home).unwrap();
+    assert!(copy.join("inner/x.txt").is_file());
+    assert!(ops::copy_into(&home.join("A"), &home.join("A/inner"), &home).is_err(), "a folder can't go into itself");
+    assert!(ops::move_into(&home.join("A"), &home.join("A/inner")).is_err());
+    let moved = ops::move_into(&home.join("A/inner/x.txt"), &home.join("B")).unwrap();
+    assert!(moved.is_file() && !home.join("A/inner/x.txt").exists());
+    std::fs::write(home.join("B/y.txt"), "y").unwrap();
+    assert!(ops::rename(&moved, "y.txt").is_err(), "a taken name is refused");
+    assert_eq!(ops::rename(&moved, "z.txt").unwrap(), home.join("B/z.txt"));
+    assert_eq!(ops::tree_size(&home.join("B")), 3);
+}
+
+#[test]
+fn zip_there_and_back() {
+    let home = scratch("zip");
+    std::fs::create_dir_all(home.join("Site/css")).unwrap();
+    std::fs::write(home.join("Site/index.html"), "<h1>hi</h1>").unwrap();
+    std::fs::write(home.join("Site/css/style.css"), "body{}").unwrap();
+    let zip = home.join("Site.zip");
+    ops::zip_paths(&[home.join("Site")], &zip, &home).unwrap();
+    let list = ops::zip_list(&zip, 100).unwrap();
+    assert!(list.iter().any(|(n, s, d)| n == "Site/index.html" && *s == 11 && !*d));
+    let out = ops::unzip(&zip).unwrap();
+    assert_eq!(out, home.join("Site (2)"), "unzips next to the zip under a free name");
+    assert_eq!(std::fs::read_to_string(out.join("Site/css/style.css")).unwrap(), "body{}");
+}
+
+#[test]
+fn unzip_never_writes_outside() {
+    let home = scratch("slip");
+    let inner = home.join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let zip = inner.join("bad.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    zw.start_file("../../escaped.txt", opts).unwrap();
+    zw.write_all(b"no").unwrap();
+    zw.start_file("fine.txt", opts).unwrap();
+    zw.write_all(b"yes").unwrap();
+    zw.finish().unwrap();
+    let out = ops::unzip(&zip).unwrap();
+    assert!(out.join("fine.txt").is_file());
+    assert!(!home.join("escaped.txt").exists() && !home.parent().unwrap().join("escaped.txt").exists());
+}
+
+#[test]
+fn models_read_and_draw() {
+    let tri = [[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 5.0]], [[0.0, 0.0, 0.0], [0.0, 10.0, 5.0], [0.0, 0.0, 8.0]]];
+    let binary = stl::write_binary(&tri, "test");
+    assert_eq!(binary.len(), 84 + 2 * 50);
+    let mesh = stl::parse(&binary).unwrap();
+    assert_eq!(mesh.tris.len(), 2);
+    assert_eq!(mesh.bounds(), [10.0, 10.0, 8.0]);
+    let text = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
+    assert_eq!(stl::parse(text.as_bytes()).unwrap().tris.len(), 1);
+    assert!(stl::parse(b"hello").is_err());
+    let px = stl::render(&mesh, 64, 0.0, 0.0);
+    assert_eq!(px.len(), 64 * 64 * 4);
+    let covered = px.chunks(4).filter(|p| p[3] > 0).count();
+    assert!(covered > 100, "the model is visible ({covered} pixels)");
+    assert_eq!(px[3], 0, "the corner stays see-through");
+}
+
+#[test]
+fn tokens_are_long_and_different() {
+    let (a, b) = (share::new_token(), share::new_token());
+    assert_eq!(a.len(), share::TOKEN_LENGTH);
+    assert!(a.chars().all(|c| c.is_ascii_alphanumeric()));
+    assert_ne!(a, b);
+}
+
+#[test]
+fn sample_folder_is_complete() {
+    let home = scratch("sample");
+    let meta = crate::demo::seed(&home);
+    for f in ["Photos/Sunset ridge.jpg", "Documents/Invoice 0042.pdf", "3D models/Vase.stl", "Projects/Website backup.zip", "Welcome to Fileflop.md"] {
+        assert!(home.join(f).is_file(), "{f}");
+    }
+    assert!(stl::load(&home.join("3D models/Gear.stl")).unwrap().tris.len() > 100);
+    assert!(image::image_dimensions(home.join("Photos/Sunset ridge.jpg")).unwrap() == (1500, 1000));
+    assert_eq!(meta.trash.len(), 1);
+    assert!(std::fs::read(home.join("Documents/Invoice 0042.pdf")).unwrap().starts_with(b"%PDF"));
+}
+
+/// A box with its sides along the axes, from `lo` to `hi`, faces pointing outwards.
+fn box_tris(lo: [f32; 3], hi: [f32; 3]) -> Vec<[[f32; 3]; 3]> {
+    let p = |x: usize, y: usize, z: usize| [if x == 0 { lo[0] } else { hi[0] }, if y == 0 { lo[1] } else { hi[1] }, if z == 0 { lo[2] } else { hi[2] }];
+    let quads = [
+        [p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0)], // bottom
+        [p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], // top
+        [p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)], // front
+        [p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0)], // back
+        [p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)], // left
+        [p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)], // right
+    ];
+    quads.iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).collect()
+}
+
+/// The numbers below were worked out by hand from `stl-thumb` 0.4.0's camera and light: the drawing
+/// has to land where that program's camera puts it.
+#[test]
+fn models_are_drawn_like_the_original() {
+    // Shading. A face looking straight at the camera, 5 away: n = (0,0,1).
+    // light = (-1.1, 0.4, 1.0) / 1.5395 → diffuse 0.6496; halfway direction z = 0.9082 → shine 0.9082^16 = 0.2142.
+    // colour = ambient (0, 0, 0.4) + 0.6496 × (0, 0.5, 1) + 0.2142 × (1, 1, 1), cut off at 1.
+    let c = stl::shade([0.0, 0.0, 1.0], [0.0, 0.0, -5.0]);
+    for (got, want) in c.iter().zip([0.2142, 0.5390, 1.0]) {
+        assert!((got - want).abs() < 0.003, "colour {c:?}");
+    }
+    // A face turned away from the light shows the ambient colour only.
+    assert_eq!(stl::shade([1.1, -0.4, -1.0], [0.0, 0.0, -5.0]), [0.0, 0.0, 0.4]);
+
+    // Fitting: the longest side becomes 2, the middle of the box goes to the middle.
+    let tall = stl::Mesh::new(box_tris([9.0, 19.0, 0.0], [11.0, 21.0, 20.0]), Vec::new());
+    let (scale, center) = tall.fit();
+    assert!((scale - 0.1).abs() < 1e-6);
+    assert_eq!(center, [10.0, 20.0, 10.0]);
+
+    // The camera. After fitting, this box is 0.2 × 0.2 × 2, standing upright.
+    // Its top middle (0,0,1) is seen at height 0.9129, 4.4907 away: 3.7321 × 0.9129 / 4.4907 = 0.759 of the
+    // half picture above the middle. Its bottom middle (0,0,-1): 3.7321 × -0.9129 / 5.3072 = -0.642.
+    // In a 200 pixel picture: top near row 24, bottom near row 164 (the box's thickness adds about 5 rows).
+    let px = stl::render(&tall, 200, 0.0, 0.0);
+    let seen = |x: usize, y: usize| px[(y * 200 + x) * 4 + 3] > 0;
+    assert!(!seen(100, 14), "nothing above the box");
+    assert!(seen(100, 30), "the top of the box");
+    assert!(seen(100, 100), "the middle of the box is the middle of the picture");
+    assert!(seen(100, 160), "the bottom of the box");
+    assert!(!seen(100, 176), "nothing below the box");
+    assert!(!seen(60, 100) && !seen(140, 100), "the box is thin");
+    // The top of the picture is nearer to the camera, so the box looks wider there than at the bottom.
+    let width_at = |y: usize| (0..200).filter(|x| seen(*x, y)).count();
+    assert!(width_at(40) > width_at(150), "perspective: {} against {}", width_at(40), width_at(150));
+    // Its sides are blue, never brighter in red than in blue (ambient 0,0,0.4 and diffuse 0,0.5,1).
+    let mid = &px[(100 * 200 + 100) * 4..][..4];
+    assert!(mid[2] >= 102 && mid[2] > mid[0] && mid[2] >= mid[1], "colour {mid:?}");
+}
+
+// ───────────────────────── people, places, editors ─────────────────────────
+
+#[test]
+fn passwords_are_kept_as_hashes() {
+    use crate::accounts::{hash_password, password_matches, MIN_PASSWORD};
+    assert_eq!(MIN_PASSWORD, 8);
+    assert!(hash_password("seven77").is_err());
+    let hash = hash_password("correct horse").unwrap();
+    assert!(hash.starts_with("$argon2id$"));
+    assert!(!hash.contains("correct horse"));
+    assert!(password_matches(&hash, "correct horse"));
+    assert!(!password_matches(&hash, "correct horsf"));
+    assert!(!password_matches("not a hash", "anything"));
+    assert_ne!(hash, hash_password("correct horse").unwrap(), "the same password is stored differently each time");
+}
+
+#[test]
+fn people_see_only_their_own_folders() {
+    use crate::accounts::{Accounts, Mount, MountKind, Role, RootKind, Section};
+    let d = scratch("people");
+    let homes = d.join("homes");
+    let mut a = Accounts::default();
+    assert!(a.add_user("x", "", None, Role::Member, None, &homes).is_err(), "a name needs two characters");
+    assert!(a.add_user("has space", "", None, Role::Member, None, &homes).is_err());
+    let sam = a.add_user(" Sam ", "Sam Sample", None, Role::Member, Some(d.join("sam")), &homes).unwrap();
+    assert_eq!(sam.name, "sam");
+    assert!(sam.is_admin(), "the first person is always an admin");
+    assert!(a.add_user("SAM", "", None, Role::Member, None, &homes).is_err(), "names are taken once, whatever the case");
+    let riley = a.add_user("riley", "", Some("long enough"), Role::Member, None, &homes).unwrap();
+    assert!(!riley.is_admin());
+    assert!(riley.home.starts_with(&homes) && riley.home != sam.home);
+    for f in [&sam.home, &riley.home, &d.join("team"), &d.join("archive"), &d.join("private-mount"), &d.join("elsewhere")] {
+        std::fs::create_dir_all(f).unwrap();
+    }
+    std::fs::write(sam.home.join("mine.txt"), "x").unwrap();
+    std::fs::write(d.join("elsewhere/secret.txt"), "x").unwrap();
+
+    // Sign-in: the same answer for a wrong name and a wrong password; no password means no way in.
+    assert!(a.check_password("riley", "long enough").is_ok());
+    assert!(a.check_password("RILEY ", "long enough").is_ok());
+    assert_eq!(a.check_password("riley", "wrong").unwrap_err(), a.check_password("nobody", "wrong").unwrap_err());
+    assert!(a.check_password("sam", "").is_err());
+
+    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), writable: false, everyone: true, groups: Vec::new() });
+    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), writable: false, everyone: true, owner: sam.id.clone() });
+    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: false, owner: sam.id.clone() });
+    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: true, owner: sam.id.clone() });
+
+    let sams: Vec<String> = a.roots_for(&sam).iter().map(|r| r.name.clone()).collect();
+    assert_eq!(sams, ["My files", "Team", "Archive", "Sam only"]);
+    let rileys = a.roots_for(&riley);
+    assert_eq!(rileys.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["My files", "Team", "Archive"]);
+    assert_eq!(rileys[0].kind, RootKind::Home);
+    assert!(rileys[0].writable);
+    assert!(!rileys[1].writable, "a member only looks in a look-only section");
+    assert!(a.roots_for(&sam)[1].writable, "an admin may always change a section");
+    assert!(!rileys[2].writable && !a.roots_for(&sam)[2].writable, "a look-only mount is look-only for everyone");
+    assert_eq!(a.ftp_mounts_for(&riley).len(), 1);
+
+    // New sections and mounts can't be laid over someone's own files, or repeat another.
+    assert!(a.folder_is_free(&sam.home).is_err());
+    assert!(a.folder_is_free(&sam.home.join("sub")).is_err());
+    assert!(a.folder_is_free(&d).is_err(), "a folder around someone's files is refused too");
+    assert!(a.folder_is_free(&d.join("team")).is_err());
+    assert!(a.folder_is_free(&d.join("elsewhere")).is_ok());
+
+    // There is always an admin left.
+    assert!(a.set_role(&sam.id, Role::Member).is_err());
+    assert!(a.set_disabled(&sam.id, true).is_err());
+    assert!(a.remove_user(&sam.id).is_err());
+    a.set_role(&riley.id, Role::Admin).unwrap();
+    a.set_role(&sam.id, Role::Member).unwrap();
+    a.set_disabled(&sam.id, true).unwrap();
+    assert!(a.set_disabled(&riley.id, true).is_err());
+    a.remove_user(&sam.id).unwrap();
+    assert!(a.mounts.iter().all(|m| m.id != "m2"), "a removed person's own mounts go with them");
+    assert!(a.mounts.iter().any(|m| m.id == "m1"));
+    assert!(sam.home.join("mine.txt").is_file(), "removing a person never deletes files");
+    a.set_disabled(&riley.id, false).unwrap();
+}
+
+#[test]
+fn provider_sign_in_finds_people_by_provider_and_id() {
+    use crate::accounts::{Accounts, Role};
+    use crate::oidc::Identity;
+    let d = scratch("provider");
+    let mut a = Accounts::default();
+    a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
+    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Riley Reader".into(), email: "riley@example.org".into(), groups: None };
+    assert!(a.user_for_identity(&who, &d).is_err(), "no account is made unless the admin allowed it");
+    assert_eq!(a.users.len(), 1);
+    a.provider.create_accounts = true;
+    let riley = a.user_for_identity(&who, &d).unwrap();
+    assert_eq!(riley.name, "rileyreader");
+    assert!(!riley.is_admin() && riley.password.is_none());
+    // The same person again (address typed without the slash), under a new name and e-mail: the same account.
+    let again = Identity { issuer: "https://login.example.org".into(), subject: "abc-123".into(), name: "R. Reader".into(), email: "other@example.org".into(), groups: None };
+    assert_eq!(a.user_for_identity(&again, &d).unwrap().id, riley.id);
+    // The same id at another provider, or the same e-mail with another id, is somebody else.
+    let other = Identity { issuer: "https://elsewhere.example.org".into(), ..who.clone() };
+    assert_ne!(a.user_for_identity(&other, &d).unwrap().id, riley.id);
+    let sam_mail = Identity { subject: "zzz".into(), name: "sam".into(), ..who.clone() };
+    let third = a.user_for_identity(&sam_mail, &d).unwrap();
+    assert_eq!(third.name, "sam2", "a provider can't take over an account by using its name");
+    assert!(a.check_password(&riley.name, "").is_err(), "an account without a password has no password sign-in");
+    // A person added by hand always gets a password, so there is never an account without a way in.
+    assert!(a.add_person("casey", "", "", Role::Member, &d).is_err());
+    assert!(a.add_person("casey", "", "short", Role::Member, &d).is_err());
+    assert!(a.users.iter().all(|u| u.name != "casey"));
+    let casey = a.add_person("casey", "", "long enough", Role::Member, &d).unwrap();
+    assert!(a.users.iter().all(|u| u.password.is_some() || !u.links.is_empty()), "everyone can sign in somehow");
+    assert!(a.check_password("casey", "long enough").is_ok() && casey.links.is_empty());
+    a.set_disabled(&riley.id, true).unwrap();
+    assert!(a.user_for_identity(&who, &d).is_err());
+}
+
+#[test]
+fn accounts_survive_a_restart() {
+    use crate::accounts::{Accounts, Role, Section};
+    use crate::store::{accounts_path, TEST_ROOT};
+    let root = scratch("accounts-file");
+    TEST_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
+    assert!(Accounts::load().users.is_empty());
+    let mut a = Accounts::default();
+    a.add_user("sam", "Sam", Some("a long password"), Role::Admin, None, &root.join("homes")).unwrap();
+    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: root.join("team"), writable: true, everyone: true, groups: Vec::new() });
+    a.provider.config.client_secret = "provider-secret".into();
+    a.save().unwrap();
+    let text = std::fs::read_to_string(accounts_path().unwrap()).unwrap();
+    assert!(!text.contains("a long password"), "no password is written down as it is");
+    let back = Accounts::load();
+    assert_eq!(back.users.len(), 1);
+    assert_eq!(back.sections[0].name, "Team");
+    assert!(back.check_password("sam", "a long password").is_ok());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(accounts_path().unwrap()).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+}
+
+/// An accounts file as Fileflop wrote it before a person could have several ways in: one optional
+/// `linked` object. It must keep loading, or nobody can sign in (and an empty list would offer to make
+/// a new first admin).
+#[test]
+fn accounts_files_of_before_still_load() {
+    use crate::accounts::Accounts;
+    use crate::oidc::Identity;
+    let d = scratch("old-accounts");
+    let hash = crate::accounts::hash_password("a long password").unwrap();
+    let text = format!(
+        r#"{{
+  "users": [
+    {{ "id": "u1", "name": "sam", "display": "Sam", "role": "Admin", "password": "{hash}", "linked": null, "home": "/tmp/h/u1", "disabled": false }},
+    {{ "id": "u2", "name": "riley", "display": "Riley", "role": "Member", "password": null,
+       "linked": {{ "issuer": "https://login.example.org", "subject": "abc-123" }}, "home": "/tmp/h/u2", "disabled": false }},
+    {{ "id": "u3", "name": "casey", "display": "", "role": "Member", "password": "{hash}", "home": "/tmp/h/u3" }}
+  ],
+  "sections": [],
+  "mounts": [],
+  "provider": {{ "enabled": true, "config": {{ "issuer": "https://login.example.org", "client_id": "fileflop", "client_secret": "" }}, "create_accounts": false }}
+}}"#
+    );
+    let mut a: Accounts = serde_json::from_str(&text).expect("an accounts file of before loads");
+    assert_eq!(a.users.len(), 3);
+    assert!(a.check_password("sam", "a long password").is_ok());
+    assert!(a.check_password("casey", "a long password").is_ok());
+    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Someone Else".into(), email: String::new(), groups: None };
+    assert_eq!(a.user_for_identity(&who, &d).unwrap().id, "u2", "the person linked before is still found");
+    assert_eq!(a.users.len(), 3, "and no second account is made");
+    // Written again and read back, it stays the same.
+    let again: Accounts = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+    assert_eq!(again.users.len(), 3);
+    let mut again = again;
+    assert_eq!(again.user_for_identity(&who, &d).unwrap().id, "u2");
+    assert!(again.check_password("sam", "a long password").is_ok());
+}
+
+/// Accounts written before there were groups and rights: they load, every right is on, sections stay for
+/// everyone, and shares to a person keep working.
+#[test]
+fn accounts_from_before_groups_still_load() {
+    use crate::accounts::{Accounts, Receiver};
+    use fileflop_shared::api::Rights;
+    let hash = crate::accounts::hash_password("a long password").unwrap();
+    let text = format!(
+        r#"{{ "users": [
+    {{ "id": "u1", "name": "sam", "display": "Sam", "role": "Admin", "password": "{hash}", "links": [], "home": "/tmp/h/u1", "disabled": false }},
+    {{ "id": "u2", "name": "riley", "display": "", "role": "Member", "password": "{hash}", "links": [], "home": "/tmp/h/u2", "ends_on": "" }}
+  ],
+  "sections": [ {{ "id": "s1", "name": "Team", "folder": "/tmp/team", "writable": false }} ],
+  "mounts": [ {{ "id": "m1", "name": "Disk", "kind": "Folder", "folder": "/tmp/disk", "writable": true, "everyone": true }} ],
+  "shares": [ {{ "id": "p1", "owner": "u1", "path": "Projects", "to": {{ "kind": "Person", "id": "u2" }}, "writable": true, "made": 5 }} ]
+}}"#
+    );
+    let a: Accounts = serde_json::from_str(&text).expect("an accounts file from before groups loads");
+    assert_eq!(a.users.len(), 2);
+    assert!(a.groups.is_empty());
+    assert!(a.users.iter().all(|u| u.rights == Rights::default()), "every right on");
+    assert_eq!(a.rights_of("u2"), Rights::default());
+    assert!(a.sections[0].everyone && a.sections[0].groups.is_empty());
+    let riley = a.user("u2").unwrap().clone();
+    let roots = a.roots_for(&riley);
+    assert!(roots.iter().any(|r| r.id == "s1" && !r.writable), "the section is still for everyone, look only");
+    assert!(roots.iter().any(|r| r.id == "p1" && r.writable), "the share still reaches riley");
+    assert_eq!(a.shares[0].to, Receiver::Person { id: "u2".into() });
+    let back: Accounts = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+    assert!(back.check_password("riley", "a long password").is_ok() && back.sections[0].everyone);
+}
+
+/// Groups: sections and shares for groups, rights put together, filled by the directory, removed safely.
+#[test]
+fn groups_give_sections_shares_and_rights() {
+    use crate::accounts::{Accounts, Role, RootKind, Section};
+    use fileflop_shared::api::{Rights, SectionGroup};
+    let d = scratch("groups");
+    let mut a = Accounts::default();
+    let sam = a.add_user("sam", "", Some("a long password"), Role::Admin, None, &d).unwrap();
+    let riley = a.add_user("riley", "", Some("a long password"), Role::Member, None, &d).unwrap();
+    let casey = a.add_user("casey", "", Some("a long password"), Role::Member, None, &d).unwrap();
+    let g = a.add_group("Designers").unwrap();
+    assert!(a.add_group(" designers ").is_err(), "names are unique, whatever the capitals");
+    assert!(a.add_group("").is_err());
+    let other = a.add_group("Staff").unwrap();
+    assert!(a.rename_group(&other.id, "DESIGNERS").is_err());
+    a.rename_group(&other.id, "Everyone here").unwrap();
+    assert!(a.set_members(&g.id, &["nobody".into()]).is_err());
+    a.set_members(&g.id, &[riley.id.clone(), riley.id.clone()]).unwrap();
+    assert_eq!(a.group(&g.id).unwrap().members, [riley.id.clone()]);
+
+    // A section only for the group: riley looks, casey doesn't see it, the admin changes.
+    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: false }] });
+    let has = |a: &Accounts, u: &crate::accounts::User| a.roots_for(u).into_iter().find(|r| r.id == "s1").map(|r| r.writable);
+    assert_eq!(has(&a, &riley), Some(false));
+    assert_eq!(has(&a, &casey), None);
+    assert_eq!(has(&a, &sam), Some(true));
+    // In a second group that may change: riley changes.
+    a.set_members(&other.id, &[riley.id.clone(), casey.id.clone()]).unwrap();
+    a.sections[0].groups.push(SectionGroup { id: other.id.clone(), writable: true });
+    assert_eq!(has(&a, &riley), Some(true));
+    assert_eq!(has(&a, &casey), Some(true));
+
+    // A folder shared with a group and with riley directly: listed once, to change when either allows it.
+    a.give_group(&sam.id, "Projects", &g.id, false).unwrap();
+    let shared = |a: &Accounts, u: &crate::accounts::User| a.roots_for(u).into_iter().filter(|r| r.kind == RootKind::Shared).collect::<Vec<_>>();
+    assert_eq!(shared(&a, &riley).len(), 1);
+    assert!(!shared(&a, &riley)[0].writable);
+    assert!(shared(&a, &casey).is_empty());
+    a.give(&sam.id, "Projects", &riley.id, true).unwrap();
+    let both = shared(&a, &riley);
+    assert_eq!(both.len(), 1, "listed once");
+    assert!(both[0].writable, "the most generous wins");
+    // Removing a member doesn't end the group's shares.
+    a.remove_user(&casey.id).unwrap();
+    assert!(a.shares.iter().any(|s| s.given_to_group(&g.id)));
+    assert!(!a.group(&other.id).unwrap().members.contains(&casey.id), "a removed person leaves their groups");
+
+    // Rights: off for the person or any of their groups; the smallest space limit; admins have all.
+    assert_eq!(a.rights_of(&riley.id), Rights::default());
+    a.groups.iter_mut().find(|x| x.id == g.id).unwrap().rights = Rights { download: false, space_mb: 50, ..Rights::default() };
+    a.groups.iter_mut().find(|x| x.id == other.id).unwrap().rights = Rights { space_mb: 20, ..Rights::default() };
+    a.users.iter_mut().find(|u| u.id == riley.id).unwrap().rights = Rights { upload: false, ..Rights::default() };
+    let r = a.rights_of(&riley.id);
+    assert!(!r.download && !r.upload && r.links && r.share && r.pad && r.empty_trash);
+    assert_eq!(r.space_mb, 20);
+    a.set_members(&other.id, &[sam.id.clone()]).unwrap();
+    a.users.iter_mut().find(|u| u.id == sam.id).unwrap().rights = Rights { upload: false, download: false, links: false, share: false, pad: false, empty_trash: false, space_mb: 1 };
+    assert_eq!(a.rights_of(&sam.id), Rights::default(), "admins always have every right");
+    assert_eq!(a.rights_of(&riley.id).space_mb, 50);
+    assert!(!a.rights_of("gone").upload, "nobody: nothing");
+
+    // Filled by the directory: only groups marked so, by name, both ways.
+    a.groups.iter_mut().find(|x| x.id == other.id).unwrap().directory = true;
+    assert!(a.fill_groups(&riley.id, &["everyone HERE".into(), "Designers".into()]));
+    assert!(a.in_group(&other.id, &riley.id));
+    assert!(a.in_group(&g.id, &riley.id), "a group made by hand is left alone");
+    assert!(a.fill_groups(&riley.id, &[]));
+    assert!(!a.in_group(&other.id, &riley.id) && a.in_group(&g.id, &riley.id));
+    assert!(!a.fill_groups(&riley.id, &[]), "nothing more to change");
+
+    // Removing a group: its shares end, and a section only for groups never becomes one for everyone.
+    a.remove_group(&g.id).unwrap();
+    a.remove_group(&other.id).unwrap();
+    assert!(a.shares.iter().all(|s| !s.given_to_group(&g.id)));
+    assert!(!a.sections[0].everyone && a.sections[0].groups.is_empty());
+    assert_eq!(has(&a, &riley), None, "only admins see it now");
+    assert_eq!(has(&a, &sam), Some(true));
+    assert_eq!(shared(&a, &riley).len(), 1, "the share to riley stays");
+}
+
+/// Accounts written before full names, e-mail, company, note and the dates were kept: they load, nothing
+/// is made up for them, and they keep working.
+#[test]
+fn accounts_without_the_details_still_load() {
+    use crate::accounts::Accounts;
+    let hash = crate::accounts::hash_password("a long password").unwrap();
+    let text = format!(
+        r#"{{ "users": [
+    {{ "id": "u1", "name": "sam", "display": "Sam", "role": "Admin", "password": "{hash}", "links": [], "home": "/tmp/h/u1", "disabled": false }},
+    {{ "id": "u2", "name": "riley", "display": "", "role": "Member", "password": "{hash}", "links": [{{ "kind": "Ldap", "id": "entryuuid:1" }}], "home": "/tmp/h/u2" }}
+  ] }}"#
+    );
+    let a: Accounts = serde_json::from_str(&text).expect("an accounts file without the details loads");
+    assert_eq!(a.users.len(), 2);
+    for u in &a.users {
+        assert!(u.email.is_empty() && u.company.is_empty() && u.note.is_empty() && u.ends_on.is_empty());
+        assert_eq!((u.made, u.last_sign_in), (0, 0), "not known, rather than made up");
+        assert!(u.works());
+    }
+    assert!(a.check_password("riley", "a long password").is_ok());
+    let written = serde_json::to_string(&a).unwrap();
+    let back: Accounts = serde_json::from_str(&written).unwrap();
+    assert!(back.check_password("sam", "a long password").is_ok());
+}
+
+#[test]
+fn an_account_ends_after_its_last_day() {
+    use crate::accounts::{today, Accounts, Details, Role};
+    use crate::ldap::Person;
+    use crate::oidc::Identity;
+    let d = scratch("ends-on");
+    let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let mut a = Accounts::default();
+    let sam = a.add_user("sam", "Sam", Some("long enough"), Role::Admin, None, &d).unwrap();
+    assert!(sam.made > 0, "a new account knows when it was made");
+    let riley = a.add_person("riley", "Riley", "long enough", Role::Member, &d).unwrap();
+    let details = |ends_on: &str| Details { display: "Riley Reader".into(), email: "riley@example.com".into(), company: "Example Ltd".into(), note: "Starts in March".into(), ends_on: ends_on.into() };
+
+    // The last day itself still works; the day after doesn't.
+    a.set_details(&riley.id, details("2027-03-31")).unwrap();
+    let r = a.user(&riley.id).unwrap().clone();
+    assert_eq!((r.display.as_str(), r.email.as_str(), r.company.as_str(), r.note.as_str()), ("Riley Reader", "riley@example.com", "Example Ltd", "Starts in March"));
+    assert!(!r.ended_by(day("2027-03-31")));
+    assert!(r.ended_by(day("2027-04-01")));
+
+    // Typed wrong: refused, and nothing changes.
+    assert!(a.set_details(&riley.id, details("31.03.2027")).is_err());
+    assert!(a.set_details(&riley.id, details("2027-02-30")).is_err());
+    assert!(a.set_details(&riley.id, Details { email: "not an address".into(), ..details("") }).is_err());
+    assert_eq!(a.user(&riley.id).unwrap().ends_on, "2027-03-31");
+
+    // A day already gone: no sign-in by any way in, said plainly.
+    let yesterday = (today() - chrono::Days::new(1)).format("%Y-%m-%d").to_string();
+    a.set_details(&riley.id, details(&yesterday)).unwrap();
+    let r = a.user(&riley.id).unwrap().clone();
+    assert!(r.ended() && !r.works());
+    let said = a.check_password("riley", "long enough").unwrap_err();
+    assert!(said.starts_with("This account ended on ") && said.contains("Ask an admin"), "{said}");
+    assert_eq!(a.check_password("riley", "wrong password").unwrap_err(), crate::accounts::WRONG, "a wrong password still learns nothing");
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), groups: None };
+    a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Oidc { issuer: who.issuer.clone(), subject: who.subject.clone() });
+    assert!(a.user_for_identity(&who, &d).unwrap_err().starts_with("This account ended"));
+    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), admin: None, groups: None };
+    a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Ldap { id: person.id.clone() });
+    assert!(a.user_for_ldap("riley", &person, &d).unwrap_err().starts_with("This account ended"));
+    // Given more time, they are back.
+    a.set_details(&riley.id, details("")).unwrap();
+    assert!(a.check_password("riley", "long enough").is_ok());
+
+    // The last admin can't be given a day already gone (a later one is fine); with a second admin, they can.
+    assert!(a.set_details(&sam.id, Details { ends_on: yesterday.clone(), ..Default::default() }).is_err());
+    assert!(a.user(&sam.id).unwrap().works());
+    a.set_details(&sam.id, Details { display: "Sam".into(), ends_on: "2999-01-01".into(), ..Default::default() }).unwrap();
+    a.set_role(&riley.id, Role::Admin).unwrap();
+    a.set_details(&sam.id, Details { ends_on: yesterday.clone(), ..Default::default() }).unwrap();
+    // And an admin past their day doesn't count as the one left.
+    assert!(a.set_role(&riley.id, Role::Member).is_err());
+    assert!(a.set_disabled(&riley.id, true).is_err());
+}
+
+#[test]
+fn providers_fill_in_name_and_address_but_never_overwrite() {
+    use crate::accounts::{Accounts, Details, Role};
+    use crate::ldap::Person;
+    use crate::oidc::Identity;
+    let d = scratch("fill-in");
+    let mut a = Accounts::default();
+    a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
+    a.provider.create_accounts = true;
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley Reader".into(), email: "riley@example.com".into(), groups: None };
+    let riley = a.user_for_identity(&who, &d).unwrap();
+    assert_eq!((riley.display.as_str(), riley.email.as_str()), ("Riley Reader", "riley@example.com"));
+    // What an admin typed stays.
+    a.set_details(&riley.id, Details { display: "R. Reader".into(), email: "reader@example.com".into(), ..Default::default() }).unwrap();
+    let again = a.user_for_identity(&who, &d).unwrap();
+    assert_eq!((again.display.as_str(), again.email.as_str()), ("R. Reader", "reader@example.com"));
+    // Empty again: filled in. A "name" that is only the address isn't taken as a full name.
+    a.set_details(&riley.id, Details::default()).unwrap();
+    let only_mail = Identity { name: "riley@example.com".into(), ..who.clone() };
+    let again = a.user_for_identity(&only_mail, &d).unwrap();
+    assert_eq!((again.display.as_str(), again.email.as_str()), ("", "riley@example.com"));
+    // The directory too.
+    a.ldap.create_accounts = true;
+    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), admin: None, groups: None };
+    let c = a.user_for_ldap("casey", &casey, &d).unwrap();
+    assert_eq!((c.display.as_str(), c.email.as_str()), ("Casey Example", "casey@example.com"));
+    a.set_details(&c.id, Details::default()).unwrap();
+    let c = a.user_for_ldap("casey", &casey, &d).unwrap();
+    assert_eq!((c.display.as_str(), c.email.as_str()), ("Casey Example", "casey@example.com"));
+}
+
+#[test]
+fn directory_people_find_their_account() {
+    use crate::accounts::{Accounts, Linked, Role};
+    use crate::ldap::Person;
+    use crate::oidc::Identity;
+    let d = scratch("ldap-accounts");
+    let mut a = Accounts::default();
+    let sam = a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
+    let alice_local = a.add_user("alice", "", Some("long enough"), Role::Member, None, &d).unwrap();
+    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None };
+
+    // Nobody new gets in unless the admin allowed it.
+    assert!(a.user_for_ldap("alice", &alice, &d).is_err());
+    assert_eq!(a.users.len(), 2);
+
+    // Allowed, but not joining by name: a new account, with a free name; the local "alice" stays apart.
+    a.ldap.create_accounts = true;
+    let dir_alice = a.user_for_ldap("Alice", &alice, &d).unwrap();
+    assert_eq!(dir_alice.name, "alice2", "a directory person can't take over an account by its name");
+    assert_ne!(dir_alice.id, alice_local.id);
+    assert!(dir_alice.password.is_none() && dir_alice.has_ldap() && !dir_alice.is_admin());
+    assert_eq!(a.user_for_ldap("alice", &alice, &d).unwrap().id, dir_alice.id, "found again by the link");
+    assert!(a.user(&alice_local.id).unwrap().links.is_empty());
+
+    // Joining by name, when switched on: only an account without a directory link yet.
+    let mut b = Accounts::default();
+    b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
+    let bob_local = b.add_user("bob", "", Some("long enough"), Role::Member, None, &d).unwrap();
+    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None };
+    b.ldap.join_by_name = true;
+    let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
+    assert_eq!(joined.id, bob_local.id);
+    assert!(b.check_password("bob", "long enough").is_ok(), "the Fileflop password still works too");
+    let other_bob = Person { id: "entryuuid:3333".into(), ..bob.clone() };
+    assert!(b.user_for_ldap("bob", &other_bob, &d).is_err(), "a second directory person doesn't join the same account");
+
+    // The same person through OpenID Connect and LDAP: two accounts when not linked, one when linked.
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), groups: None };
+    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), admin: None, groups: None };
+    a.provider.create_accounts = true;
+    let by_oidc = a.user_for_identity(&who, &d).unwrap();
+    let by_ldap = a.user_for_ldap("carol", &carol, &d).unwrap();
+    assert_ne!(by_oidc.id, by_ldap.id, "not linked: two accounts");
+    a.remove_user(&by_ldap.id).unwrap();
+    a.link_ldap(&by_oidc.id, &carol).unwrap();
+    assert_eq!(a.user_for_ldap("carol", &carol, &d).unwrap().id, by_oidc.id, "linked: one account");
+    assert_eq!(a.user_for_identity(&who, &d).unwrap().id, by_oidc.id);
+    assert!(a.link_ldap(&sam.id, &carol).is_err(), "one directory person, one account");
+    // Saved and read back, both links are there.
+    let back: Accounts = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+    let u = back.user(&by_oidc.id).unwrap();
+    assert!(u.has_oidc() && u.has_ldap());
+    assert!(u.links.contains(&Linked::Ldap { id: "entryuuid:4444".into() }));
+    // Unlinking takes one way in away and leaves the other.
+    a.unlink(&by_oidc.id, true).unwrap();
+    assert!(a.user(&by_oidc.id).unwrap().has_oidc() && !a.user(&by_oidc.id).unwrap().has_ldap());
+
+    // A switched-off account can't sign in by any way.
+    a.set_disabled(&dir_alice.id, true).unwrap();
+    assert!(a.user_for_ldap("alice", &alice, &d).is_err());
+    a.set_disabled(&by_oidc.id, true).unwrap();
+    assert!(a.user_for_identity(&who, &d).is_err());
+    a.set_disabled(&alice_local.id, true).unwrap();
+    assert!(a.check_password("alice", "long enough").is_err());
+
+    // With an admin group, the role follows it; the last admin is never made a member.
+    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), admin: Some(true), groups: None };
+    let dave_user = a.user_for_ldap("dave", &dave, &d).unwrap();
+    assert!(dave_user.is_admin());
+    let dave_out = Person { admin: Some(false), ..dave.clone() };
+    assert!(!a.user_for_ldap("dave", &dave_out, &d).unwrap().is_admin());
+    a.set_role(&sam.id, Role::Member).unwrap_err();
+    let mut c = Accounts::default();
+    c.ldap.create_accounts = true;
+    let only = c.user_for_ldap("dave", &dave, &d).unwrap();
+    assert!(only.is_admin());
+    assert!(c.user_for_ldap("dave", &dave_out, &d).unwrap().is_admin(), "the only admin stays one");
+}
+
+#[test]
+fn network_folder_names_are_checked() {
+    use crate::nfs::{is_connected, valid_source};
+    assert!(valid_source("nas.local:/volume1/files").is_ok());
+    assert!(valid_source("10.0.0.5:/export").is_ok());
+    for bad in ["", "nas.local", "nas.local:relative", ":/files", "-o evil:/files", "nas local:/files", "nas.local:/a b\nc"] {
+        assert!(valid_source(bad).is_err(), "{bad:?} must be refused");
+    }
+    let d = scratch("nfs");
+    std::fs::create_dir_all(d.join("plain")).unwrap();
+    assert!(!is_connected(&d.join("plain")), "an ordinary folder is not a connected network folder");
+    assert!(!is_connected(&d.join("missing")));
+}
+
+/// One request to a local test server: its status, its head and its body.
+pub(crate) fn ask(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> (u16, String, Vec<u8>) {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    for (k, v) in headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str("\r\n");
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).unwrap();
+    let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(buf.len());
+    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+    let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (status, head, buf[(head_end + 4).min(buf.len())..].to_vec())
+}
+
+fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
+    let (status, _, body) = ask(port, "GET", path, &[], b"");
+    (status, body)
+}
+
+/// A server answering only `/s/...` for these folders, on a free port.
+fn share_server(places: Vec<PathBuf>, sharing: bool) -> u16 {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    std::thread::spawn(move || {
+        for req in server.incoming_requests() {
+            share::handle(req, &places, sharing);
+        }
+    });
+    port
+}
+
+fn token(c: char) -> String {
+    std::iter::repeat_n(c, share::TOKEN_LENGTH).collect()
+}
+
+#[test]
+fn sharing_links_serve_only_what_is_shared() {
+    let home = scratch("share");
+    std::fs::create_dir_all(home.join("Album/sub")).unwrap();
+    std::fs::write(home.join("photo.jpg"), b"PHOTO").unwrap();
+    std::fs::write(home.join("private.txt"), b"SECRET").unwrap();
+    std::fs::write(home.join("Album/a b.txt"), b"ALBUM").unwrap();
+    std::fs::write(home.join("Album/sub/deep.txt"), b"DEEP").unwrap();
+    let now = model::now();
+    let (file_t, folder_t, old_t, own_t) = (token('f'), token('d'), token('o'), token('w'));
+    let meta = Meta { links: vec![
+        Link { token: file_t.clone(), path: "photo.jpg".into(), created: now, expires: None, downloads: 0, by: String::new() },
+        Link { token: folder_t.clone(), path: "Album".into(), created: now, expires: None, downloads: 0, by: String::new() },
+        Link { token: old_t.clone(), path: "photo.jpg".into(), created: 0, expires: Some(now - 10), downloads: 0, by: String::new() },
+        Link { token: own_t.clone(), path: model::OWN_DIR.into(), created: now, expires: None, downloads: 0, by: String::new() },
+    ], ..Meta::default() };
+    meta.save(&home);
+    let p = share_server(vec![home.to_path_buf()], true);
+
+    let (status, body) = get(p, &format!("/s/{file_t}"));
+    assert_eq!(status, 200);
+    assert!(String::from_utf8_lossy(&body).contains("photo.jpg"));
+    assert_eq!(get(p, &format!("/s/{file_t}/download")), (200, b"PHOTO".to_vec()));
+    assert_eq!(Meta::load(&home).links[0].downloads, 1, "downloads are counted");
+
+    let (status, body) = get(p, &format!("/s/{folder_t}"));
+    assert_eq!(status, 200);
+    let page = String::from_utf8_lossy(&body).to_string();
+    assert!(page.contains("a%20b.txt") && page.contains("sub/deep.txt"));
+    assert_eq!(get(p, &format!("/s/{folder_t}/f/a%20b.txt")), (200, b"ALBUM".to_vec()));
+    assert_eq!(get(p, &format!("/s/{folder_t}/f/sub/deep.txt")), (200, b"DEEP".to_vec()));
+
+    // What isn't shared can't be reached.
+    for bad in ["/f/../private.txt", "/f/%2e%2e/private.txt", "/f/..%2Fprivate.txt"] {
+        assert_eq!(get(p, &format!("/s/{folder_t}{bad}")).0, 404, "{bad}");
+    }
+    assert_eq!(get(p, &format!("/s/{}", token('x'))).0, 404);
+    assert_eq!(get(p, "/s/short").0, 404);
+    assert_eq!(get(p, "/s/").0, 404);
+    assert_eq!(get(p, "/private.txt").0, 404);
+    assert_eq!(get(p, &format!("/s/{old_t}")).0, 410, "an ended link says so");
+    assert_eq!(get(p, &format!("/s/{old_t}/download")).0, 410);
+    assert_eq!(get(p, &format!("/s/{own_t}")).0, 404, "Fileflop's own folder is never served");
+    assert_eq!(ask(p, "POST", &format!("/s/{file_t}/download"), &[], b"").0, 405);
+
+    // A link inside the shared folder that points outside it is refused.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(home.join("private.txt"), home.join("Album/sneaky.txt")).unwrap();
+        assert_eq!(get(p, &format!("/s/{folder_t}/f/sneaky.txt")).0, 404);
+    }
+
+    // With sharing switched off, no link works, and none is lost.
+    let off = share_server(vec![home.to_path_buf()], false);
+    assert_eq!(get(off, &format!("/s/{file_t}/download")).0, 503);
+    assert_eq!(Meta::load(&home).links.len(), 4);
+}
+
+#[test]
+fn links_from_a_second_folder_stay_inside_it() {
+    let d = scratch("share-two");
+    let (home, team) = (d.join("home"), d.join("team"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(team.join("Docs")).unwrap();
+    std::fs::write(home.join("private.txt"), b"SECRET").unwrap();
+    std::fs::write(team.join("Docs/plan.txt"), b"PLAN").unwrap();
+    std::fs::write(team.join("other.txt"), b"OTHER").unwrap();
+    let t = token('t');
+    let meta = Meta { links: vec![Link { token: t.clone(), path: "Docs".into(), created: model::now(), expires: None, downloads: 0, by: String::new() }], ..Meta::default() };
+    meta.save(&team);
+    let p = share_server(vec![home.clone(), team.clone()], true);
+    assert_eq!(get(p, &format!("/s/{t}/f/plan.txt")), (200, b"PLAN".to_vec()));
+    assert_eq!(Meta::load(&team).links[0].downloads, 1);
+    assert_eq!(get(p, &format!("/s/{t}/f/../other.txt")).0, 404);
+    assert_eq!(get(p, &format!("/s/{t}/f/..%2F..%2Fhome%2Fprivate.txt")).0, 404);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(home.join("private.txt"), team.join("Docs/sneaky.txt")).unwrap();
+        assert_eq!(get(p, &format!("/s/{t}/f/sneaky.txt")).0, 404, "a link can't reach into another folder");
+    }
+}
+
+#[test]
+fn server_settings_and_choices_survive_a_restart() {
+    use crate::store::{load_prefs, load_settings, save_prefs, save_settings, settings_path, Prefs, ServerSettings, TEST_ROOT};
+    let root = scratch("settings");
+    TEST_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
+    assert!(load_settings().sharing, "sharing is on until an admin switches it off");
+    let mut s = ServerSettings { sharing: false, ..ServerSettings::default() };
+    s.helpers.insert("ffmpeg".into(), false);
+    save_settings(&s).unwrap();
+    let back = load_settings();
+    assert!(!back.sharing && !back.helper_allowed("ffmpeg") && back.helper_allowed("vips"));
+    std::fs::write(settings_path(), "{ this is not a settings file").unwrap();
+    assert!(load_settings().sharing, "a broken file is no crash: the usual values");
+
+    let mut p = Prefs::default();
+    p.theme = "light".into();
+    p.grid = !p.grid;
+    save_prefs("u1", &p).unwrap();
+    assert_eq!(load_prefs("u1").theme, "light");
+    assert_eq!(load_prefs("u1").grid, p.grid);
+    assert_eq!(load_prefs("u2").theme, Prefs::default().theme, "each person has their own");
+}
+
+/// The whole server, as the image runs it: sign-in, the change header, and folders kept apart.
+#[test]
+fn the_server_lets_in_only_who_signed_in() {
+    let root = scratch("server");
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    // (This is the one test that sets these, and the server's threads have no TEST_ROOT.)
+    std::env::set_var("FILEFLOP_DATA", root.join("data"));
+    std::env::set_var("FILEFLOP_ADDR", format!("127.0.0.1:{port}"));
+    std::env::set_var("FILEFLOP_WEB", root.join("web"));
+    std::env::set_var("FILEFLOP_EDITORS", root.join("image-editors"));
+    std::fs::create_dir_all(root.join("data/homes")).unwrap();
+    std::fs::write(root.join("data/outside.txt"), b"OUTSIDE").unwrap();
+    // Settings from a made-up environment, never the process's (plan 025): mail settings with a password
+    // from a file, switched off so nothing is sent.
+    std::fs::write(root.join("mail-secret"), format!("{ENV_MAIL_SECRET}\n")).unwrap();
+    let secret_file = root.join("mail-secret").to_string_lossy().to_string();
+    let env = crate::env::Env::of(&[("FILEFLOP_ADMIN_PASSWORD", "a long test password"), ("FILEFLOP_MAIL_ENABLED", "0"), ("FILEFLOP_MAIL_HOST", "mail.example.com"), ("FILEFLOP_MAIL_USER", "fileflop"), ("FILEFLOP_MAIL_PASSWORD_FILE", &secret_file)]);
+    std::thread::spawn(move || crate::http::serve_with(env));
+    let up = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(up, "the server started");
+    assert_eq!(get(port, "/healthz").0, 200);
+
+    // Nothing without signing in.
+    assert_eq!(get(port, "/api/list?root=x&path=/").0, 401);
+    assert_eq!(get(port, "/api/comments?root=x&path=/").0, 401);
+    let json = [("Content-Type", "application/json")];
+    let good = br#"{"name":"admin","password":"a long test password"}"#;
+    // A change without the header is refused, even signing in.
+    assert_eq!(ask(port, "POST", "/api/sign-in", &json, good).0, 403);
+    assert_eq!(ask(port, "POST", "/api/comment", &json, br#"{"root":"x","path":"/","op":{"Add":{"text":"hi"}}}"#).0, 403);
+    let with = [("Content-Type", "application/json"), (CHANGE_HEADER, "1")];
+    assert_eq!(ask(port, "POST", "/api/sign-in", &with, br#"{"name":"admin","password":"wrong password"}"#).0, 401);
+    let (status, head, _) = ask(port, "POST", "/api/sign-in", &with, good);
+    assert_eq!(status, 200);
+    let line = head.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:") && l.contains("ff_session=")).expect("a session cookie");
+    assert!(line.contains("HttpOnly") && line.contains("SameSite=Strict"));
+    assert!(!head.contains("a long test password"));
+    let session = line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_string();
+    let me = [("Cookie", session.as_str())];
+
+    let (status, _, body) = ask(port, "GET", "/api/state", &me, b"");
+    assert_eq!(status, 200);
+    let text = String::from_utf8_lossy(&body).to_string();
+    let at = text.find("\"home-").expect("a home folder") + 1;
+    let home_id = &text[at..at + text[at..].find('"').unwrap()];
+
+    // Inside the home: fine. Outside it, however asked: not found.
+    let me_change = [("Cookie", session.as_str()), (CHANGE_HEADER, "1")];
+    assert_eq!(ask(port, "GET", &format!("/api/list?root={home_id}&path=/"), &me, b"").0, 200);
+    for bad in ["/../../outside.txt", "..%2F..%2Foutside.txt", "/.fileflop/meta.json"] {
+        let (status, _, body) = ask(port, "GET", &format!("/api/file?root={home_id}&path={bad}&mode=raw"), &me, b"");
+        assert_ne!(status, 200, "{bad}");
+        assert!(!String::from_utf8_lossy(&body).contains("OUTSIDE"));
+    }
+    // Going up from the top stays at the top: the home itself, as a zip.
+    let (_, _, body) = ask(port, "GET", &format!("/api/file?root={home_id}&path=/../..&mode=download"), &me, b"");
+    assert!(!String::from_utf8_lossy(&body).contains("outside.txt"));
+    assert_eq!(ask(port, "GET", "/api/list?root=someone-else&path=/", &me, b"").0, 404);
+    // The news: nothing without signing in; with it, a change by another page arrives at once, and the
+    // connection ends when the person signs out.
+    assert_eq!(get(port, "/api/events").0, 401);
+    let mut news = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    news.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    news.write_all(format!("GET /api/events?me=page-a HTTP/1.1\r\nHost: localhost\r\nCookie: {session}\r\n\r\n").as_bytes()).unwrap();
+    let mut heard = String::new();
+    let hear_until = |stream: &mut std::net::TcpStream, heard: &mut String, what: &str| {
+        let mut buf = [0u8; 2048];
+        while !heard.contains(what) {
+            match stream.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => heard.push_str(&String::from_utf8_lossy(&buf[..n])),
+            }
+        }
+        heard.contains(what)
+    };
+    assert!(hear_until(&mut news, &mut heard, "retry:"), "the stream starts: {heard}");
+    assert!(heard.contains("text/event-stream") && heard.contains("X-Frame-Options"));
+    let other_page = [("Cookie", session.as_str()), (CHANGE_HEADER, "page-b"), ("Content-Type", "application/json")];
+    let new_folder = format!(r#"{{"root":"{home_id}","op":{{"NewFolder":{{"dir":"/","name":"Plans"}}}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/op", &other_page, new_folder.as_bytes()).0, 200);
+    assert!(hear_until(&mut news, &mut heard, "\"Changed\""), "the other page's change is told: {heard}");
+    assert!(heard.contains(home_id) && heard.contains(r#""dirs":["/"]"#));
+    assert!(!heard.contains("Plans"), "only the folder is named, not what is in it");
+    // The Scratchpad: a pad is made, typed in, and the edit is heard on the news by its own page too.
+    let (status, _, body) = ask(port, "POST", "/api/pad/new", &other_page, br#"{"title":"Notes","text":"abc"}"#);
+    assert_eq!(status, 200);
+    let body = String::from_utf8_lossy(&body).to_string();
+    let pad = body.split("\"id\":\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let (_, _, body) = ask(port, "GET", &format!("/api/pad?pad={pad}"), &me, b"");
+    let body = String::from_utf8_lossy(&body).to_string();
+    assert!(body.contains("\"text\":\"abc\""));
+    let epoch = body.split("\"epoch\":\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let edit = format!(r#"{{"pad":"{pad}","epoch":"{epoch}","revision":0,"counter":1,"op":[3,"d"]}}"#);
+    assert_eq!(ask(port, "POST", "/api/pad/edit", &me, edit.as_bytes()).0, 403, "an edit is a change: the header is needed");
+    assert_eq!(ask(port, "POST", "/api/pad/edit", &other_page, edit.as_bytes()).0, 200);
+    assert_eq!(ask(port, "POST", "/api/pad/edit", &other_page, edit.as_bytes()).0, 200, "sent twice, taken once");
+    let (_, _, body) = ask(port, "GET", &format!("/api/pad?pad={pad}"), &me, b"");
+    assert!(String::from_utf8_lossy(&body).contains("\"text\":\"abcd\""));
+    let behind = format!(r#"{{"pad":"{pad}","epoch":"{epoch}","revision":7,"counter":2,"op":[4,"e"]}}"#);
+    assert_eq!(ask(port, "POST", "/api/pad/edit", &other_page, behind.as_bytes()).0, 409);
+    assert_eq!(ask(port, "GET", "/api/pad?pad=..", &me, b"").0, 404);
+    assert_eq!(ask(port, "GET", &format!("/api/pad?pad={pad}"), &[], b"").0, 401);
+    // A copy of the pad as a file in the home folder; a name that is taken gets a free one.
+    for name in ["Notes.md", "Notes (2).md"] {
+        let to = format!(r#"{{"pad":"{pad}","root":"{home_id}","path":"/","name":"Notes.md"}}"#);
+        let (status, _, body) = ask(port, "POST", "/api/pad/to-file", &other_page, to.as_bytes());
+        assert_eq!(status, 200);
+        assert!(String::from_utf8_lossy(&body).contains(name), "{name}");
+    }
+    let outside = format!(r#"{{"pad":"{pad}","root":"{home_id}","path":"/../..","name":"x.md"}}"#);
+    // (".." in a path is dropped: the copy lands in the home folder, never above it.)
+    ask(port, "POST", "/api/pad/to-file", &other_page, outside.as_bytes());
+    assert!(!root.join("data/x.md").exists() && !root.join("data/homes/x.md").exists());
+    let from = format!(r#"{{"root":"{home_id}","path":"/Notes.md"}}"#);
+    let (status, _, body) = ask(port, "POST", "/api/pad/from-file", &other_page, from.as_bytes());
+    assert_eq!(status, 200);
+    assert!(String::from_utf8_lossy(&body).contains("\"preview\":\"abcd\""));
+    let from = format!(r#"{{"root":"{home_id}","path":"/../outside.txt"}}"#);
+    assert_ne!(ask(port, "POST", "/api/pad/from-file", &other_page, from.as_bytes()).0, 200, "nothing outside becomes a pad");
+    assert!(hear_until(&mut news, &mut heard, r#""op":[3,"d"]"#), "the edit is on the news: {heard}");
+    assert!(heard.contains(r#"{"Pad":{"#) && heard.contains("\"Pads\""));
+
+    // A move answers with where each thing is now, so the page can take it back.
+    assert_eq!(ask(port, "POST", "/api/op", &other_page, format!(r#"{{"root":"{home_id}","op":{{"NewFolder":{{"dir":"/","name":"Inbox"}}}}}}"#).as_bytes()).0, 200);
+    let (status, _, body) = ask(port, "POST", "/api/op", &other_page, format!(r#"{{"root":"{home_id}","op":{{"Move":{{"paths":["/Plans"],"target":"/Inbox"}}}}}}"#).as_bytes());
+    assert_eq!(status, 200);
+    assert!(String::from_utf8_lossy(&body).contains(r#""select":["/Inbox/Plans"]"#));
+
+    // A member gets nothing of the control panel: the admin view without people, sign-in settings or the
+    // server's folders, and every admin change refused.
+    let admin_json = [("Cookie", session.as_str()), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    let riley = br#"{"AddPerson":{"name":"riley","display":"Riley","password":"a long member password","admin":false}}"#;
+    assert_eq!(ask(port, "POST", "/api/admin", &admin_json, riley).0, 200);
+    let (status, head, _) = ask(port, "POST", "/api/sign-in", &with, br#"{"name":"riley","password":"a long member password"}"#);
+    assert_eq!(status, 200);
+    let line = head.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:") && l.contains("ff_session=")).expect("riley's cookie");
+    let member = line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_string();
+    let (status, _, body) = ask(port, "GET", "/api/admin", &[("Cookie", member.as_str())], b"");
+    assert_eq!(status, 200, "a member asks this for their own mounts");
+    let seen: fileflop_shared::api::AdminView = serde_json::from_slice(&body).unwrap();
+    assert!(seen.users.is_empty() && seen.provider.issuer.is_empty() && seen.provider.redirect.is_empty() && seen.data_dir.is_empty());
+    assert!(!seen.directory.settings.enabled && seen.directory.settings.address.is_empty());
+    let text = String::from_utf8_lossy(&body);
+    assert!(!text.contains("riley") && !text.contains("admin\""), "no names of people: {text}");
+    let (status, _, body) = ask(port, "GET", "/api/admin", &me, b"");
+    assert_eq!(status, 200);
+    assert!(String::from_utf8_lossy(&body).contains("\"riley\""), "the admin sees the people");
+    let member_json = [("Cookie", member.as_str()), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    for op in [
+        r#"{"AddPerson":{"name":"sam","display":"","password":"another long password","admin":true}}"#,
+        r#"{"SetRole":{"id":"x","admin":true}}"#,
+        r#"{"SetDisabled":{"id":"x","disabled":true}}"#,
+        r#"{"RemoveUser":{"id":"x"}}"#,
+        r#"{"AddSection":{"name":"Team","folder":"/","writable":true}}"#,
+        r#"{"SaveProvider":{"enabled":true,"issuer":"https://login.example.org","client_id":"fileflop","client_secret":null,"create_accounts":true}}"#,
+        r#"{"SaveServer":{"sharing":false,"helpers":{}}}"#,
+        r#"{"LinkDirectory":{"id":"x","name":"alice"}}"#,
+        r#"{"Unlink":{"id":"x","directory":true}}"#,
+        r#"{"RemovePlace":{"id":"x","section":true}}"#,
+    ] {
+        assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
+    }
+    // A member may mount an FTP server of their own, but never a folder of the server or a network folder.
+    for kind in [fileflop_shared::api::MountKind::Folder, fileflop_shared::api::MountKind::Nfs] {
+        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), writable: true, everyone: true };
+        let op = serde_json::to_string(&fileflop_shared::api::AdminOp::AddMount(n)).unwrap();
+        assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
+    }
+    let directory = serde_json::to_string(&fileflop_shared::api::AdminOp::SaveDirectory(Default::default())).unwrap();
+    assert_eq!(ask(port, "POST", "/api/admin", &member_json, directory.as_bytes()).0, 403);
+    let try_it = serde_json::to_string(&fileflop_shared::api::DirectoryTry { settings: Default::default(), name: "alice".into(), password: String::new() }).unwrap();
+    assert_eq!(ask(port, "POST", "/api/ldap-try", &member_json, try_it.as_bytes()).0, 403);
+    assert_eq!(ask(port, "GET", "/api/folders?path=/", &[("Cookie", member.as_str())], b"").0, 403);
+    assert_eq!(ask(port, "POST", "/api/admin", &[("Cookie", member.as_str()), ("Content-Type", "application/json")], riley).0, 403, "and without the header");
+
+    the_log_holds_what_happened_and_no_secret(port, &root, home_id, &session, &member);
+
+    settings_from_the_environment_hold(port, &root, &session);
+
+    // A rating: kept from the page's notes, told to the other open pages, and a folder's size worked out on
+    // request; another person's folder is refused.
+    // (Only a change of notes, the trash or links is told as "everywhere" here: none came before.)
+    let changed_before = heard.matches(r#""all":true"#).count();
+    let notes = format!(r#"{{"root":"{home_id}","op":{{"Notes":{{"meta":{{"ratings":{{"Inbox":4,"Inbox/Plans":9}}}}}}}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/op", &other_page, notes.as_bytes()).0, 200);
+    let (_, _, body) = ask(port, "GET", &format!("/api/meta?root={home_id}"), &me, b"");
+    let kept: Meta = serde_json::from_slice(&body).unwrap();
+    assert_eq!(kept.rating("Inbox"), 4);
+    assert_eq!(kept.rating("Inbox/Plans"), 0, "only one to five is kept");
+    let mut told = false;
+    while !told {
+        let mut buf = [0u8; 2048];
+        match news.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => heard.push_str(&String::from_utf8_lossy(&buf[..n])),
+        }
+        told = heard.matches(r#""all":true"#).count() > changed_before;
+    }
+    assert!(told, "the rating is on the news: {heard}");
+    let (status, _, body) = ask(port, "GET", &format!("/api/size?root={home_id}&path=/"), &me, b"");
+    assert_eq!(status, 200);
+    let size: fileflop_shared::api::FolderSize = serde_json::from_slice(&body).unwrap();
+    assert!(size.complete && size.files >= 2, "{size:?}");
+    assert_eq!(ask(port, "GET", &format!("/api/size?root={home_id}&path=/"), &[("Cookie", member.as_str())], b"").0, 404, "not riley's folder");
+    assert_eq!(get(port, &format!("/api/size?root={home_id}&path=/")).0, 401);
+    first_lines_stay_inside_and_short(port, &root, home_id, &session, &member);
+
+    sharing_with_people_reaches_only_the_folder(port, &root, home_id, &session, &member);
+
+    searching_inside_files(port, &root, home_id, &session, &member);
+
+    crate::editors::tests::editing_holds(port, &root, home_id, &session, &member);
+
+    groups_and_rights_hold(port, &root, home_id, &session, &member);
+
+    crate::control::tests::the_control_panel_holds(port, home_id, &session, &member);
+
+    own_fields_hold(port, home_id, &session, &member);
+
+    // A member reads nobody's details, their own neither, and can't change them.
+    let riley_id = {
+        let all: fileflop_shared::api::AdminView = serde_json::from_slice(&ask(port, "GET", "/api/admin", &me, b"").2).unwrap();
+        let r = all.users.iter().find(|u| u.name == "riley").unwrap().clone();
+        assert!(r.made > 0 && r.last_sign_in > 0, "made and last signed in are kept");
+        assert!(all.users.iter().find(|u| u.name == "admin").unwrap().last_sign_in > 0, "the admin's sign-in too");
+        r.id
+    };
+    let details = format!(r#"{{"SetDetails":{{"id":"{riley_id}","display":"Riley Reader","email":"riley@example.com","company":"Example Ltd","note":"","ends_on":""}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/admin", &member_json, details.as_bytes()).0, 403, "a member changes no details");
+    assert_eq!(ask(port, "POST", "/api/admin", &admin_json, details.as_bytes()).0, 200);
+    let (_, _, body) = ask(port, "GET", "/api/admin", &me, b"");
+    assert!(String::from_utf8_lossy(&body).contains("riley@example.com"), "the admin sees the address");
+    for (path, who) in [("/api/admin", &member), ("/api/state", &member)] {
+        let (_, _, body) = ask(port, "GET", path, &[("Cookie", who.as_str())], b"");
+        let text = String::from_utf8_lossy(&body);
+        assert!(!text.contains("@example.com") && !text.contains("Example Ltd"), "{path}: {text}");
+    }
+    // A last day already gone: riley's open session stops working at once, and signing in says why.
+    let gone = format!(r#"{{"SetDetails":{{"id":"{riley_id}","display":"Riley Reader","email":"riley@example.com","company":"","note":"","ends_on":"2000-01-01"}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/admin", &admin_json, gone.as_bytes()).0, 200);
+    assert_eq!(ask(port, "GET", "/api/admin", &[("Cookie", member.as_str())], b"").0, 401);
+    let (status, _, body) = ask(port, "POST", "/api/sign-in", &with, br#"{"name":"riley","password":"a long member password"}"#);
+    assert_eq!(status, 401);
+    assert!(String::from_utf8_lossy(&body).contains("This account ended on 1 January 2000"));
+    // The only admin can't be ended, nor end themselves.
+    let (admin_id, _) = {
+        let all: fileflop_shared::api::AdminView = serde_json::from_slice(&ask(port, "GET", "/api/admin", &me, b"").2).unwrap();
+        let u = all.users.iter().find(|u| u.name == "admin").unwrap().clone();
+        (u.id, u.ends_on)
+    };
+    let end_me = format!(r#"{{"SetDetails":{{"id":"{admin_id}","display":"","email":"","company":"","note":"","ends_on":"2000-01-01"}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/admin", &admin_json, end_me.as_bytes()).0, 400);
+    assert_eq!(ask(port, "GET", "/api/admin", &me, b"").0, 200, "still in");
+
+    // Signed out, the cookie is worth nothing.
+    assert_eq!(ask(port, "POST", "/api/sign-out", &me_change, b"").0, 200);
+    assert!(hear_until(&mut news, &mut heard, "Closed"), "the news ends with the sign-in: {heard}");
+    assert_eq!(ask(port, "GET", &format!("/api/list?root={home_id}&path=/"), &me, b"").0, 401);
+}
+
+const ENV_MAIL_SECRET: &str = "env-mail-secret-Kx72";
+
+/// Mail settings from the environment (`the_server_lets_in_only_who_signed_in`): the admin's page is told
+/// which are set and never the password; a change to them is refused with the variable's name, a change to
+/// another field still made; the password is in no file of the data folder.
+fn settings_from_the_environment_hold(port: u16, root: &std::path::Path, session: &str) {
+    let admin = [("Cookie", session), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    let (status, _, body) = ask(port, "GET", "/api/admin", &[("Cookie", session)], b"");
+    assert_eq!(status, 200);
+    let text = String::from_utf8_lossy(&body).to_string();
+    assert!(!text.contains(ENV_MAIL_SECRET));
+    let view: fileflop_shared::api::AdminView = serde_json::from_slice(&body).unwrap();
+    assert!(view.mail.has_password && view.mail.settings.host == "mail.example.com" && !view.mail.settings.enabled);
+    assert!(view.env.locked("FILEFLOP_MAIL_HOST") && view.env.locked("FILEFLOP_MAIL_PORT") && !view.env.locked("FILEFLOP_MAIL_FROM_NAME"), "{:?}", view.env);
+    let mut s = view.mail.settings.clone();
+    s.host = "other.example.com".into();
+    let (status, _, body) = ask(port, "POST", "/api/admin", &admin, serde_json::to_string(&fileflop_shared::api::AdminOp::SaveMail(s)).unwrap().as_bytes());
+    assert_eq!(status, 400);
+    assert!(String::from_utf8_lossy(&body).contains("set by the environment (FILEFLOP_MAIL_HOST)"));
+    let typed = fileflop_shared::api::MailSettings { password: Some("typed-password-123".into()), ..view.mail.settings.clone() };
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, serde_json::to_string(&fileflop_shared::api::AdminOp::SaveMail(typed)).unwrap().as_bytes()).0, 400);
+    let named = fileflop_shared::api::MailSettings { from_name: "Team files".into(), ..view.mail.settings.clone() };
+    let (status, _, body) = ask(port, "POST", "/api/admin", &admin, serde_json::to_string(&fileflop_shared::api::AdminOp::SaveMail(named)).unwrap().as_bytes());
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let after: fileflop_shared::api::AdminView = serde_json::from_slice(&body).unwrap();
+    assert!(after.mail.settings.from_name == "Team files" && after.mail.has_password && after.mail.settings.host == "mail.example.com");
+    // In no file Fileflop wrote: not the accounts, not the log.
+    fn walk(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                walk(&e.path(), found);
+            } else if std::fs::read(e.path()).map(|b| String::from_utf8_lossy(&b).contains(ENV_MAIL_SECRET)).unwrap_or(false) {
+                found.push(e.path());
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&root.join("data"), &mut found);
+    assert!(found.is_empty(), "the password is written in {found:?}");
+    let accounts = std::fs::read_to_string(root.join("data/config/accounts.json")).unwrap();
+    assert!(accounts.contains("Team files") && !accounts.contains("mail.example.com"), "the panel's change is kept, the environment's isn't written");
+}
+
+/// The activity log of the whole server (from `the_server_lets_in_only_who_signed_in`, which has signed in
+/// as the admin with a good and a wrong password and added riley): an upload, a download, a rename, a
+/// sharing link made and used, a removal and an admin change are written; the passwords, the session tokens
+/// and the link's token are not, nor what is in the file. A member can't read it; anyone their own sign-ins.
+fn the_log_holds_what_happened_and_no_secret(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
+    let admin = [("Cookie", session), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    let op = |op: &str| ask(port, "POST", "/api/op", &admin, format!(r#"{{"root":"{home}","op":{op}}}"#).as_bytes()).0;
+    let content = b"WHAT-IS-IN-THE-REPORT";
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=report.txt"), &admin, content).0, 200);
+    assert_eq!(ask(port, "GET", &format!("/api/file?root={home}&path=/report.txt"), &[("Cookie", session)], b"").2, content);
+    assert_eq!(op(r#"{"Rename":{"path":"/report.txt","name":"summary.txt"}}"#), 200);
+    assert_eq!(op(r#"{"Link":{"path":"/summary.txt","days":null}}"#), 200);
+    let (_, _, body) = ask(port, "GET", &format!("/api/meta?root={home}"), &[("Cookie", session)], b"");
+    let link = serde_json::from_slice::<Meta>(&body).unwrap().links.into_iter().find(|l| l.path == "summary.txt").expect("the link").token;
+    assert_eq!(get(port, &format!("/s/{link}/download")), (200, content.to_vec()));
+    assert_eq!(op(&format!(r#"{{"StopLink":{{"token":"{link}"}}}}"#)), 200);
+    assert_eq!(op(r#"{"Trash":{"paths":["/summary.txt"]}}"#), 200);
+    let jo = br#"{"AddPerson":{"name":"jo","display":"Jo","password":"a third long password","admin":false}}"#;
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, jo).0, 200);
+    let (status, _, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], br#"{"name":"a long test password","password":"x"}"#);
+    assert_eq!(status, 401, "a password typed as the name");
+
+    // On disk: every event, and none of the secrets.
+    let mut text = String::new();
+    for f in std::fs::read_dir(root.join("data/log")).unwrap().flatten() {
+        text.push_str(&std::fs::read_to_string(f.path()).unwrap());
+    }
+    for kind in ["SignIn", "SignInFailed", "Upload", "Download", "Rename", "LinkMade", "LinkUsed", "LinkEnded", "Trash", "People", "Made"] {
+        assert!(text.contains(&format!(r#""kind":"{kind}""#)), "{kind} is in the log: {text}");
+    }
+    assert!(text.contains(r#""to":"summary.txt""#) && text.contains(r#""paths":["/report.txt"]"#) && text.contains(r#""to":"jo""#));
+    assert!(text.contains(r#""from":"127.0.0.1""#), "where a sign-in came from");
+    for secret in ["a long test password", "wrong password", "a long member password", "a third long password", session.trim_start_matches("ff_session="), member.trim_start_matches("ff_session="), &link, "WHAT-IS-IN-THE-REPORT"] {
+        assert!(!secret.is_empty() && !text.contains(secret), "{secret:?} is not in the log");
+    }
+
+    // Reading it: the admin, paged; a member is refused; each person their own sign-ins.
+    let (status, _, body) = ask(port, "GET", "/api/log?kind=links", &[("Cookie", session)], b"");
+    assert_eq!(status, 200);
+    let page: fileflop_shared::api::LogPage = serde_json::from_slice(&body).unwrap();
+    // (The use is written after the file was sent, so it may come just after the link was ended.)
+    let kinds: Vec<_> = page.events.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds.len(), 3);
+    assert_eq!(kinds[2], fileflop_shared::api::LogKind::LinkMade, "newest first");
+    assert!(kinds.contains(&fileflop_shared::api::LogKind::LinkUsed) && kinds.contains(&fileflop_shared::api::LogKind::LinkEnded));
+    assert_eq!(ask(port, "GET", "/api/log", &[("Cookie", member)], b"").0, 403, "a member can't read the log");
+    assert_eq!(ask(port, "GET", "/api/log", &[], b"").0, 401);
+    let (status, _, body) = ask(port, "GET", "/api/log/mine", &[("Cookie", session)], b"");
+    assert_eq!(status, 200);
+    let mine: fileflop_shared::api::LogPage = serde_json::from_slice(&body).unwrap();
+    assert!(mine.events.iter().any(|e| e.kind == fileflop_shared::api::LogKind::SignIn) && mine.events.iter().any(|e| e.kind == fileflop_shared::api::LogKind::SignInFailed));
+    assert!(mine.events.iter().all(|e| e.who == "admin"), "only their own");
+    let (_, _, body) = ask(port, "GET", "/api/log/mine", &[("Cookie", member)], b"");
+    let theirs: fileflop_shared::api::LogPage = serde_json::from_slice(&body).unwrap();
+    assert!(!theirs.events.is_empty() && theirs.events.iter().all(|e| e.who == "riley"));
+}
+
+/// The first lines of a text file (`/api/head`, for its small picture): bounded for a big file, only for
+/// text, refused for another person's folder, a path going up, or a link pointing outside.
+fn first_lines_stay_inside_and_short(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
+    let admin = [("Cookie", session), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    let me = [("Cookie", session)];
+    let big: String = (0..20_000).map(|i| format!("line {i} {}\n", "y".repeat(200))).collect();
+    assert!(big.len() > 1_000_000);
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=big.log"), &admin, big.as_bytes()).0, 200);
+    let (status, _, body) = ask(port, "GET", &format!("/api/head?root={home}&path=/big.log"), &me, b"");
+    assert_eq!(status, 200);
+    let head: fileflop_shared::api::Head = serde_json::from_slice(&body).unwrap();
+    assert_eq!(head.lines.len(), model::HEAD_LINES);
+    assert!(head.lines[0].starts_with("line 0 yyy") && head.lines.iter().all(|l| l.chars().count() <= model::HEAD_LINE_CHARS));
+    assert!(body.len() < 8 * 1024, "a small answer for a big file: {} bytes", body.len());
+    assert_eq!(ask(port, "GET", &format!("/api/head?root={home}&path=/big.log"), &[("Cookie", member)], b"").0, 404, "not riley's folder");
+    assert_eq!(get(port, &format!("/api/head?root={home}&path=/big.log")).0, 401);
+    assert_ne!(ask(port, "GET", &format!("/api/head?root={home}&path=/../../outside.txt"), &me, b"").0, 200, "nothing above the home");
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=photo.jpg"), &admin, b"not text").0, 200);
+    assert_eq!(ask(port, "GET", &format!("/api/head?root={home}&path=/photo.jpg"), &me, b"").0, 400, "only text kinds");
+    #[cfg(unix)]
+    {
+        let home_dir = std::fs::read_dir(root.join("data/homes")).unwrap().flatten().map(|e| e.path()).find(|d| d.join("big.log").exists()).expect("the admin's home");
+        std::os::unix::fs::symlink(root.join("data/outside.txt"), home_dir.join("sneaky.txt")).unwrap();
+        let (status, _, body) = ask(port, "GET", &format!("/api/head?root={home}&path=/sneaky.txt"), &me, b"");
+        assert_eq!(status, 404, "a link pointing outside is not followed");
+        assert!(!String::from_utf8_lossy(&body).contains("OUTSIDE"));
+        std::fs::remove_file(home_dir.join("sneaky.txt")).unwrap();
+    }
+}
+
+#[test]
+fn folders_shared_with_people_follow_them_and_end() {
+    use crate::accounts::{Accounts, Receiver, Role, RootKind};
+    let d = scratch("people-shares");
+    let homes = d.join("homes");
+    let mut a = Accounts::default();
+    let alice = a.add_user("alice", "Alice", None, Role::Admin, None, &homes).unwrap();
+    let riley = a.add_user("riley", "", None, Role::Member, None, &homes).unwrap();
+    let jo = a.add_user("jo", "", None, Role::Member, None, &homes).unwrap();
+    std::fs::create_dir_all(alice.home.join("Projects/2027")).unwrap();
+
+    // Only a folder inside the giver's files, only to someone else who may use Fileflop.
+    for bad in ["", "/", "../x", "a/../b", "a//b", ".fileflop", "Projects/.fileflop"] {
+        assert!(a.give(&alice.id, bad, &riley.id, false).is_err(), "{bad:?}");
+    }
+    assert!(a.give(&alice.id, "Projects", &alice.id, false).is_err(), "not to oneself");
+    assert!(a.give(&alice.id, "Projects", "nobody", false).is_err());
+    let s = a.give(&alice.id, "Projects", &riley.id, false).unwrap();
+    assert!(s.id.starts_with('p') && s.to == Receiver::Person { id: riley.id.clone() });
+    let theirs: Vec<_> = a.roots_for(&riley).into_iter().filter(|r| r.kind == RootKind::Shared).collect();
+    assert_eq!(theirs.len(), 1);
+    assert_eq!((theirs[0].name.as_str(), theirs[0].owner_name.as_str(), theirs[0].writable), ("Projects", "Alice", false));
+    assert_eq!(theirs[0].folder, alice.home.join("Projects"));
+    assert!(a.roots_for(&jo).iter().all(|r| r.kind != RootKind::Shared), "nobody else gets it");
+    assert!(a.roots_for(&alice).iter().all(|r| r.kind != RootKind::Shared), "the owner has it in their own files");
+    // Giving it again changes only look or change.
+    assert_eq!(a.give(&alice.id, "Projects", &riley.id, true).unwrap().id, s.id);
+    assert_eq!(a.shares.len(), 1);
+    assert!(a.roots_for(&riley).iter().any(|r| r.kind == RootKind::Shared && r.writable));
+
+    // It follows its folder, and a folder inside it shared with someone else follows too.
+    a.give(&alice.id, "Projects/2027", &jo.id, false).unwrap();
+    a.give(&alice.id, "Projects 2", &jo.id, false).unwrap();
+    assert_eq!(a.shares_moved(&alice.id, "Projects", "Old/Work").len(), 2);
+    let paths: Vec<&str> = a.shares.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(paths, ["Old/Work", "Old/Work/2027", "Projects 2"], "a name that only starts the same stays");
+    assert!(a.shares_moved(&riley.id, "Old", "New").is_empty(), "only the owner's folders");
+
+    // A switched-off owner's shares sleep; a removed one's end; and so for the receiver.
+    a.set_disabled(&alice.id, true).unwrap_err();
+    a.set_role(&riley.id, Role::Admin).unwrap();
+    a.set_disabled(&alice.id, true).unwrap();
+    assert!(a.roots_for(&jo).iter().all(|r| r.kind != RootKind::Shared));
+    a.set_disabled(&alice.id, false).unwrap();
+    assert_eq!(a.roots_for(&jo).iter().filter(|r| r.kind == RootKind::Shared).count(), 2);
+    a.set_disabled(&jo.id, true).unwrap();
+    assert!(a.roots_for(&jo).iter().all(|r| r.kind != RootKind::Shared), "a switched-off receiver gets nothing");
+    a.set_disabled(&jo.id, false).unwrap();
+
+    // Into the trash: shares of it and inside it end.
+    let ended = a.shares_removed(&alice.id, "Old/Work/2027");
+    assert_eq!(ended.len(), 1);
+    assert_eq!(a.shares.len(), 2);
+    assert!(a.end_share(&riley.id, &s.id).is_none(), "only the owner ends it");
+    assert!(a.end_share(&alice.id, &s.id).is_some());
+    a.give(&alice.id, "Old/Work", &riley.id, false).unwrap();
+    a.remove_user(&riley.id).unwrap();
+    assert!(a.shares.iter().all(|s| !s.given_to(&riley.id)));
+    a.give(&jo.id, "Mine", &alice.id, false).unwrap();
+    a.set_role(&alice.id, Role::Admin).unwrap();
+    a.remove_user(&jo.id).unwrap();
+    assert!(a.shares.iter().all(|s| s.owner != jo.id && !s.given_to(&jo.id)), "{:?}", a.shares);
+
+    // Kept and read back; files written before there were shares still load.
+    a.give(&alice.id, "Projects 2", &a.users.iter().find(|u| u.name != "alice").map(|u| u.id.clone()).unwrap_or_default(), true).ok();
+    let text = serde_json::to_string(&a).unwrap();
+    let back: Accounts = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.shares.len(), a.shares.len());
+    let old: Accounts = serde_json::from_str(r#"{"users":[],"sections":[],"mounts":[]}"#).unwrap();
+    assert!(old.shares.is_empty());
+}
+
+#[test]
+fn notes_through_a_share_stay_inside_it() {
+    use crate::sharing::{notes_through, seen_through};
+    let mut owner = Meta::default();
+    owner.stars.extend(["Team/a.txt".to_string(), "Team".to_string(), "Teamwork/b.txt".to_string(), "Private/c.txt".to_string()]);
+    owner.notes.insert("Team/a.txt".into(), "about a".into());
+    owner.ratings.insert("Private/c.txt".into(), 5);
+    owner.links.push(Link { token: "t".repeat(share::TOKEN_LENGTH), path: "Team/a.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() });
+    owner.trash.push(crate::store::TrashItem { id: "x".into(), name: "old.txt".into(), from: "Private/old.txt".into(), deleted: 0, is_dir: false, size: 1 });
+    let seen = seen_through(&owner, "Team");
+    assert_eq!(seen.stars.iter().collect::<Vec<_>>(), ["a.txt"]);
+    assert_eq!(seen.notes.get("a.txt").map(String::as_str), Some("about a"));
+    assert!(seen.ratings.is_empty() && seen.links.is_empty() && seen.trash.is_empty(), "nothing of the owner's beyond the folder");
+    assert!(seen_through(&owner, "").stars.is_empty(), "no share of the whole home");
+
+    let mut theirs = Meta::default();
+    theirs.stars.extend(["b.txt", "../Private/c.txt", "/etc/passwd", "a/../../x", ".fileflop/meta.json", "", "sub//d"].map(String::from));
+    theirs.ratings.insert("b.txt".into(), 9);
+    theirs.ratings.insert("a.txt".into(), 3);
+    notes_through(&mut owner, "Team", theirs);
+    let stars: Vec<&str> = owner.stars.iter().map(String::as_str).collect();
+    assert_eq!(stars, ["Private/c.txt", "Team", "Team/b.txt", "Teamwork/b.txt"]);
+    assert!(owner.notes.is_empty(), "their notes take the place of those inside the folder");
+    assert_eq!((owner.rating("Team/a.txt"), owner.rating("Team/b.txt"), owner.rating("Private/c.txt")), (3, 0, 5));
+    assert_eq!(owner.links.len(), 1);
+    assert_eq!(owner.trash.len(), 1);
+}
+
+#[test]
+fn copies_and_zips_never_follow_a_link_out() {
+    let d = scratch("links-out");
+    let (place, outside) = (d.join("place"), d.join("outside"));
+    std::fs::create_dir_all(place.join("Folder/sub")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(place.join("Folder/mine.txt"), b"MINE").unwrap();
+    std::fs::write(place.join("other.txt"), b"OTHER").unwrap();
+    std::fs::write(outside.join("secret.txt"), b"SECRET").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(outside.join("secret.txt"), place.join("Folder/out.txt")).unwrap();
+        symlink(&outside, place.join("Folder/out-folder")).unwrap();
+        symlink(place.join("other.txt"), place.join("Folder/in.txt")).unwrap();
+        symlink(&place, place.join("Folder/sub/round")).unwrap();
+        symlink(d.join("nowhere.txt"), place.join("Folder/dangling.txt")).unwrap();
+    }
+    let place = place.canonicalize().unwrap();
+    std::fs::create_dir_all(d.join("to")).unwrap();
+    let copy = ops::copy_into(&place.join("Folder"), &d.join("to"), &place).unwrap();
+    assert_eq!(std::fs::read(copy.join("mine.txt")).unwrap(), b"MINE");
+    #[cfg(unix)]
+    {
+        assert!(!copy.join("out.txt").exists() && !copy.join("out-folder").exists(), "what lies outside isn't copied");
+        assert_eq!(std::fs::read(copy.join("in.txt")).unwrap(), b"OTHER", "a link to a file inside is copied as that file");
+        assert!(!copy.join("sub/round").exists());
+    }
+    let zip = d.join("f.zip");
+    ops::zip_paths(&[place.join("Folder")], &zip, &place).unwrap();
+    let names: Vec<String> = ops::zip_list(&zip, 100).unwrap().into_iter().map(|(n, _, _)| n).collect();
+    assert!(names.contains(&"Folder/mine.txt".to_string()));
+    #[cfg(unix)]
+    {
+        assert!(names.contains(&"Folder/in.txt".to_string()));
+        assert!(names.iter().all(|n| !n.contains("out") && !n.contains("round") && !n.contains("dangling")), "{names:?}");
+        // A link that leads nowhere is a taken name: nothing is ever written through it.
+        assert!(ops::taken(&place.join("Folder/dangling.txt")));
+        assert_eq!(ops::free_path(&place.join("Folder"), "dangling.txt"), place.join("Folder/dangling (2).txt"));
+    }
+}
+
+/// Reads a zip file sent by the server: each entry's name and what is in it.
+fn zip_contents(body: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut za = zip::ZipArchive::new(std::io::Cursor::new(body.to_vec())).unwrap();
+    (0..za.len())
+        .map(|i| {
+            let mut f = za.by_index(i).unwrap();
+            let mut bytes = Vec::new();
+            f.read_to_end(&mut bytes).unwrap();
+            (f.name().to_string(), bytes)
+        })
+        .collect()
+}
+
+/// Sharing a folder with people, through the whole server (from `the_server_lets_in_only_who_signed_in`:
+/// the admin, riley and jo exist, riley isn't ended yet, and no refused sign-in is added here). A receiver
+/// reads only inside the folder, however asked; look-only refuses every change; with change, removed things
+/// go to the owner's trash; a third person gets nothing; renames are followed; ending, switching off or
+/// removing the owner, and the folder going to the trash take it away at once, also from open pages.
+fn sharing_with_people_reaches_only_the_folder(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
+    use fileflop_shared::api::{Person, RootKind, ShareView, State};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
+    let op_as = |h: &[(&str, &str)], place: &str, op: &str| ask(port, "POST", "/api/op", h, format!(r#"{{"root":"{place}","op":{op}}}"#).as_bytes()).0;
+    let share_as = |h: &[(&str, &str)], body: &str| ask(port, "POST", "/api/share", h, body.as_bytes());
+    let state_of = |cookie: &str| serde_json::from_slice::<State>(&get_as(cookie, "/api/state").2).unwrap();
+    let shared_root = |cookie: &str| state_of(cookie).roots.into_iter().find(|r| r.kind == RootKind::Shared);
+    let secret = b"SECRET-OF-THE-ADMIN";
+    let no_secret = |what: &str, status: u16, body: &[u8]| {
+        let has = |b: &[u8]| b.windows(secret.len()).any(|w| w == secret) || b.windows(7).any(|w| w == b"OUTSIDE");
+        if status == 200 && body.starts_with(b"PK") {
+            for (name, bytes) in zip_contents(body) {
+                assert!(!has(&bytes) && !name.contains("secret") && !name.contains("far.txt") && !name.contains("sneaky"), "{what}: {name} is in the zip");
+            }
+        } else {
+            assert!(!has(body), "{what}: {status}");
+        }
+    };
+
+    let me = state_of(session).me.unwrap();
+    let disk = root.join("data/homes").join(&me.id);
+    std::fs::create_dir_all(disk.join("Team/Inside")).unwrap();
+    std::fs::write(disk.join("Team/plan.txt"), b"PLAN").unwrap();
+    std::fs::write(disk.join("Team/Inside/deep.txt"), b"DEEP").unwrap();
+    std::fs::create_dir_all(disk.join("Private")).unwrap();
+    std::fs::write(disk.join("Private/secret.txt"), secret).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(disk.join("Private/secret.txt"), disk.join("Team/sneaky.txt")).unwrap();
+        symlink(disk.join("Private"), disk.join("Team/sneaky-folder")).unwrap();
+        symlink(root.join("data/outside.txt"), disk.join("Team/Inside/far.txt")).unwrap();
+    }
+
+    // Whom one can share with: the others' names, nothing more.
+    let (status, _, body) = get_as(member, "/api/people");
+    assert_eq!(status, 200);
+    let people: Vec<Person> = serde_json::from_slice(&body).unwrap();
+    let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
+    assert!(names.contains(&"admin") && names.contains(&"jo") && !names.contains(&"riley"), "{names:?}");
+    assert!(!String::from_utf8_lossy(&body).contains("\"id\""));
+    assert_eq!(get(port, "/api/people").0, 401);
+
+    // Only a folder inside one's own files can be shared, and only with someone else.
+    for bad in [
+        r#"{"Give":{"path":"/","to":["riley"],"writable":false}}"#,
+        r#"{"Give":{"path":"/../..","to":["riley"],"writable":false}}"#,
+        r#"{"Give":{"path":"/Team/plan.txt","to":["riley"],"writable":false}}"#,
+        r#"{"Give":{"path":"/Nothing here","to":["riley"],"writable":false}}"#,
+        r#"{"Give":{"path":"/.fileflop","to":["riley"],"writable":false}}"#,
+        r#"{"Give":{"path":"/Team/sneaky-folder","to":["riley"],"writable":false}}"#,
+        r#"{"Give":{"path":"/Team","to":["admin"],"writable":false}}"#,
+        r#"{"Give":{"path":"/Team","to":["nobody"],"writable":false}}"#,
+        r#"{"Give":{"path":"/Team","to":[],"writable":false}}"#,
+    ] {
+        assert_ne!(share_as(&admin, bad).0, 200, "{bad}");
+    }
+    let give = r#"{"Give":{"path":"/Team","to":["riley"],"writable":false}}"#;
+    assert_eq!(ask(port, "POST", "/api/share", &[("Cookie", session), ("Content-Type", "application/json")], give.as_bytes()).0, 403, "a change needs the header");
+    let (status, _, body) = share_as(&admin, give);
+    assert_eq!(status, 200);
+    let given: Vec<ShareView> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(given.len(), 1);
+    assert!(given[0].path == "/Team" && given[0].to.name == "riley" && !given[0].writable && given[0].there);
+    let id = given[0].id.clone();
+
+    // Riley has it, look-only, with whose it is; jo gets nothing.
+    let r = shared_root(member).expect("riley has the shared folder");
+    assert!(r.id == id && r.name == "Team" && r.owner == "admin" && !r.writable, "{r:?}");
+    let sid = r.id.clone();
+    let (status, head, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], br#"{"name":"jo","password":"a third long password"}"#);
+    assert_eq!(status, 200);
+    let line = head.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:") && l.contains("ff_session=")).unwrap();
+    let jo_session = line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_string();
+    let jo = [("Cookie", jo_session.as_str()), (CHANGE_HEADER, "jo-page"), ("Content-Type", "application/json")];
+    assert!(shared_root(&jo_session).is_none());
+    assert_eq!(get_as(&jo_session, &format!("/api/list?root={sid}&path=/")).0, 404, "a third person gets nothing");
+    assert_eq!(get_as(&jo_session, &format!("/api/file?root={sid}&path=/plan.txt&mode=raw")).0, 404);
+
+    // Riley reads inside.
+    let (status, _, body) = get_as(member, &format!("/api/list?root={sid}&path=/"));
+    assert_eq!(status, 200);
+    let list = String::from_utf8_lossy(&body).to_string();
+    assert!(list.contains("plan.txt") && list.contains("Inside") && !list.contains("Private"), "{list}");
+    assert!(!list.contains("sneaky"), "a link leading out isn't even listed: {list}");
+    assert_eq!(get_as(member, &format!("/api/file?root={sid}&path=/plan.txt&mode=raw")).2, b"PLAN");
+    assert_eq!(get_as(member, &format!("/api/file?root={sid}&path=/Inside/deep.txt&mode=raw")).2, b"DEEP");
+    // Nothing above it, beside it or behind a link, however asked.
+    let far = disk.join("Private/secret.txt").to_string_lossy().to_string();
+    for bad in ["/../Private/secret.txt", "..%2FPrivate%2Fsecret.txt", "%2E%2E/Private/secret.txt", "/../../outside.txt", "/..", "/../..", "/sneaky.txt", "/sneaky-folder/secret.txt", "/Inside/far.txt", "/.fileflop/meta.json", "/../.fileflop/meta.json", far.as_str()] {
+        for mode in ["raw", "download", "inline"] {
+            let (status, _, body) = get_as(member, &format!("/api/file?root={sid}&path={bad}&mode={mode}"));
+            no_secret(&format!("file {bad} {mode}"), status, &body);
+        }
+        for what in ["list", "text", "thumb", "preview", "detail", "zip", "size"] {
+            let (status, _, body) = get_as(member, &format!("/api/{what}?root={sid}&path={bad}"));
+            no_secret(&format!("{what} {bad}"), status, &body);
+            assert!(!String::from_utf8_lossy(&body).contains("secret.txt"), "{what} {bad}");
+        }
+    }
+    assert_eq!(get_as(member, &format!("/api/text?root={sid}&path=/sneaky.txt")).0, 404);
+    assert_eq!(get_as(member, &format!("/api/list?root={sid}&path=/sneaky-folder")).0, 404);
+    let (_, _, body) = get_as(member, &format!("/api/index?root={sid}"));
+    assert!(!String::from_utf8_lossy(&body).contains("secret.txt") && !String::from_utf8_lossy(&body).contains("Private"));
+    let from = format!(r#"{{"root":"{sid}","path":"/sneaky.txt"}}"#);
+    let (status, _, body) = ask(port, "POST", "/api/pad/from-file", &riley, from.as_bytes());
+    assert_ne!(status, 200);
+    no_secret("pad from a link", status, &body);
+    // The owner's notes: only what is inside, and none of the owner's trash or links.
+    let (_, _, body) = get_as(member, &format!("/api/meta?root={sid}"));
+    let seen: Meta = serde_json::from_slice(&body).unwrap();
+    assert!(seen.trash.is_empty() && seen.links.is_empty() && seen.ratings.is_empty(), "{seen:?}");
+    // Sent to riley's own files: the link to outside stays behind.
+    let riley_home = state_of(member).roots.into_iter().find(|r| r.kind == RootKind::Home).unwrap().id;
+    assert_eq!(op_as(&riley, &sid, &format!(r#"{{"SendTo":{{"paths":["/Inside"],"to":"{riley_home}"}}}}"#)), 200);
+    let riley_disk = root.join("data/homes").join(riley_home.trim_start_matches("home-"));
+    assert_eq!(std::fs::read(riley_disk.join("Inside/deep.txt")).unwrap(), b"DEEP");
+    assert!(!riley_disk.join("Inside/far.txt").exists(), "what a link points to outside isn't copied");
+
+    // Look-only: every change is refused, and nothing changes.
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={riley_home}&dir=/&name=mine.txt"), &riley, b"MINE").0, 200);
+    for op in [
+        r#"{"Trash":{"paths":["/plan.txt"]}}"#.to_string(),
+        r#"{"Rename":{"path":"/plan.txt","name":"x.txt"}}"#.into(),
+        r#"{"Move":{"paths":["/plan.txt"],"target":"/Inside"}}"#.into(),
+        r#"{"Copy":{"paths":["/plan.txt"],"target":"/Inside"}}"#.into(),
+        r#"{"Duplicate":{"paths":["/plan.txt"]}}"#.into(),
+        r#"{"Zip":{"paths":["/plan.txt"],"name":"z"}}"#.into(),
+        r#"{"Unzip":{"path":"/plan.txt"}}"#.into(),
+        r#"{"NewFolder":{"dir":"/","name":"New"}}"#.into(),
+        r#"{"NewNote":{"dir":"/","name":"note"}}"#.into(),
+        r#"{"Restore":{"id":"x"}}"#.into(),
+        r#"{"Purge":{"id":"x"}}"#.into(),
+        r#""EmptyTrash""#.into(),
+        r#"{"Link":{"path":"/plan.txt","days":null}}"#.into(),
+        r#"{"StopLink":{"token":"x"}}"#.into(),
+        r#"{"Notes":{"meta":{"stars":["plan.txt"]}}}"#.into(),
+    ] {
+        assert_eq!(op_as(&riley, &sid, &op), 403, "{op}");
+    }
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={sid}&dir=/&name=up.txt"), &riley, b"UP").0, 403);
+    let to_file = format!(r#"{{"pad":"x","root":"{sid}","path":"/","name":"pad.txt"}}"#);
+    assert_eq!(ask(port, "POST", "/api/pad/to-file", &riley, to_file.as_bytes()).0, 403);
+    assert_eq!(op_as(&riley, &riley_home, &format!(r#"{{"SendTo":{{"paths":["/mine.txt"],"to":"{sid}"}}}}"#)), 403);
+    let mut there: Vec<String> = std::fs::read_dir(disk.join("Team")).unwrap().flatten().map(|i| i.file_name().to_string_lossy().to_string()).collect();
+    there.sort();
+    assert_eq!(there, ["Inside", "plan.txt", "sneaky-folder", "sneaky.txt"]);
+    assert!(!disk.join("Team/Inside/plan.txt").exists() && !disk.join("Team/up.txt").exists() && !disk.join("Team/mine.txt").exists());
+    // Riley can't share it on (only riley's own files are looked in), nor end it.
+    assert_ne!(share_as(&riley, r#"{"Give":{"path":"/Team","to":["jo"],"writable":false}}"#).0, 200);
+    assert_eq!(share_as(&riley, &format!(r#"{{"End":{{"id":"{id}"}}}}"#)).0, 404);
+    assert!(shared_root(&jo_session).is_none());
+
+    // With change: riley changes things in it, and what riley removes goes to the admin's trash.
+    let (status, _, body) = share_as(&admin, r#"{"Give":{"path":"/Team","to":["riley"],"writable":true}}"#);
+    assert_eq!(status, 200);
+    assert_eq!(serde_json::from_slice::<Vec<ShareView>>(&body).unwrap().len(), 1, "the same share, now to change");
+    assert!(shared_root(member).unwrap().writable);
+    assert_eq!(op_as(&riley, &sid, r#"{"NewFolder":{"dir":"/","name":"From riley"}}"#), 200);
+    assert!(disk.join("Team/From riley").is_dir());
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={sid}&dir=/Inside&name=up.txt"), &riley, b"UP").0, 200);
+    assert_eq!(op_as(&riley, &sid, r#"{"Rename":{"path":"/Inside/up.txt","name":"renamed.txt"}}"#), 200);
+    assert_eq!(std::fs::read(disk.join("Team/Inside/renamed.txt")).unwrap(), b"UP");
+    assert_eq!(op_as(&riley, &sid, r#"{"Move":{"paths":["/From riley"],"target":"/.."}}"#), 200);
+    assert!(disk.join("Team/From riley").is_dir() && !disk.join("From riley").exists(), "\"..\" stays at the top of the folder");
+    assert_eq!(op_as(&riley, &sid, r#"{"Notes":{"meta":{"stars":["plan.txt","../Private/secret.txt"],"notes":{"plan.txt":"riley was here"}}}}"#), 200);
+    let (_, _, body) = get_as(session, &format!("/api/meta?root={home}"));
+    let owners: Meta = serde_json::from_slice(&body).unwrap();
+    assert!(owners.stars.contains("Team/plan.txt") && owners.notes.get("Team/plan.txt").map(|n| n == "riley was here").unwrap_or(false));
+    assert!(owners.stars.iter().all(|s| !s.contains("Private")), "{:?}", owners.stars);
+    assert_eq!(owners.rating("Inbox"), 4, "the owner's other notes stay");
+    assert_eq!(op_as(&riley, &sid, r#"{"Trash":{"paths":["/plan.txt"]}}"#), 200);
+    assert!(!disk.join("Team/plan.txt").exists());
+    let (_, _, body) = get_as(session, &format!("/api/meta?root={home}"));
+    let owners: Meta = serde_json::from_slice(&body).unwrap();
+    let item = owners.trash.iter().find(|t| t.from == "Team/plan.txt").expect("in the admin's trash").clone();
+    let (_, _, body) = get_as(member, &format!("/api/meta?root={sid}"));
+    assert!(serde_json::from_slice::<Meta>(&body).unwrap().trash.is_empty(), "riley doesn't see the admin's trash");
+    for op in [format!(r#"{{"Restore":{{"id":"{}"}}}}"#, item.id), format!(r#"{{"Purge":{{"id":"{}"}}}}"#, item.id), r#""EmptyTrash""#.into(), r#"{"Link":{"path":"/Inside","days":null}}"#.into(), r#"{"StopLink":{"token":"x"}}"#.into()] {
+        assert_eq!(op_as(&riley, &sid, &op), 403, "only the owner: {op}");
+    }
+    assert_eq!(op_as(&admin, home, &format!(r#"{{"Restore":{{"id":"{}"}}}}"#, item.id)), 200);
+    assert_eq!(std::fs::read(disk.join("Team/plan.txt")).unwrap(), b"PLAN");
+
+    // Open pages hear of it: riley's page when the admin changes something in the folder.
+    let mut news = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    news.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    news.write_all(format!("GET /api/events?me=riley-news HTTP/1.1\r\nHost: localhost\r\nCookie: {member}\r\n\r\n").as_bytes()).unwrap();
+    let mut heard = String::new();
+    fn hear_on(news: &mut std::net::TcpStream, heard: &mut String, what: &str, times: usize) -> bool {
+        let mut buf = [0u8; 4096];
+        while heard.matches(what).count() < times {
+            match news.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => heard.push_str(&String::from_utf8_lossy(&buf[..n])),
+            }
+        }
+        heard.matches(what).count() >= times
+    }
+    macro_rules! hear {
+        ($what:expr, $times:expr) => {
+            hear_on(&mut news, &mut heard, $what, $times)
+        };
+    }
+    assert!(hear!("retry:", 1));
+    assert_eq!(op_as(&admin, home, r#"{"NewFolder":{"dir":"/Team","name":"From admin"}}"#), 200);
+    assert!(hear!(&format!(r#""root":"{sid}""#), 1), "riley's page is told");
+
+    // The admin renames it: riley keeps it, under its new name, and the page is told.
+    assert_eq!(op_as(&admin, home, r#"{"Rename":{"path":"/Team","name":"Team 2027"}}"#), 200);
+    assert!(hear!("\"Places\"", 1));
+    let r = shared_root(member).unwrap();
+    assert_eq!((r.id.as_str(), r.name.as_str()), (sid.as_str(), "Team 2027"));
+    assert!(String::from_utf8_lossy(&get_as(member, &format!("/api/list?root={sid}&path=/")).2).contains("From admin"));
+    // A folder inside it shared with jo follows a rename riley makes, and ends when riley trashes it.
+    assert_eq!(share_as(&admin, r#"{"Give":{"path":"/Team 2027/Inside","to":["jo"],"writable":false}}"#).0, 200);
+    let jos = shared_root(&jo_session).expect("jo has the inner folder").id;
+    assert_eq!(op_as(&riley, &sid, r#"{"Rename":{"path":"/Inside","name":"Inner"}}"#), 200);
+    assert_eq!(get_as(&jo_session, &format!("/api/file?root={jos}&path=/deep.txt&mode=raw")).2, b"DEEP");
+    let mine: Vec<ShareView> = serde_json::from_slice(&get_as(session, "/api/shares").2).unwrap();
+    let mut paths: Vec<&str> = mine.iter().map(|s| s.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["/Team 2027", "/Team 2027/Inner"]);
+    assert_eq!(get_as(member, "/api/shares").2, b"[]", "riley shares nothing");
+    assert_eq!(op_as(&riley, &sid, r#"{"Trash":{"paths":["/Inner"]}}"#), 200);
+    assert!(shared_root(&jo_session).is_none(), "in the trash, its share ends");
+    assert_eq!(get_as(&jo_session, &format!("/api/list?root={jos}&path=/")).0, 404);
+    assert_eq!(op_as(&jo, &jos, r#"{"NewFolder":{"dir":"/","name":"x"}}"#), 404);
+
+    // Ended: refused at once, and the open page is told.
+    let places = heard.matches("\"Places\"").count();
+    assert_eq!(share_as(&admin, &format!(r#"{{"End":{{"id":"{id}"}}}}"#)).0, 200);
+    assert_eq!(get_as(member, &format!("/api/list?root={sid}&path=/")).0, 404);
+    assert_eq!(get_as(member, &format!("/api/file?root={sid}&path=/plan.txt&mode=raw")).0, 404);
+    assert!(shared_root(member).is_none());
+    assert!(hear!("\"Places\"", places + 1), "riley's page is told: {heard}");
+    assert_eq!(share_as(&admin, &format!(r#"{{"End":{{"id":"{id}"}}}}"#)).0, 404);
+
+    // The owner switched off: it sleeps; removed: it is gone.
+    assert_eq!(op_as(&jo, &format!("home-{}", state_of(&jo_session).me.unwrap().id), r#"{"NewFolder":{"dir":"/","name":"Jo's"}}"#), 200);
+    assert_eq!(share_as(&jo, r#"{"Give":{"path":"/Jo's","to":["riley"],"writable":true}}"#).0, 200);
+    let from_jo = shared_root(member).expect("riley has jo's folder");
+    assert_eq!(from_jo.owner, "Jo");
+    let jo_id = state_of(&jo_session).me.unwrap().id;
+    let admin_op = |body: String| ask(port, "POST", "/api/admin", &admin, body.as_bytes()).0;
+    assert_eq!(admin_op(format!(r#"{{"SetDisabled":{{"id":"{jo_id}","disabled":true}}}}"#)), 200);
+    assert_eq!(get_as(member, &format!("/api/list?root={}&path=/", from_jo.id)).0, 404);
+    assert!(shared_root(member).is_none());
+    assert!(hear!("\"Places\"", places + 2));
+    assert_eq!(admin_op(format!(r#"{{"SetDisabled":{{"id":"{jo_id}","disabled":false}}}}"#)), 200);
+    assert_eq!(get_as(member, &format!("/api/list?root={}&path=/", from_jo.id)).0, 200, "switched on again, it is back");
+    assert_eq!(admin_op(format!(r#"{{"RemoveUser":{{"id":"{jo_id}"}}}}"#)), 200);
+    assert_eq!(get_as(member, &format!("/api/list?root={}&path=/", from_jo.id)).0, 404);
+    let kept = std::fs::read_to_string(root.join("data/config/accounts.json")).unwrap();
+    assert!(!kept.contains(&from_jo.id), "a removed person's shares are gone");
+
+    // The owner puts the folder in the trash: the share ends.
+    assert_eq!(share_as(&admin, r#"{"Give":{"path":"/Team 2027","to":["riley"],"writable":false}}"#).0, 200);
+    let again = shared_root(member).unwrap().id;
+    assert_eq!(op_as(&admin, home, r#"{"Trash":{"paths":["/Team 2027"]}}"#), 200);
+    assert!(shared_root(member).is_none());
+    assert_eq!(get_as(member, &format!("/api/list?root={again}&path=/")).0, 404);
+    assert_eq!(get_as(session, "/api/shares").2, b"[]");
+
+    // The log has who shared what with whom, and when it ended: names only.
+    let mut text = String::new();
+    for f in std::fs::read_dir(root.join("data/log")).unwrap().flatten() {
+        text.push_str(&std::fs::read_to_string(f.path()).unwrap());
+    }
+    assert!(text.contains(r#""kind":"Shared""#) && text.contains(r#""kind":"ShareEnded""#) && text.contains(r#""to":"riley""#));
+    assert!(text.contains("the folder went to the trash"));
+}
+
+/// Groups and rights through the whole server (from `the_server_lets_in_only_who_signed_in`): a section only
+/// for a group is refused to everyone else, a folder shared with a group reaches its members, each right
+/// switched off is refused with a sentence (and works when on), and the space limit refuses what doesn't fit.
+fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
+    use fileflop_shared::api::{AdminView, GroupName, RootKind, ShareView, State};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
+    let admin_op = |body: &str| ask(port, "POST", "/api/admin", &admin, body.as_bytes());
+    let view = || serde_json::from_slice::<AdminView>(&get_as(session, "/api/admin").2).unwrap();
+    let state_of = |cookie: &str| serde_json::from_slice::<State>(&get_as(cookie, "/api/state").2).unwrap();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let op_as = |h: &[(&str, &str)], place: &str, op: &str| ask(port, "POST", "/api/op", h, format!(r#"{{"root":"{place}","op":{op}}}"#).as_bytes());
+
+    // A second member, casey, outside every group.
+    assert_eq!(admin_op(r#"{"AddPerson":{"name":"casey","display":"","password":"a fourth long password","admin":false}}"#).0, 200);
+    let (status, head, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], br#"{"name":"casey","password":"a fourth long password"}"#);
+    assert_eq!(status, 200);
+    let line = head.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:") && l.contains("ff_session=")).unwrap();
+    let casey_session = line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_string();
+    let casey = [("Cookie", casey_session.as_str()), (CHANGE_HEADER, "casey-page"), ("Content-Type", "application/json")];
+    let v = view();
+    let riley_id = v.users.iter().find(|u| u.name == "riley").unwrap().id.clone();
+    let casey_id = v.users.iter().find(|u| u.name == "casey").unwrap().id.clone();
+    let admin_id = state_of(session).me.unwrap().id;
+
+    // Every new admin change is the admins' only.
+    for op in [
+        r#"{"AddGroup":{"name":"Mine"}}"#.to_string(),
+        r#"{"RenameGroup":{"id":"x","name":"Mine"}}"#.into(),
+        r#"{"RemoveGroup":{"id":"x"}}"#.into(),
+        format!(r#"{{"SetMembers":{{"id":"x","members":["{riley_id}"]}}}}"#),
+        r#"{"SetGroupDirectory":{"id":"x","directory":true}}"#.into(),
+        format!(r#"{{"SetRights":{{"id":"{riley_id}","group":false,"rights":{{"space_mb":0}}}}}}"#),
+        r#"{"SetSectionAccess":{"id":"x","everyone":true,"groups":[]}}"#.into(),
+    ] {
+        assert_eq!(ask(port, "POST", "/api/admin", &riley, op.as_bytes()).0, 403, "{op}");
+    }
+
+    // A group, and a section only for it.
+    assert_eq!(admin_op(r#"{"AddGroup":{"name":"Designers"}}"#).0, 200);
+    assert_eq!(admin_op(r#"{"AddGroup":{"name":"designers"}}"#).0, 400, "names are unique");
+    let gid = view().groups.iter().find(|g| g.name == "Designers").unwrap().id.clone();
+    assert_eq!(admin_op(&format!(r#"{{"SetMembers":{{"id":"{gid}","members":["{riley_id}"]}}}}"#)).0, 200);
+    let folder = root.join("design-section");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("brief.txt"), b"BRIEF").unwrap();
+    let add = format!(r#"{{"AddSection":{{"name":"Design","folder":"{}","writable":true,"everyone":false,"groups":[{{"id":"{gid}","writable":false}}]}}}}"#, folder.display());
+    assert_eq!(admin_op(&add).0, 200);
+    let sid = view().sections.iter().find(|s| s.name == "Design").unwrap().id.clone();
+    let sees = |cookie: &str| state_of(cookie).roots.into_iter().find(|r| r.id == sid).map(|r| r.writable);
+    assert_eq!(sees(member), Some(false), "riley, in the group, looks");
+    assert_eq!(sees(&casey_session), None, "casey doesn't see it");
+    assert_eq!(sees(session), Some(true), "the admin sees and changes it");
+    assert_eq!(get_as(member, &format!("/api/file?root={sid}&path=/brief.txt&mode=raw")).2, b"BRIEF");
+    for what in ["list", "text", "size", "meta"] {
+        let (status, _, body) = get_as(&casey_session, &format!("/api/{what}?root={sid}&path=/"));
+        assert_eq!(status, 404, "{what}");
+        assert!(!text(&body).contains("brief"));
+    }
+    assert_eq!(get_as(&casey_session, &format!("/api/file?root={sid}&path=/brief.txt&mode=raw")).0, 404);
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={sid}&dir=/&name=x.txt"), &casey, b"X").0, 404);
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={sid}&dir=/&name=x.txt"), &riley, b"X").0, 403, "look only");
+    let (_, _, body) = get_as(&casey_session, "/api/admin");
+    assert!(!text(&body).contains("Design") && !text(&body).contains(&sid), "casey's admin view doesn't name it: {}", text(&body));
+    let (_, _, body) = get_as(member, "/api/admin");
+    assert!(text(&body).contains("Design") && !text(&body).contains(&gid), "riley's names it, but not its groups");
+
+    // A folder shared with the group: riley has it, casey doesn't; given to riley too, it is listed once.
+    let me = state_of(session).me.unwrap();
+    let disk = root.join("data/homes").join(&me.id);
+    std::fs::create_dir_all(disk.join("For designers")).unwrap();
+    std::fs::write(disk.join("For designers/logo.txt"), b"LOGO").unwrap();
+    let (status, _, body) = get_as(member, "/api/groups");
+    assert_eq!(status, 200);
+    let groups: Vec<GroupName> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(groups, [GroupName { id: gid.clone(), name: "Designers".into() }]);
+    assert!(!text(&body).contains(&riley_id), "names only, no members");
+    let give = format!(r#"{{"Give":{{"path":"/For designers","to":[],"groups":["{gid}"],"writable":false}}}}"#);
+    let (status, _, body) = ask(port, "POST", "/api/share", &admin, give.as_bytes());
+    assert_eq!(status, 200, "{}", text(&body));
+    let given: Vec<ShareView> = serde_json::from_slice(&body).unwrap();
+    assert!(given.iter().any(|s| s.group == "Designers" && s.path == "/For designers" && s.to.name.is_empty()));
+    assert_ne!(ask(port, "POST", "/api/share", &admin, br#"{"Give":{"path":"/For designers","to":[],"groups":["gnothing"],"writable":false}}"#).0, 200);
+    let shared = |cookie: &str| state_of(cookie).roots.into_iter().filter(|r| r.kind == RootKind::Shared && r.name == "For designers").collect::<Vec<_>>();
+    let got = shared(member);
+    assert_eq!(got.len(), 1);
+    assert!(!got[0].writable);
+    assert_eq!(get_as(member, &format!("/api/file?root={}&path=/logo.txt&mode=raw", got[0].id)).2, b"LOGO");
+    assert!(shared(&casey_session).is_empty());
+    assert_eq!(get_as(&casey_session, &format!("/api/list?root={}&path=/", got[0].id)).0, 404);
+    assert_eq!(ask(port, "POST", "/api/share", &admin, br#"{"Give":{"path":"/For designers","to":["riley"],"writable":true}}"#).0, 200);
+    let got = shared(member);
+    assert_eq!(got.len(), 1, "listed once");
+    assert!(got[0].writable, "the most generous wins");
+
+    // Rights. Riley's own: no upload; the group's: no download, links, Scratchpad, trash, sharing.
+    let set = |id: &str, group: bool, rights: &str| admin_op(&format!(r#"{{"SetRights":{{"id":"{id}","group":{group},"rights":{rights}}}}}"#)).0;
+    assert_eq!(set(&riley_id, false, r#"{"upload":false}"#), 200);
+    assert_eq!(set(&gid, true, r#"{"download":false,"links":false,"pad":false,"empty_trash":false,"share":false}"#), 200);
+    let r = state_of(member).rights;
+    assert!(!r.upload && !r.download && !r.links && !r.pad && !r.empty_trash && !r.share, "{r:?}");
+    assert_eq!(state_of(&casey_session).rights, fileflop_shared::api::Rights::default());
+    let riley_home = format!("home-{riley_id}");
+    let casey_home = format!("home-{casey_id}");
+    let refused = |what: &str, (status, _, body): (u16, String, Vec<u8>), words: &str| {
+        assert_eq!(status, 403, "{what}: {}", text(&body));
+        assert!(text(&body).contains(words), "{what}: {}", text(&body));
+    };
+    let works = |what: &str, (status, _, body): (u16, String, Vec<u8>)| assert_eq!(status, 200, "{what}: {}", text(&body));
+    refused("upload", ask(port, "POST", &format!("/api/upload?root={riley_home}&dir=/&name=up.txt"), &riley, b"UP"), "may not upload");
+    works("upload", ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=up.txt"), &casey, b"UP"));
+    refused("new folder", op_as(&riley, &riley_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#), "may not upload");
+    works("new folder", op_as(&casey, &casey_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#));
+    refused("new note", op_as(&riley, &riley_home, r#"{"NewNote":{"dir":"/","name":"n"}}"#), "may not upload");
+    // Riley still has what came before; download refused, looking stays.
+    assert!(std::fs::metadata(root.join("data/homes").join(&riley_id).join("mine.txt")).is_ok());
+    refused("download", ask(port, "GET", &format!("/api/file?root={riley_home}&path=/mine.txt&mode=download"), &[("Cookie", member)], b""), "may not download");
+    refused("download a folder", ask(port, "GET", &format!("/api/file?root={riley_home}&path=/Inside&mode=inline"), &[("Cookie", member)], b""), "may not download");
+    refused("download the home", ask(port, "GET", &format!("/api/file?root={riley_home}&path=/"), &[("Cookie", member)], b""), "may not download");
+    assert_eq!(get_as(member, &format!("/api/file?root={riley_home}&path=/mine.txt&mode=inline")).2, b"MINE", "looking stays");
+    assert_eq!(get_as(member, &format!("/api/text?root={riley_home}&path=/mine.txt")).0, 200);
+    assert_eq!(get_as(&casey_session, &format!("/api/file?root={casey_home}&path=/up.txt&mode=download")).2, b"UP");
+    assert_eq!(get_as(&casey_session, &format!("/api/file?root={casey_home}&path=/New")).0, 200, "a folder as a zip");
+    refused("link", op_as(&riley, &riley_home, r#"{"Link":{"path":"mine.txt","days":null}}"#), "may not");
+    works("link", op_as(&casey, &casey_home, r#"{"Link":{"path":"up.txt","days":null}}"#));
+    refused("pads", ask(port, "GET", "/api/pads", &[("Cookie", member)], b""), "Scratchpad");
+    refused("new pad", ask(port, "POST", "/api/pad/new", &riley, br#"{"title":"x","text":"y"}"#), "Scratchpad");
+    works("pads", ask(port, "GET", "/api/pads", &[("Cookie", casey_session.as_str())], b""));
+    works("new pad", ask(port, "POST", "/api/pad/new", &casey, br#"{"title":"x","text":"y"}"#));
+    works("trash", op_as(&riley, &riley_home, r#"{"Trash":{"paths":["/mine.txt"]}}"#));
+    refused("empty the trash", op_as(&riley, &riley_home, r#""EmptyTrash""#), "empty the trash");
+    let riley_meta: Meta = serde_json::from_slice(&get_as(member, &format!("/api/meta?root={riley_home}")).2).unwrap();
+    refused("delete for good", op_as(&riley, &riley_home, &format!(r#"{{"Purge":{{"id":"{}"}}}}"#, riley_meta.trash[0].id)), "for good");
+    works("empty the trash", op_as(&casey, &casey_home, r#""EmptyTrash""#));
+    works("restore", op_as(&riley, &riley_home, &format!(r#"{{"Restore":{{"id":"{}"}}}}"#, riley_meta.trash[0].id)));
+    std::fs::create_dir_all(root.join("data/homes").join(&riley_id).join("Mine")).unwrap();
+    refused("share", ask(port, "POST", "/api/share", &riley, br#"{"Give":{"path":"/Mine","to":["casey"],"writable":false}}"#), "may not share");
+    works("share", ask(port, "POST", "/api/share", &casey, br#"{"Give":{"path":"/New","to":["riley"],"writable":false}}"#));
+    // Admins always have every right, even switched off for them.
+    assert_eq!(set(&admin_id, false, r#"{"upload":false,"download":false,"pad":false,"space_mb":1}"#), 200);
+    assert!(state_of(session).rights.upload);
+    works("an admin uploads", ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=admin.bin"), &admin, &vec![b'a'; 1_500_000]));
+    works("an admin's pads", ask(port, "GET", "/api/pads", &[("Cookie", session)], b""));
+
+    // The space limit: casey may keep 1 MB.
+    assert_eq!(set(&casey_id, false, r#"{"space_mb":1}"#), 200);
+    let (status, _, body) = ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=big.bin"), &casey, &vec![b'b'; 1_200_000]);
+    assert_eq!(status, 403);
+    assert!(text(&body).contains("That doesn't fit. Your files may hold 1.0 MB, and") && text(&body).contains("is left"), "{}", text(&body));
+    assert!(!root.join("data/homes").join(&casey_id).join("big.bin").exists());
+    works("what fits", ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=small.bin"), &casey, &vec![b's'; 600_000]));
+    refused("a copy past the limit", op_as(&casey, &casey_home, r#"{"Duplicate":{"paths":["/small.bin"]}}"#), "doesn't fit");
+    refused("a second one", ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=more.bin"), &casey, &vec![b'm'; 600_000]), "doesn't fit");
+    // What riley adds to a folder casey shared counts against casey's files.
+    assert_eq!(set(&riley_id, false, "{}"), 200);
+    let into = state_of(member).roots.into_iter().find(|r| r.kind == RootKind::Shared && r.name == "New").unwrap().id;
+    assert_eq!(ask(port, "POST", "/api/share", &casey, br#"{"Give":{"path":"/New","to":["riley"],"writable":true}}"#).0, 200);
+    refused("into a share", ask(port, "POST", &format!("/api/upload?root={into}&dir=/&name=r.bin"), &riley, &vec![b'r'; 600_000]), "doesn't fit");
+    assert_eq!(set(&casey_id, false, "{}"), 200);
+    works("without a limit", ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=more.bin"), &casey, &vec![b'm'; 600_000]));
+
+    // Removing the group: its share ends, and the section stays closed to members.
+    assert_eq!(admin_op(&format!(r#"{{"RemoveGroup":{{"id":"{gid}"}}}}"#)).0, 200);
+    assert_eq!(sees(member), None);
+    assert_eq!(sees(&casey_session), None);
+    assert_eq!(get_as(member, &format!("/api/list?root={sid}&path=/")).0, 404);
+    let kept = std::fs::read_to_string(root.join("data/config/accounts.json")).unwrap();
+    assert!(!kept.contains(&gid), "nothing names the group any more");
+    assert_eq!(shared(member).len(), 1, "riley's own share stays");
+    assert!(state_of(member).rights.download, "and the group's rights are gone with it");
+    // For everyone again: everyone sees it.
+    assert_eq!(admin_op(&format!(r#"{{"SetSectionAccess":{{"id":"{sid}","everyone":true,"groups":[]}}}}"#)).0, 200);
+    assert_eq!(sees(&casey_session), Some(true));
+    assert_eq!(set(&admin_id, false, "{}"), 200);
+}
+
+/// Fields of one's own over the whole server (from `the_server_lets_in_only_who_signed_in`): only an admin
+/// defines a set, and only with the header; members get the sets with their state, nobody else; a value is
+/// checked; another person's file is refused.
+fn own_fields_hold(port: u16, home: &str, session: &str, member: &str) {
+    use fileflop_shared::api::State;
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let set = r#"{"SaveFieldSet":{"id":"","name":"Invoice","endings":["pdf"],"fields":[{"id":"","name":"Number","kind":"Text"},{"id":"","name":"Amount","kind":"Number"}]}}"#;
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, set.as_bytes()).0, 403, "a member defines no set");
+    assert_eq!(ask(port, "POST", "/api/admin", &[("Cookie", session), ("Content-Type", "application/json")], set.as_bytes()).0, 403, "nor anyone without the header");
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, set.as_bytes()).0, 200);
+    let state_of = |cookie: &str| serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", cookie)], b"").2).unwrap();
+    let sets = state_of(member).server.field_sets;
+    assert_eq!(sets.len(), 1, "members get the sets");
+    assert!(state_of("").server.field_sets.is_empty(), "nobody else");
+    let s = &sets[0];
+    let (number, amount) = (&s.fields[0].id, &s.fields[1].id);
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, format!(r#"{{"RemoveFieldSet":{{"id":"{}"}}}}"#, s.id).as_bytes()).0, 403);
+    let op = |h: &[(&str, &str)], field: &str, value: &str| {
+        let body = format!(r#"{{"root":"{home}","op":{{"Fields":{{"path":"/Bill.pdf","set":"{}","values":{{"{field}":"{value}"}}}}}}}}"#, s.id);
+        ask(port, "POST", "/api/op", h, body.as_bytes()).0
+    };
+    assert_eq!(ask(port, "POST", "/api/op", &admin, format!(r#"{{"root":"{home}","op":{{"NewNote":{{"dir":"/","name":"Bill.pdf"}}}}}}"#).as_bytes()).0, 200);
+    assert_eq!(op(&admin, number, "2026-014"), 200);
+    assert_eq!(op(&admin, amount, "a lot"), 400, "a number is a number");
+    assert_eq!(op(&riley, number, "1"), 404, "not riley's file");
+    let (_, _, body) = ask(port, "GET", &format!("/api/meta?root={home}"), &[("Cookie", session)], b"");
+    let meta: Meta = serde_json::from_slice(&body).unwrap();
+    assert_eq!(meta.fields["Bill.pdf"][&s.id][number], "2026-014");
+    // Saving sharing and thumbnails keeps the sets; removing the set takes its values off the file.
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, br#"{"SaveServer":{"sharing":true,"helpers":{},"field_sets":[]}}"#).0, 200);
+    assert_eq!(state_of(session).server.field_sets.len(), 1, "the sets stay");
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, format!(r#"{{"RemoveFieldSet":{{"id":"{}"}}}}"#, s.id).as_bytes()).0, 200);
+    assert!(state_of(session).server.field_sets.is_empty());
+    let (_, _, body) = ask(port, "GET", &format!("/api/meta?root={home}"), &[("Cookie", session)], b"");
+    let meta: Meta = serde_json::from_slice(&body).unwrap();
+    assert!(meta.fields.is_empty(), "{:?}", meta.fields);
+}
+
+/// Searching inside files through the whole server (from `the_server_lets_in_only_who_signed_in`): the index
+/// thread hears of an upload and a rename by itself; another person, and a key, find nothing in the admin's
+/// home; only an admin switches it off or has it built again, and off means nothing found and nothing kept.
+fn searching_inside_files(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
+    use fileflop_shared::search::{InsideAnswer, SearchInfo};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let search = |headers: &[(&str, &str)], place: &str, q: &str| {
+        let (status, _, body) = ask(port, "GET", &format!("/api/search?root={place}&q={q}"), headers, b"");
+        (status, serde_json::from_slice::<InsideAnswer>(&body).unwrap_or_default())
+    };
+    // Asks until the index has caught up (it works in a thread of its own).
+    let found = |headers: &[(&str, &str)], place: &str, q: &str, want: &str| {
+        (0..200).any(|_| {
+            let (_, a) = search(headers, place, q);
+            if a.hits.iter().any(|h| h.entry.path.to_string_lossy() == want) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            false
+        })
+    };
+    let (status, _, _) = ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=moon.txt"), &[("Cookie", session), (CHANGE_HEADER, "admin-page")], b"first line\nthe heliotrope moon\n");
+    assert_eq!(status, 200);
+    assert!(found(&[("Cookie", session)], home, "heliotrope", "/moon.txt"), "an upload is found inside");
+    let (_, a) = search(&[("Cookie", session)], home, "HELIO");
+    assert!(a.on && a.hits.len() == 1 && a.hits[0].line == 2 && a.hits[0].text == "the heliotrope moon", "{a:?}");
+    // Another person: not their place; nothing in their own.
+    assert_eq!(search(&[("Cookie", member)], home, "heliotrope").0, 404);
+    let riley_home = serde_json::from_slice::<fileflop_shared::api::State>(&ask(port, "GET", "/api/state", &[("Cookie", member)], b"").2).unwrap().roots.into_iter().find(|r| r.id.starts_with("home-")).unwrap().id;
+    let (status, a) = search(&[("Cookie", member)], &riley_home, "heliotrope");
+    assert!(status == 200 && a.hits.is_empty());
+    // A key of riley's: the same.
+    let (status, _, body) = ask(port, "POST", "/api/keys", &riley, br#"{"Make":{"name":"script","change":false,"last_day":""}}"#);
+    assert_eq!(status, 200);
+    let key = serde_json::from_slice::<fileflop_shared::api::KeyAnswer>(&body).unwrap().made.unwrap();
+    let bearer = format!("Bearer {key}");
+    assert_eq!(search(&[("Authorization", bearer.as_str())], home, "heliotrope").0, 404);
+    assert_eq!(search(&[("Authorization", bearer.as_str())], &riley_home, "heliotrope").0, 200);
+    assert_ne!(ask(port, "GET", "/api/search/state", &[("Authorization", bearer.as_str())], b"").0, 200, "a key never sees the control panel's page");
+    // A rename is followed.
+    let rename = format!(r#"{{"root":"{home}","op":{{"Rename":{{"path":"/moon.txt","name":"sun.txt"}}}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/op", &admin, rename.as_bytes()).0, 200);
+    assert!(found(&[("Cookie", session)], home, "heliotrope", "/sun.txt"), "found under its new name");
+    // The control panel's page and its changes: admins only.
+    assert_eq!(ask(port, "GET", "/api/search/state", &[("Cookie", member)], b"").0, 403);
+    for op in [r#"{"SetSearch":{"on":false}}"#, r#""RebuildSearch""#] {
+        assert_eq!(ask(port, "POST", "/api/admin", &riley, op.as_bytes()).0, 403, "{op}");
+    }
+    let (status, _, body) = ask(port, "GET", "/api/search/state", &[("Cookie", session)], b"");
+    assert_eq!(status, 200);
+    let info: SearchInfo = serde_json::from_slice(&body).unwrap();
+    assert!(info.on && info.files >= 1 && info.disk_bytes > 0, "{info:?}");
+    assert!(!String::from_utf8_lossy(&body).contains("heliotrope"), "no text of files on the page");
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, br#""RebuildSearch""#).0, 200);
+    assert!(found(&[("Cookie", session)], home, "heliotrope", "/sun.txt"), "built again");
+    // Off: nothing found, the index removed; and on again.
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, br#"{"SetSearch":{"on":false}}"#).0, 200);
+    let (status, a) = search(&[("Cookie", session)], home, "heliotrope");
+    assert!(status == 200 && !a.on && a.hits.is_empty());
+    let index = root.join("data/index");
+    assert!((0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        !index.exists()
+    }), "switched off, the index is removed");
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, br#"{"SetSearch":{"on":true}}"#).0, 200);
+    assert!(found(&[("Cookie", session)], home, "heliotrope", "/sun.txt"), "on again");
+    let log = String::from_utf8_lossy(&ask(port, "GET", "/api/log", &[("Cookie", session)], b"").2).to_string();
+    assert!(log.contains("Switched searching inside files off") && !log.contains("heliotrope"), "{log}");
+}

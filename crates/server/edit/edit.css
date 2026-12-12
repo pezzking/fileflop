@@ -1,0 +1,71 @@
+/* The framing page of "Edit in …": a slim bar above the editor. Colours come from /edit/theme.css (the
+   person's theme, loaded after this), with Fileflop's own dark look if it didn't load. */
+:root { --bg: #0f1117; --bar: #191c26; --raised: #202430; --border: #282c3a; --text: #e8eaf0; --subtle: #969eb2;
+  --faint: #646c80; --accent: #7a86ff; --button: #7a86ff; --on-button: #fff; --danger: #ff6b7a; --good: #34d3aa; --warn: #ffc448; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); overflow: hidden;
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+[hidden] { display: none !important; }
+
+.bar { flex: none; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 14px;
+  background: var(--bar); border-bottom: 1px solid var(--border); }
+.logo { flex: none; width: 22px; height: 22px; }
+.file { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.where { color: var(--faint); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 10 auto; }
+.state { flex: none; display: flex; align-items: center; gap: 7px; color: var(--subtle); font-size: 12.5px;
+  min-width: 8.5em; justify-content: flex-end; white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; transition: background .2s; }
+.state[data-state="saved"] .dot { background: var(--good); }
+.state[data-state="asking"] .dot { background: var(--warn); }
+.state[data-state="unsaved"] .dot { background: var(--warn); }
+.state[data-state="saving"] .dot { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.state[data-state="failed"] { color: var(--danger); }
+.state[data-state="failed"] .dot { background: var(--danger); }
+@keyframes pulse { 50% { opacity: .35; } }
+.back { flex: none; color: var(--text); text-decoration: none; font-size: 13px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--raised); white-space: nowrap; }
+.back:hover { border-color: var(--subtle); }
+.back:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.note { flex: none; padding: 7px 14px; font-size: 12.5px; color: var(--subtle); background: var(--raised);
+  border-bottom: 1px solid var(--border); }
+
+.stage { flex: 1; position: relative; min-height: 0; }
+#frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+.loading { position: absolute; inset: 0; z-index: 1; background: var(--bg); display: flex; align-items: center; justify-content: center; gap: 10px;
+  color: var(--subtle); font-size: 13px; }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.message { position: absolute; inset: 0; z-index: 2; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px; text-align: center; }
+.message h1 { font-size: 19px; font-weight: 600; margin: 0 0 6px; }
+.message p { margin: 0 0 18px; color: var(--subtle); max-width: 34em; }
+
+.actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.message .actions { justify-content: center; }
+button, .button { font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 8px; cursor: pointer; text-decoration: none;
+  border: 1px solid var(--border); background: var(--raised); color: var(--text); }
+button:hover, .button:hover { border-color: var(--subtle); }
+button.main, .button.main { background: var(--button); border-color: var(--button); color: var(--on-button); }
+button.main:hover, .button.main:hover { filter: brightness(1.08); }
+
+.dialog-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center;
+  padding: 16px; z-index: 10; }
+.dialog { background: var(--bar); border: 1px solid var(--border); border-radius: 14px; padding: 20px 20px 16px; width: min(440px, 100%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
+.dialog h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+.dialog p { margin: 0 0 18px; color: var(--subtle); overflow-wrap: anywhere; }
+
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100% - 32px);
+  background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px;
+  font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); z-index: 5; overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .where { display: none; }
+  .state { min-width: 0; }
+  .state #state-text { display: none; }
+  .bar { gap: 10px; }
+}

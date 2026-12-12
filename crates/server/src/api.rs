@@ -1,0 +1,1754 @@
+//! What the page asks the server: `/api/...`. Every path in a request is checked here against the
+//! folders the signed-in person has, after links are followed; nothing outside them is touched.
+
+use crate::accounts::{self, Mount, MountKind as AMount, Role, Root, Section, User};
+use crate::http::{self, json, problem, read_json, respond, signed_in, Answer, App};
+use crate::model::{self, Entry, Kind, OWN_DIR};
+use crate::share::{header, inside, send_file, url_encode};
+use crate::{ftp, nfs, ops, store, thumbs};
+use fileflop_shared::api::*;
+use fileflop_shared::pad::{PadFile, PadNew, PadRef, PadRename, PadSend};
+use fileflop_shared::meta::{Link, Meta, Prefs, ServerSettings};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use tiny_http::{Method, Request, Response};
+
+/// The whole of a folder is read up to this many files and folders.
+const INDEX_CAP: usize = 300_000;
+/// Working out a folder's size stops after this long, or after looking at this many things.
+const SIZE_TIME: std::time::Duration = std::time::Duration::from_secs(4);
+const SIZE_ITEMS: usize = 1_000_000;
+/// A text file shows at most this much.
+const TEXT_BYTES: usize = 300_000;
+/// A zip file's list shows at most this many entries.
+const ZIP_CAP: usize = 5000;
+
+pub(crate) const LOOK_ONLY: &str = "You can look here, but not change anything.";
+pub(crate) const NO_UPLOAD: &str = "You may not upload or add new files and folders. Ask an admin.";
+const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
+const NO_LINKS: &str = "You may not make sharing links. Ask an admin.";
+const NO_PAD: &str = "You may not use the Scratchpad. Ask an admin.";
+const NO_PURGE: &str = "You may not empty the trash or delete things for good. Ask an admin.";
+const GONE: &str = "That isn't there any more.";
+
+fn bad(text: impl AsRef<str>) -> Answer {
+    problem(400, text.as_ref())
+}
+fn refused() -> Answer {
+    problem(403, "You may not do that.")
+}
+fn gone() -> Answer {
+    problem(404, GONE)
+}
+
+/// What this person may do now, as the accounts have it.
+pub(crate) fn rights(app: &App, user: &User) -> Rights {
+    app.accounts.lock().unwrap().rights_of(&user.id)
+}
+
+/// Ok when `ok`; else 403 with the sentence.
+pub(crate) fn need(ok: bool, text: &str) -> Result<(), Answer> {
+    if ok {
+        Ok(())
+    } else {
+        Err(problem(403, text))
+    }
+}
+
+/// How much room is left in the home a place lies in (the person's own, or the owner's for a folder shared
+/// with them), when that home has a space limit; None: no limit (sections, mounts, admins' homes).
+/// Fileflop's own folder (the trash) counts too.
+pub(crate) fn room_left(app: &App, p: &Place) -> Result<Option<(u64, u64)>, Answer> {
+    if p.root.owner.is_empty() {
+        return Ok(None);
+    }
+    let limit = app.accounts.lock().unwrap().rights_of(&p.root.owner).space_mb;
+    if limit == 0 {
+        return Ok(None);
+    }
+    let limit = limit.saturating_mul(1_000_000);
+    let files = ops::folder_size(&p.base, SIZE_TIME, SIZE_ITEMS);
+    let own = ops::folder_size(&p.base.join(OWN_DIR), SIZE_TIME, SIZE_ITEMS);
+    if !files.complete || !own.complete {
+        return Err(problem(403, "There are too many files here to count them against the space limit. Ask an admin."));
+    }
+    Ok(Some((limit.saturating_sub(files.bytes + own.bytes), limit)))
+}
+
+/// The words for a place that has no room for `adding` bytes.
+pub(crate) fn no_room(p: &Place, left: u64, limit: u64) -> Answer {
+    let whose = if p.shared() { format!("{}'s files", p.root.owner_name) } else { "Your files".to_string() };
+    problem(403, &format!("That doesn't fit. {whose} may hold {}, and {} is left.", model::human_size(limit), model::human_size(left)))
+}
+
+/// Refuses when `adding` bytes don't fit in the home of this place.
+fn fits(app: &App, p: &Place, adding: u64) -> Result<(), Answer> {
+    match room_left(app, p)? {
+        Some((left, limit)) if adding > left => Err(no_room(p, left, limit)),
+        _ => Ok(()),
+    }
+}
+
+/// How much files and folders hold together (links not followed); refused when it can't be counted.
+fn size_of(paths: &[PathBuf]) -> Result<u64, Answer> {
+    let mut total = 0u64;
+    for path in paths {
+        let md = std::fs::symlink_metadata(path).map_err(|_| gone())?;
+        if md.is_dir() {
+            let s = ops::folder_size(path, SIZE_TIME, SIZE_ITEMS);
+            if !s.complete {
+                return Err(problem(403, "That is too much to count against the space limit. Ask an admin."));
+            }
+            total += s.bytes;
+        } else {
+            total += md.len();
+        }
+    }
+    Ok(total)
+}
+
+fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>) {
+    match result {
+        Ok(v) => respond(req, json(&v)),
+        Err(a) => respond(req, a),
+    }
+}
+
+fn q(req: &Request, name: &str) -> String {
+    http::query(req, name).unwrap_or_default()
+}
+
+// ───────────────────────── who and where ─────────────────────────
+
+fn me(u: &User) -> Me {
+    Me { id: u.id.clone(), name: u.name.clone(), display: u.display.clone(), admin: u.is_admin(), has_password: u.password.is_some(), linked: u.has_oidc(), directory: u.has_ldap() }
+}
+
+fn kind(k: accounts::RootKind) -> RootKind {
+    match k {
+        accounts::RootKind::Home => RootKind::Home,
+        accounts::RootKind::Section => RootKind::Section,
+        accounts::RootKind::Mount => RootKind::Mount,
+        accounts::RootKind::Shared => RootKind::Shared,
+    }
+}
+
+/// A folder of the person, ready to use: its real place, with links followed.
+pub(crate) struct Place {
+    pub(crate) root: Root,
+    pub(crate) folder: PathBuf,
+    /// Where the notes about its files and its trash are kept, with links followed: the folder itself, or
+    /// for a folder shared with the person, the owner's home (`folder` lies inside it).
+    pub(crate) base: PathBuf,
+    /// Comments are switched on (else their counts are left out).
+    pub(crate) comments: bool,
+}
+
+impl Place {
+    pub(crate) fn writable(&self) -> Result<(), Answer> {
+        if self.root.writable {
+            Ok(())
+        } else {
+            Err(problem(403, LOOK_ONLY))
+        }
+    }
+
+    /// Things only the owner of a folder does: the trash, sharing links, sharing it on.
+    fn owners_only(&self) -> Result<(), Answer> {
+        if self.root.kind == accounts::RootKind::Shared {
+            Err(problem(403, crate::sharing::OWNERS_ONLY))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn shared(&self) -> bool {
+        self.root.kind == accounts::RootKind::Shared
+    }
+
+    /// Where a real path is, as the notes and the trash name it: inside `base`.
+    pub(crate) fn noted(&self, real: &Path) -> String {
+        model::rel(&self.base, real)
+    }
+
+    /// The notes about the files, as this person sees them here (through a share: only what is inside
+    /// the shared folder, named from it, and none of the owner's trash or links).
+    pub(crate) fn meta(&self) -> Meta {
+        let mut all = Meta::load(&self.base);
+        if self.comments {
+            all.comments = crate::comments::counts(&self.base);
+        }
+        if self.shared() {
+            crate::sharing::seen_through(&all, &self.noted(&self.folder))
+        } else {
+            all
+        }
+    }
+
+    /// An existing file or folder inside, from the path the page sent ("/" is the folder itself).
+    pub(crate) fn find(&self, path: &str) -> Result<PathBuf, Answer> {
+        inside(&self.folder, &model::abs(&self.folder, path)).ok_or_else(gone)
+    }
+
+    /// A new name inside an existing folder of this place.
+    fn new_in(&self, dir: &str, name: &str) -> Result<PathBuf, Answer> {
+        ops::valid_name(name).map_err(bad)?;
+        let dir = self.find(dir)?;
+        if !dir.is_dir() {
+            return Err(gone());
+        }
+        Ok(dir.join(name.trim()))
+    }
+
+    /// What the page calls a real path: "/" and the parts below the folder.
+    pub(crate) fn virt(&self, real: &Path) -> PathBuf {
+        PathBuf::from(format!("/{}", model::rel(&self.folder, real)))
+    }
+
+    pub(crate) fn entry(&self, mut e: Entry) -> Entry {
+        e.path = self.virt(&e.path);
+        e
+    }
+}
+
+pub(crate) fn place(app: &App, user: &User, id: &str) -> Result<Place, Answer> {
+    let (root, managed) = {
+        let a = app.accounts.lock().unwrap();
+        let root = a.roots_for(user).into_iter().find(|r| r.id == id).ok_or_else(|| problem(404, "That folder isn't one of yours."))?;
+        let managed = a.mounts.iter().find(|m| m.id == id && m.kind == AMount::Nfs && !m.nfs_source.is_empty()).map(|m| m.nfs_source.clone());
+        (root, managed)
+    };
+    if root.kind == accounts::RootKind::Home {
+        let _ = std::fs::create_dir_all(&root.folder);
+    }
+    // A network folder that Fileflop connects itself is connected when it is first opened.
+    if let Some(source) = managed {
+        if !nfs::is_connected(&root.folder) {
+            nfs::connect(&source, &root.folder).map_err(|e| problem(503, &format!("\"{}\" couldn't be connected. {e}", root.name)))?;
+        }
+    }
+    if root.kind == accounts::RootKind::Shared {
+        // Someone else's folder: it must be really inside their home, after links are followed, and not
+        // the home itself. Everything below is then checked against the shared folder alone.
+        let gone = || problem(404, crate::sharing::NOT_THERE);
+        let base = root.owner_home.canonicalize().map_err(|_| gone())?;
+        let folder = inside(&base, &root.folder).filter(|f| *f != base && f.is_dir()).ok_or_else(gone)?;
+        return Ok(Place { root, folder, base, comments: app.settings.lock().unwrap().comments });
+    }
+    let folder = root.folder.canonicalize().map_err(|_| problem(503, &format!("The folder of \"{}\" can't be reached right now.", root.name)))?;
+    if !folder.is_dir() {
+        return Err(problem(503, &format!("The folder of \"{}\" can't be reached right now.", root.name)));
+    }
+    Ok(Place { root, base: folder.clone(), folder, comments: app.settings.lock().unwrap().comments })
+}
+
+fn place_of(req: &Request, app: &App, user: &User) -> Result<Place, Answer> {
+    place(app, user, &q(req, "root"))
+}
+
+/// The place and real path a request names (`root`, `path`), checked: in one of the person's places, or
+/// a thing of a collection being shown (`collections::thing_at`), found and checked in its own place.
+/// Only for reading.
+pub(crate) fn place_and_path(app: &App, user: &User, root: &str, path: &str) -> Result<(Place, PathBuf), Answer> {
+    if let Some(collection) = root.strip_prefix(fileflop_shared::collections::ROOT_MARK) {
+        return crate::collections::thing_at(app, user, collection, path);
+    }
+    let p = place(app, user, root)?;
+    let real = p.find(path)?;
+    Ok((p, real))
+}
+
+fn item_of(req: &Request, app: &App, user: &User) -> Result<(Place, PathBuf), Answer> {
+    place_and_path(app, user, &q(req, "root"), &q(req, "path"))
+}
+
+/// A scratch folder of its own under `work`, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Scratch, Answer> {
+        let dir = store::work_dir().join(accounts::new_id("w"));
+        std::fs::create_dir_all(&dir).map_err(|_| problem(500, "The server has no room to work."))?;
+        Ok(Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Writes a request's body to a file.
+fn save_body(req: &mut Request, to: &Path) -> Result<u64, Answer> {
+    let mut f = std::fs::File::create(to).map_err(|_| problem(500, "The server has no room to work."))?;
+    std::io::copy(req.as_reader(), &mut f).map_err(|_| bad("The upload didn't arrive whole."))
+}
+
+/// The same, reading at most `most` bytes: None when the body holds more.
+fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u64>, Answer> {
+    let mut f = std::fs::File::create(to).map_err(|_| problem(500, "The server has no room to work."))?;
+    let n = std::io::copy(&mut req.as_reader().take(most.saturating_add(1)), &mut f).map_err(|_| bad("The upload didn't arrive whole."))?;
+    Ok(if n > most { None } else { Some(n) })
+}
+
+// ───────────────────────── the start ─────────────────────────
+
+fn state(app: &App, user: Option<&User>, req: &Request) -> State {
+    let (first_run, provider, roots, ftp) = {
+        let a = app.accounts.lock().unwrap();
+        let roots = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
+        let ftp = user.map(|u| a.ftp_mounts_for(u).into_iter().map(|m| FtpInfo { id: m.id, name: m.name, writable: m.writable }).collect()).unwrap_or_default();
+        (a.users.is_empty(), a.provider.enabled, roots, ftp)
+    };
+    let allowed = app.helpers();
+    let all = [Kind::Image, Kind::ImageExtra, Kind::Video, Kind::Pdf, Kind::Doc, Kind::Sheet, Kind::Slides, Kind::Model3d];
+    State {
+        version: env!("CARGO_PKG_VERSION").into(),
+        first_run,
+        me: user.map(me),
+        roots,
+        ftp,
+        prefs: user.map(|u| store::load_prefs(&u.id)).unwrap_or_default(),
+        // (Before signing in: none of the settings; the name and looks are in `looks`.)
+        server: if user.is_some() { app.settings.lock().unwrap().clone() } else { ServerSettings::default() },
+        helpers: app.found.list().into_iter().map(|(key, name, what, found)| HelperInfo { key: key.into(), name: name.into(), what: what.into(), found: found.is_some() }).collect(),
+        thumb_kinds: all.into_iter().filter(|k| thumbs::can_thumbnail(*k, &allowed)).collect(),
+        provider,
+        public_url: app.public_url.clone(),
+        sign_in_error: if user.is_none() { http::provider_error(app, req) } else { None },
+        rights: user.map(|u| switched(app, rights(app, u))).unwrap_or_default(),
+        mail: user.map(|u| crate::mail::info(app, u)).unwrap_or_default(),
+        looks: crate::control::looks(app),
+        editors: if user.is_some() { crate::editors::infos() } else { Vec::new() },
+    }
+}
+
+/// What a person may do, less the features switched off for everyone (so the page hides them).
+fn switched(app: &App, mut r: Rights) -> Rights {
+    let s = app.settings.lock().unwrap();
+    r.links &= s.sharing;
+    r.pad &= s.pads;
+    r
+}
+
+fn first_run(mut req: Request, app: &App) {
+    let body: FirstRun = match read_json(&mut req) {
+        Ok(b) => b,
+        Err(a) => return respond(req, a),
+    };
+    let made = {
+        let mut a = app.accounts.lock().unwrap();
+        if !a.users.is_empty() {
+            Err(refused())
+        } else if body.password.chars().count() < accounts::MIN_PASSWORD {
+            Err(bad(format!("A password needs at least {} characters.", accounts::MIN_PASSWORD)))
+        } else {
+            let name = if body.name.trim().is_empty() { "admin" } else { body.name.trim() };
+            match a.add_user(name, "", Some(&body.password), Role::Admin, None, &store::homes_dir()) {
+                Ok(u) => match a.save() {
+                    Ok(()) => Ok(u),
+                    Err(e) => {
+                        a.users.clear();
+                        Err(problem(500, &format!("The account couldn't be saved: {e}")))
+                    }
+                },
+                Err(e) => Err(bad(e)),
+            }
+        }
+    };
+    let user = match made {
+        Ok(u) => u,
+        Err(a) => return respond(req, a),
+    };
+    let _ = std::fs::create_dir_all(&user.home);
+    crate::log::signed_in(&user, &crate::log::address(&req), "made the first admin");
+    if body.samples {
+        let mut meta = crate::demo::seed(&user.home);
+        // Nothing is shared until the person asks for it.
+        meta.links.clear();
+        meta.save(&user.home);
+    }
+    // (The sample files, and the new home, are read for searching inside them.)
+    app.search.jobs.everything();
+    let cookie = http::start_session(app, &user.id);
+    let s = state(app, Some(&user), &req);
+    respond(req, json(&s).with_header(cookie));
+}
+
+fn sign_in(mut req: Request, app: &App) {
+    let body: SignIn = match read_json(&mut req) {
+        Ok(b) => b,
+        Err(a) => return respond(req, a),
+    };
+    // Too many refused sign-ins from this address: it waits, and the password isn't even looked at.
+    let from = crate::log::address(&req);
+    if !crate::log::may_try(&from) {
+        return respond(req, problem(429, crate::log::SLOWED));
+    }
+    // (The check is slow on purpose; it runs without holding the accounts.)
+    let accounts = app.accounts.lock().unwrap().clone();
+    // A Fileflop password first, then the LDAP directory (also when the name has a Fileflop account).
+    let checked = match accounts.check_password(&body.name, &body.password) {
+        Err(e) if e == accounts::WRONG && accounts.ldap.enabled => crate::ldap::sign_in_here(app, &accounts.ldap, &body.name, &body.password),
+        other => other,
+    };
+    match checked {
+        Ok(user) => {
+            crate::log::signed_in(&user, &from, "");
+            let cookie = http::start_session(app, &user.id);
+            let s = state(app, Some(&user), &req);
+            respond(req, json(&s).with_header(cookie));
+        }
+        Err(e) => {
+            crate::log::refused(&accounts, &body.name, &from, "");
+            crate::log::count_refused(&from);
+            respond(req, problem(401, &e))
+        }
+    }
+}
+
+// ───────────────────────── reading ─────────────────────────
+
+fn list(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let p = place_of(&req, app, user)?;
+        let dir = p.find(&q(&req, "path"))?;
+        if !dir.is_dir() {
+            return Err(gone());
+        }
+        // The page says which folder it shows, so changes made there by other programs reach it too.
+        app.hub.showing(&user.id, &http::page_of(&req), &dir);
+        let mut all = model::list_dir(&dir, q(&req, "hidden") == "1");
+        // In someone else's folder, a link that leads out of it isn't listed: not even its size or date.
+        if p.shared() {
+            all.retain(|e| inside(&p.folder, &e.path).is_some());
+        }
+        Ok(all.into_iter().map(|e| p.entry(e)).collect::<Vec<_>>())
+    })();
+    reply(req, r);
+}
+
+fn index(req: Request, app: &App, user: &User) {
+    let r = place_of(&req, app, user).map(|p| model::walk(&p.folder, q(&req, "hidden") == "1", INDEX_CAP).into_iter().map(|e| p.entry(e)).collect::<Vec<_>>());
+    reply(req, r);
+}
+
+/// How much a folder holds, worked out when the page asks (a click): links not followed, and never longer
+/// than `SIZE_TIME` or `SIZE_ITEMS` things looked at; past that the answer says it isn't complete.
+fn size(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let (_, dir) = item_of(&req, app, user)?;
+        if !dir.is_dir() {
+            return Err(gone());
+        }
+        Ok(ops::folder_size(&dir, SIZE_TIME, SIZE_ITEMS))
+    })();
+    reply(req, r);
+}
+
+fn meta(req: Request, app: &App, user: &User) {
+    let r = place_of(&req, app, user).map(|p| p.meta());
+    reply(req, r);
+}
+
+fn picture(req: Request, app: &App, user: &User, edge: u32) {
+    let r = (|| {
+        let (_, path) = item_of(&req, app, user)?;
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let k = model::kind_of(&name, path.is_dir());
+        thumbs::png(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).ok_or_else(|| problem(404, "No picture can be made of this."))
+    })();
+    match r {
+        Ok(png) => respond(req, Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "private, max-age=3600"))),
+        Err(a) => respond(req, a),
+    }
+}
+
+fn detail(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let (_, path) = item_of(&req, app, user)?;
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let mut d = Detail::default();
+        match model::kind_of(&name, path.is_dir()) {
+            Kind::Image => {
+                d.size = image::image_dimensions(&path).ok();
+                d.photo = thumbs::photo_details(&path);
+            }
+            Kind::Model3d if std::fs::metadata(&path).map(|m| m.len() < 60_000_000).unwrap_or(false) => {
+                if let Ok(m) = crate::stl::load(&path) {
+                    d.model = Some((m.tris.len(), m.bounds()));
+                }
+            }
+            _ => {}
+        }
+        Ok(d)
+    })();
+    reply(req, r);
+}
+
+#[derive(serde::Serialize)]
+struct Text {
+    text: String,
+    cut: bool,
+}
+
+fn text(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let (_, path) = item_of(&req, app, user)?;
+        let f = std::fs::File::open(&path).map_err(|_| gone())?;
+        let mut bytes = Vec::new();
+        f.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| bad(format!("This file couldn't be read: {e}")))?;
+        let cut = bytes.len() > TEXT_BYTES;
+        bytes.truncate(TEXT_BYTES);
+        Ok(Text { text: String::from_utf8_lossy(&bytes).replace('\t', "    "), cut })
+    })();
+    reply(req, r);
+}
+
+/// The first lines of a text file, for its small picture in the list: plain-text kinds only, a regular file
+/// only (never a pipe or a device), at most `model::HEAD_BYTES` read. No helper program is run.
+fn head(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let (_, path) = item_of(&req, app, user)?;
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if !matches!(model::kind_of(&name, path.is_dir()), Kind::Text | Kind::Code) {
+            return Err(bad("Only text files have first lines to show."));
+        }
+        if !std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
+            return Err(gone());
+        }
+        let f = std::fs::File::open(&path).map_err(|_| gone())?;
+        let mut bytes = Vec::new();
+        f.take(model::HEAD_BYTES as u64).read_to_end(&mut bytes).map_err(|e| bad(format!("This file couldn't be read: {e}")))?;
+        Ok(fileflop_shared::api::Head { lines: model::head_lines(&bytes) })
+    })();
+    reply(req, r);
+}
+
+fn zip_list(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let (_, path) = item_of(&req, app, user)?;
+        ops::zip_list(&path, ZIP_CAP).map_err(|e| bad(format!("This zip file couldn't be read: {e}")))
+    })();
+    reply(req, r);
+}
+
+/// The type a browser is told for a file it shows itself. Anything that could run in the page
+/// (HTML, SVG, scripts) is sent as plain text.
+fn shown_type(name: &str) -> &'static str {
+    match model::ext_of(name).as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "avif" => "image/avif",
+        "pdf" => "application/pdf",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "m4a" | "aac" => "audio/mp4",
+        "flac" => "audio/flac",
+        _ => "text/plain; charset=utf-8",
+    }
+}
+
+/// Sends a file for the browser to show in a tab of its own. It can't run anything as Fileflop:
+/// the page is sandboxed (PDFs excepted, which the browser's own viewer shows).
+fn send_inline(req: Request, path: &Path, name: &str) {
+    let Ok(file) = std::fs::File::open(path) else { return respond(req, gone()) };
+    let kind = shown_type(name);
+    let disposition = format!("inline; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"));
+    let mut r = Response::from_file(file).with_header(header("Content-Type", kind)).with_header(header("Content-Disposition", &disposition)).with_header(header("Cache-Control", "private, no-cache"));
+    if kind != "application/pdf" {
+        r = r.with_header(header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"));
+    }
+    respond(req, r);
+}
+
+fn file(req: Request, app: &App, user: &User) {
+    let found = (|| {
+        let (p, path) = item_of(&req, app, user)?;
+        // Looking (a tab of its own, or a 3D model drawn in the page) stays; saving a file or a zip needs the right.
+        let looking = matches!(q(&req, "mode").as_str(), "inline" | "raw") && !path.is_dir();
+        if !looking {
+            need(rights(app, user).download, NO_DOWNLOAD)?;
+        }
+        let name = if path == p.folder { p.root.name.clone() } else { path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() };
+        if q(&req, "mode") != "raw" {
+            crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(&path).to_string_lossy());
+        }
+        Ok((path, name, p.folder))
+    })();
+    let (path, name, within) = match found {
+        Ok(x) => x,
+        Err(a) => return respond(req, a),
+    };
+    if path.is_dir() {
+        // A folder is handed out as a zip file, made for this download only.
+        let scratch = match Scratch::new() {
+            Ok(s) => s,
+            Err(a) => return respond(req, a),
+        };
+        let zip = scratch.0.join(format!("{name}.zip"));
+        if let Err(e) = ops::zip_paths(&[path], &zip, &within) {
+            return respond(req, problem(500, &format!("The zip file couldn't be made: {e}")));
+        }
+        return send_file(req, &zip, &format!("{name}.zip"));
+    }
+    match q(&req, "mode").as_str() {
+        "inline" => send_inline(req, &path, &name),
+        "raw" => match std::fs::File::open(&path) {
+            Ok(f) => respond(req, Response::from_file(f).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Cache-Control", "private, no-cache"))),
+            Err(_) => respond(req, gone()),
+        },
+        _ => send_file(req, &path, &name),
+    }
+}
+
+// ───────────────────────── changing ─────────────────────────
+
+fn count_words(n: usize) -> String {
+    if n == 1 {
+        "1 item".into()
+    } else {
+        format!("{n} items")
+    }
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+fn op(mut req: Request, app: &App, user: &User) {
+    let body: OpRequest = match read_json(&mut req) {
+        Ok(b) => b,
+        Err(a) => return respond(req, a),
+    };
+    let (root, touched) = (body.root.clone(), touched(&body.op));
+    let noted = crate::log::of_op(app, user, &root, &body.op);
+    let mut follow = crate::sharing::Follow::default();
+    let r = do_op(app, user, body, &mut follow);
+    if r.is_ok() {
+        tell(app, user, &root, &touched, &http::page_of(&req));
+        crate::log::done_op(noted, r.as_ref().map(|o| o.problems.len()).unwrap_or(0));
+    }
+    // Shares of folders that were renamed, moved or put in the trash follow them (or end), and whoever
+    // they touch looks again at their places. (Also after a failure: some items may have gone through.)
+    crate::sharing::follow(app, user, follow);
+    reply(req, r);
+}
+
+/// Where an operation changes something: folders of the place it is done in (as the page names them),
+/// or everywhere in it, and for "send to" the other place too.
+struct Touched {
+    dirs: Vec<PathBuf>,
+    everywhere: bool,
+    other_root: Option<String>,
+}
+
+fn touched(op: &Op) -> Touched {
+    let parents = |paths: &[PathBuf]| -> Vec<PathBuf> { paths.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect() };
+    let some = |dirs: Vec<PathBuf>| Touched { dirs, everywhere: false, other_root: None };
+    match op {
+        Op::Rename { path, .. } | Op::Unzip { path } => some(parents(std::slice::from_ref(path))),
+        Op::Move { paths, target } => {
+            let mut dirs = parents(paths);
+            dirs.push(target.clone());
+            some(dirs)
+        }
+        Op::Copy { target, .. } => some(vec![target.clone()]),
+        Op::Zip { paths, .. } | Op::Duplicate { paths } => some(parents(paths)),
+        Op::NewFolder { dir, .. } | Op::NewNote { dir, .. } => some(vec![dir.clone()]),
+        Op::SendTo { to, .. } => Touched { dirs: Vec::new(), everywhere: false, other_root: Some(to.clone()) },
+        // The trash, stars, tags, notes and links show in many places of the page.
+        Op::Trash { .. } | Op::Restore { .. } | Op::Purge { .. } | Op::EmptyTrash | Op::Link { .. } | Op::StopLink { .. } | Op::Notes { .. } | Op::Fields { .. } => Touched { dirs: Vec::new(), everywhere: true, other_root: None },
+    }
+}
+
+/// Tells the other open pages that may see it what an operation changed.
+fn tell(app: &App, user: &User, root: &str, t: &Touched, from: &str) {
+    if let Some(other) = &t.other_root {
+        if let Ok(p) = place(app, user, other) {
+            let a = app.accounts.lock().unwrap();
+            app.hub.changed(&a, &[p.folder.clone()], None, from);
+        }
+        return;
+    }
+    let Ok(p) = place(app, user, root) else { return };
+    let folders: Vec<PathBuf> = t.dirs.iter().filter_map(|d| p.find(&d.to_string_lossy()).ok()).collect();
+    let a = app.accounts.lock().unwrap();
+    if t.everywhere {
+        app.hub.changed(&a, &[], Some(&p.folder), from);
+    } else if !folders.is_empty() {
+        app.hub.changed(&a, &folders, None, from);
+    }
+}
+
+pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate::sharing::Follow) -> Result<OpResult, Answer> {
+    let p = place(app, user, &body.root)?;
+    let may = rights(app, user);
+    follow.owner = p.root.owner.clone();
+    let mut problems = Vec::new();
+    let mut select = Vec::new();
+    let find_all = |paths: &[PathBuf]| -> Result<Vec<PathBuf>, Answer> {
+        paths.iter().map(|v| p.find(&v.to_string_lossy())).filter(|r| !matches!(r, Ok(x) if *x == p.folder)).collect()
+    };
+    let text = match body.op {
+        Op::Trash { paths } => {
+            p.writable()?;
+            let paths = find_all(&paths)?;
+            // (In a folder shared with this person, it goes to the owner's trash.)
+            let n = crate::with_meta(&p.base, |meta| {
+                let mut n = 0;
+                for path in &paths {
+                    let rel = p.noted(path);
+                    match ops::trash(&p.base, meta, path) {
+                        Ok(()) => {
+                            follow.removed.push(rel);
+                            n += 1
+                        }
+                        Err(e) => problems.push(e),
+                    }
+                }
+                n
+            });
+            if n > 0 {
+                format!("Moved {} to the trash", count_words(n))
+            } else {
+                String::new()
+            }
+        }
+        Op::Rename { path, name } => {
+            p.writable()?;
+            let path = p.find(&path.to_string_lossy())?;
+            if path == p.folder {
+                return Err(refused());
+            }
+            let new = ops::rename(&path, &name).map_err(bad)?;
+            let (from, to) = (p.noted(&path), p.noted(&new));
+            crate::with_meta(&p.base, |meta| meta.moved(&from, &to));
+            crate::comments::moved(&p.base, &from, &to);
+            crate::collections::moved(&p.base, &from, &to);
+            follow.moved.push((from, to));
+            select.push(p.virt(&new));
+            "Renamed".into()
+        }
+        Op::Move { paths, target } => {
+            p.writable()?;
+            let paths = find_all(&paths)?;
+            let target = p.find(&target.to_string_lossy())?;
+            if !target.is_dir() {
+                return Err(gone());
+            }
+            let n = crate::with_meta(&p.base, |meta| {
+                let mut n = 0;
+                for path in &paths {
+                    match ops::move_into(path, &target) {
+                        Ok(new) => {
+                            let (from, to) = (p.noted(path), p.noted(&new));
+                            if from != to {
+                                meta.moved(&from, &to);
+                                crate::comments::moved(&p.base, &from, &to);
+                                crate::collections::moved(&p.base, &from, &to);
+                                follow.moved.push((from, to));
+                                n += 1;
+                            }
+                            // Where each thing is now, in the order asked for (the page can take the move back).
+                            select.push(p.virt(&new));
+                        }
+                        Err(e) => problems.push(e),
+                    }
+                }
+                n
+            });
+            if n > 0 {
+                format!("Moved {} to \"{}\"", count_words(n), if target == p.folder { p.root.name.clone() } else { file_name(&target) })
+            } else {
+                String::new()
+            }
+        }
+        Op::Copy { paths, target } => {
+            p.writable()?;
+            let paths = find_all(&paths)?;
+            let target = p.find(&target.to_string_lossy())?;
+            if !target.is_dir() {
+                return Err(gone());
+            }
+            fits(app, &p, size_of(&paths)?)?;
+            let mut n = 0;
+            for path in &paths {
+                match ops::copy_into(path, &target, &p.folder) {
+                    Ok(_) => n += 1,
+                    Err(e) => problems.push(e),
+                }
+            }
+            format!("Copied {} to \"{}\"", count_words(n), if target == p.folder { p.root.name.clone() } else { file_name(&target) })
+        }
+        Op::Duplicate { paths } => {
+            p.writable()?;
+            let paths = find_all(&paths)?;
+            fits(app, &p, size_of(&paths)?)?;
+            for path in &paths {
+                match path.parent().map(|dir| ops::copy_into(path, dir, &p.folder)) {
+                    Some(Ok(new)) => select.push(p.virt(&new)),
+                    Some(Err(e)) => problems.push(e),
+                    None => {}
+                }
+            }
+            format!("Made a copy of {}", count_words(select.len()))
+        }
+        Op::Zip { paths, name } => {
+            p.writable()?;
+            ops::valid_name(&name).map_err(bad)?;
+            let paths = find_all(&paths)?;
+            // (A zip file is at most about as big as what goes in it.)
+            fits(app, &p, size_of(&paths)?)?;
+            let dir = paths.first().and_then(|x| x.parent()).ok_or_else(|| bad("Nothing to zip."))?.to_path_buf();
+            let name = if name.to_lowercase().ends_with(".zip") { name.trim().to_string() } else { format!("{}.zip", name.trim()) };
+            let dest = ops::free_path(&dir, &name);
+            ops::zip_paths(&paths, &dest, &p.folder).map_err(|e| problem(500, &e))?;
+            select.push(p.virt(&dest));
+            format!("Made \"{}\"", file_name(&dest))
+        }
+        Op::Unzip { path } => {
+            p.writable()?;
+            let path = p.find(&path.to_string_lossy())?;
+            let dir = match room_left(app, &p)? {
+                None => ops::unzip(&path).map_err(bad)?,
+                Some((left, limit)) => ops::unzip_within(&path, Some(left)).map_err(|e| if e == ops::TOO_BIG { no_room(&p, left, limit) } else { bad(e) })?,
+            };
+            select.push(p.virt(&dir));
+            format!("Unzipped into \"{}\"", file_name(&dir))
+        }
+        Op::NewFolder { dir, name } => {
+            p.writable()?;
+            need(may.upload, NO_UPLOAD)?;
+            let path = p.new_in(&dir.to_string_lossy(), &name)?;
+            if ops::taken(&path) {
+                return Err(bad(format!("\"{}\" already exists here.", name.trim())));
+            }
+            std::fs::create_dir(&path).map_err(|e| problem(500, &e.to_string()))?;
+            select.push(p.virt(&path));
+            String::new()
+        }
+        Op::NewNote { dir, name } => {
+            p.writable()?;
+            need(may.upload, NO_UPLOAD)?;
+            let name = if Path::new(name.trim()).extension().is_some() { name.trim().to_string() } else { format!("{}.txt", name.trim()) };
+            let path = p.new_in(&dir.to_string_lossy(), &name)?;
+            if ops::taken(&path) {
+                return Err(bad(format!("\"{name}\" already exists here.")));
+            }
+            std::fs::write(&path, "").map_err(|e| problem(500, &e.to_string()))?;
+            select.push(p.virt(&path));
+            String::new()
+        }
+        Op::Restore { id } => {
+            p.writable()?;
+            p.owners_only()?;
+            let back = crate::with_meta(&p.base, |meta| ops::restore(&p.base, meta, &id)).map_err(bad)?;
+            select.push(p.virt(&back));
+            format!("Put back \"{}\"", file_name(&back))
+        }
+        Op::Purge { id } => {
+            p.writable()?;
+            p.owners_only()?;
+            need(may.empty_trash, NO_PURGE)?;
+            crate::with_meta(&p.base, |meta| ops::purge(&p.base, meta, &id)).map_err(bad)?;
+            "Deleted for good".into()
+        }
+        Op::EmptyTrash => {
+            p.writable()?;
+            p.owners_only()?;
+            need(may.empty_trash, NO_PURGE)?;
+            crate::with_meta(&p.base, |meta| {
+                let ids: Vec<String> = meta.trash.iter().map(|t| t.id.clone()).collect();
+                for id in ids {
+                    if let Err(e) = ops::purge(&p.base, meta, &id) {
+                        problems.push(e);
+                    }
+                }
+            });
+            "The trash is empty".into()
+        }
+        Op::SendTo { paths, to } => {
+            // Copying out of a look-only folder is fine; the folder it goes to must take it.
+            let paths = find_all(&paths)?;
+            let other = place(app, user, &to)?;
+            other.writable()?;
+            fits(app, &other, size_of(&paths)?)?;
+            let mut n = 0;
+            for path in &paths {
+                match ops::copy_into(path, &other.folder, &p.folder) {
+                    Ok(_) => n += 1,
+                    Err(e) => problems.push(e),
+                }
+            }
+            format!("Copied {} to \"{}\"", count_words(n), other.root.name)
+        }
+        Op::Link { path, days } => {
+            p.writable()?;
+            p.owners_only()?;
+            // (A link hands the file out, so it needs downloading too.)
+            need(may.links, NO_LINKS)?;
+            need(may.download, NO_DOWNLOAD)?;
+            crate::control::links_on(app)?;
+            let real = p.find(&path)?;
+            if real == p.folder {
+                return Err(bad("Share a file or a folder inside it."));
+            }
+            let rel = model::rel(&p.folder, &real);
+            let now = model::now();
+            let expires = days.map(|d| now + d.min(3650) * 86400);
+            crate::with_meta(&p.folder, |meta| {
+                if let Some(l) = meta.links.iter_mut().find(|l| l.path == rel) {
+                    l.expires = expires;
+                } else {
+                    meta.links.push(Link { token: crate::share::new_token(), path: rel.clone(), created: now, expires, downloads: 0, by: user.id.clone() });
+                }
+            });
+            "The link is ready".into()
+        }
+        Op::StopLink { token } => {
+            p.writable()?;
+            p.owners_only()?;
+            crate::with_meta(&p.folder, |meta| meta.links.retain(|l| l.token != token));
+            "The link no longer works".into()
+        }
+        Op::Notes { meta: theirs } => {
+            p.writable()?;
+            let prefix = p.noted(&p.folder);
+            let shared = p.shared();
+            crate::with_meta(&p.base, |meta| {
+                if shared {
+                    // Only what is inside the shared folder is changed; the rest of the owner's notes stay.
+                    crate::sharing::notes_through(meta, &prefix, theirs);
+                } else {
+                    meta.stars = theirs.stars;
+                    meta.tags = theirs.tags;
+                    meta.notes = theirs.notes;
+                    meta.ratings = theirs.ratings.into_iter().filter(|(_, n)| (1..=fileflop_shared::meta::MAX_RATING).contains(n)).collect();
+                }
+            });
+            String::new()
+        }
+        Op::Fields { path, set, values, remove } => {
+            p.writable()?;
+            let real = p.find(&path.to_string_lossy())?;
+            if real == p.folder {
+                return Err(refused());
+            }
+            crate::fields::give(app, &p.base, &p.noted(&real), real.is_dir(), &set, values, remove)?
+        }
+    };
+    Ok(OpResult { text, problems, select, meta: p.meta() })
+}
+
+fn upload(mut req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let p = place_of(&req, app, user)?;
+        p.writable()?;
+        need(rights(app, user).upload, NO_UPLOAD)?;
+        let name = q(&req, "name");
+        let top = p.find(&q(&req, "dir"))?;
+        ops::valid_name(&name).map_err(bad)?;
+        if !top.is_dir() {
+            return Err(gone());
+        }
+        // A file of an uploaded folder: the folders it is in ("Trip/Day 1"), made one by one (switch: control.rs).
+        let dir = folders_in(&p, &top, &q(&req, "sub"))?;
+        let scratch = Scratch::new()?;
+        let tmp = scratch.0.join(name.trim());
+        match room_left(app, &p)? {
+            None => {
+                save_body(&mut req, &tmp)?;
+            }
+            Some((left, limit)) => {
+                // Said before reading when the browser says how big it is; and never read past what fits.
+                if req.body_length().map(|n| n as u64 > left).unwrap_or(false) {
+                    return Err(no_room(&p, left, limit));
+                }
+                if save_body_within(&mut req, &tmp, left)?.is_none() {
+                    return Err(no_room(&p, left, limit));
+                }
+            }
+        }
+        let made = ops::move_into(&tmp, &dir).map_err(|e| problem(500, &e))?;
+        app.hub.changed(&app.accounts.lock().unwrap(), &[top.clone(), dir.clone()], None, &http::page_of(&req));
+        crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(&made).to_string_lossy());
+        Ok(OpResult { text: format!("Added \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
+    })();
+    reply(req, r);
+}
+
+/// The folder `sub` ("Trip/Day 1") inside `top`, made where it isn't there yet: each name checked, each
+/// step checked to be inside the place after links are followed. Empty `sub`: `top` itself.
+fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
+    // (Every name first: a refused one further on leaves no folders behind.)
+    for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
+        ops::valid_name(part).map_err(bad)?;
+    }
+    let mut dir = top.to_path_buf();
+    for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
+        let next = dir.join(part.trim());
+        if !next.exists() {
+            std::fs::create_dir(&next).map_err(|e| problem(500, &format!("The folder \"{}\" couldn't be made: {e}", part.trim())))?;
+        }
+        dir = inside(&p.folder, &next).filter(|d| d.is_dir()).ok_or_else(|| bad(format!("\"{}\" is a file here, not a folder.", part.trim())))?;
+    }
+    Ok(dir)
+}
+
+fn prefs(mut req: Request, user: &User) {
+    let r = read_json::<Prefs>(&mut req).and_then(|p| store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| p));
+    reply(req, r);
+}
+
+// ───────────────────────── the Scratchpad ─────────────────────────
+
+fn no(e: crate::pads::No) -> Answer {
+    match e {
+        crate::pads::No::Gone => problem(404, fileflop_shared::pad::GONE),
+        // (409: the page asks where the pad stands and goes on from there.)
+        crate::pads::No::Behind => problem(409, fileflop_shared::pad::BEHIND),
+        crate::pads::No::Refused(text) => bad(text),
+    }
+}
+
+/// An edit typed in a page. Everyone of the person's pages hears it, this one too: that is its "taken".
+fn pad_edit(mut req: Request, app: &App, user: &User) {
+    let page = http::page_of(&req);
+    let r = read_json::<PadSend>(&mut req).and_then(|send| {
+        if page.is_empty() {
+            return Err(bad("The page didn't say which one it is."));
+        }
+        app.pads.edit(&user.id, &page, &send, |e| app.hub.tell_person(&user.id, "", &News::Pad(e.clone()))).map_err(no)
+    });
+    reply(req, r);
+}
+
+/// A change to the list of pads (a new one, a new title, one removed, an old version back): the
+/// person's other pages are told to read the list again.
+fn pad_change<T: serde::de::DeserializeOwned, R: serde::Serialize>(mut req: Request, app: &App, user: &User, f: impl FnOnce(T) -> Result<R, crate::pads::No>) {
+    let page = http::page_of(&req);
+    let r = read_json::<T>(&mut req).and_then(|body| f(body).map_err(no));
+    if r.is_ok() {
+        app.hub.tell_person(&user.id, &page, &News::Pads);
+    }
+    reply(req, r);
+}
+
+/// A copy of a pad's text as a file in a folder the person may change. A name that is taken isn't
+/// overwritten: the copy gets a free one.
+fn pad_to_file(mut req: Request, app: &App, user: &User) {
+    let page = http::page_of(&req);
+    let r = read_json::<PadFile>(&mut req).and_then(|f| {
+        let p = place(app, user, &f.root)?;
+        p.writable()?;
+        need(rights(app, user).upload, NO_UPLOAD)?;
+        let wanted = p.new_in(&f.path, &f.name)?;
+        let (_, text) = app.pads.text(&user.id, &f.pad).map_err(no)?;
+        fits(app, &p, text.len() as u64)?;
+        let dir = wanted.parent().ok_or_else(gone)?.to_path_buf();
+        let made = ops::free_path(&dir, &file_name(&wanted));
+        std::fs::write(&made, text).map_err(|e| problem(500, &format!("The file couldn't be written: {e}")))?;
+        app.hub.changed(&app.accounts.lock().unwrap(), &[dir], None, &page);
+        Ok(OpResult { text: format!("Saved a copy as \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
+    });
+    reply(req, r);
+}
+
+/// A new pad with a copy of a text file's text. The file isn't changed.
+fn pad_from_file(mut req: Request, app: &App, user: &User) {
+    let page = http::page_of(&req);
+    let r = read_json::<PadFile>(&mut req).and_then(|f| {
+        let p = place(app, user, &f.root)?;
+        let path = p.find(&f.path)?;
+        let size = std::fs::metadata(&path).map_err(|_| gone())?.len();
+        if !path.is_file() || size > fileflop_shared::pad::MOST_TEXT as u64 {
+            return Err(bad(format!("Only text files of at most {} KB can become a pad.", fileflop_shared::pad::MOST_TEXT / 1024)));
+        }
+        let bytes = std::fs::read(&path).map_err(|_| gone())?;
+        let text = String::from_utf8(bytes).map_err(|_| bad("That file isn't plain text."))?;
+        let title = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        app.pads.create(&user.id, &title, &text.replace("\r\n", "\n")).map_err(no)
+    });
+    if r.is_ok() {
+        app.hub.tell_person(&user.id, &page, &News::Pads);
+    }
+    reply(req, r);
+}
+
+// ───────────────────────── FTP mounts ─────────────────────────
+
+fn ftp_mount(req: &Request, app: &App, user: &User) -> Result<Mount, Answer> {
+    let id = q(req, "mount");
+    app.accounts.lock().unwrap().ftp_mounts_for(user).into_iter().find(|m| m.id == id).ok_or_else(|| problem(404, "That server isn't one of yours."))
+}
+
+fn join(path: &str, name: &str) -> String {
+    if path.trim_matches('/').is_empty() {
+        name.to_string()
+    } else {
+        format!("{}/{name}", path.trim_end_matches('/'))
+    }
+}
+
+fn remote_list(req: Request, app: &App, user: &User) {
+    let r = ftp_mount(&req, app, user).and_then(|m| {
+        let mut list: Vec<RemoteEntry> = ftp::list(&m.ftp, &q(&req, "path")).map_err(|e| problem(502, &e))?.into_iter().map(|e| RemoteEntry { name: e.name, is_dir: e.is_dir, size: e.size, modified: e.modified }).collect();
+        list.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| model::natural_cmp(&a.name, &b.name)));
+        Ok(list)
+    });
+    reply(req, r);
+}
+
+fn remote_file(req: Request, app: &App, user: &User) {
+    let got = (|| {
+        let m = ftp_mount(&req, app, user)?;
+        if q(&req, "mode") != "inline" {
+            need(rights(app, user).download, NO_DOWNLOAD)?;
+        }
+        let path = q(&req, "path");
+        let name = ftp::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
+        let scratch = Scratch::new()?;
+        let to = scratch.0.join(&name);
+        ftp::download(&m.ftp, &path, &to).map_err(|e| problem(502, &e))?;
+        crate::log::file(user, crate::log::Kind::Download, &m.name, &path);
+        Ok((scratch, to, name))
+    })();
+    match got {
+        Ok((_scratch, to, name)) => {
+            if q(&req, "mode") == "inline" {
+                send_inline(req, &to, &name)
+            } else {
+                send_file(req, &to, &name)
+            }
+        }
+        Err(a) => respond(req, a),
+    }
+}
+
+fn remote_op(mut req: Request, app: &App, user: &User) {
+    let body: RemoteRequest = match read_json(&mut req) {
+        Ok(b) => b,
+        Err(a) => return respond(req, a),
+    };
+    let r = (|| {
+        let m = app.accounts.lock().unwrap().ftp_mounts_for(user).into_iter().find(|m| m.id == body.mount).ok_or_else(|| problem(404, "That server isn't one of yours."))?;
+        let change = |m: &Mount| if m.writable { Ok(()) } else { Err(problem(403, LOOK_ONLY)) };
+        let noted = crate::log::of_remote(user, &m.name, &body.op);
+        let text = match body.op {
+            RemoteOp::NewFolder { path } => {
+                change(&m)?;
+                need(rights(app, user).upload, NO_UPLOAD)?;
+                ftp::make_dir(&m.ftp, &path).map_err(|e| problem(502, &e))?;
+                "Made the folder".to_string()
+            }
+            RemoteOp::Rename { from, to } => {
+                change(&m)?;
+                ftp::rename(&m.ftp, &from, &to).map_err(|e| problem(502, &e))?;
+                "Renamed".to_string()
+            }
+            RemoteOp::Remove { path, is_dir } => {
+                change(&m)?;
+                ftp::remove(&m.ftp, &path, is_dir).map_err(|e| problem(502, &e))?;
+                format!("Removed \"{}\" from the server", ftp::clean_name(&path).unwrap_or_default())
+            }
+            RemoteOp::ToHome { path } => {
+                need(rights(app, user).upload, NO_UPLOAD)?;
+                let name = ftp::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
+                let home = place(app, user, &format!("home-{}", user.id))?;
+                // Fetched aside first, so it is only kept when it fits.
+                let scratch = Scratch::new()?;
+                let tmp = scratch.0.join(&name);
+                ftp::download(&m.ftp, &path, &tmp).map_err(|e| problem(502, &e))?;
+                fits(&app, &home, std::fs::metadata(&tmp).map(|md| md.len()).unwrap_or(0))?;
+                let to = ops::move_into(&tmp, &home.folder).map_err(|e| problem(500, &e))?;
+                format!("Saved \"{}\" to My files", file_name(&to))
+            }
+        };
+        crate::log::done(noted);
+        Ok(OpResult { text, problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
+    })();
+    reply(req, r);
+}
+
+fn remote_upload(mut req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let m = ftp_mount(&req, app, user)?;
+        if !m.writable {
+            return Err(problem(403, LOOK_ONLY));
+        }
+        need(rights(app, user).upload, NO_UPLOAD)?;
+        let name = ftp::clean_name(&q(&req, "name")).ok_or_else(|| bad("That name can't be used."))?;
+        let scratch = Scratch::new()?;
+        let tmp = scratch.0.join(&name);
+        save_body(&mut req, &tmp)?;
+        ftp::upload(&m.ftp, &tmp, &join(&q(&req, "path"), &name)).map_err(|e| problem(502, &e))?;
+        crate::log::file(user, crate::log::Kind::Upload, &m.name, &join(&q(&req, "path"), &name));
+        Ok(OpResult { text: format!("Sent \"{name}\" to the server"), problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
+    })();
+    reply(req, r);
+}
+
+// ───────────────────────── people and places ─────────────────────────
+
+fn mount_view(m: &Mount, owner: String) -> MountView {
+    let managed = m.kind == AMount::Nfs && !m.nfs_source.is_empty();
+    MountView {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        kind: match m.kind {
+            AMount::Folder => MountKind::Folder,
+            AMount::Nfs => MountKind::Nfs,
+            AMount::Ftp => MountKind::Ftp,
+        },
+        place: match m.kind {
+            AMount::Folder => m.folder.display().to_string(),
+            AMount::Nfs if managed => m.nfs_source.clone(),
+            AMount::Nfs => m.folder.display().to_string(),
+            AMount::Ftp => format!(
+                "ftp://{}{}{}",
+                m.ftp.host,
+                if m.ftp.port != 0 && m.ftp.port != ftp::DEFAULT_PORT { format!(":{}", m.ftp.port) } else { String::new() },
+                if m.ftp.dir.starts_with('/') { m.ftp.dir.clone() } else { format!("/{}", m.ftp.dir) }
+            ),
+        },
+        writable: m.writable,
+        everyone: m.everyone,
+        owner,
+        managed,
+        connected: managed && nfs::is_connected(&m.folder),
+    }
+}
+
+pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
+    let a = app.accounts.lock().unwrap();
+    let admin = user.is_admin();
+    let owner_name = |id: &str| a.user(id).map(|u| u.shown_name().to_string()).unwrap_or_default();
+    AdminView {
+        users: if admin {
+            a.users
+                .iter()
+                .map(|u| UserView {
+                    id: u.id.clone(),
+                    name: u.name.clone(),
+                    display: u.display.clone(),
+                    admin: u.is_admin(),
+                    has_password: u.password.is_some(),
+                    linked: u.has_oidc(),
+                    disabled: u.disabled,
+                    home: u.home.display().to_string(),
+                    directory: u.has_ldap(),
+                    email: u.email.clone(),
+                    company: u.company.clone(),
+                    note: u.note.clone(),
+                    made: u.made,
+                    last_sign_in: u.last_sign_in,
+                    ends_on: u.ends_on.clone(),
+                    ended: u.ended(),
+                    rights: u.rights.clone(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        // A member gets only the sections they see, and not who else sees them.
+        sections: a
+            .sections
+            .iter()
+            .filter_map(|s| {
+                let writable = a.section_for(s, user)?;
+                Some(if admin {
+                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: s.folder.display().to_string(), writable: s.writable, everyone: s.everyone, groups: s.groups.clone() }
+                } else {
+                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: String::new(), writable, everyone: true, groups: Vec::new() }
+                })
+            })
+            .collect(),
+        mounts: a.mounts.iter().filter(|m| admin || m.everyone || m.owner == user.id).map(|m| mount_view(m, if m.everyone { String::new() } else { owner_name(&m.owner) })).collect(),
+        provider: if admin {
+            ProviderView {
+                enabled: a.provider.enabled,
+                issuer: a.provider.config.issuer.clone(),
+                client_id: a.provider.config.client_id.clone(),
+                has_secret: !a.provider.config.client_secret.is_empty(),
+                create_accounts: a.provider.create_accounts,
+                redirect: format!("{}/oidc/callback", app.public_url),
+            }
+        } else {
+            ProviderView::default()
+        },
+        data_dir: if admin { store::data_dir().display().to_string() } else { String::new() },
+        directory: if admin { crate::ldap::view(&a.ldap) } else { Default::default() },
+        groups: if admin { a.groups.iter().map(|g| GroupView { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
+        mail: if admin { crate::mail::view(&a.mail, &app.public_url) } else { Default::default() },
+        env: if admin { a.env.view() } else { Default::default() },
+    }
+}
+
+/// A folder of this server that may become a shared section or a mount: it exists, and it is
+/// none of Fileflop's own folders, nobody's home, and not shared or mounted already.
+pub(crate) fn free_folder(a: &accounts::Accounts, folder: &str) -> Result<PathBuf, String> {
+    let f = Path::new(folder.trim());
+    if !f.is_absolute() {
+        return Err("Choose a folder on the server.".into());
+    }
+    let f = f.canonicalize().map_err(|_| "That folder isn't there.".to_string())?;
+    if !f.is_dir() {
+        return Err("That isn't a folder.".into());
+    }
+    if f.components().any(|c| c.as_os_str() == OWN_DIR) {
+        return Err("That folder is Fileflop's own.".into());
+    }
+    for own in store::own_folders().into_iter().chain([store::homes_dir()]) {
+        let own = own.canonicalize().unwrap_or(own);
+        if f.starts_with(&own) || own.starts_with(&f) {
+            return Err("That folder holds Fileflop's own files (or lies inside them).".into());
+        }
+    }
+    a.folder_is_free(&f)?;
+    Ok(f)
+}
+
+/// The groups a section is given to: groups there are, each once.
+fn section_groups(a: &accounts::Accounts, groups: Vec<SectionGroup>) -> Result<Vec<SectionGroup>, Answer> {
+    let mut kept: Vec<SectionGroup> = Vec::new();
+    for g in groups {
+        if a.group(&g.id).is_none() {
+            return Err(bad("A group you chose is gone."));
+        }
+        if !kept.iter().any(|k| k.id == g.id) {
+            kept.push(g);
+        }
+    }
+    Ok(kept)
+}
+
+fn admin_get(req: Request, app: &App, user: &User) {
+    let v = admin_view(app, user);
+    respond(req, json(&v));
+}
+
+fn admin_post(mut req: Request, app: &App, user: &User) {
+    let body: AdminOp = match read_json(&mut req) {
+        Ok(b) => b,
+        Err(a) => return respond(req, a),
+    };
+    let admin = user.is_admin();
+    let only_admin = || if admin { Ok(()) } else { Err(refused()) };
+    let noted = crate::log::of_admin(app, user, &body);
+    let r: Result<(), Answer> = (|| {
+        if let Some(r) = crate::control::admin_op(app, user, &body) {
+            return r;
+        }
+        match body {
+            AdminOp::SaveServer(s) => {
+                only_admin()?;
+                // Only sharing and thumbnails: the rest is changed by its own change (a page sends all it had).
+                let mut now = app.settings.lock().unwrap();
+                let next = ServerSettings { sharing: s.sharing, helpers: s.helpers, ..now.clone() };
+                store::save_settings(&next).map_err(|e| problem(500, &e))?;
+                *now = next;
+                return Ok(());
+            }
+            AdminOp::LinkDirectory { id, name } => {
+                only_admin()?;
+                // The directory is asked without holding the accounts.
+                let s = app.accounts.lock().unwrap().ldap.clone();
+                if !s.enabled {
+                    return Err(bad("Sign-in through the directory is switched off."));
+                }
+                let person = crate::ldap::look_up(&s, &name).map_err(|f| bad(if f == crate::ldap::Failure::Wrong { "Nobody with that name is in the directory.".into() } else { f.for_admin() }))?;
+                let mut a = app.accounts.lock().unwrap();
+                a.link_ldap(&id, &person).map_err(bad)?;
+                return a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")));
+            }
+            // Fields of one's own (fields.rs).
+            AdminOp::SaveFieldSet(set) => return crate::fields::save_set(app, user, set),
+            AdminOp::RemoveFieldSet { id } => {
+                let folders = crate::fields::remove_set(app, user, &id, &app.accounts.lock().unwrap())?;
+                crate::fields::forget(&folders, &id);
+                return Ok(());
+            }
+            AdminOp::SetSearch { .. } | AdminOp::RebuildSearch => {
+                only_admin()?;
+                return crate::search::admin(app, &body);
+            }
+            AdminOp::Disconnect { id } => {
+                let folder = {
+                    let a = app.accounts.lock().unwrap();
+                    let m = a.mounts.iter().find(|m| m.id == id).ok_or_else(gone)?;
+                    if !admin && m.owner != user.id {
+                        return Err(refused());
+                    }
+                    m.folder.clone()
+                };
+                return nfs::disconnect(&folder).map_err(|e| problem(502, &e));
+            }
+            _ => {}
+        }
+        let mut a = app.accounts.lock().unwrap();
+        match body {
+            AdminOp::AddPerson { name, display, password, admin: make_admin } => {
+                only_admin()?;
+                let u = a.add_person(&name, &display, &password, if make_admin { Role::Admin } else { Role::Member }, &store::homes_dir()).map_err(bad)?;
+                let _ = std::fs::create_dir_all(&u.home);
+            }
+            AdminOp::SetPassword { id, password } => {
+                if id != user.id {
+                    only_admin()?;
+                }
+                a.set_password(&id, &password).map_err(bad)?;
+            }
+            AdminOp::SetRole { id, admin: make_admin } => {
+                only_admin()?;
+                a.set_role(&id, if make_admin { Role::Admin } else { Role::Member }).map_err(bad)?;
+            }
+            AdminOp::SetDisabled { id, disabled } => {
+                only_admin()?;
+                if id == user.id {
+                    return Err(bad("You can't switch yourself off."));
+                }
+                a.set_disabled(&id, disabled).map_err(bad)?;
+            }
+            AdminOp::SetDetails { id, display, email, company, note, ends_on } => {
+                only_admin()?;
+                let ends_on = accounts::valid_day(&ends_on).map_err(bad)?;
+                if id == user.id && !ends_on.is_empty() && ends_on < accounts::today().format("%Y-%m-%d").to_string() {
+                    return Err(bad("You can't end your own account."));
+                }
+                a.set_details(&id, accounts::Details { display, email, company, note, ends_on }).map_err(bad)?;
+            }
+            AdminOp::RemoveUser { id } => {
+                only_admin()?;
+                if id == user.id {
+                    return Err(bad("You can't remove yourself."));
+                }
+                a.remove_user(&id).map_err(bad)?;
+            }
+            AdminOp::AddSection { name, folder, writable, everyone, groups } => {
+                only_admin()?;
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Err(bad("Give the section a name."));
+                }
+                crate::env::name_free(&a, &name).map_err(bad)?;
+                let folder = free_folder(&a, &folder).map_err(bad)?;
+                let groups = section_groups(&a, groups)?;
+                a.sections.push(Section { id: accounts::new_id("s"), name, folder, writable, everyone, groups });
+            }
+            AdminOp::AddMount(n) => {
+                let name = n.name.trim().to_string();
+                if name.is_empty() {
+                    return Err(bad("Give the mount a name."));
+                }
+                let id = accounts::new_id("m");
+                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: n.writable, everyone: admin && n.everyone, owner: user.id.clone() };
+                match n.kind {
+                    MountKind::Folder => {
+                        // A folder of the server: only an admin decides who sees which of those.
+                        only_admin()?;
+                        m.folder = free_folder(&a, &n.folder).map_err(bad)?;
+                    }
+                    MountKind::Nfs => {
+                        only_admin()?;
+                        m.kind = AMount::Nfs;
+                        if !n.folder.trim().is_empty() {
+                            m.folder = free_folder(&a, &n.folder).map_err(bad)?;
+                        } else {
+                            nfs::valid_source(n.nfs_source.trim()).map_err(bad)?;
+                            m.nfs_source = n.nfs_source.trim().to_string();
+                            m.folder = store::data_dir().join("mounts").join(&id);
+                        }
+                    }
+                    MountKind::Ftp => {
+                        m.kind = AMount::Ftp;
+                        let host = n.ftp_host.trim();
+                        ftp::check_host(host).map_err(bad)?;
+                        let port = ftp::port_of(&n.ftp_port).map_err(bad)?;
+                        m.ftp = ftp::Target { host: host.to_string(), port, user: n.ftp_user.trim().to_string(), password: n.ftp_password, dir: n.ftp_dir.trim().to_string() };
+                    }
+                }
+                a.mounts.push(m);
+            }
+            AdminOp::RemovePlace { id, section } => {
+                if section {
+                    only_admin()?;
+                    crate::env::not_a_place_of_it(&a, &id).map_err(bad)?;
+                    a.sections.retain(|s| s.id != id);
+                } else {
+                    let m = a.mounts.iter().find(|m| m.id == id).cloned().ok_or_else(gone)?;
+                    if !admin && m.owner != user.id {
+                        return Err(refused());
+                    }
+                    crate::env::not_a_place_of_it(&a, &id).map_err(bad)?;
+                    if m.kind == AMount::Nfs && !m.nfs_source.is_empty() {
+                        let _ = nfs::disconnect(&m.folder);
+                    }
+                    a.mounts.retain(|x| x.id != id);
+                }
+            }
+            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts } => {
+                only_admin()?;
+                // (What the environment sets is refused here, and kept: env.rs.)
+                let typed = client_secret.as_deref().is_some_and(|s| !s.is_empty());
+                let mut next = crate::env::Parts::of(&a);
+                let p = &mut next.provider;
+                (p.enabled, p.config.issuer, p.config.client_id, p.create_accounts) = (enabled, issuer.trim().to_string(), client_id.trim().to_string(), create_accounts);
+                if let Some(s) = client_secret {
+                    p.config.client_secret = s;
+                }
+                crate::env::guard(&a, fileflop_shared::env::OIDC, &mut next, typed).map_err(bad)?;
+                if next.provider.enabled {
+                    crate::env::check_oidc(&a, &next.provider).map_err(bad)?;
+                }
+                a.provider = next.provider;
+            }
+            AdminOp::SaveDirectory(n) => {
+                only_admin()?;
+                let typed = n.bind_password.as_deref().is_some_and(|s| !s.is_empty());
+                let mut next = crate::env::Parts::of(&a);
+                next.ldap = crate::ldap::merged(&a.ldap, n);
+                crate::env::guard(&a, fileflop_shared::env::LDAP, &mut next, typed).map_err(bad)?;
+                if next.ldap.enabled {
+                    crate::env::check_ldap(&a, &next.ldap).map_err(bad)?;
+                }
+                a.ldap = next.ldap;
+            }
+            AdminOp::SaveMail(n) => {
+                only_admin()?;
+                let typed = n.password.as_deref().is_some_and(|s| !s.is_empty());
+                let mut next = crate::env::Parts::of(&a);
+                next.mail = crate::mail::merged(&a.mail, n);
+                crate::env::guard(&a, fileflop_shared::env::MAIL, &mut next, typed).map_err(bad)?;
+                if next.mail.enabled {
+                    crate::mail::check(&next.mail).map_err(bad)?;
+                }
+                a.mail = next.mail;
+            }
+            AdminOp::Unlink { id, directory } => {
+                only_admin()?;
+                a.unlink(&id, directory).map_err(bad)?;
+            }
+            AdminOp::AddGroup { name } => {
+                only_admin()?;
+                a.add_group(&name).map_err(bad)?;
+            }
+            AdminOp::RenameGroup { id, name } => {
+                only_admin()?;
+                a.rename_group(&id, &name).map_err(bad)?;
+            }
+            AdminOp::RemoveGroup { id } => {
+                only_admin()?;
+                a.remove_group(&id).map_err(bad)?;
+            }
+            AdminOp::SetMembers { id, members } => {
+                only_admin()?;
+                a.set_members(&id, &members).map_err(bad)?;
+            }
+            AdminOp::SetGroupDirectory { id, directory } => {
+                only_admin()?;
+                a.groups.iter_mut().find(|g| g.id == id).ok_or_else(gone)?.directory = directory;
+            }
+            AdminOp::SetRights { id, group, rights } => {
+                only_admin()?;
+                if rights.space_mb > 1_000_000_000 {
+                    return Err(bad("That space limit is too big."));
+                }
+                if group {
+                    a.groups.iter_mut().find(|g| g.id == id).ok_or_else(gone)?.rights = rights;
+                } else {
+                    a.users.iter_mut().find(|u| u.id == id).ok_or_else(gone)?.rights = rights;
+                }
+            }
+            AdminOp::SetSectionAccess { id, everyone, groups } => {
+                only_admin()?;
+                crate::env::not_a_place_of_it(&a, &id).map_err(bad)?;
+                let groups = section_groups(&a, groups)?;
+                let s = a.sections.iter_mut().find(|s| s.id == id).ok_or_else(gone)?;
+                s.everyone = everyone;
+                s.groups = groups;
+            }
+            AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
+            AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}
+            AdminOp::SaveFieldSet(_) | AdminOp::RemoveFieldSet { .. } => {}
+            AdminOp::SetSearch { .. } | AdminOp::RebuildSearch => {}
+        }
+        a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")))
+    })();
+    match r {
+        Ok(()) => {
+            crate::log::done(noted);
+            // People who were removed or switched off hear nothing more; everyone else looks again at
+            // which places they have.
+            app.hub.keep_people(&app.accounts.lock().unwrap());
+            app.hub.places_changed(&http::page_of(&req));
+            // Places may have come or gone: the index looks through them all again.
+            app.search.jobs.everything();
+            admin_get(req, app, user)
+        }
+        Err(a) => respond(req, a),
+    }
+}
+
+/// The folders of the server, for choosing one to share or mount (admins only).
+fn folders(req: Request, user: &User) {
+    if !user.is_admin() {
+        return respond(req, refused());
+    }
+    let asked = q(&req, "path");
+    let path = if asked.trim().is_empty() { PathBuf::from("/") } else { PathBuf::from(asked.trim()) };
+    let r = (|| {
+        let path = path.canonicalize().map_err(|_| gone())?;
+        let rd = std::fs::read_dir(&path).map_err(|_| problem(403, "That folder can't be opened."))?;
+        let mut names: Vec<String> = rd.flatten().filter(|i| i.path().is_dir()).map(|i| i.file_name().to_string_lossy().to_string()).filter(|n| n != OWN_DIR).collect();
+        names.sort_by(|a, b| model::natural_cmp(a, b));
+        Ok(FolderList { path: path.display().to_string(), parent: path.parent().map(|p| p.display().to_string()), folders: names })
+    })();
+    reply(req, r);
+}
+
+/// The "Try it" button of the LDAP settings (admins only): a sentence about what would happen.
+fn ldap_try(mut req: Request, app: &App, user: &User) {
+    if !user.is_admin() {
+        return respond(req, refused());
+    }
+    let r = read_json::<DirectoryTry>(&mut req).map(|t| crate::ldap::try_it(app, t));
+    reply(req, r);
+}
+
+/// "Send a test mail" (admins only): the settings as typed, to the admin's own address; a sentence.
+fn mail_try(mut req: Request, app: &App, user: &User) {
+    if !user.is_admin() {
+        return respond(req, refused());
+    }
+    let r = read_json::<fileflop_shared::api::MailSettings>(&mut req).map(|s| crate::mail::try_it(app, user, s));
+    reply(req, r);
+}
+
+// ───────────────────────── the way in ─────────────────────────
+
+/// `by_key`: the person of a key for other programs the request came with (http.rs let it through, to
+/// a route keys may reach); then the session cookie is not looked at.
+pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Option<User>) {
+    let post = *method == Method::Post;
+    let who = |req: &Request| if by_key.is_some() { by_key.clone() } else { signed_in(app, req) };
+    match (route, post) {
+        ("state", false) => {
+            let user = who(&req);
+            let s = state(app, user.as_ref(), &req);
+            return respond(req, json(&s));
+        }
+        ("first", true) => return first_run(req, app),
+        // This Fileflop's name, picture and default theme: for anyone, also before signing in.
+        ("looks", false) => return respond(req, json(&crate::control::looks(app))),
+        ("looks/picture", false) => return crate::control::picture(req, app),
+        ("sign-in", true) => return sign_in(req, app),
+        ("sign-out", true) => {
+            if let Some(u) = signed_in(app, &req) {
+                crate::log::signed_out(&u);
+            }
+            let c = http::end_session(app, &req);
+            return respond(req, json(&true).with_header(c));
+        }
+        _ => {}
+    }
+    let Some(user) = who(&req) else {
+        return respond(req, problem(401, "Please sign in again."));
+    };
+    // Features switched off for everyone (control.rs).
+    if let Err(a) = crate::control::gate(app, route, &q(&req, "sub")) {
+        return respond(req, a);
+    }
+    // The Scratchpad, all of it, only with its right.
+    if route.starts_with("pad") && !rights(app, &user).pad {
+        return respond(req, problem(403, NO_PAD));
+    }
+    match (route, post) {
+        ("list", false) => list(req, app, &user),
+        ("index", false) => index(req, app, &user),
+        ("meta", false) => meta(req, app, &user),
+        ("size", false) => size(req, app, &user),
+        ("thumb", false) => picture(req, app, &user, thumbs::THUMB_EDGE),
+        ("preview", false) => picture(req, app, &user, thumbs::PREVIEW_EDGE),
+        ("detail", false) => detail(req, app, &user),
+        ("text", false) => text(req, app, &user),
+        ("head", false) => head(req, app, &user),
+        ("zip", false) => zip_list(req, app, &user),
+        ("file", false) => file(req, app, &user),
+        ("op", true) => op(req, app, &user),
+        ("upload", true) => upload(req, app, &user),
+        ("prefs", true) => prefs(req, &user),
+        ("remote/list", false) => remote_list(req, app, &user),
+        ("remote/file", false) => remote_file(req, app, &user),
+        ("remote/op", true) => remote_op(req, app, &user),
+        ("remote/upload", true) => remote_upload(req, app, &user),
+        ("admin", false) => admin_get(req, app, &user),
+        ("admin", true) => admin_post(req, app, &user),
+        ("folders", false) => folders(req, &user),
+        ("pads", false) => reply(req, Ok(app.pads.list(&user.id))),
+        ("pads/removed", false) => reply(req, Ok(app.pads.removed(&user.id))),
+        ("pad", false) => {
+            let r = app.pads.open(&user.id, &q(&req, "pad")).map_err(no);
+            reply(req, r)
+        }
+        ("pad/since", false) => {
+            let revision = q(&req, "revision").parse().unwrap_or(usize::MAX);
+            let r = app.pads.since(&user.id, &q(&req, "pad"), &q(&req, "epoch"), revision).map_err(no);
+            reply(req, r)
+        }
+        ("pad/versions", false) => {
+            let r = app.pads.versions(&user.id, &q(&req, "pad")).map_err(no);
+            reply(req, r)
+        }
+        ("pad/version", false) => {
+            let r = app.pads.version_text(&user.id, &q(&req, "pad"), &q(&req, "version")).map(|text| Text { text, cut: false }).map_err(no);
+            reply(req, r)
+        }
+        ("pad/edit", true) => pad_edit(req, app, &user),
+        ("pad/new", true) => pad_change(req, app, &user, |r: PadNew| app.pads.create(&user.id, &r.title, &r.text)),
+        ("pad/rename", true) => pad_change(req, app, &user, |r: PadRename| app.pads.rename(&user.id, &r.pad, &r.title)),
+        ("pad/remove", true) => pad_change(req, app, &user, |r: PadRef| app.pads.remove(&user.id, &r.pad)),
+        ("pad/bring-back", true) => pad_change(req, app, &user, |r: PadRef| app.pads.bring_back(&user.id, &r.pad)),
+        ("pad/restore", true) => pad_change(req, app, &user, |r: PadRef| app.pads.restore(&user.id, &r.pad, &r.version, |e| app.hub.tell_person(&user.id, "", &News::Pad(e.clone())))),
+        ("pad/to-file", true) => pad_to_file(req, app, &user),
+        ("pad/from-file", true) => pad_from_file(req, app, &user),
+        ("ldap-try", true) => ldap_try(req, app, &user),
+        ("mail-try", true) => mail_try(req, app, &user),
+        ("mail-log", false) if user.is_admin() => reply(req, Ok(crate::mail::log_for_admin(app))),
+        ("mail-log", false) => respond(req, refused()),
+        ("log", false) if user.is_admin() => {
+            let page = crate::log::for_admin(&req);
+            reply(req, Ok(page))
+        }
+        ("log", false) => respond(req, refused()),
+        ("log/mine", false) => reply(req, Ok(crate::log::mine(&user))),
+        ("people", false) => reply(req, Ok(crate::sharing::people(app, &user))),
+        ("shares", false) => reply(req, Ok(crate::sharing::mine(app, &user))),
+        ("share", true) => crate::sharing::change(req, app, &user),
+        ("comments", false) => crate::comments::list(req, app, &user),
+        ("comment", true) => crate::comments::change(req, app, &user),
+        ("collections", false) => crate::collections::list(req, app, &user),
+        ("collection", false) => crate::collections::show(req, app, &user),
+        ("collection", true) => crate::collections::post(req, app, &user),
+        ("groups", false) => reply(req, Ok(crate::sharing::groups(app))),
+        ("keys", false) => crate::keys::mine(req, app, &user),
+        ("keys/all", false) => crate::keys::all(req, app, &user),
+        ("keys", true) => crate::keys::change(req, app, &user),
+        ("links/all", false) => crate::control::links_for_admin(req, app, &user),
+        ("search", false) => crate::search::answer(req, app, &user),
+        ("search/state", false) => crate::search::state(req, app, &user),
+        // "Edit in …" (editors.rs).
+        ("edit", false) => crate::editors::info(req, app, &user),
+        ("edit/save", true) => crate::editors::save(req, app, &user),
+        _ => respond(req, problem(404, "Not here.")),
+    }
+}

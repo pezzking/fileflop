@@ -1,0 +1,999 @@
+//! Who may use Fileflop and what each person sees: users, shared sections and mounts.
+//! All "may this person see or change this" questions are answered here, not in the screens.
+//!
+//! This keeps people apart inside Fileflop. It does not lock the files themselves: someone who can
+//! open the computer's folders directly can still read them.
+
+use crate::ftp;
+use crate::oidc;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
+use fileflop_shared::api::{Rights, SectionGroup};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// What is said for a wrong name or password, whichever way of signing in was tried.
+pub const WRONG: &str = "That name or password isn't right.";
+pub const SWITCHED_OFF: &str = "This account is switched off. Ask an admin.";
+/// Said when an account is past its last day.
+pub fn ended_text(last_day: &str) -> String {
+    let shown = chrono::NaiveDate::parse_from_str(last_day, "%Y-%m-%d").map(|d| d.format("%-d %B %Y").to_string()).unwrap_or_else(|_| last_day.to_string());
+    format!("This account ended on {shown}. Ask an admin to make it longer.")
+}
+const NO_ACCOUNT_YET: &str = "You signed in, but there is no Fileflop account for you yet. Ask an admin to add you.";
+
+/// A password needs at least this many characters.
+pub const MIN_PASSWORD: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Role {
+    Admin,
+    Member,
+}
+
+/// A way in that belongs to a user, besides a password: an account at an OpenID Connect provider (its
+/// address and its own id for the person), or a person in the LDAP directory (the directory's own
+/// unchanging id: `entryUUID`, `objectGUID`, or the DN when it has neither).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Linked {
+    Oidc { issuer: String, subject: String },
+    Ldap { id: String },
+}
+
+/// How a link was written before a person could have several: one object, or nothing.
+#[derive(Deserialize)]
+struct OneLink {
+    issuer: String,
+    subject: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum LinksOnDisk {
+    Many(Vec<Linked>),
+    One(Option<OneLink>),
+}
+
+/// Reads the links in today's form (a list) and in the one of before (`"linked": {...}` or null).
+fn read_links<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Linked>, D::Error> {
+    Ok(match LinksOnDisk::deserialize(d)? {
+        LinksOnDisk::Many(v) => v,
+        LinksOnDisk::One(Some(o)) => vec![Linked::Oidc { issuer: o.issuer, subject: o.subject }],
+        LinksOnDisk::One(None) => Vec::new(),
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct User {
+    /// Made by Fileflop; folders are named after it, never after what a person typed.
+    pub id: String,
+    /// What the person types to sign in.
+    pub name: String,
+    pub display: String,
+    pub role: Role,
+    /// The password, scrambled (Argon2id). None: no password set.
+    #[serde(default)]
+    pub password: Option<String>,
+    /// Ways in besides the password. (Written as `links`; files of before have one `linked`.)
+    #[serde(default, alias = "linked", deserialize_with = "read_links")]
+    pub links: Vec<Linked>,
+    pub home: PathBuf,
+    #[serde(default)]
+    pub disabled: bool,
+    /// What else is known about the person (none of it is needed to sign in). The e-mail address is only
+    /// ever shown to admins, and never written to the server's output.
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub note: String,
+    /// When the account was made, in seconds since 1970; 0: not known (made before this was kept).
+    #[serde(default)]
+    pub made: u64,
+    /// The last time the person signed in, any way in; 0: never (or before this was kept).
+    #[serde(default)]
+    pub last_sign_in: u64,
+    /// The last day the account works, "2027-03-31", in the server's own time zone; empty: no end.
+    #[serde(default)]
+    pub ends_on: String,
+    /// What is switched on for the person themselves; their groups may switch off more (`Accounts::rights_of`).
+    #[serde(default)]
+    pub rights: Rights,
+    /// The last day (`ends_on`) the person was mailed about ("your account ends soon"); once per last day.
+    #[serde(default)]
+    pub ending_mailed: String,
+}
+
+/// Today, as the server's clock and time zone have it: the day an end date is compared with.
+pub fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// A last day as typed: empty (no end) or a real day written "2027-03-31".
+pub fn valid_day(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").map(|d| d.format("%Y-%m-%d").to_string()).map_err(|_| "Write the last day like 2027-03-31, or leave it empty.".to_string())
+}
+
+/// An e-mail address as typed: empty, or something@somewhere with no spaces. (It is never repeated in the answer.)
+pub fn valid_email(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    let ok = t.chars().count() <= 254 && !t.chars().any(|c| c.is_whitespace() || c.is_control()) && matches!(t.split_once('@'), Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.contains('@'));
+    if ok {
+        Ok(t.to_string())
+    } else {
+        Err("That e-mail address doesn't look right.".into())
+    }
+}
+
+impl User {
+    pub fn is_admin(&self) -> bool {
+        self.role == Role::Admin
+    }
+    pub fn shown_name(&self) -> &str {
+        if self.display.trim().is_empty() {
+            &self.name
+        } else {
+            &self.display
+        }
+    }
+    /// Signs in through an OpenID Connect provider.
+    pub fn has_oidc(&self) -> bool {
+        self.links.iter().any(|l| matches!(l, Linked::Oidc { .. }))
+    }
+    /// Signs in through the LDAP directory.
+    pub fn has_ldap(&self) -> bool {
+        self.links.iter().any(|l| matches!(l, Linked::Ldap { .. }))
+    }
+    /// Past its last day on `today`.
+    pub fn ended_by(&self, today: chrono::NaiveDate) -> bool {
+        chrono::NaiveDate::parse_from_str(&self.ends_on, "%Y-%m-%d").map(|last| today > last).unwrap_or(false)
+    }
+    pub fn ended(&self) -> bool {
+        self.ended_by(today())
+    }
+    /// May use Fileflop now: not switched off and not past its last day.
+    pub fn works(&self) -> bool {
+        !self.disabled && !self.ended()
+    }
+    /// Why this person can't come in now, said to them; Ok when they may.
+    pub fn may_come_in(&self) -> Result<(), String> {
+        if self.disabled {
+            Err(SWITCHED_OFF.into())
+        } else if self.ended() {
+            Err(ended_text(&self.ends_on))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// What an admin may change about a person besides the role, the password and the ways in.
+#[derive(Clone, Default)]
+pub struct Details {
+    pub display: String,
+    pub email: String,
+    pub company: String,
+    pub note: String,
+    pub ends_on: String,
+}
+
+/// What a provider or the directory says about a person fills in what is still empty; never what an admin typed.
+fn fill_in(u: &mut User, full: &str, email: &str) {
+    if u.display.trim().is_empty() && !full.is_empty() {
+        u.display = full.to_string();
+    }
+    if u.email.is_empty() && !email.is_empty() {
+        u.email = email.to_string();
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A folder of the server shown to everyone, or only to chosen groups.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub folder: PathBuf,
+    /// For everyone: may members change what's in it? (Admins always may.)
+    pub writable: bool,
+    /// False: only members of `groups` see it (none left: only admins). Files of before: everyone.
+    #[serde(default = "yes")]
+    pub everyone: bool,
+    #[serde(default)]
+    pub groups: Vec<SectionGroup>,
+}
+
+/// People put together by an admin, to give them sections and shares, and to switch rights off.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Group {
+    /// Made by Fileflop ("g" and letters and digits).
+    pub id: String,
+    /// Unique, whatever the capitals (the directory and the provider name groups by it).
+    pub name: String,
+    /// Ids of people.
+    #[serde(default)]
+    pub members: Vec<String>,
+    /// Who is in it is set at every sign-in by the directory or the sign-in provider, by the group's name.
+    #[serde(default)]
+    pub directory: bool,
+    #[serde(default)]
+    pub rights: Rights,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum MountKind {
+    /// A folder on this computer — also a volume of a Kubernetes pod, which is a folder inside it.
+    Folder,
+    /// A network folder (NFS), connected by the system or by Fileflop into `folder`.
+    Nfs,
+    Ftp,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Mount {
+    pub id: String,
+    pub name: String,
+    pub kind: MountKind,
+    /// Folder: the folder. Nfs: where the network folder is connected.
+    #[serde(default)]
+    pub folder: PathBuf,
+    /// Nfs: "server:/exported/folder" when Fileflop connects it itself; empty when the system already did.
+    #[serde(default)]
+    pub nfs_source: String,
+    #[serde(default)]
+    pub ftp: ftp::Target,
+    pub writable: bool,
+    /// Seen by everyone, or only by `owner`.
+    pub everyone: bool,
+    #[serde(default)]
+    pub owner: String,
+}
+
+/// Who a folder is given to: one person, or everyone in a group (as the group is at each request).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Receiver {
+    Person { id: String },
+    Group { id: String },
+}
+
+/// A folder of someone's home given to another person of this Fileflop, to look at or to change.
+/// The folder is found again at every request from `path`, which follows it when it is renamed or moved.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Share {
+    /// Made by Fileflop ("p" and letters and digits); it is also the place's id on the page.
+    pub id: String,
+    /// The user whose home holds the folder.
+    pub owner: String,
+    /// The folder, inside the owner's home ("Projects/2027"); never empty.
+    pub path: String,
+    pub to: Receiver,
+    pub writable: bool,
+    #[serde(default)]
+    pub made: u64,
+}
+
+impl Share {
+    /// Given to this one person by name (not through a group: see `Accounts::reaches`).
+    pub fn given_to(&self, user: &str) -> bool {
+        matches!(&self.to, Receiver::Person { id } if id == user)
+    }
+    pub fn given_to_group(&self, group: &str) -> bool {
+        matches!(&self.to, Receiver::Group { id } if id == group)
+    }
+}
+
+/// Is `key` the folder `rel` or something inside it?
+fn at_or_under(key: &str, rel: &str) -> bool {
+    key == rel || key.strip_prefix(rel).map(|r| r.starts_with('/')).unwrap_or(false)
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Provider {
+    pub enabled: bool,
+    pub config: oidc::Config,
+    /// Someone who signs in at the provider for the first time gets an account (a member).
+    pub create_accounts: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Accounts {
+    pub users: Vec<User>,
+    pub sections: Vec<Section>,
+    pub mounts: Vec<Mount>,
+    pub provider: Provider,
+    /// Sign-in through an LDAP directory (its service password is kept here, like the provider's secret).
+    pub ldap: crate::ldap::Settings,
+    /// Folders people gave to other people.
+    pub shares: Vec<Share>,
+    pub groups: Vec<Group>,
+    /// Keys for other programs (only their hashes; see keys.rs).
+    pub keys: Vec<crate::keys::Key>,
+    /// The mail server (its password is kept here, like the directory's).
+    pub mail: crate::mail::Settings,
+    /// The shared sections and mounts the environment made at the last start: ids and names only (env.rs).
+    pub env_places: Vec<crate::env::Before>,
+    /// What the environment sets at this start; never written as it is (`env::for_disk`).
+    #[serde(skip)]
+    pub env: crate::env::State,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RootKind {
+    Home,
+    Section,
+    Mount,
+    /// A folder of someone else's home, given to this person.
+    Shared,
+}
+
+/// A folder a person works in: their own, a shared section, a mounted folder, or one given to them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Root {
+    pub id: String,
+    pub name: String,
+    pub kind: RootKind,
+    pub folder: PathBuf,
+    pub writable: bool,
+    /// Home and Shared: the user whose home it is in (where its notes and trash are kept). Empty otherwise.
+    pub owner: String,
+    /// Shared: the owner's name as shown, and the owner's home.
+    pub owner_name: String,
+    pub owner_home: PathBuf,
+}
+
+impl Root {
+    fn plain(id: String, name: String, kind: RootKind, folder: PathBuf, writable: bool) -> Root {
+        Root { id, name, kind, folder, writable, owner: String::new(), owner_name: String::new(), owner_home: PathBuf::new() }
+    }
+}
+
+/// A short id nobody can guess or mistake for a path: letters and digits only.
+pub fn new_id(prefix: &str) -> String {
+    let mut bytes = [0u8; 8];
+    let _ = getrandom::fill(&mut bytes);
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{prefix}{hex}")
+}
+
+pub fn hash_password(password: &str) -> Result<String, String> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(format!("A password needs at least {MIN_PASSWORD} characters."));
+    }
+    let mut salt = [0u8; 16];
+    getrandom::fill(&mut salt).map_err(|_| "This computer couldn't make a random number.".to_string())?;
+    let salt = SaltString::encode_b64(&salt).map_err(|_| "The password couldn't be stored.".to_string())?;
+    Argon2::default().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|_| "The password couldn't be stored.".to_string())
+}
+
+pub fn password_matches(hash: &str, password: &str) -> bool {
+    match PasswordHash::new(hash) {
+        Ok(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// A sign-in name: 2 to 40 letters, digits, dots, dashes, underscores or @.
+pub fn valid_user_name(name: &str) -> Result<String, String> {
+    let n = name.trim().to_lowercase();
+    let ok = (2..=40).contains(&n.chars().count()) && n.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '@'));
+    if ok {
+        Ok(n)
+    } else {
+        Err("A name to sign in with needs 2 to 40 letters or digits (dots, dashes and @ are fine, spaces are not).".into())
+    }
+}
+
+/// Where a path really is, with links followed. For something that doesn't exist yet, the nearest
+/// folder above it that does exist decides.
+fn real(path: &Path) -> PathBuf {
+    if let Ok(p) = path.canonicalize() {
+        return p;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => real(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    real(a) == real(b)
+}
+
+impl Accounts {
+    pub fn load() -> Accounts {
+        let Some(path) = crate::store::accounts_path() else { return Accounts::default() };
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// The file holds scrambled passwords and the FTP and provider secrets: only this computer's user may read it.
+    /// What the environment sets is not written (`env::for_disk`).
+    pub fn save(&self) -> Result<(), String> {
+        let path = crate::store::accounts_path().ok_or("There is no place to keep the accounts on this computer.")?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(&crate::env::for_disk(self)).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("json.new");
+        {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut f = options.open(&tmp).map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    }
+
+    pub fn user(&self, id: &str) -> Option<&User> {
+        self.users.iter().find(|u| u.id == id)
+    }
+
+    /// Adds a user. The first one is always an admin. `home` None: a folder of its own under `homes`.
+    pub fn add_user(&mut self, name: &str, display: &str, password: Option<&str>, role: Role, home: Option<PathBuf>, homes: &Path) -> Result<User, String> {
+        let name = valid_user_name(name)?;
+        if self.users.iter().any(|u| u.name == name) {
+            return Err(format!("There is already someone called \"{name}\"."));
+        }
+        let password = match password {
+            Some(p) if !p.is_empty() => Some(hash_password(p)?),
+            _ => None,
+        };
+        let id = new_id("u");
+        let user = User {
+            home: home.unwrap_or_else(|| homes.join(&id)),
+            id,
+            name,
+            display: display.trim().to_string(),
+            role: if self.users.is_empty() { Role::Admin } else { role },
+            password,
+            links: Vec::new(),
+            disabled: false,
+            email: String::new(),
+            company: String::new(),
+            note: String::new(),
+            made: fileflop_shared::model::now(),
+            last_sign_in: 0,
+            ends_on: String::new(),
+            rights: Rights::default(),
+            ending_mailed: String::new(),
+        };
+        self.users.push(user.clone());
+        Ok(user)
+    }
+
+    /// A person an admin adds by hand. They always get a password: someone who signs in through the
+    /// organisation gets their account at their first sign-in there (see `user_for_identity`), because
+    /// only then is their id at the provider known.
+    pub fn add_person(&mut self, name: &str, display: &str, password: &str, role: Role, homes: &Path) -> Result<User, String> {
+        if password.is_empty() {
+            return Err("Give this person a password. (People who sign in through your organisation get their account by themselves, the first time they sign in.)".into());
+        }
+        self.add_user(name, display, Some(password), role, None, homes)
+    }
+
+    pub fn set_password(&mut self, id: &str, password: &str) -> Result<(), String> {
+        let hash = hash_password(password)?;
+        let u = self.users.iter_mut().find(|u| u.id == id).ok_or("That user is gone.")?;
+        u.password = Some(hash);
+        Ok(())
+    }
+
+    /// The user for a name and password. The same answer for a wrong name and a wrong password.
+    pub fn check_password(&self, name: &str, password: &str) -> Result<User, String> {
+        let wrong = WRONG.to_string();
+        let name = name.trim().to_lowercase();
+        let Some(u) = self.users.iter().find(|u| u.name == name) else {
+            // Spend the same time as for a real user, so names can't be told apart by timing.
+            let _ = password_matches("$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8", password);
+            return Err(wrong);
+        };
+        match &u.password {
+            Some(hash) if password_matches(hash, password) => u.may_come_in().map(|()| u.clone()),
+            // No password set: no way in with a password (only through the sign-in provider).
+            _ => Err(wrong),
+        }
+    }
+
+    /// The user for someone the sign-in provider vouches for: found by provider address and the provider's
+    /// own id for the person (never by e-mail, which can change hands). A new person gets an account when allowed.
+    pub fn user_for_identity(&mut self, identity: &oidc::Identity, homes: &Path) -> Result<User, String> {
+        let issuer = identity.issuer.trim_end_matches('/');
+        let is_them = |l: &Linked| matches!(l, Linked::Oidc { issuer: i, subject } if i.trim_end_matches('/') == issuer && *subject == identity.subject);
+        // A full name only when the provider gave one (its name falls back to the e-mail, then the id).
+        let full = identity.name.trim();
+        let full = if full == identity.email.trim() || full == identity.subject { "" } else { full };
+        let email = valid_email(&identity.email).unwrap_or_default();
+        if let Some(u) = self.users.iter_mut().find(|u| u.links.iter().any(is_them)) {
+            u.may_come_in()?;
+            fill_in(u, full, &email);
+            let u = u.clone();
+            if let Some(names) = &identity.groups {
+                self.fill_groups(&u.id, names);
+            }
+            return Ok(u);
+        }
+        if !self.provider.create_accounts {
+            return Err(NO_ACCOUNT_YET.into());
+        }
+        let name = self.free_name(&identity.name);
+        let linked = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone() };
+        let user = self.add_linked(&name, &identity.name, Role::Member, linked, homes)?;
+        if let Some(names) = &identity.groups {
+            self.fill_groups(&user.id, names);
+        }
+        Ok(self.fill_in_new(&user.id, &email).unwrap_or(user))
+    }
+
+    /// The e-mail address a provider or the directory handed over, kept with a new account.
+    fn fill_in_new(&mut self, id: &str, email: &str) -> Option<User> {
+        let u = self.users.iter_mut().find(|u| u.id == id)?;
+        u.email = email.to_string();
+        Some(u.clone())
+    }
+
+    /// A sign-in name nobody has, made from `wish`: "alice", or "alice2" when that is taken.
+    fn free_name(&self, wish: &str) -> String {
+        let base: String = wish.to_lowercase().chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '@')).take(36).collect();
+        let base = if base.chars().count() < 2 { "user".to_string() } else { base };
+        let mut name = base.clone();
+        let mut n = 2;
+        while self.users.iter().any(|u| u.name == name) {
+            name = format!("{base}{n}");
+            n += 1;
+        }
+        name
+    }
+
+    /// A new account without a password, that signs in by `link`.
+    fn add_linked(&mut self, name: &str, display: &str, role: Role, link: Linked, homes: &Path) -> Result<User, String> {
+        let mut user = self.add_user(name, display, None, role, None, homes)?;
+        if let Some(u) = self.users.iter_mut().find(|u| u.id == user.id) {
+            u.links.push(link.clone());
+        }
+        user.links.push(link);
+        Ok(user)
+    }
+
+    /// The user for someone the LDAP directory knows (their password was checked there): found by the
+    /// directory's id for the person; else, only when the admin switched it on, by the same sign-in name;
+    /// else a new account when allowed, with a free name ("alice2" when "alice" is taken).
+    /// With an admin group set, the person's role follows it (but the last admin is never made a member).
+    pub fn user_for_ldap(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> Result<User, String> {
+        let typed = typed.trim().to_lowercase();
+        let is_them = |l: &Linked| matches!(l, Linked::Ldap { id } if *id == person.id);
+        let found = match self.users.iter().position(|u| u.links.iter().any(is_them)) {
+            Some(i) => Some(i),
+            None if self.ldap.join_by_name => {
+                let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap());
+                if let Some(i) = i {
+                    self.users[i].may_come_in()?;
+                    self.users[i].links.push(Linked::Ldap { id: person.id.clone() });
+                }
+                i
+            }
+            None => None,
+        };
+        let email = valid_email(&person.email).unwrap_or_default();
+        if let Some(i) = found {
+            self.users[i].may_come_in()?;
+            fill_in(&mut self.users[i], person.display.trim(), &email);
+            if let Some(admin) = person.admin {
+                let id = self.users[i].id.clone();
+                if admin {
+                    self.users[i].role = Role::Admin;
+                } else if self.users[i].is_admin() && self.keeps_an_admin(&id).is_ok() {
+                    self.users[i].role = Role::Member;
+                }
+            }
+            let u = self.users[i].clone();
+            if let Some(names) = &person.groups {
+                self.fill_groups(&u.id, names);
+            }
+            return Ok(u);
+        }
+        if !self.ldap.create_accounts {
+            return Err(NO_ACCOUNT_YET.into());
+        }
+        let name = self.free_name(&typed);
+        let role = if person.admin == Some(true) { Role::Admin } else { Role::Member };
+        let user = self.add_linked(&name, &person.display, role, Linked::Ldap { id: person.id.clone() }, homes)?;
+        if let Some(names) = &person.groups {
+            self.fill_groups(&user.id, names);
+        }
+        Ok(self.fill_in_new(&user.id, &email).unwrap_or(user))
+    }
+
+    /// Links an account to a person of the directory by hand (an admin found them there).
+    pub fn link_ldap(&mut self, user_id: &str, person: &crate::ldap::Person) -> Result<(), String> {
+        if let Some(other) = self.users.iter().find(|u| u.id != user_id && u.links.iter().any(|l| matches!(l, Linked::Ldap { id } if *id == person.id))) {
+            return Err(format!("That person of the directory already signs in as \"{}\". Unlink them there first.", other.name));
+        }
+        let u = self.users.iter_mut().find(|u| u.id == user_id).ok_or("That user is gone.")?;
+        u.links.retain(|l| !matches!(l, Linked::Ldap { .. }));
+        u.links.push(Linked::Ldap { id: person.id.clone() });
+        Ok(())
+    }
+
+    /// Takes away a way in: the directory (`ldap`) or the OpenID Connect provider.
+    pub fn unlink(&mut self, user_id: &str, ldap: bool) -> Result<(), String> {
+        let u = self.users.iter_mut().find(|u| u.id == user_id).ok_or("That user is gone.")?;
+        u.links.retain(|l| matches!(l, Linked::Ldap { .. }) != ldap);
+        Ok(())
+    }
+
+    /// Removing or switching off or demoting must leave at least one working admin.
+    fn keeps_an_admin(&self, without: &str) -> Result<(), String> {
+        if self.users.iter().any(|u| u.id != without && u.is_admin() && u.works()) {
+            Ok(())
+        } else {
+            Err("There must always be one admin left.".into())
+        }
+    }
+
+    pub fn remove_user(&mut self, id: &str) -> Result<(), String> {
+        self.keeps_an_admin(id)?;
+        self.users.retain(|u| u.id != id);
+        self.mounts.retain(|m| m.everyone || m.owner != id);
+        // What they gave and what they were given ends with them.
+        self.shares.retain(|s| s.owner != id && !s.given_to(id));
+        for g in &mut self.groups {
+            g.members.retain(|m| m != id);
+        }
+        self.keys.retain(|k| k.owner != id);
+        Ok(())
+    }
+
+    pub fn set_role(&mut self, id: &str, role: Role) -> Result<(), String> {
+        if role != Role::Admin {
+            self.keeps_an_admin(id)?;
+        }
+        if let Some(u) = self.users.iter_mut().find(|u| u.id == id) {
+            u.role = role;
+        }
+        Ok(())
+    }
+
+    pub fn set_disabled(&mut self, id: &str, disabled: bool) -> Result<(), String> {
+        if disabled {
+            self.keeps_an_admin(id)?;
+        }
+        if let Some(u) = self.users.iter_mut().find(|u| u.id == id) {
+            u.disabled = disabled;
+        }
+        Ok(())
+    }
+
+    /// The details of a person an admin changes in the person's form. A last day already gone must leave
+    /// a working admin, as switching off does.
+    pub fn set_details(&mut self, id: &str, d: Details) -> Result<(), String> {
+        let ends_on = valid_day(&d.ends_on)?;
+        let email = valid_email(&d.email)?;
+        let short = |t: &str, most: usize, what: &str| -> Result<String, String> {
+            let t = t.trim();
+            if t.chars().count() > most {
+                Err(format!("{what} can be at most {most} characters long."))
+            } else {
+                Ok(t.to_string())
+            }
+        };
+        let display = short(&d.display, 100, "A full name")?;
+        let company = short(&d.company, 100, "A company")?;
+        let note = short(&d.note, 2000, "A note")?;
+        let mut changed = self.users.iter().find(|u| u.id == id).ok_or("That user is gone.")?.clone();
+        changed.ends_on = ends_on.clone();
+        if changed.ended() {
+            self.keeps_an_admin(id)?;
+        }
+        let u = self.users.iter_mut().find(|u| u.id == id).ok_or("That user is gone.")?;
+        u.display = display;
+        u.email = email;
+        u.company = company;
+        u.note = note;
+        u.ends_on = ends_on;
+        Ok(())
+    }
+
+    /// The person just came in, by any way in.
+    pub fn signed_in_now(&mut self, id: &str) {
+        if let Some(u) = self.users.iter_mut().find(|u| u.id == id) {
+            u.last_sign_in = fileflop_shared::model::now();
+        }
+    }
+
+    /// The folders this person works in, in the order the side list shows them: their own first,
+    /// then the shared sections, then the folder mounts they may see. (FTP mounts: `ftp_mounts_for`.)
+    pub fn roots_for(&self, user: &User) -> Vec<Root> {
+        let mut home = Root::plain(format!("home-{}", user.id), "My files".into(), RootKind::Home, user.home.clone(), true);
+        home.owner = user.id.clone();
+        home.owner_home = user.home.clone();
+        let mut roots = vec![home];
+        for s in &self.sections {
+            if let Some(writable) = self.section_for(s, user) {
+                roots.push(Root::plain(s.id.clone(), s.name.clone(), RootKind::Section, s.folder.clone(), writable));
+            }
+        }
+        for m in &self.mounts {
+            if m.kind != MountKind::Ftp && (m.everyone || m.owner == user.id) {
+                roots.push(Root::plain(m.id.clone(), m.name.clone(), RootKind::Mount, m.folder.clone(), m.writable));
+            }
+        }
+        roots.extend(self.shared_with(user));
+        roots
+    }
+
+    /// Whether this person sees a section, and if so whether they may change it: admins always (and may);
+    /// for everyone, as the section says; else only members of its groups, changing when one of their
+    /// groups may.
+    pub fn section_for(&self, s: &Section, user: &User) -> Option<bool> {
+        if user.is_admin() {
+            return Some(true);
+        }
+        if s.everyone {
+            return Some(s.writable);
+        }
+        let mine: Vec<bool> = s.groups.iter().filter(|sg| self.in_group(&sg.id, &user.id)).map(|sg| sg.writable).collect();
+        if mine.is_empty() {
+            None
+        } else {
+            Some(mine.contains(&true))
+        }
+    }
+
+    pub fn group(&self, id: &str) -> Option<&Group> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+
+    pub fn in_group(&self, group: &str, user: &str) -> bool {
+        self.group(group).map(|g| g.members.iter().any(|m| m == user)).unwrap_or(false)
+    }
+
+    /// Whether a share reaches this person: given to them, or to a group they are in now.
+    pub fn reaches(&self, s: &Share, user: &str) -> bool {
+        match &s.to {
+            Receiver::Person { id } => id == user,
+            Receiver::Group { id } => self.in_group(id, user),
+        }
+    }
+
+    /// The people a share reaches now (for telling them their places changed).
+    pub fn receivers(&self, s: &Share) -> Vec<String> {
+        match &s.to {
+            Receiver::Person { id } => vec![id.clone()],
+            Receiver::Group { id } => self.group(id).map(|g| g.members.clone()).unwrap_or_default(),
+        }
+    }
+
+    /// Who a share was given to, in words: a sign-in name, or the group's name.
+    pub fn receiver_name(&self, s: &Share) -> String {
+        match &s.to {
+            Receiver::Person { id } => self.user(id).map(|u| u.name.clone()).unwrap_or_default(),
+            Receiver::Group { id } => self.group(id).map(|g| format!("the group \"{}\"", g.name)).unwrap_or_default(),
+        }
+    }
+
+    /// What this person may do now. Admins: everything, no space limit. Others: a right is off when it is
+    /// switched off for them or for any group they are in; the smallest space limit set counts.
+    pub fn rights_of(&self, user: &str) -> Rights {
+        let Some(u) = self.user(user) else { return Rights { upload: false, download: false, links: false, share: false, pad: false, empty_trash: false, space_mb: 0 } };
+        if u.is_admin() {
+            return Rights::default();
+        }
+        self.groups.iter().filter(|g| g.members.iter().any(|m| m == user)).fold(u.rights.clone(), |r, g| r.and(&g.rights))
+    }
+
+    /// A group name as typed: 1 to 60 characters, not taken by another group (whatever the capitals).
+    fn group_name(&self, name: &str, not: &str) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() || n.chars().count() > 60 || n.chars().any(|c| c.is_control()) {
+            return Err("A group's name needs 1 to 60 characters.".into());
+        }
+        if self.groups.iter().any(|g| g.id != not && g.name.to_lowercase() == n.to_lowercase()) {
+            return Err(format!("There is already a group called \"{n}\"."));
+        }
+        Ok(n.to_string())
+    }
+
+    pub fn add_group(&mut self, name: &str) -> Result<Group, String> {
+        let name = self.group_name(name, "")?;
+        let g = Group { id: new_id("g"), name, members: Vec::new(), directory: false, rights: Rights::default() };
+        self.groups.push(g.clone());
+        Ok(g)
+    }
+
+    pub fn rename_group(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = self.group_name(name, id)?;
+        let g = self.groups.iter_mut().find(|g| g.id == id).ok_or("That group is gone.")?;
+        g.name = name;
+        Ok(())
+    }
+
+    /// Removes a group, and with it what it was given: its place in sections (a section only for groups
+    /// stays only for the groups left, never for everyone) and the shares given to it. Returns the people
+    /// who were in it.
+    pub fn remove_group(&mut self, id: &str) -> Result<Vec<String>, String> {
+        let i = self.groups.iter().position(|g| g.id == id).ok_or("That group is gone.")?;
+        let g = self.groups.remove(i);
+        for s in &mut self.sections {
+            s.groups.retain(|sg| sg.id != id);
+        }
+        self.shares.retain(|s| !s.given_to_group(id));
+        Ok(g.members)
+    }
+
+    /// Who is in a group: only people there are, each once.
+    pub fn set_members(&mut self, id: &str, members: &[String]) -> Result<(), String> {
+        let mut kept: Vec<String> = Vec::new();
+        for m in members {
+            if self.user(m).is_none() {
+                return Err("Someone you chose is gone.".into());
+            }
+            if !kept.contains(m) {
+                kept.push(m.clone());
+            }
+        }
+        let g = self.groups.iter_mut().find(|g| g.id == id).ok_or("That group is gone.")?;
+        g.members = kept;
+        Ok(())
+    }
+
+    /// The groups the directory or the provider says a person is in, by name: they join the groups filled
+    /// that way whose name is among `names` (whatever the capitals), and leave the others filled that way.
+    /// Groups made by hand are left alone. Returns whether anything changed.
+    pub fn fill_groups(&mut self, user: &str, names: &[String]) -> bool {
+        let names: Vec<String> = names.iter().map(|n| n.trim().to_lowercase()).collect();
+        let mut changed = false;
+        for g in self.groups.iter_mut().filter(|g| g.directory) {
+            let should = names.contains(&g.name.to_lowercase());
+            let is = g.members.iter().any(|m| m == user);
+            if should && !is {
+                g.members.push(user.to_string());
+                changed = true;
+            } else if !should && is {
+                g.members.retain(|m| m != user);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The folders other people gave this person (or a group they are in), while both of them may use
+    /// Fileflop. A folder given both ways is listed once, to change when either way allows it. The folder is
+    /// where the share's path is now; `api::place` checks that it is really inside the owner's home.
+    fn shared_with(&self, user: &User) -> Vec<Root> {
+        // (As the accounts have them now, not as the caller last saw them.)
+        if !self.user(&user.id).map(|u| u.works()).unwrap_or(false) {
+            return Vec::new();
+        }
+        let mut out: Vec<Root> = Vec::new();
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for s in self.shares.iter().filter(|s| self.reaches(s, &user.id) && s.owner != user.id && !s.path.is_empty()) {
+            let Some(owner) = self.user(&s.owner).filter(|o| o.works()) else { continue };
+            let key = (s.owner.clone(), s.path.clone());
+            if let Some(i) = seen.iter().position(|k| *k == key) {
+                if s.writable && !out[i].writable {
+                    out[i].writable = true;
+                    out[i].id = s.id.clone();
+                }
+                continue;
+            }
+            seen.push(key);
+            let name = s.path.rsplit('/').next().unwrap_or(&s.path).to_string();
+            out.push(Root {
+                id: s.id.clone(),
+                name,
+                kind: RootKind::Shared,
+                folder: crate::model::abs(&owner.home, &s.path),
+                writable: s.writable,
+                owner: owner.id.clone(),
+                owner_name: owner.shown_name().to_string(),
+                owner_home: owner.home.clone(),
+            });
+        }
+        out
+    }
+
+    /// Gives `path` (inside the owner's home) to someone; giving it again to the same person only changes
+    /// look or change. Returns the share.
+    pub fn give(&mut self, owner: &str, path: &str, to: &str, writable: bool) -> Result<Share, String> {
+        if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p == crate::model::OWN_DIR) {
+            return Err("Share a folder inside your files.".into());
+        }
+        if owner == to {
+            return Err("That is you.".into());
+        }
+        if !self.user(to).map(|u| u.works()).unwrap_or(false) {
+            return Err("That person can't use Fileflop now.".into());
+        }
+        if let Some(s) = self.shares.iter_mut().find(|s| s.owner == owner && s.path == path && s.given_to(to)) {
+            s.writable = writable;
+            return Ok(s.clone());
+        }
+        let s = Share { id: new_id("p"), owner: owner.to_string(), path: path.to_string(), to: Receiver::Person { id: to.to_string() }, writable, made: fileflop_shared::model::now() };
+        self.shares.push(s.clone());
+        Ok(s)
+    }
+
+    /// Gives `path` (inside the owner's home) to everyone in a group; giving it again to the same group
+    /// only changes look or change.
+    pub fn give_group(&mut self, owner: &str, path: &str, group: &str, writable: bool) -> Result<Share, String> {
+        if path.is_empty() || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p == crate::model::OWN_DIR) {
+            return Err("Share a folder inside your files.".into());
+        }
+        if self.group(group).is_none() {
+            return Err("That group is gone.".into());
+        }
+        if let Some(s) = self.shares.iter_mut().find(|s| s.owner == owner && s.path == path && s.given_to_group(group)) {
+            s.writable = writable;
+            return Ok(s.clone());
+        }
+        let s = Share { id: new_id("p"), owner: owner.to_string(), path: path.to_string(), to: Receiver::Group { id: group.to_string() }, writable, made: fileflop_shared::model::now() };
+        self.shares.push(s.clone());
+        Ok(s)
+    }
+
+    /// Ends a share the owner gave; the share as it was.
+    pub fn end_share(&mut self, owner: &str, id: &str) -> Option<Share> {
+        let i = self.shares.iter().position(|s| s.id == id && s.owner == owner)?;
+        Some(self.shares.remove(i))
+    }
+
+    /// A folder of the owner's home got a new place (`from` and `to` inside the home): shares of it, and of
+    /// folders inside it, follow. Returns the shares that changed.
+    pub fn shares_moved(&mut self, owner: &str, from: &str, to: &str) -> Vec<Share> {
+        let mut changed = Vec::new();
+        if from.is_empty() || from == to {
+            return changed;
+        }
+        for s in self.shares.iter_mut().filter(|s| s.owner == owner && at_or_under(&s.path, from)) {
+            s.path = format!("{to}{}", &s.path[from.len()..]);
+            changed.push(s.clone());
+        }
+        changed
+    }
+
+    /// A folder of the owner's home went to the trash or is gone: shares of it, and of folders inside it,
+    /// end. (They don't come back with it: the owner shares it again.) Returns the ended shares.
+    pub fn shares_removed(&mut self, owner: &str, rel: &str) -> Vec<Share> {
+        let (gone, kept): (Vec<Share>, Vec<Share>) = std::mem::take(&mut self.shares).into_iter().partition(|s| s.owner == owner && (rel.is_empty() || at_or_under(&s.path, rel)));
+        self.shares = kept;
+        gone
+    }
+
+    pub fn ftp_mounts_for(&self, user: &User) -> Vec<Mount> {
+        self.mounts.iter().filter(|m| m.kind == MountKind::Ftp && (m.everyone || m.owner == user.id)).cloned().collect()
+    }
+
+    /// A new section or mount may not be someone's home, or sit inside or around one, or repeat another.
+    pub fn folder_is_free(&self, folder: &Path) -> Result<(), String> {
+        let f = real(folder);
+        for u in &self.users {
+            let h = real(&u.home);
+            if f.starts_with(&h) || h.starts_with(&f) {
+                return Err(format!("That folder holds {}'s own files (or lies inside them).", u.shown_name()));
+            }
+        }
+        if self.sections.iter().any(|s| same_place(&s.folder, folder)) || self.mounts.iter().any(|m| m.kind != MountKind::Ftp && same_place(&m.folder, folder)) {
+            return Err("That folder is already shared or mounted.".into());
+        }
+        Ok(())
+    }
+}

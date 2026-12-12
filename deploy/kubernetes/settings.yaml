@@ -1,0 +1,32 @@
+# Settings from the environment, taken by the Deployment with envFrom. They win at every start and show as
+# "set by the environment" in the control panel. Every name is in the README. Uncomment what you use.
+# Secrets don't go here: they are files of the Secret "fileflop-secrets" (see kustomization.yaml), read
+# through the …_FILE variables below.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fileflop-settings
+data:
+  # Sign-in through your organisation (OpenID Connect):
+  # FILEFLOP_OIDC_ISSUER: https://login.example.com/realms/office
+  # FILEFLOP_OIDC_CLIENT_ID: fileflop
+  # FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/fileflop/oidc-secret
+  # Sign-in through a directory (LDAP):
+  # FILEFLOP_LDAP_ADDRESS: ldaps://ldap.example.com
+  # FILEFLOP_LDAP_BIND_DN: cn=fileflop,ou=services,dc=example,dc=com
+  # FILEFLOP_LDAP_BIND_PASSWORD_FILE: /run/secrets/fileflop/ldap-password
+  # FILEFLOP_LDAP_BASE: ou=people,dc=example,dc=com
+  # E-mail:
+  # FILEFLOP_MAIL_HOST: mail.example.com
+  # FILEFLOP_MAIL_USER: fileflop@example.com
+  # FILEFLOP_MAIL_PASSWORD_FILE: /run/secrets/fileflop/mail-password
+  # FILEFLOP_MAIL_FROM_ADDRESS: fileflop@example.com
+  # A shared section (a volume of the pod) and a mount:
+  # FILEFLOP_SECTION_1_NAME: Team
+  # FILEFLOP_SECTION_1_FOLDER: /mnt/team
+  # FILEFLOP_SECTION_1_WRITABLE: "1"
+  # FILEFLOP_MOUNT_1_NAME: Old server
+  # FILEFLOP_MOUNT_1_KIND: ftp
+  # FILEFLOP_MOUNT_1_FTP_HOST: 192.0.2.30
+  # FILEFLOP_MOUNT_1_FTP_USER: archive
+  # FILEFLOP_MOUNT_1_FTP_PASSWORD_FILE: /run/secrets/fileflop/ftp-password

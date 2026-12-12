@@ -1,0 +1,1011 @@
+//! The Scratchpad: pads of plain text that are kept by themselves and show in every open browser at
+//! once, with their history. How a pad stays in step with the server is in `fileflop_shared::pad`.
+
+use crate::app::{Dialog, FileflopApp, Place};
+use crate::icons::{self, Icon};
+use crate::model;
+use crate::net;
+use crate::theme::{display, font, mono};
+use crate::widgets::*;
+use eframe::egui::{self, Align, Align2, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
+use fileflop_shared::api::OpResult;
+use fileflop_shared::pad::*;
+use web_time::{Duration, Instant};
+
+const LIST_WIDTH: f32 = 250.0;
+const HISTORY_WIDTH: f32 = 250.0;
+/// An edit the server didn't confirm within this time is asked after.
+const ASK_AFTER: Duration = Duration::from_secs(4);
+
+/// The text of an earlier version, as the server sends it.
+#[derive(serde::Deserialize)]
+struct Text {
+    text: String,
+}
+
+#[derive(Default)]
+pub struct PadsState {
+    pub list: Vec<PadInfo>,
+    pub loaded: bool,
+    pub open: Option<OpenPad>,
+    /// The pad that is being fetched.
+    opening: Option<String>,
+    /// In a narrow window: the list is shown instead of the pad.
+    show_list: bool,
+    /// The pads removed in the last month, and whether their list is shown instead of the pads.
+    removed: Vec<PadInfo>,
+    show_removed: bool,
+}
+
+/// Looking for words in the open pad.
+#[derive(Default)]
+struct Find {
+    open: bool,
+    query: String,
+    /// Where each find starts, in characters; `len` characters long.
+    hits: Vec<usize>,
+    len: usize,
+    /// The find that is shown.
+    at: usize,
+    /// What `hits` was made from: the words and a mark of the text.
+    made_from: (String, u64),
+    focus: bool,
+    /// The editor goes to the find that is shown.
+    go: bool,
+}
+
+/// Where `query` is in `text`, in characters, whatever the capitals. No finds inside each other.
+fn find_all(text: &str, query: &str) -> Vec<usize> {
+    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let q: Vec<char> = query.chars().map(low).collect();
+    let mut hits = Vec::new();
+    if q.is_empty() {
+        return hits;
+    }
+    let t: Vec<char> = text.chars().map(low).collect();
+    let mut i = 0;
+    while i + q.len() <= t.len() && hits.len() < MOST_FINDS {
+        if t[i] == q[0] && t[i..i + q.len()] == q[..] {
+            hits.push(i);
+            i += q.len();
+        } else {
+            i += 1;
+        }
+    }
+    hits
+}
+
+/// More finds than this aren't counted.
+const MOST_FINDS: usize = 10_000;
+
+/// For each line of `old`: isn't it anywhere in `now`?
+fn lines_not_in(old: &str, now: &str) -> Vec<bool> {
+    let have: std::collections::HashSet<&str> = now.lines().collect();
+    old.split_inclusive('\n').map(|l| !have.contains(l.trim_end_matches(['\n', '\r']))).collect()
+}
+
+fn mark_of(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+pub struct OpenPad {
+    pub client: PadClient,
+    /// What the editor holds.
+    editor: String,
+    title: String,
+    kept_title: String,
+    /// When the edit that is on its way was sent.
+    sent_at: Option<Instant>,
+    /// "What did I miss?" is being asked.
+    asking: bool,
+    problem: Option<String>,
+    history_open: bool,
+    history: Option<Vec<PadVersion>>,
+    /// An earlier version that is being looked at.
+    looking: Option<(PadVersion, String)>,
+    /// For each line of that version: it isn't in the pad as it is now.
+    looking_marks: Vec<bool>,
+    find: Find,
+    /// Edits from elsewhere the cursor still has to follow.
+    cursor_moves: Vec<OperationSeq>,
+    focus: bool,
+}
+
+impl OpenPad {
+    fn new(open: &PadOpen) -> OpenPad {
+        OpenPad {
+            client: PadClient::new(open, &net::page_name()),
+            editor: open.text.clone(),
+            title: open.info.title.clone(),
+            kept_title: open.info.title.clone(),
+            sent_at: None,
+            asking: false,
+            problem: None,
+            history_open: false,
+            history: None,
+            looking: None,
+            looking_marks: Vec::new(),
+            find: Find::default(),
+            cursor_moves: Vec::new(),
+            focus: true,
+        }
+    }
+
+    fn id(&self) -> &str {
+        &self.client.pad
+    }
+
+    /// An edit the server took.
+    fn took(&mut self, edit: &PadEdit) -> Took {
+        let took = self.client.server(edit);
+        match &took {
+            Took::Theirs(op) => {
+                self.editor = self.client.text.clone();
+                self.cursor_moves.push(op.clone());
+            }
+            Took::Mine => {
+                self.sent_at = None;
+                self.problem = None;
+            }
+            Took::Old | Took::Gap => {}
+        }
+        took
+    }
+}
+
+impl FileflopApp {
+    fn pad_is(&self, id: &str) -> bool {
+        self.pads.open.as_ref().map(|p| p.id() == id).unwrap_or(false)
+    }
+
+    /// Arriving at the Scratchpad: the list, and the pad used last.
+    pub fn pads_arrived(&mut self) {
+        self.pads_load();
+    }
+
+    pub fn pads_load(&mut self) {
+        self.get("/api/pads/removed".into(), |app, r: Result<Vec<PadInfo>, String>| {
+            if let Ok(list) = r {
+                app.pads.show_removed &= !list.is_empty();
+                app.pads.removed = list;
+            }
+        });
+        self.get("/api/pads".into(), |app, r: Result<Vec<PadInfo>, String>| match r {
+            Ok(list) => {
+                app.pads.list = list;
+                app.pads.loaded = true;
+                // A pad that was removed elsewhere closes here.
+                if let Some(id) = app.pads.open.as_ref().map(|p| p.id().to_string()) {
+                    match app.pads.list.iter().find(|p| p.id == id) {
+                        None => app.pads.open = None,
+                        Some(info) => {
+                            let title = info.title.clone();
+                            if let Some(p) = &mut app.pads.open {
+                                if p.title == p.kept_title {
+                                    p.title = title.clone();
+                                }
+                                p.kept_title = title;
+                            }
+                        }
+                    }
+                }
+                if app.pads.open.is_none() && app.pads.opening.is_none() && app.place == Place::Pads {
+                    if let Some(first) = app.pads.list.first().map(|p| p.id.clone()) {
+                        app.pad_open(&first);
+                    }
+                }
+            }
+            Err(e) => app.oops(e),
+        });
+    }
+
+    pub fn pad_open(&mut self, id: &str) {
+        if self.pad_is(id) {
+            self.pads.show_list = false;
+            return;
+        }
+        self.pads.opening = Some(id.to_string());
+        let wanted = id.to_string();
+        self.get(net::url("/api/pad", &[("pad", id)]), move |app, r: Result<PadOpen, String>| {
+            if app.pads.opening.as_deref() != Some(wanted.as_str()) {
+                return;
+            }
+            app.pads.opening = None;
+            match r {
+                Ok(open) => {
+                    app.pads.open = Some(OpenPad::new(&open));
+                    app.pads.show_list = false;
+                }
+                Err(e) => {
+                    app.oops(e);
+                    app.pads_load();
+                }
+            }
+        });
+    }
+
+    /// Makes a pad and opens it in the Scratchpad.
+    pub fn pad_new(&mut self, title: &str, text: &str) {
+        if !self.may().pad {
+            return self.oops("You may not use the Scratchpad. Ask an admin.");
+        }
+        self.post("/api/pad/new", &PadNew { title: title.to_string(), text: text.to_string() }, |app, r: Result<PadInfo, String>| match r {
+            Ok(info) => {
+                app.go(Place::Pads);
+                app.pad_open(&info.id);
+                app.pads_load();
+            }
+            Err(e) => app.oops(e),
+        });
+    }
+
+    /// A new pad with a copy of a text file's text.
+    pub fn pad_from_file(&mut self, path: &std::path::Path) {
+        if !self.may().pad {
+            return self.oops("You may not use the Scratchpad. Ask an admin.");
+        }
+        let body = PadFile { pad: String::new(), root: self.root_id(), path: path.to_string_lossy().to_string(), name: String::new() };
+        self.post("/api/pad/from-file", &body, |app, r: Result<PadInfo, String>| match r {
+            Ok(info) => {
+                app.go(Place::Pads);
+                app.pad_open(&info.id);
+                app.pads_load();
+            }
+            Err(e) => app.oops(e),
+        });
+    }
+
+    /// A copy of the open pad as a file in the folder that was shown last.
+    pub fn do_pad_to_file(&mut self, name: &str) -> Result<(), String> {
+        crate::app::valid_name(name)?;
+        let Some(pad) = self.pads.open.as_ref().map(|p| p.id().to_string()) else { return Ok(()) };
+        let body = PadFile { pad, root: self.root_id(), path: self.rel_dir(), name: name.trim().to_string() };
+        self.post("/api/pad/to-file", &body, |app, r: Result<OpResult, String>| match r {
+            Ok(done) => {
+                app.toast(done.text);
+                // The folder's list has a new file in it.
+                app.reload();
+            }
+            Err(e) => app.oops(e),
+        });
+        Ok(())
+    }
+
+    /// The folder files are being looked at in, as the server knows it ("/", "/Projects").
+    fn rel_dir(&self) -> String {
+        self.current_dir().to_string_lossy().to_string()
+    }
+
+    pub fn pad_remove(&mut self, id: &str) {
+        let id = id.to_string();
+        self.post("/api/pad/remove", &PadRef { pad: id.clone(), version: String::new() }, move |app, r: Result<(), String>| {
+            match r {
+                Ok(()) => {
+                    if app.pad_is(&id) {
+                        app.pads.open = None;
+                    }
+                    app.toast("Removed the pad. It stays under \"Removed pads\" for 30 days.");
+                }
+                Err(e) => app.oops(e),
+            }
+            app.pads_load();
+        });
+    }
+
+    /// Puts a removed pad back in the list and opens it.
+    fn pad_bring_back(&mut self, name: &str) {
+        self.post("/api/pad/bring-back", &PadRef { pad: name.to_string(), version: String::new() }, |app, r: Result<PadInfo, String>| {
+            match r {
+                Ok(info) => {
+                    app.pads.show_removed = false;
+                    app.pads.show_list = false;
+                    app.pad_open(&info.id);
+                    app.toast(format!("\"{}\" is back, with its history.", info.title));
+                }
+                Err(e) => app.oops(e),
+            }
+            app.pads_load();
+        });
+    }
+
+    fn pad_rename(&mut self) {
+        let Some(p) = &mut self.pads.open else { return };
+        if p.title.trim() == p.kept_title || p.title.trim().is_empty() {
+            p.title = p.kept_title.clone();
+            return;
+        }
+        let body = PadRename { pad: p.id().to_string(), title: p.title.clone() };
+        self.post("/api/pad/rename", &body, |app, r: Result<PadInfo, String>| match r {
+            Ok(info) => {
+                if let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == info.id) {
+                    p.title = info.title.clone();
+                    p.kept_title = info.title.clone();
+                }
+                app.pads_load();
+            }
+            Err(e) => app.oops(e),
+        });
+    }
+
+    // ───────────────────────── staying in step ─────────────────────────
+
+    /// News of an edit, from the connection the server keeps open.
+    pub fn pad_news(&mut self, edit: PadEdit) {
+        let Some(p) = self.pads.open.as_mut().filter(|p| p.id() == edit.pad) else { return };
+        if p.took(&edit) == Took::Gap {
+            self.pad_ask();
+        }
+    }
+
+    /// Asks the server what this page missed (the news was away, or an edit wasn't confirmed).
+    pub fn pad_ask(&mut self) {
+        let Some(p) = self.pads.open.as_mut() else { return };
+        if p.asking {
+            return;
+        }
+        p.asking = true;
+        let (id, epoch, revision) = (p.id().to_string(), p.client.epoch.clone(), p.client.revision.to_string());
+        let wanted = id.clone();
+        self.get(net::url("/api/pad/since", &[("pad", &id), ("epoch", &epoch), ("revision", &revision)]), move |app, r: Result<PadSince, String>| {
+            let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == wanted) else { return };
+            p.asking = false;
+            match r {
+                Ok(PadSince::Edits(edits)) => {
+                    for e in &edits {
+                        p.took(e);
+                    }
+                }
+                Ok(PadSince::Anew(open)) => {
+                    // After a restart of the server what wasn't confirmed is typed again on top; a page
+                    // that only fell far behind takes what the server has.
+                    let restarted = open.epoch != p.client.epoch;
+                    p.client.anew(&open, restarted);
+                    p.editor = p.client.text.clone();
+                    p.sent_at = None;
+                }
+                Err(e) if e == GONE => {
+                    app.pads.open = None;
+                    app.pads_load();
+                    return;
+                }
+                Err(e) => {
+                    p.problem = Some(e);
+                    return;
+                }
+            }
+            // An edit the server never got goes again (it takes the same edit only once).
+            if let Some(send) = p.client.again() {
+                app.pad_send(send);
+            }
+        });
+    }
+
+    fn pad_send(&mut self, send: PadSend) {
+        if let Some(p) = &mut self.pads.open {
+            p.sent_at = Some(Instant::now());
+        }
+        let wanted = send.pad.clone();
+        self.post("/api/pad/edit", &send, move |app, r: Result<usize, String>| {
+            let news_open = app.news_open();
+            let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == wanted) else { return };
+            match r {
+                // (That it was taken is heard on the news; without the news it is asked for.)
+                Ok(_) if !news_open => app.pad_ask(),
+                Ok(_) => {}
+                Err(e) if e == BEHIND => app.pad_ask(),
+                Err(e) if e == GONE => {
+                    app.pads.open = None;
+                    app.oops("This pad was removed.");
+                    app.pads_load();
+                }
+                Err(e) => p.problem = Some(e),
+            }
+        });
+    }
+
+    /// Every frame: sends what was typed, and asks after an edit that stays unconfirmed.
+    pub fn pad_pump(&mut self, ctx: &egui::Context) {
+        let Some(p) = self.pads.open.as_mut() else { return };
+        if self.user.is_none() {
+            self.pads = PadsState::default();
+            return;
+        }
+        if let Some(send) = p.client.to_send() {
+            self.pad_send(send);
+            return;
+        }
+        if !p.client.in_step() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+            if p.sent_at.map(|t| t.elapsed() > ASK_AFTER).unwrap_or(false) {
+                p.sent_at = Some(Instant::now());
+                self.pad_ask();
+            }
+        }
+    }
+
+    // ───────────────────────── history ─────────────────────────
+
+    fn pad_history(&mut self) {
+        let Some(p) = &self.pads.open else { return };
+        let id = p.id().to_string();
+        self.get(net::url("/api/pad/versions", &[("pad", &id)]), move |app, r: Result<Vec<PadVersion>, String>| {
+            let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == id) else { return };
+            match r {
+                Ok(v) => p.history = Some(v),
+                Err(e) => app.oops(e),
+            }
+        });
+    }
+
+    fn pad_look(&mut self, version: PadVersion) {
+        let Some(p) = &self.pads.open else { return };
+        let id = p.id().to_string();
+        self.get(net::url("/api/pad/version", &[("pad", &id), ("version", &version.id)]), move |app, r: Result<Text, String>| {
+            let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == id) else { return };
+            match r {
+                Ok(t) => {
+                    p.looking_marks = lines_not_in(&t.text, &p.editor);
+                    p.looking = Some((version, t.text));
+                }
+                Err(e) => app.oops(e),
+            }
+        });
+    }
+
+    fn pad_restore(&mut self, version: &str) {
+        let Some(p) = &self.pads.open else { return };
+        let id = p.id().to_string();
+        self.post("/api/pad/restore", &PadRef { pad: id.clone(), version: version.to_string() }, move |app, r: Result<(), String>| match r {
+            Ok(()) => {
+                if let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == id) {
+                    p.looking = None;
+                }
+                app.toast("Brought that version back. What was there is kept in the history.");
+                app.pad_ask();
+                app.pad_history();
+            }
+            Err(e) => app.oops(e),
+        });
+    }
+
+    // ───────────────────────── the screen ─────────────────────────
+
+    /// The big button at the top of the side list.
+    pub fn pads_button(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let active = self.place == Place::Pads;
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 44.0), Sense::click());
+        let fill = if active { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
+        ui.painter().rect(rect, CornerRadius::same(10), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
+        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(rect.min.x + 13.0, rect.center().y - 10.0), egui::vec2(20.0, 20.0)), Icon::Pencil, pal.accent);
+        ui.painter().text(Pos2::new(rect.min.x + 44.0, rect.center().y), Align2::LEFT_CENTER, "Scratchpad", display(15.5), pal.text);
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Pads of plain text, kept by themselves, live in all your browsers").clicked() {
+            self.actions.push(crate::app::Action::Go(Place::Pads));
+        }
+    }
+
+    pub fn pads_page(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        if self.pads.loaded && self.pads.list.is_empty() && self.pads.removed.is_empty() && self.pads.open.is_none() {
+            ui.vertical_centered(|ui| {
+                ui.add_space((ui.available_height() * 0.28).max(20.0));
+                let (r, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), Sense::hover());
+                icons::draw(ui.painter(), r, Icon::Pencil, pal.accent);
+                ui.add_space(8.0);
+                ui.label(RichText::new("No pads yet").font(display(20.0)).color(pal.text));
+                ui.label(RichText::new("A pad is a page of plain text. What you type is kept by itself,\nshows at once in every browser you have open, and keeps its history.").font(font(13.5)).color(pal.subtle));
+                ui.add_space(12.0);
+                if primary_button(ui, "New pad", Some(Icon::Plus), None).clicked() {
+                    self.pad_new("", "");
+                }
+            });
+            return;
+        }
+        let narrow = self.narrow;
+        let list_only = narrow && (self.pads.show_list || self.pads.open.is_none());
+        let full = ui.available_rect_before_wrap();
+        // The list of pads is at the right, so the text starts where the eye already is (beside the side
+        // list), and it folds away to leave the whole width to the pad. With no pad open it is always there.
+        let wanted = self.settings.pads_list || self.pads.open.is_none() && self.pads.opening.is_none();
+        let list_width = if list_only { full.width() } else if narrow || !wanted { 0.0 } else { LIST_WIDTH };
+        if list_width > 0.0 {
+            let rect = Rect::from_min_max(Pos2::new(full.max.x - list_width, full.min.y), full.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| self.pads_list(ui));
+        }
+        if !list_only {
+            let right = full.max.x - if list_width > 0.0 { list_width + 14.0 } else { 0.0 };
+            let rect = Rect::from_min_max(full.min, Pos2::new(right, full.max.y - 14.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(14)).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    self.pad_view(ui);
+                });
+            });
+        }
+        ui.allocate_rect(full, Sense::hover());
+    }
+
+    /// The pads removed in the last month, each with "Bring back".
+    fn pads_removed(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        if soft_button(ui, "Back to the pads", Some(Icon::Left), &pal, false).clicked() {
+            self.pads.show_removed = false;
+        }
+        ui.add_space(10.0);
+        caption(ui, "Removed pads", &pal);
+        ui.add_space(4.0);
+        ui.label(RichText::new("A removed pad stays here for 30 days, with its history. Then it is gone for good.").font(font(12.0)).color(pal.faint));
+        ui.add_space(8.0);
+        let mut back = None;
+        ScrollArea::vertical().id_salt("pads-removed").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for pad in &self.pads.removed {
+                Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(12, 9)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    let width = ui.available_width();
+                    for (text, f, ink) in [(pad.title.as_str(), font(14.5), pal.text), (pad.preview.lines().next().unwrap_or(""), font(12.5), pal.subtle)] {
+                        let g = elided(ui.painter(), text, f, ink, width);
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, g.size().y), Sense::hover());
+                        ui.painter().galley(rect.min, g, ink);
+                    }
+                    ui.label(RichText::new(format!("Removed {} · {}", model::human_time(pad.changed).to_lowercase(), model::human_size(pad.size))).font(font(11.5)).color(pal.faint));
+                    ui.add_space(3.0);
+                    if soft_button(ui, "Bring back", Some(Icon::Restore), &pal, false).clicked() {
+                        back = Some(pad.id.clone());
+                    }
+                });
+            }
+        });
+        if let Some(name) = back {
+            self.pad_bring_back(&name);
+        }
+    }
+
+    fn pads_list(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        if self.pads.show_removed {
+            return self.pads_removed(ui);
+        }
+        // A quiet head: the page's one loud button is "New" in the side list.
+        let mut new = false;
+        // (On the line of the pad's title.)
+        ui.add_space(9.0);
+        ui.horizontal(|ui| {
+            ui.add_space(2.0);
+            ui.label(RichText::new("Pads").font(display(15.0)).color(pal.text));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                new = icon_button(ui, Icon::Plus, "New pad", &pal, false, true).clicked();
+            });
+        });
+        if new {
+            self.pad_new("", "");
+        }
+        ui.add_space(4.0);
+        let open = self.pads.open.as_ref().map(|p| p.id().to_string());
+        // The open pad's card shows what is in the editor now, not what the list said when it was read.
+        if let Some(p) = &self.pads.open {
+            if let Some(card) = self.pads.list.iter_mut().find(|c| c.id == p.id()) {
+                if card.size != p.editor.len() as u64 {
+                    card.size = p.editor.len() as u64;
+                    card.preview = p.editor.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect();
+                    card.changed = model::now();
+                }
+            }
+        }
+        let mut chosen = None;
+        // Room below the pads for the way to the removed ones.
+        let foot = if self.pads.removed.is_empty() { 0.0 } else { 56.0 };
+        ScrollArea::vertical().id_salt("pads").auto_shrink([false, false]).max_height((ui.available_height() - foot).max(60.0)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for pad in &self.pads.list {
+                let active = open.as_deref() == Some(pad.id.as_str());
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 78.0), Sense::click());
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                let p = ui.painter();
+                let fill = if active { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.card };
+                p.rect(rect, CornerRadius::same(11), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
+                let width = rect.width() - 24.0;
+                let g = elided(p, &pad.title, font(14.5), pal.text, width);
+                p.galley(rect.min + egui::vec2(12.0, 9.0), g, pal.text);
+                let mut y = rect.min.y + 31.0;
+                for line in pad.preview.lines().take(1) {
+                    let g = elided(p, line, font(12.5), pal.subtle, width);
+                    p.galley(Pos2::new(rect.min.x + 12.0, y), g, pal.subtle);
+                    y += 17.0;
+                }
+                let when = format!("{} · {}", model::human_time(pad.changed), model::human_size(pad.size));
+                p.text(Pos2::new(rect.min.x + 12.0, rect.max.y - 15.0), Align2::LEFT_CENTER, when, font(11.5), pal.faint);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    chosen = Some(pad.id.clone());
+                }
+            }
+        });
+        if foot > 0.0 {
+            ui.add_space(6.0);
+            let n = self.pads.removed.len();
+            if soft_button(ui, &format!("Removed pads ({n})"), Some(Icon::Trash), &pal, false).on_hover_text("Pads you removed in the last 30 days. They can be brought back.").clicked() {
+                self.pads.show_removed = true;
+            }
+        }
+        if let Some(id) = chosen {
+            self.pad_open(&id);
+        }
+    }
+
+    fn pad_view(&mut self, ui: &mut Ui) {
+        let may_upload = self.may().upload;
+        let pal = self.pal;
+        let narrow = self.narrow;
+        let list_shown = self.settings.pads_list;
+        let (mut fold, mut new) = (false, false);
+        let Some(pad) = self.pads.open.as_mut() else {
+            ui.centered_and_justified(|ui| {
+                ui.label(RichText::new(if self.pads.opening.is_some() || !self.pads.loaded { "Opening…" } else { "Choose a pad from the list, or make a new one." }).font(font(14.0)).color(pal.subtle));
+            });
+            return;
+        };
+        let (mut rename, mut history, mut to_file, mut remove, mut back) = (false, false, false, false, false);
+        // The top line: the title, how things stand, and what can be done with the pad.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
+                back = true;
+            }
+            let buttons = 4.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            let state = if let Some(e) = &pad.problem {
+                (format!("Not saved: {e}"), pal.danger)
+            } else if pad.client.in_step() {
+                ("Saved".to_string(), pal.subtle)
+            } else {
+                ("Saving…".to_string(), pal.subtle)
+            };
+            let state_width = if narrow { 60.0 } else { 220.0 };
+            let title_width = (ui.available_width() - buttons - state_width).max(80.0);
+            let r = ui.add(egui::TextEdit::singleline(&mut pad.title).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
+            rename = r.lost_focus();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if !narrow {
+                    // The list of pads folds away; while it is away, a new pad is made from here.
+                    fold = icon_button(ui, Icon::List, if list_shown { "Hide the list of pads" } else { "Show the list of pads" }, &pal, list_shown, true).clicked();
+                    if !list_shown {
+                        new = icon_button(ui, Icon::Plus, "New pad", &pal, false, true).clicked();
+                    }
+                    ui.add_space(6.0);
+                }
+                remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
+                if icon_button(ui, Icon::Search, "Find in this pad (Ctrl+F)", &pal, pad.find.open, pad.looking.is_none()).clicked() {
+                    pad.find.open = !pad.find.open;
+                    pad.find.focus = pad.find.open;
+                    pad.focus = !pad.find.open;
+                }
+                history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                ui.add_space(6.0);
+                let g = elided(ui.painter(), &state.0, font(12.5), state.1, ui.available_width().max(20.0));
+                let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
+                ui.painter().galley(rect.min, g, state.1);
+                resp.on_hover_text(if pad.problem.is_some() { "Fileflop keeps trying. What you typed stays on this page meanwhile." } else { "What you type is kept by itself, a moment after you stop." });
+            });
+        });
+        ui.add_space(6.0);
+        let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().rect_filled(line, 0.0, pal.border);
+        ui.add_space(8.0);
+
+        let mut look = None;
+        let (mut bring_back, mut copy, mut leave) = (false, false, false);
+        let body = ui.available_rect_before_wrap();
+        let history_width = if !pad.history_open { 0.0 } else if narrow { body.width() } else { HISTORY_WIDTH };
+        let text_rect = Rect::from_min_max(body.min, Pos2::new(body.max.x - if history_width > 0.0 { history_width + 12.0 } else { 0.0 }, body.max.y));
+        if text_rect.width() > 60.0 {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+                if let Some((version, text)) = &pad.looking {
+                    // An earlier version: look only.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let marked = pad.looking_marks.iter().filter(|m| **m).count();
+                        let differs = match marked {
+                            0 => "Every line of it is in the pad now.".to_string(),
+                            1 => "The marked line isn't in the pad now.".to_string(),
+                            n => format!("The {n} marked lines aren't in the pad now."),
+                        };
+                        ui.label(RichText::new(format!("As it was {}. Look only. {differs}", model::full_time(version.at))).font(font(13.0)).color(pal.subtle));
+                        bring_back = soft_button(ui, "Bring this back", Some(Icon::Restore), &pal, false).clicked();
+                        copy = soft_button(ui, "Copy to a new pad", Some(Icon::Copy), &pal, false).clicked();
+                        leave = soft_button(ui, "Back to the pad", None, &pal, false).clicked();
+                    });
+                    ui.add_space(6.0);
+                    ScrollArea::vertical().id_salt("pad-version").auto_shrink([false, false]).show(ui, |ui| {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.wrap.max_width = ui.available_width();
+                        for (i, line) in text.split_inclusive('\n').enumerate() {
+                            let background = if pad.looking_marks.get(i) == Some(&true) { pal.accent_soft } else { egui::Color32::TRANSPARENT };
+                            job.append(line, 0.0, egui::TextFormat { font_id: mono(13.5), color: pal.text, background, ..Default::default() });
+                        }
+                        ui.label(job);
+                    });
+                    return;
+                }
+                let id = egui::Id::unique(("pad-editor", pad.client.pad.as_str()));
+                // Ctrl+F (Cmd+F on a Mac) looks for words; Esc ends it.
+                if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+                    pad.find.open = true;
+                    pad.find.focus = true;
+                }
+                if pad.find.open {
+                    let find = &mut pad.find;
+                    let (mut step, mut close) = (0i32, false);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let width = (ui.available_width() - 190.0).clamp(80.0, 260.0);
+                        let find_id = egui::Id::unique("pad-find");
+                        let r = ui.add(egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(width).hint_text("Find in this pad"));
+                        if find.focus {
+                            find.focus = false;
+                            r.request_focus();
+                            // The words from last time are selected, so typing takes their place.
+                            let mut state = egui::TextEdit::load_state(ui.ctx(), find_id).unwrap_or_default();
+                            let at = |i: usize| egui::text::CCursor::new(i);
+                            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(at(0), at(find.query.chars().count()))));
+                            egui::TextEdit::store_state(ui.ctx(), find_id, state);
+                        }
+                        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            step = if ui.input(|i| i.modifiers.shift) { -1 } else { 1 };
+                            r.request_focus();
+                        }
+                        if r.changed() {
+                            find.at = 0;
+                            find.go = true;
+                        }
+                        let some = !find.hits.is_empty();
+                        if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", &pal, false, some).clicked() {
+                            step = -1;
+                        }
+                        if icon_button(ui, Icon::Down, "The next one (Enter)", &pal, false, some).clicked() {
+                            step = 1;
+                        }
+                        if icon_button(ui, Icon::Close, "Stop looking (Esc)", &pal, false, true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            close = true;
+                        }
+                        let count = if find.query.is_empty() {
+                            String::new()
+                        } else if find.hits.is_empty() {
+                            "Not in this pad".to_string()
+                        } else if find.hits.len() >= MOST_FINDS {
+                            format!("{} of {MOST_FINDS} or more", find.at + 1)
+                        } else {
+                            format!("{} of {}", find.at + 1, find.hits.len())
+                        };
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(count).font(font(12.5)).color(pal.subtle));
+                    });
+                    ui.add_space(6.0);
+                    // The finds are made anew when the words or the text changed.
+                    let made_from = (find.query.clone(), mark_of(&pad.editor));
+                    if find.made_from != made_from {
+                        find.hits = find_all(&pad.editor, &find.query);
+                        find.len = find.query.chars().count();
+                        find.at = find.at.min(find.hits.len().saturating_sub(1));
+                        find.made_from = made_from;
+                    }
+                    if step != 0 && !find.hits.is_empty() {
+                        let n = find.hits.len() as i32;
+                        find.at = ((find.at as i32 + step).rem_euclid(n)) as usize;
+                        find.go = true;
+                    }
+                    if close {
+                        find.open = false;
+                        pad.focus = true;
+                        // The cursor stays at what was found.
+                        if let (Some(start), Some(mut state)) = (find.hits.get(find.at), egui::TextEdit::load_state(ui.ctx(), id)) {
+                            let at = |i: usize| egui::text::CCursor::new(i);
+                            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(at(*start), at(*start + find.len))));
+                            egui::TextEdit::store_state(ui.ctx(), id, state);
+                        }
+                    }
+                }
+                // The cursor follows what was typed elsewhere.
+                if !pad.cursor_moves.is_empty() {
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
+                        if let Some(mut range) = state.cursor.char_range() {
+                            for op in &pad.cursor_moves {
+                                range.primary.index = egui::text::CharIndex(moved(op, range.primary.index.0));
+                                range.secondary.index = egui::text::CharIndex(moved(op, range.secondary.index.0));
+                            }
+                            state.cursor.set_char_range(Some(range));
+                            egui::TextEdit::store_state(ui.ctx(), id, state);
+                        }
+                    }
+                    pad.cursor_moves.clear();
+                }
+                // Room on the left for the line numbers: as wide as the highest one.
+                let lines = pad.editor.bytes().filter(|b| *b == b'\n').count() + 1;
+                let digits = lines.to_string().len().max(2) as f32;
+                let gutter = digits * 8.2 + 16.0;
+                ScrollArea::vertical().id_salt("pad-text").auto_shrink([false, false]).show(ui, |ui| {
+                    let rows = ((ui.available_height() / 18.0) as usize).max(6);
+                    let left = ui.cursor().min.x;
+                    let out = ui
+                        .horizontal_top(|ui| {
+                            ui.add_space(gutter);
+                            egui::TextEdit::multiline(&mut pad.editor).id(id).font(mono(13.5)).frame(Frame::NONE).desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true).hint_text("Type here. It is kept by itself.").show(ui)
+                        })
+                        .inner;
+                    let r = &out.response;
+                    if pad.focus {
+                        pad.focus = false;
+                        r.request_focus();
+                    }
+                    if r.changed() {
+                        if pad.editor.len() > MOST_TEXT {
+                            // More than a pad holds: what was typed last isn't taken.
+                            pad.editor = pad.client.text.clone();
+                            pad.problem = Some(format!("a pad holds at most {} KB", MOST_TEXT / 1024));
+                        } else {
+                            pad.client.typed(&pad.editor);
+                        }
+                    }
+                    // Beside the rows that can be seen: the number of each line (a line that goes on over
+                    // several rows has it on its first), and a mark on what was found.
+                    let find = &mut pad.find;
+                    let finds = find.open && !find.hits.is_empty();
+                    let clip = ui.clip_rect();
+                    let p = ui.painter();
+                    let (mut line, mut starts, mut chars) = (1usize, true, 0usize);
+                    for row in &out.galley.rows {
+                        let top = out.galley_pos.y + row.pos.y;
+                        let height = row.row.size.y;
+                        if top > clip.bottom() {
+                            break;
+                        }
+                        let n = row.row.glyphs.len();
+                        if top + height >= clip.top() {
+                            if starts {
+                                p.text(Pos2::new(left + gutter - 12.0, top + height / 2.0), Align2::RIGHT_CENTER, line.to_string(), mono(12.0), pal.faint);
+                            }
+                            if finds {
+                                let from = find.hits.partition_point(|h| h + find.len <= chars);
+                                for (i, start) in find.hits.iter().enumerate().skip(from).take_while(|(_, h)| **h < chars + n.max(1)) {
+                                    let a = start.saturating_sub(chars);
+                                    let b = (start + find.len).min(chars + n) - chars;
+                                    let x = |c: usize| out.galley_pos.x + row.pos.x + row.row.x_offset(egui::text::CharIndex(c));
+                                    let rect = Rect::from_min_max(Pos2::new(x(a), top), Pos2::new(x(b).max(x(a) + 2.0), top + height));
+                                    let ink = if i == find.at { pal.accent.gamma_multiply(0.55) } else { pal.accent.gamma_multiply(0.22) };
+                                    p.rect_filled(rect.expand2(egui::vec2(1.0, 0.0)), CornerRadius::same(3), ink);
+                                }
+                            }
+                        }
+                        chars += n + row.ends_with_newline as usize;
+                        if row.ends_with_newline {
+                            line += 1;
+                        }
+                        starts = row.ends_with_newline;
+                    }
+                    // Going to the find that is shown.
+                    if find.go {
+                        find.go = false;
+                        if let Some(start) = find.hits.get(find.at) {
+                            let at = out.galley.pos_from_cursor(egui::text::CCursor::new(*start)).translate(out.galley_pos.to_vec2());
+                            ui.scroll_to_rect(at.expand2(egui::vec2(0.0, 60.0)), None);
+                        }
+                    }
+                });
+            });
+        }
+        if history_width > 0.0 {
+            let rect = Rect::from_min_max(Pos2::new(body.max.x - history_width, body.min.y), body.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                caption(ui, "History", &pal);
+                ui.add_space(4.0);
+                ui.label(RichText::new("A version is kept a few minutes after you stop typing. All of the last day stay, then one an hour for a month, then one a day.").font(font(12.0)).color(pal.faint));
+                ui.add_space(8.0);
+                match &pad.history {
+                    None => {
+                        ui.label(RichText::new("Reading…").font(font(13.0)).color(pal.subtle));
+                    }
+                    Some(v) if v.is_empty() => {
+                        ui.label(RichText::new("No versions yet. The first is kept a few minutes after you stop typing.").font(font(13.0)).color(pal.subtle));
+                    }
+                    Some(versions) => {
+                        let shown = pad.looking.as_ref().map(|(v, _)| v.id.clone());
+                        ScrollArea::vertical().id_salt("pad-history").auto_shrink([false, false]).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for v in versions {
+                                let active = shown.as_deref() == Some(v.id.as_str());
+                                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 44.0), Sense::click());
+                                let p = ui.painter();
+                                if active {
+                                    p.rect_filled(rect, CornerRadius::same(9), pal.accent_soft);
+                                } else if resp.hovered() {
+                                    p.rect_filled(rect, CornerRadius::same(9), pal.hover);
+                                }
+                                p.text(rect.min + egui::vec2(10.0, 14.0), Align2::LEFT_CENTER, model::full_time(v.at), font(13.5), pal.text);
+                                let lines = if v.lines == 1 { "1 line".to_string() } else { format!("{} lines", v.lines) };
+                                p.text(rect.min + egui::vec2(10.0, 31.0), Align2::LEFT_CENTER, format!("{lines} · {}", model::human_size(v.size)), font(11.5), pal.faint);
+                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    look = Some(v.clone());
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        }
+        ui.allocate_rect(body, Sense::hover());
+
+        // What was asked for above, now that the pad is no longer borrowed.
+        let (id, title, looking) = (pad.id().to_string(), pad.kept_title.clone(), pad.looking.clone());
+        if history {
+            pad.history_open = !pad.history_open;
+            if !pad.history_open {
+                pad.looking = None;
+            }
+        }
+        if leave {
+            pad.looking = None;
+            pad.focus = true;
+        }
+        let opened = history && pad.history_open;
+        if back {
+            self.pads.show_list = true;
+        }
+        if fold {
+            self.settings.pads_list = !list_shown;
+            self.save_settings();
+        }
+        if new {
+            self.pad_new("", "");
+        }
+        if rename {
+            self.pad_rename();
+        }
+        if opened {
+            self.pad_history();
+        }
+        if let Some(v) = look {
+            self.pad_look(v);
+        }
+        if let Some((version, text)) = looking {
+            if bring_back {
+                self.pad_restore(&version.id);
+            }
+            if copy {
+                self.pad_new(&format!("{title} (copy)"), &text);
+            }
+        }
+        if to_file {
+            let name: String = title.chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
+            self.dialog = Some(Dialog::PadToFile { name: format!("{name}.md") });
+        }
+        if remove {
+            self.dialog = Some(Dialog::PadRemove { pad: id, title });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_are_counted_in_characters_whatever_the_capitals() {
+        assert_eq!(find_all("één Eén ÉÉN twee", "één"), vec![0, 8]);
+        assert_eq!(find_all("aaaa", "aa"), vec![0, 2]);
+        assert_eq!(find_all("café\nCAFÉ au lait", "fé"), vec![2, 7]);
+        assert!(find_all("abc", "").is_empty() && find_all("abc", "abcd").is_empty() && find_all("", "a").is_empty());
+    }
+
+    #[test]
+    fn lines_that_left_the_pad_are_marked() {
+        assert_eq!(lines_not_in("milk\neggs\nbread", "eggs\nbread\ntea\n"), vec![true, false, false]);
+        assert_eq!(lines_not_in("a\r\nb\n", "a\nb"), vec![false, false]);
+        assert!(lines_not_in("", "x").is_empty());
+    }
+}

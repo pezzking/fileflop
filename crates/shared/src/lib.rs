@@ -1,0 +1,14 @@
+//! What Fileflop's server and its page both know: files and their kinds, the notes kept about them,
+//! 3D models, and the messages between the two.
+
+pub mod api;
+pub mod collections;
+pub mod comments;
+pub mod env;
+pub mod fields;
+pub mod logo;
+pub mod meta;
+pub mod model;
+pub mod pad;
+pub mod search;
+pub mod stl;

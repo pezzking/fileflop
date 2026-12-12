@@ -1,0 +1,1248 @@
+//! The other screens: sharing links, the trash, settings, looking at one file, and the dialogs.
+
+use crate::theme::display;
+use crate::app::{Action, Dialog, FileflopApp, ViewContent, TOAST_SECONDS};
+use crate::icons::{self, Icon};
+use crate::model::{self, Entry, Kind};
+use crate::theme::{self, font, mono};
+use crate::views::paint_texture;
+use crate::widgets::*;
+use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
+use std::path::PathBuf;
+
+/// A new sharing link ends after this many days unless the person chooses otherwise.
+pub const DEFAULT_LINK_DAYS: u64 = 7;
+
+fn page_title(ui: &mut Ui, title: &str, line: &str, pal: &theme::Pal) {
+    ui.add_space(2.0);
+    ui.label(RichText::new(title).font(display(22.0)).color(pal.text));
+    if !line.is_empty() {
+        ui.label(RichText::new(line).font(font(13.5)).color(pal.subtle));
+    }
+    ui.add_space(12.0);
+}
+
+impl FileflopApp {
+    // ───────────────────────── shared by me ─────────────────────────
+
+    /// What the person shares: folders with other people, and sharing links.
+    pub fn shared_page(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        ScrollArea::vertical().id_salt("shared").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(860.0));
+            page_title(ui, "Shared by me", "Folders you share with people here, and links anyone can use.", &pal);
+            self.people_shares(ui);
+            ui.add_space(18.0);
+            caption(ui, "Sharing links", &pal);
+            ui.add(egui::Label::new(RichText::new("Whoever has a link can download that file or folder, without signing in.").font(font(13.0)).color(pal.subtle)).wrap());
+            ui.add_space(8.0);
+
+            let server = self.server_settings();
+            let admin = self.is_admin();
+            card(ui, &pal, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 20.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 5.0, if server.sharing { pal.good } else { pal.faint });
+                    let line = if server.sharing {
+                        format!("Sharing is on. Links start with {}", self.link_address(""))
+                    } else if admin {
+                        "Sharing links are off. They are kept, but nobody can use them. Switch them on in the control panel, under Features.".to_string()
+                    } else {
+                        "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on.".to_string()
+                    };
+                    ui.add(egui::Label::new(RichText::new(line).font(font(13.5)).color(pal.text)).wrap());
+                });
+            });
+            ui.add_space(12.0);
+
+            if self.meta.links.is_empty() {
+                ui.add_space(40.0);
+                ui.vertical_centered(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(92.0, 92.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 46.0, pal.card);
+                    ui.painter().circle_stroke(r.center(), 46.0, Stroke::new(1.0, pal.border));
+                    icons::draw(ui.painter(), r.shrink(26.0), Icon::Link, pal.accent);
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("No links here yet").font(font(17.0)).color(pal.text));
+                    ui.label(RichText::new("Right-click a file or folder and choose \"Sharing link…\".").font(font(13.5)).color(pal.subtle));
+                });
+                return;
+            }
+
+            let now = model::now();
+            for link in self.meta.links.clone() {
+                let path = model::abs(&self.home, &link.path);
+                let entry = self.known(&path).cloned();
+                let gone = entry.is_none() && self.index_ready;
+                let address = self.link_address(&link.token);
+                card(ui, &pal, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (icon, _) = ui.allocate_exact_size(egui::vec2(46.0, 46.0), Sense::hover());
+                        match &entry {
+                            Some(e) => match self.thumbs.get(e) {
+                                Some(tex) => paint_texture(ui, &tex, icon, true, 8),
+                                None if e.is_dir => theme::folder_art(ui.painter(), icon, &pal),
+                                None => theme::file_art(ui.painter(), icon, e.kind, &model::ext_of(&e.name), &pal),
+                            },
+                            None => theme::file_art(ui.painter(), icon, model::kind_of(&link.path, false), "", &pal),
+                        }
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            ui.label(RichText::new(name).font(font(15.0)).color(pal.text));
+                            let state = if gone {
+                                ("The file is gone".to_string(), pal.danger)
+                            } else if link.expired(now) {
+                                ("Ended".to_string(), pal.danger)
+                            } else {
+                                match link.expires {
+                                    Some(t) => (format!("Ends {}", model::human_time(t)), pal.subtle),
+                                    None => ("Never ends".to_string(), pal.subtle),
+                                }
+                            };
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new(state.0).font(font(12.5)).color(state.1));
+                                ui.label(RichText::new(format!("·  {}  ·  made {}", if link.downloads == 1 { "1 download".to_string() } else { format!("{} downloads", link.downloads) }, model::human_time(link.created))).font(font(12.5)).color(pal.subtle));
+                            });
+                            ui.label(RichText::new(&address).font(mono(12.0)).color(pal.accent));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if soft_button(ui, "End it", Some(Icon::Close), &pal, true).on_hover_text("The link stops working").clicked() {
+                                self.actions.push(Action::StopLink(link.token.clone()));
+                            }
+                            if soft_button(ui, "Copy link", Some(Icon::Copy), &pal, false).clicked() {
+                                ui.ctx().copy_text(address.clone());
+                                self.toast("Link copied");
+                            }
+                            if !gone && icon_button(ui, Icon::Pencil, "Change when it ends", &pal, false, true).clicked() {
+                                self.dialog = Some(Dialog::Share { rel: link.path.clone(), days: Some(DEFAULT_LINK_DAYS) });
+                            }
+                        });
+                    });
+                });
+                ui.add_space(8.0);
+            }
+            ui.add_space(12.0);
+        });
+    }
+
+    /// The folders the person shares with other people, each with "End it".
+    fn people_shares(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        caption(ui, "With people", &pal);
+        ui.add_space(4.0);
+        if self.my_shares.is_empty() {
+            card(ui, &pal, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (icon, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::hover());
+                    icons::draw(ui.painter(), icon.shrink(4.0), Icon::People, pal.accent);
+                    ui.add(egui::Label::new(RichText::new("No folder is shared with people yet. Right-click a folder in My files and choose \"Share with people…\".").font(font(13.5)).color(pal.subtle)).wrap());
+                });
+            });
+            return;
+        }
+        let mut shares = self.my_shares.clone();
+        shares.sort_by(|a, b| model::natural_cmp(&a.path, &b.path).then_with(|| a.receiver().cmp(&b.receiver())));
+        for s in shares {
+            card(ui, &pal, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (icon, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), Sense::hover());
+                    theme::folder_art(ui.painter(), icon, &pal);
+                    ui.add_space(4.0);
+                    // The button first (from the right), so a long name gives way in a small window.
+                    let button_w = 92.0;
+                    let text_w = (ui.available_width() - button_w - 8.0).max(60.0);
+                    ui.allocate_ui_with_layout(egui::vec2(text_w, 40.0), Layout::top_down(Align::Min), |ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        let name = s.path.rsplit('/').next().unwrap_or(&s.path).to_string();
+                        ui.add(egui::Label::new(RichText::new(name).font(font(15.0)).color(pal.text)).truncate());
+                        let how = if s.writable { "may look and change" } else { "may look" };
+                        let line = format!("{} {how}  ·  shared {}", s.receiver(), model::human_time(s.made));
+                        ui.add(egui::Label::new(RichText::new(line).font(font(12.5)).color(pal.subtle)).truncate());
+                        if !s.there {
+                            ui.label(RichText::new("The folder isn't there now").font(font(12.5)).color(pal.danger));
+                        } else {
+                            let place = s.path.trim_start_matches('/').rsplit_once('/').map(|(dir, _)| format!("My files / {}", dir.replace('/', " / "))).unwrap_or_else(|| "My files".into());
+                            ui.add(egui::Label::new(RichText::new(place).font(font(12.0)).color(pal.faint)).truncate());
+                        }
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if soft_button(ui, "End it", Some(Icon::Close), &pal, true).on_hover_text(format!("{} no longer sees it", s.receiver())).clicked() {
+                            self.actions.push(Action::EndShare(s.id.clone()));
+                        }
+                    });
+                });
+            });
+            ui.add_space(8.0);
+        }
+    }
+
+    // ───────────────────────── the trash ─────────────────────────
+
+    pub fn trash_page(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        ScrollArea::vertical().id_salt("trash").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(860.0));
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| page_title(ui, "Trash", "Deleted things wait here until you empty the trash.", &pal));
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    ui.add_space(2.0);
+                    if !self.meta.trash.is_empty() && self.may().empty_trash && soft_button(ui, "Empty the trash", Some(Icon::Trash), &pal, true).clicked() {
+                        self.dialog = Some(Dialog::EmptyTrash);
+                    }
+                });
+            });
+            if self.meta.trash.is_empty() {
+                ui.add_space(40.0);
+                ui.vertical_centered(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(92.0, 92.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 46.0, pal.card);
+                    ui.painter().circle_stroke(r.center(), 46.0, Stroke::new(1.0, pal.border));
+                    icons::draw(ui.painter(), r.shrink(26.0), Icon::Trash, pal.accent);
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("The trash is empty").font(font(17.0)).color(pal.text));
+                });
+                return;
+            }
+            let mut items = self.meta.trash.clone();
+            items.sort_by_key(|i| std::cmp::Reverse(i.deleted));
+            for item in items {
+                card(ui, &pal, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (icon, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), Sense::hover());
+                        if item.is_dir {
+                            theme::folder_art(ui.painter(), icon, &pal);
+                        } else {
+                            theme::file_art(ui.painter(), icon, model::kind_of(&item.name, false), "", &pal);
+                        }
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.label(RichText::new(&item.name).font(font(15.0)).color(pal.text));
+                            let from = std::path::Path::new(&item.from).parent().map(|p| p.to_string_lossy().replace('/', " / ")).filter(|s| !s.is_empty());
+                            let place = match from {
+                                Some(f) => format!("{} / {f}", self.root_name()),
+                                None => self.root_name(),
+                            };
+                            ui.label(RichText::new(format!("Was in {place}  ·  deleted {}  ·  {}", model::human_time(item.deleted), model::human_size(item.size))).font(font(12.5)).color(pal.subtle));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if self.may().empty_trash && soft_button(ui, "Delete for good", None, &pal, true).clicked() {
+                                self.dialog = Some(Dialog::Purge { id: item.id.clone(), name: item.name.clone() });
+                            }
+                            if soft_button(ui, "Put back", Some(Icon::Restore), &pal, false).clicked() {
+                                self.actions.push(Action::Restore(item.id.clone()));
+                            }
+                        });
+                    });
+                });
+                ui.add_space(8.0);
+            }
+            ui.add_space(12.0);
+        });
+    }
+
+    // ───────────────────────── settings ─────────────────────────
+
+    pub fn settings_page(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(760.0));
+            page_title(ui, "Settings", "", &pal);
+
+            // A person's own things. What only admins change is in the control panel; a member also
+            // has their own mounts here.
+            let admin = self.is_admin();
+            if admin {
+                self.forms.tab = 0;
+            } else {
+                if let Some(pick) = segmented(ui, &[("0", "General"), ("1", "Mounts")], &self.forms.tab.to_string(), &pal) {
+                    self.forms.tab = pick.parse().unwrap_or(0);
+                    self.load_admin();
+                }
+                ui.add_space(10.0);
+                if self.forms.tab == 1 {
+                    self.sections_and_mounts(ui);
+                    ui.add_space(18.0);
+                    return;
+                }
+            }
+
+            card(ui, &pal, |ui| {
+                ui.set_min_width(ui.available_width());
+                caption(ui, "Your account", &pal);
+                ui.add_space(4.0);
+                if let Some(me) = self.user.clone() {
+                    ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { "admin" } else { "member" })).font(font(13.5)).color(pal.text));
+                    ui.label(RichText::new(if me.has_password { "You sign in with a password." } else if me.directory { "You sign in with your directory password." } else if me.linked { "You sign in at your organisation." } else { "You have no password yet." }).font(font(12.5)).color(pal.subtle));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(260.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                        if soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
+                            let pw = std::mem::take(&mut self.forms.my_password);
+                            self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw }, |app, r| {
+                                app.forms.my_note = Some(match r {
+                                    Ok(()) => ("Your password is set.".into(), false),
+                                    Err(e) => (e, true),
+                                });
+                            });
+                        }
+                        if soft_button(ui, "Sign out", Some(Icon::Exit), &pal, false).clicked() {
+                            self.actions.push(Action::SignOut);
+                        }
+                    });
+                    if let Some((text, bad)) = &self.forms.my_note {
+                        ui.label(RichText::new(text).font(font(12.5)).color(if *bad { pal.danger } else { pal.good }));
+                    }
+                }
+            });
+            ui.add_space(10.0);
+
+            card(ui, &pal, |ui| {
+                ui.set_min_width(ui.available_width());
+                caption(ui, "Looks", &pal);
+                ui.add_space(4.0);
+                self.looks(ui, true);
+                ui.add_space(10.0);
+                let mut hidden = self.settings.show_hidden;
+                if ui.checkbox(&mut hidden, "Show hidden files (names that start with a dot)").changed() {
+                    self.settings.show_hidden = hidden;
+                    self.save_settings();
+                    self.reload();
+                }
+            });
+            ui.add_space(10.0);
+
+            self.mail_me_card(ui);
+            ui.add_space(10.0);
+
+            self.my_sign_ins_card(ui);
+            ui.add_space(10.0);
+
+            self.my_keys_card(ui);
+            ui.add_space(10.0);
+
+            card(ui, &pal, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
+                    egui::Image::new(&self.logo).paint_at(ui, r);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Fileflop").font(display(18.0)).color(pal.text));
+                        let server_version = self.state.as_ref().map(|s| s.version.clone()).unwrap_or_default();
+                        ui.label(RichText::new(format!("Version {server_version}  ·  your files, tidy and close at hand")).font(font(12.5)).color(pal.subtle));
+                    });
+                });
+            });
+            ui.add_space(18.0);
+        });
+    }
+
+    /// Settings: which mails the person wants.
+    fn mail_me_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let info = self.state.as_ref().map(|s| s.mail.clone()).unwrap_or_default();
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Mail me when", &pal);
+            ui.add_space(4.0);
+            if !info.on {
+                small(ui, "Fileflop sends no mail now: an admin hasn't set it up. These choices count once it does.", &pal);
+            } else if !info.has_address {
+                small(ui, "You have no e-mail address in Fileflop, so no mail is sent to you. Ask an admin to add yours.", &pal);
+            } else {
+                small(ui, "Mails go to the address an admin keeps for you.", &pal);
+            }
+            ui.add_space(2.0);
+            let mut changed = false;
+            changed |= ui.checkbox(&mut self.settings.mail_shared, "Someone shares a folder with me").changed();
+            changed |= ui.checkbox(&mut self.settings.mail_comments, "Someone comments on my files").changed();
+            changed |= ui.checkbox(&mut self.settings.mail_ending, "My account ends in a week").changed();
+            if changed {
+                self.save_settings();
+            }
+        });
+    }
+
+    // ───────────────────────── looking at one file ─────────────────────────
+
+    pub fn viewer_ui(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let Some(mut v) = self.viewer.take() else { return };
+        let e = v.entry.clone();
+        let (mut close, mut step) = (false, 0);
+        let position = {
+            let files: Vec<&Entry> = self.items.iter().filter(|x| !x.is_dir).collect();
+            files.iter().position(|x| x.path == e.path).map(|i| (i + 1, files.len()))
+        };
+
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 56.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.add_space(12.0);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if icon_button(ui, Icon::Left, "Back to the files (Esc)", &pal, false, true).clicked() {
+                close = true;
+            }
+            ui.add_space(6.0);
+            let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
+            theme::file_art(ui.painter(), icon, e.kind, "", &pal);
+            ui.add_space(4.0);
+            let room = (ui.available_width() - 330.0).max(80.0);
+            let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
+            let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
+            ui.painter().galley(Pos2::new(r.min.x, r.center().y - g.size().y / 2.0), g, pal.text);
+            ui.add_space(8.0);
+            ui.label(RichText::new(format!("{}  ·  {}", model::human_size(e.size), model::human_time(e.modified))).font(font(12.5)).color(pal.subtle));
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(12.0);
+                if icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                    self.actions.push(Action::OpenOutside(e.path.clone()));
+                }
+                if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
+                    self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
+                }
+                // (A thing of a collection is starred and shared where it is.)
+                let in_collection = self.shown_collection().is_some();
+                if !in_collection && self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
+                    self.actions.push(Action::AskShare(e.path.clone()));
+                }
+                let starred = self.starred(&e.path);
+                if !in_collection && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
+                    self.actions.push(Action::Star(vec![e.path.clone()]));
+                }
+                ui.add_space(10.0);
+                if let Some((i, n)) = position {
+                    if icon_button(ui, Icon::Right, "Next (→)", &pal, false, i < n).clicked() {
+                        step = 1;
+                    }
+                    ui.label(RichText::new(format!("{i} of {n}")).font(font(12.5)).color(pal.subtle));
+                    if icon_button(ui, Icon::Left, "Previous (←)", &pal, false, i > 1).clicked() {
+                        step = -1;
+                    }
+                }
+            });
+        });
+        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, pal.border));
+
+        let area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
+        let stage = if pal.dark { Color32::from_rgb(11, 13, 18) } else { Color32::from_rgb(236, 239, 246) };
+        match &mut v.content {
+            ViewContent::Loading => {
+                ui.painter().rect_filled(area, CornerRadius::same(14), stage);
+                ui.put(Rect::from_center_size(area.center(), egui::vec2(30.0, 30.0)), egui::Spinner::new().size(26.0).color(pal.accent));
+            }
+            ViewContent::Picture(tex) => {
+                ui.painter().rect_filled(area, CornerRadius::same(14), stage);
+                let resp = ui.interact(area, ui.scope_id().with("stage"), Sense::click_and_drag());
+                let [tw, th] = tex.size();
+                let fit = ((area.width() - 24.0) / tw as f32).min((area.height() - 24.0) / th as f32).min(1.0);
+                if resp.hovered() {
+                    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+                    let pinch = ui.input(|i| i.zoom_delta());
+                    let before = v.zoom;
+                    v.zoom = (v.zoom * (scroll * 0.004).exp() * pinch).clamp(1.0, 12.0);
+                    v.pan *= v.zoom / before;
+                }
+                if resp.double_clicked() {
+                    v.zoom = if v.zoom > 1.01 { 1.0 } else { 2.5 };
+                    v.pan = egui::Vec2::ZERO;
+                }
+                if resp.dragged() && v.zoom > 1.0 {
+                    v.pan += resp.drag_delta();
+                }
+                let size = egui::vec2(tw as f32, th as f32) * fit * v.zoom;
+                let slack = ((size - area.size()) / 2.0).max(egui::Vec2::ZERO);
+                v.pan = v.pan.clamp(-slack, slack);
+                let p = ui.painter_at(area);
+                p.image(tex.id(), Rect::from_center_size(area.center() + v.pan, size), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                if v.zoom > 1.01 {
+                    p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  double-click to fit", v.zoom * 100.0), font(12.0), pal.subtle);
+                }
+            }
+            ViewContent::Text { text, cut } => {
+                let code = e.kind == Kind::Code || matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv" | "log");
+                let width = area.width().min(940.0);
+                let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
+                ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(egui::vec2(6.0, 8.0))));
+                ScrollArea::both().id_salt("text").auto_shrink([false, false]).show(&mut child, |ui| {
+                    Frame::new().inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
+                        if text.is_empty() {
+                            ui.label(RichText::new("This file is empty.").color(pal.faint));
+                        }
+                        let rich = RichText::new(text.as_str()).font(if code { mono(13.0) } else { font(14.5) }).color(pal.text);
+                        if code {
+                            ui.add(egui::Label::new(rich).extend());
+                        } else {
+                            ui.set_max_width(width - 70.0);
+                            ui.add(egui::Label::new(rich).wrap());
+                        }
+                        if *cut {
+                            ui.add_space(10.0);
+                            ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));
+                        }
+                    });
+                });
+            }
+            ViewContent::Model { mesh, texture, yaw, pitch, drawn } => {
+                ui.painter().rect_filled(area, CornerRadius::same(14), stage);
+                let resp = ui.interact(area, ui.scope_id().with("stage"), Sense::click_and_drag());
+                if resp.dragged() {
+                    *yaw += resp.drag_delta().x * 0.01;
+                    *pitch = (*pitch + resp.drag_delta().y * 0.01).clamp(-1.5, 1.5);
+                }
+                if resp.double_clicked() {
+                    *yaw = 0.0;
+                    *pitch = 0.0;
+                }
+                let side = area.width().min(area.height()) - 20.0;
+                // Coarser while it's being turned, so it follows the hand.
+                let px = if resp.dragged() { 300 } else { ((side * ui.ctx().pixels_per_point()) as usize).clamp(200, 900) };
+                if *drawn != Some((*yaw, *pitch, px)) {
+                    let img = crate::stl::render(mesh, px, *yaw, *pitch);
+                    *texture = Some(ui.ctx().load_texture("model", egui::ColorImage::from_rgba_unmultiplied([px, px], &img), egui::TextureOptions::LINEAR));
+                    *drawn = Some((*yaw, *pitch, px));
+                    if resp.dragged() {
+                        ui.ctx().request_repaint();
+                    }
+                }
+                if !resp.dragged() && drawn.map(|d| d.2 == 300).unwrap_or(false) {
+                    ui.ctx().request_repaint();
+                }
+                if let Some(tex) = texture {
+                    ui.painter().image(tex.id(), Rect::from_center_size(area.center(), egui::vec2(side, side)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
+                ui.painter().text(area.center_bottom() - egui::vec2(0.0, 16.0), Align2::CENTER_CENTER, format!("Drag to turn it  ·  {} triangles", mesh.tris.len()), font(12.5), pal.subtle);
+                resp.on_hover_cursor(egui::CursorIcon::Grab);
+            }
+            ViewContent::Zip(list) => {
+                let width = area.width().min(760.0);
+                let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
+                ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink(16.0)));
+                let ui = &mut child;
+                ui.horizontal(|ui| {
+                    let files = list.iter().filter(|x| !x.2).count();
+                    let total: u64 = list.iter().map(|x| x.1).sum();
+                    ui.label(RichText::new(format!("{} inside  ·  {} unpacked", if files == 1 { "1 file".to_string() } else { format!("{files} files") }, model::human_size(total))).font(font(14.0)).color(pal.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if model::ext_of(&e.name) == "zip" && primary_button(ui, "Unzip here", Some(Icon::Folder), None).clicked() {
+                            self.actions.push(Action::Unzip(e.path.clone()));
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ScrollArea::vertical().id_salt("zip").auto_shrink([false, false]).show_rows(ui, 30.0, list.len(), |ui, range| {
+                    for i in range {
+                        let (name, size, is_dir) = &list[i];
+                        let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
+                        let depth = name.trim_end_matches('/').matches('/').count() as f32;
+                        let short = name.trim_end_matches('/').rsplit('/').next().unwrap_or(name);
+                        let x = row.min.x + 6.0 + depth * 16.0;
+                        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(x, row.center().y - 8.0), egui::vec2(16.0, 16.0)), if *is_dir { Icon::Folder } else { Icon::File }, if *is_dir { theme::kind_color(Kind::Folder) } else { pal.subtle });
+                        let g = elided(ui.painter(), short, font(13.5), pal.text, row.max.x - x - 120.0);
+                        ui.painter().galley(Pos2::new(x + 24.0, row.center().y - g.size().y / 2.0), g, pal.text);
+                        if !*is_dir {
+                            ui.painter().text(Pos2::new(row.max.x - 8.0, row.center().y), Align2::RIGHT_CENTER, model::human_size(*size), font(12.5), pal.subtle);
+                        }
+                    }
+                });
+            }
+            ViewContent::InTab(message) | ViewContent::Nothing(message) => {
+                ui.painter().rect_filled(area, CornerRadius::same(14), stage);
+                let c = area.center() - egui::vec2(0.0, 50.0);
+                theme::file_art(ui.painter(), Rect::from_center_size(c, egui::vec2(110.0, 110.0)), e.kind, &model::ext_of(&e.name), &pal);
+                ui.painter().text(c + egui::vec2(0.0, 84.0), Align2::CENTER_CENTER, message.as_str(), font(14.5), pal.subtle);
+                let button = Rect::from_center_size(c + egui::vec2(0.0, 130.0), egui::vec2(250.0, 36.0));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
+                if primary_button(&mut child, "Open in a new tab", Some(Icon::Open), Some(250.0)).clicked() {
+                    self.actions.push(Action::OpenOutside(e.path.clone()));
+                }
+            }
+        }
+
+        if !close && self.viewer.is_none() {
+            self.viewer = Some(v);
+        }
+        if step != 0 {
+            self.viewer_step(step);
+        }
+    }
+
+    // ───────────────────────── dialogs ─────────────────────────
+
+    pub fn dialogs(&mut self, ctx: &egui::Context) {
+        let pal = self.pal;
+        let Some(mut d) = self.dialog.take() else {
+            self.dialog_shown = false;
+            return;
+        };
+        let fresh = !self.dialog_shown;
+        self.dialog_shown = true;
+        let mut keep = true;
+        let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let frame = Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(16)).inner_margin(Margin::same(22));
+        let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(frame).backdrop_color(Color32::from_black_alpha(if pal.dark { 150 } else { 90 })).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let title = |ui: &mut Ui, text: &str| {
+                ui.label(RichText::new(text).font(display(18.0)).color(pal.text));
+                ui.add_space(2.0);
+            };
+            let body = |ui: &mut Ui, text: &str| {
+                ui.add(egui::Label::new(RichText::new(text).font(font(13.5)).color(pal.subtle)).wrap());
+            };
+            let name_box = |ui: &mut Ui, name: &mut String| {
+                let r = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY).font(font(14.5)).margin(Margin::symmetric(10, 8)));
+                if fresh {
+                    r.request_focus();
+                }
+            };
+            // Cancel on the left of the main button; returns (main pressed, cancel pressed).
+            let buttons = |ui: &mut Ui, main: &str, danger: bool| -> (bool, bool) {
+                let mut out = (false, false);
+                ui.add_space(12.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    out.0 = if danger { soft_button(ui, main, None, &pal, true).clicked() } else { primary_button(ui, main, None, None).clicked() };
+                    out.1 = soft_button(ui, "Cancel", None, &pal, false).clicked();
+                });
+                out
+            };
+            let problem = |ui: &mut Ui, result: Result<(), String>| -> bool {
+                match result {
+                    Ok(()) => false,
+                    Err(e) => {
+                        ui.memory_mut(|m| m.data.insert_temp(egui::Id::unique("dialog-error"), e));
+                        true
+                    }
+                }
+            };
+            let error: Option<String> = ui.memory(|m| m.data.get_temp(egui::Id::unique("dialog-error")));
+            let show_error = |ui: &mut Ui| {
+                if let Some(e) = &error {
+                    ui.label(RichText::new(e).font(font(12.5)).color(pal.danger));
+                }
+            };
+
+            match &mut d {
+                Dialog::Welcome { samples, name, password, error } => {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), Sense::hover());
+                        egui::Image::new(&self.logo).paint_at(ui, r);
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new("Welcome to Fileflop").font(display(20.0)).color(pal.text));
+                            ui.label(RichText::new("Your files, tidy and close at hand.").font(font(13.5)).color(pal.subtle));
+                        });
+                    });
+                    ui.add_space(10.0);
+                    body(ui, "Nobody has an account here yet. You are the first person, and the admin: you can add other people later in the control panel.");
+                    ui.add_space(4.0);
+                    ui.columns(2, |cols| {
+                        cols[0].label(RichText::new("Your name to sign in with").font(font(12.5)).color(pal.subtle));
+                        let r = cols[0].add(egui::TextEdit::singleline(name).hint_text("admin").desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                        if fresh {
+                            r.request_focus();
+                        }
+                        cols[1].label(RichText::new("Password").font(font(12.5)).color(pal.subtle));
+                        cols[1].add(egui::TextEdit::singleline(password).password(true).hint_text("At least 8 characters").desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                    });
+                    ui.add_space(4.0);
+                    ui.checkbox(samples, "Add a few sample files to my folder");
+                    if let Some(e) = error {
+                        ui.label(RichText::new(e.as_str()).font(font(12.5)).color(pal.danger));
+                    }
+                    ui.add_space(12.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.busy > 0 {
+                            ui.spinner();
+                        } else if primary_button(ui, "Start", None, Some(120.0)).clicked() || enter {
+                            if let Err(e) = self.first_user(&name.clone(), &password.clone(), *samples) {
+                                *error = Some(e);
+                            }
+                        }
+                    });
+                }
+                Dialog::Collection(ask) => keep = self.collection_dialog(ui, ask, fresh, enter),
+                Dialog::NewFolder { name } => {
+                    title(ui, "New folder");
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Make folder", false);
+                    if ok || enter {
+                        keep = problem(ui, self.do_new_folder(name));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::PadToFile { name } => {
+                    title(ui, "Save a copy as a file");
+                    let dir = self.current_dir();
+                    let folder = if dir == self.home { self.root_name() } else { dir.file_name().unwrap_or_default().to_string_lossy().to_string() };
+                    body(ui, &format!("The pad's text goes into \"{folder}\" as a file. The pad stays as it is. A name that is taken isn't overwritten."));
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Save a copy", false);
+                    if ok || enter {
+                        keep = problem(ui, self.check_writable().and_then(|_| self.do_pad_to_file(name)));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::PadRemove { pad, title: name } => {
+                    title(ui, "Remove this pad?");
+                    body(ui, &format!("\"{name}\" and its history leave your list. They stay under \"Removed pads\" for 30 days and can be brought back from there."));
+                    let (ok, cancel) = buttons(ui, "Remove the pad", true);
+                    if ok {
+                        self.pad_remove(&pad.clone());
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::Rename { path, name } => {
+                    title(ui, "Rename");
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Rename", false);
+                    if ok || enter {
+                        let path = path.clone();
+                        keep = problem(ui, self.do_rename(&path, name));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::ZipName { paths, name } => {
+                    title(ui, "Make a zip file");
+                    body(ui, &format!("Packs {} into one file, next to {}.", crate::app::count_words(paths.len()), if paths.len() == 1 { "it" } else { "them" }));
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Zip", false);
+                    if ok || enter {
+                        keep = problem(ui, self.do_zip(paths.clone(), name));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::Delete { paths } => {
+                    let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
+                    title(ui, "Move to the trash?");
+                    match self.shared_by() {
+                        Some(owner) => body(ui, &format!("{what} will wait in {owner}'s trash. Only {owner} can put it back.")),
+                        None => body(ui, &format!("{what} will wait in the trash, from where you can put it back.")),
+                    }
+                    let (ok, cancel) = buttons(ui, "Move to the trash", true);
+                    if ok || enter {
+                        self.do_delete(paths.clone());
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::EmptyTrash => {
+                    title(ui, "Empty the trash?");
+                    body(ui, &format!("{} will be deleted for good. This can't be undone.", crate::app::count_words(self.meta.trash.len())));
+                    let (ok, cancel) = buttons(ui, "Delete for good", true);
+                    if ok {
+                        self.empty_trash();
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::Purge { id, name } => {
+                    title(ui, "Delete for good?");
+                    body(ui, &format!("\"{name}\" will be gone. This can't be undone."));
+                    let (ok, cancel) = buttons(ui, "Delete for good", true);
+                    if ok {
+                        self.purge(id);
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::Target { paths, copy, target } => {
+                    title(ui, if *copy { "Copy to…" } else { "Move to…" });
+                    body(ui, &format!("Choose the folder for {}.", crate::app::count_words(paths.len())));
+                    ui.add_space(2.0);
+                    let mut folders: Vec<PathBuf> = self.index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
+                    // Something can't be moved into itself.
+                    if !*copy {
+                        folders.retain(|f| !paths.iter().any(|p| f.starts_with(p)));
+                    }
+                    folders.sort_by(|a, b| model::natural_cmp(&model::rel(&self.home, a), &model::rel(&self.home, b)));
+                    folders.insert(0, self.home.clone());
+                    Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show_rows(ui, 30.0, folders.len(), |ui, range| {
+                            for i in range {
+                                let f = &folders[i];
+                                let rel = model::rel(&self.home, f);
+                                let depth = if rel.is_empty() { 0 } else { rel.matches('/').count() + 1 };
+                                let label = if rel.is_empty() { self.root_name() } else { f.file_name().unwrap_or_default().to_string_lossy().to_string() };
+                                let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::click());
+                                let on = f == target;
+                                if on {
+                                    ui.painter().rect_filled(row, CornerRadius::same(7), pal.accent_soft);
+                                } else if resp.hovered() {
+                                    ui.painter().rect_filled(row, CornerRadius::same(7), pal.hover);
+                                }
+                                let x = row.min.x + 8.0 + depth as f32 * 16.0;
+                                icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(x, row.center().y - 8.0), egui::vec2(16.0, 16.0)), if rel.is_empty() { Icon::Home } else { Icon::Folder }, if on { pal.accent } else { theme::kind_color(Kind::Folder) });
+                                let g = elided(ui.painter(), &label, font(13.5), pal.text, row.max.x - x - 34.0);
+                                ui.painter().galley(Pos2::new(x + 24.0, row.center().y - g.size().y / 2.0), g, pal.text);
+                                if resp.clicked() {
+                                    *target = f.clone();
+                                }
+                            }
+                        });
+                    });
+                    let (ok, cancel) = buttons(ui, if *copy { "Copy here" } else { "Move here" }, false);
+                    if ok {
+                        self.do_target(paths.clone(), *copy, target.clone());
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::RemoteNewFolder { name } => {
+                    title(ui, "New folder on the server");
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Make folder", false);
+                    if ok || enter {
+                        keep = problem(ui, self.remote_new_folder(name));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::RemoteRename { from, name } => {
+                    title(ui, "Rename on the server");
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Rename", false);
+                    if ok || enter {
+                        keep = problem(ui, self.remote_rename(from, name));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::RemoteDelete { name, is_dir } => {
+                    title(ui, "Remove from the server?");
+                    body(ui, &if *is_dir { format!("The folder \"{name}\" will be removed from the server, if it is empty. This can't be undone.") } else { format!("\"{name}\" will be deleted on the server. There is no trash there, so this can't be undone.") });
+                    let (ok, cancel) = buttons(ui, "Remove", true);
+                    if ok {
+                        self.remote_delete(name, *is_dir);
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::RemoveUser { id, name } => {
+                    title(ui, "Remove this person?");
+                    body(ui, &format!("{name} can't sign in any more. Their files stay in their folder on the server; nothing is deleted."));
+                    let (ok, cancel) = buttons(ui, "Remove", true);
+                    if ok {
+                        self.admin_op(fileflop_shared::api::AdminOp::RemoveUser { id: id.clone() }, |app, r| {
+                            if let Err(e) = r {
+                                app.oops(e);
+                            }
+                        });
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::RemovePlace { id, name, section } => {
+                    title(ui, if *section { "Stop sharing this section?" } else { "Take this mount away?" });
+                    body(ui, &format!("\"{name}\" leaves the side list for everyone who saw it. The files themselves stay where they are."));
+                    let (ok, cancel) = buttons(ui, "Take away", true);
+                    if ok {
+                        let (id, section) = (id.clone(), *section);
+                        self.remove_place(&id, section);
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::Share { rel, days } => {
+                    let name = std::path::Path::new(rel.as_str()).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let existing = self.meta.link_for(rel).cloned();
+                    title(ui, "Sharing link");
+                    let choices = [("1", "1 day"), ("7", "7 days"), ("30", "30 days"), ("0", "Never")];
+                    let current = days.map(|d| d.to_string()).unwrap_or_else(|| "0".into());
+                    match existing {
+                        Some(link) => {
+                            let address = self.link_address(&link.token);
+                            body(ui, &format!("Whoever has this link can download \"{name}\", without signing in."));
+                            ui.add_space(4.0);
+                            Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.add(egui::Label::new(RichText::new(&address).font(mono(12.5)).color(pal.accent)).wrap());
+                            });
+                            ui.add_space(4.0);
+                            let ends = match link.expires {
+                                Some(t) if link.expired(model::now()) => format!("Ended {}", model::human_time(t)),
+                                Some(t) => format!("Ends {}", model::human_time(t)),
+                                None => "Never ends".to_string(),
+                            };
+                            ui.label(RichText::new(format!("{ends}  ·  {} so far", if link.downloads == 1 { "1 download".to_string() } else { format!("{} downloads", link.downloads) })).font(font(12.5)).color(pal.subtle));
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Let it end after").font(font(12.5)).color(pal.faint));
+                            if let Some(pick) = segmented(ui, &choices, "", &pal) {
+                                let n: u64 = pick.parse().unwrap_or(0);
+                                *days = if n == 0 { None } else { Some(n) };
+                                self.make_link(rel, *days);
+                            }
+                            if !self.server_settings().sharing {
+                                ui.add_space(4.0);
+                                ui.label(RichText::new("Sharing is switched off, so this link doesn't work right now.").font(font(12.5)).color(pal.danger));
+                            }
+                            ui.add_space(12.0);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if primary_button(ui, "Copy link", Some(Icon::Copy), None).clicked() {
+                                    ui.ctx().copy_text(address.clone());
+                                    self.toast("Link copied");
+                                    keep = false;
+                                }
+                                if soft_button(ui, "Close", None, &pal, false).clicked() {
+                                    keep = false;
+                                }
+                                if soft_button(ui, "Stop sharing", None, &pal, true).clicked() {
+                                    self.actions.push(Action::StopLink(link.token.clone()));
+                                    keep = false;
+                                }
+                            });
+                        }
+                        None => {
+                            let is_dir = self.known(&model::abs(&self.home, rel)).map(|e| e.is_dir).unwrap_or(false);
+                            body(ui, &format!("Make a link to \"{name}\". Whoever has it can download {}, without signing in.", if is_dir { "the files in this folder" } else { "this file" }));
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Let it end after").font(font(12.5)).color(pal.faint));
+                            if let Some(pick) = segmented(ui, &choices, &current, &pal) {
+                                let n: u64 = pick.parse().unwrap_or(0);
+                                *days = if n == 0 { None } else { Some(n) };
+                            }
+                            let (ok, cancel) = buttons(ui, "Make link", false);
+                            if ok || enter {
+                                self.make_link(rel, *days);
+                            }
+                            keep &= !cancel;
+                        }
+                    }
+                }
+                Dialog::ShareWith { rel, chosen, writable } => {
+                    let name = std::path::Path::new(rel.as_str()).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    title(ui, "Share with people");
+                    body(ui, &format!("The people and groups you choose see \"{name}\" under \"Shared with me\". They can't share it on."));
+                    ui.add_space(4.0);
+                    let have: Vec<String> = self.shares_of(rel).iter().map(|s| self.share_key(s)).collect();
+                    match (self.people.clone(), self.share_groups.clone()) {
+                        (None, _) | (_, None) => {
+                            ui.spinner();
+                        }
+                        (Some(people), Some(groups)) if people.is_empty() && groups.is_empty() => {
+                            body(ui, "There is nobody else here yet. An admin can add people in the control panel.");
+                        }
+                        (Some(people), Some(groups)) => {
+                            // Groups first, then people: (key, shown, grey words at the end).
+                            let mut rows: Vec<(String, String, String)> = groups.iter().map(|g| (format!("{}{}", crate::app::GROUP_MARK, g.id), g.name.clone(), "group".to_string())).collect();
+                            rows.extend(people.iter().map(|p| {
+                                let shown = p.shown_name().to_string();
+                                let extra = if !shown.eq_ignore_ascii_case(&p.name) { p.name.clone() } else { String::new() };
+                                (p.name.clone(), shown, extra)
+                            }));
+                            Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show_rows(ui, 30.0, rows.len(), |ui, range| {
+                                    for i in range {
+                                        let (key, shown, extra) = &rows[i];
+                                        let right = match (have.contains(key), extra.as_str()) {
+                                            (true, "group") => "group · has it".to_string(),
+                                            (true, _) => "has it".to_string(),
+                                            (false, _) => extra.clone(),
+                                        };
+                                        if tick_row(ui, shown, &right, chosen.contains(key), &pal) && !chosen.remove(key) {
+                                            chosen.insert(key.clone());
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("They may").font(font(12.5)).color(pal.faint));
+                    if let Some(pick) = segmented(ui, &[("look", "Look only"), ("change", "Look and change")], if *writable { "change" } else { "look" }, &pal) {
+                        *writable = pick == "change";
+                    }
+                    ui.label(RichText::new(if *writable { "They can add, rename and remove things in it. What they remove goes to your trash." } else { "They can open and download what is in it, nothing more." }).font(font(12.5)).color(pal.subtle));
+                    if have.iter().any(|n| !chosen.contains(n)) {
+                        ui.label(RichText::new("To stop sharing with someone, end it in \"Shared by me\".").font(font(12.5)).color(pal.subtle));
+                    }
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Share", false);
+                    if ok {
+                        let names: Vec<String> = chosen.iter().cloned().collect();
+                        keep = problem(ui, self.share_with(rel, names, *writable));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::PickFolder { section, list, error } => {
+                    title(ui, if *section { "The folder of the section" } else { "The folder of the mount" });
+                    body(ui, "A folder of the server. In a container, that is a volume given to it.");
+                    ui.add_space(2.0);
+                    let mut open: Option<String> = None;
+                    match list {
+                        None => {
+                            ui.spinner();
+                        }
+                        Some(l) => {
+                            Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.add(egui::Label::new(RichText::new(&l.path).font(mono(12.5)).color(pal.text)).wrap());
+                            });
+                            Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                let mut rows: Vec<(String, String, Icon)> = Vec::new();
+                                if let Some(parent) = &l.parent {
+                                    rows.push((parent.clone(), "Up one folder".into(), Icon::Up));
+                                }
+                                for f in &l.folders {
+                                    let full = if l.path.ends_with('/') { format!("{}{f}", l.path) } else { format!("{}/{f}", l.path) };
+                                    rows.push((full, f.clone(), Icon::Folder));
+                                }
+                                ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show_rows(ui, 30.0, rows.len(), |ui, range| {
+                                    for i in range {
+                                        let (full, label, icon) = &rows[i];
+                                        let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::click());
+                                        if resp.hovered() {
+                                            ui.painter().rect_filled(row, CornerRadius::same(7), pal.hover);
+                                        }
+                                        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(row.min.x + 8.0, row.center().y - 8.0), egui::vec2(16.0, 16.0)), *icon, theme::kind_color(Kind::Folder));
+                                        let g = elided(ui.painter(), label, font(13.5), pal.text, row.width() - 40.0);
+                                        ui.painter().galley(Pos2::new(row.min.x + 32.0, row.center().y - g.size().y / 2.0), g, pal.text);
+                                        if resp.clicked() {
+                                            open = Some(full.clone());
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    if let Some(e) = error {
+                        ui.label(RichText::new(e.as_str()).font(font(12.5)).color(pal.danger));
+                    }
+                    let (ok, cancel) = buttons(ui, "Choose this folder", false);
+                    if ok {
+                        if let Some(l) = list {
+                            if *section {
+                                self.forms.section_folder = Some(l.path.clone());
+                            } else {
+                                self.forms.mount_folder = Some(l.path.clone());
+                            }
+                            keep = false;
+                        }
+                    }
+                    keep &= !cancel;
+                    if let Some(path) = open {
+                        self.pick_folder_at(path);
+                    }
+                }
+            }
+        });
+        let welcome = matches!(d, Dialog::Welcome { .. });
+        if (escape || modal.should_close()) && !welcome {
+            keep = false;
+        }
+        if !keep {
+            ctx.memory_mut(|m| m.data.remove::<String>(egui::Id::unique("dialog-error")));
+        }
+        if keep && self.dialog.is_none() {
+            self.dialog = Some(d);
+        }
+    }
+
+    // ───────────────────────── messages ─────────────────────────
+
+    pub fn toasts_ui(&mut self, ctx: &egui::Context) {
+        if self.toasts.is_empty() {
+            return;
+        }
+        let pal = self.pal;
+        egui::Area::new(egui::Id::unique("toasts")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -22.0)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
+            ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                for t in &self.toasts {
+                    let fade = ((TOAST_SECONDS - t.at.elapsed().as_secs_f32()) / 0.4).clamp(0.0, 1.0);
+                    let (fill, ink) = if pal.dark { (Color32::from_rgb(240, 242, 248), Color32::from_rgb(22, 25, 34)) } else { (Color32::from_rgb(27, 31, 42), Color32::WHITE) };
+                    Frame::new().fill(fill.gamma_multiply(fade)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(16, 9)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 18.0), Sense::hover());
+                            ui.painter().circle_filled(dot.center(), 4.0, if t.bad { pal.danger } else { pal.good }.gamma_multiply(fade));
+                            ui.label(RichText::new(&t.text).font(font(13.5)).color(ink.gamma_multiply(fade)));
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            });
+        });
+    }
+
+    /// For a few seconds after a move: what was moved, and a button that puts it back.
+    pub fn undo_ui(&mut self, ctx: &egui::Context) {
+        const SECONDS: f32 = 8.0;
+        let Some(u) = &self.undo else { return };
+        if u.at.elapsed().as_secs_f32() > SECONDS || u.root != self.root_id() {
+            self.undo = None;
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        let pal = self.pal;
+        let text = u.text.clone();
+        let mut undo = false;
+        egui::Area::new(egui::Id::unique("undo")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+            Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(14, 7)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&text).font(font(13.5)).color(pal.text));
+                    ui.add_space(8.0);
+                    undo = soft_button(ui, "Undo", Some(Icon::Restore), &pal, false).clicked();
+                });
+            });
+        });
+        if undo {
+            self.undo_move();
+        }
+    }
+
+    /// While files are held over the window: says where they will land.
+    pub fn drop_hint(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
+        }
+        let pal = self.pal;
+        // Over a folder: into that folder. Anywhere else: into the folder being shown.
+        let dir = match &self.drop_at {
+            Some(crate::app::DropAt::Folder(p)) => p.clone(),
+            _ => self.current_dir(),
+        };
+        let name = if dir == self.home { self.root_name() } else { dir.file_name().unwrap_or_default().to_string_lossy().to_string() };
+        let screen = ctx.content_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
+        // (A light veil and a line at the bottom, so the folders stay visible to aim at.)
+        p.rect_filled(screen, 0.0, Color32::from_black_alpha(50));
+        let text = format!("Drop to add to \"{name}\"");
+        let w = (text_width(&p, &text, font(15.0)) + 76.0).min(screen.width() - 24.0);
+        let box_ = Rect::from_center_size(egui::pos2(screen.center().x, screen.max.y - 56.0), egui::vec2(w, 52.0));
+        p.rect(box_, CornerRadius::same(14), pal.raised, Stroke::new(2.0, pal.accent), StrokeKind::Inside);
+        icons::draw(&p, Rect::from_center_size(egui::pos2(box_.min.x + 30.0, box_.center().y), egui::vec2(22.0, 22.0)), Icon::Upload, pal.accent);
+        p.text(egui::pos2(box_.min.x + 54.0, box_.center().y), Align2::LEFT_CENTER, text, font(15.0), pal.text);
+        ctx.request_repaint();
+    }
+}
+
+impl FileflopApp {
+    /// How the page looks: the zoom (when `with_zoom`), then the themes. On the settings page, and in the
+    /// top bar's panel (which has the zoom only when the bar has no room for it).
+    pub fn looks(&mut self, ui: &mut Ui, with_zoom: bool) {
+        let pal = self.pal;
+        let ctx = ui.ctx().clone();
+        if with_zoom {
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(RichText::new("Zoom").font(font(13.0)).color(pal.subtle));
+                ui.add_space(8.0);
+                self.zoom_buttons(ui);
+            });
+            ui.add_space(10.0);
+        }
+        // ("auto" is this Fileflop's default theme when an admin chose one.)
+        let default = self.site_looks().theme;
+        let auto = if default.is_empty() { theme::theme_name("auto").to_string() } else { format!("Default here: {}", theme::theme_name(&default)) };
+        if let Some(pick) = theme_chooser(ui, &self.settings.theme.clone(), &auto, &pal) {
+            self.settings.theme = pick;
+            self.save_settings();
+            self.apply_theme(&ctx);
+        }
+    }
+
+    /// The width `zoom_buttons` takes.
+    pub const ZOOM_BUTTONS_WIDTH: f32 = 32.0 + 4.0 + ZOOM_LABEL_WIDTH + 4.0 + 32.0;
+
+    /// Smaller, the zoom (a click goes back to 100 %), bigger; always left to right.
+    pub fn zoom_buttons(&mut self, ui: &mut Ui) {
+        use fileflop_shared::meta::{zoom_step, ZOOM_MAX, ZOOM_MIN};
+        let pal = self.pal;
+        let ctx = ui.ctx().clone();
+        let zoom = self.settings.zoom;
+        ui.allocate_ui_with_layout(egui::vec2(Self::ZOOM_BUTTONS_WIDTH, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let mut to = None;
+            if icon_button(ui, Icon::Minus, "Smaller", &pal, false, zoom > ZOOM_MIN + 0.005).clicked() {
+                to = Some(zoom_step(zoom, false));
+            }
+            // (A fixed width, so the buttons don't move between "80 %" and "100 %".)
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ZOOM_LABEL_WIDTH, 32.0), Sense::click());
+            let at_100 = (zoom - 1.0).abs() < 0.005;
+            if resp.hovered() && !at_100 {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), pal.hover);
+            }
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, format!("{:.0} %", zoom * 100.0), font(13.0), pal.text);
+            let resp = if at_100 { resp.on_hover_text("The zoom") } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Back to 100 %") };
+            if resp.clicked() && !at_100 {
+                to = Some(1.0);
+            }
+            if icon_button(ui, Icon::Plus, "Bigger", &pal, false, zoom < ZOOM_MAX - 0.005).clicked() {
+                to = Some(zoom_step(zoom, true));
+            }
+            if let Some(z) = to {
+                self.set_zoom(&ctx, z);
+            }
+        });
+    }
+}
+
+/// How wide the zoom's percentage is.
+const ZOOM_LABEL_WIDTH: f32 = 52.0;
+
+/// The theme chooser: Fileflop's own looks, then the fifteen themes as cards with their three dots.
+/// Returns the chosen setting when one is clicked.
+/// `auto_label`: what "auto" is called here.
+pub fn theme_chooser(ui: &mut egui::Ui, current: &str, auto_label: &str, pal: &theme::Pal) -> Option<String> {
+    let mut pick = None;
+    let own: [(&str, [Color32; 3]); 3] = [
+        // "Like the system": Sand's paper, Ember's night, and Sand's own colour.
+        ("auto", [Color32::from_rgb(0xF4, 0xEF, 0xE6), Color32::from_rgb(0x15, 0x11, 0x10), theme::theme_def(theme::AUTO_LIGHT).map(|t| Color32::from_rgb(t.primary[0], t.primary[1], t.primary[2])).unwrap_or(pal.accent)]),
+        (theme::OWN_NIGHT, [Color32::from_rgb(15, 17, 23), Color32::from_rgb(122, 134, 255), Color32::from_rgb(26, 214, 204)]),
+        (theme::OWN_DAY, [Color32::from_rgb(247, 248, 252), Color32::from_rgb(79, 70, 229), Color32::from_rgb(26, 214, 204)]),
+    ];
+    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
+    let mut group = |ui: &mut egui::Ui, title: &str, items: Vec<(&str, [Color32; 3])>| {
+        ui.label(egui::RichText::new(title).font(font(12.0)).color(pal.faint));
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+            for (id, dots) in items {
+                let name = if id == "auto" { auto_label } else { theme::theme_name(id) };
+                let on = current == id;
+                let w = crate::widgets::text_width(ui.painter(), name, font(13.0)) + 74.0;
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w.max(128.0), 38.0), Sense::click());
+                let fill = if on { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
+                ui.painter().rect(rect, CornerRadius::same(10), fill, Stroke::new(if on { 1.5 } else { 1.0 }, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
+                for (i, c) in dots.iter().enumerate() {
+                    let center = egui::pos2(rect.min.x + 17.0 + i as f32 * 12.0, rect.center().y);
+                    ui.painter().circle(center, 7.0, *c, Stroke::new(1.0, pal.border));
+                }
+                ui.painter().text(egui::pos2(rect.min.x + 56.0, rect.center().y), Align2::LEFT_CENTER, name, font(13.0), pal.text);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    pick = Some(id.to_string());
+                }
+            }
+        });
+        ui.add_space(8.0);
+    };
+    group(ui, "Fileflop", own.to_vec());
+    group(ui, "Light", crate::themes::THEMES.iter().filter(|t| !t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
+    group(ui, "Dark", crate::themes::THEMES.iter().filter(|t| t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
+    pick
+}

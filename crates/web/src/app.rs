@@ -1,0 +1,2759 @@
+//! The page's state and what happens when the person does something. Files live on the server:
+//! every change is a request, and the answer says what to show.
+
+use crate::model::{self, Entry, Kind, OWN_DIR};
+use crate::net::{self, Body};
+use crate::theme::{self, Pal};
+use eframe::egui;
+use fileflop_shared::api::*;
+use fileflop_shared::meta::{Meta, Prefs, ServerSettings};
+use serde::de::DeserializeOwned;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use web_time::{Duration, Instant};
+
+/// "Recent" shows this many files.
+pub const RECENT_COUNT: usize = 60;
+/// Search shows at most this many results.
+pub const SEARCH_CAP: usize = 500;
+/// How long a message stays at the bottom of the page.
+pub const TOAST_SECONDS: f32 = 4.0;
+/// Thumbnails asked for at the same time.
+const THUMBS_AT_ONCE: usize = 6;
+/// A 3D model bigger than this isn't turned around in the page.
+const MODEL_MOST_BYTES: u64 = 150_000_000;
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Place {
+    Files(PathBuf),
+    Photos,
+    Recent,
+    Starred,
+    Shared,
+    Trash,
+    Search,
+    Settings,
+    /// An FTP mount (what it shows is in `FileflopApp::remote`).
+    Remote,
+    /// The Scratchpad (what it shows is in `FileflopApp::pads`).
+    Pads,
+    /// The control panel, for admins (its page is in `FileflopApp::panel`).
+    Panel,
+    /// One of the person's collections, by its id (what it holds is in `FileflopApp::collections`).
+    Collection(String),
+}
+
+pub enum Dialog {
+    Welcome { samples: bool, name: String, password: String, error: Option<String> },
+    RemoteNewFolder { name: String },
+    RemoteRename { from: String, name: String },
+    RemoteDelete { name: String, is_dir: bool },
+    RemoveUser { id: String, name: String },
+    /// Take a shared section (`section`) or a mount out of Fileflop; its files stay where they are.
+    RemovePlace { id: String, name: String, section: bool },
+    NewFolder { name: String },
+    PadToFile { name: String },
+    PadRemove { pad: String, title: String },
+    Rename { path: PathBuf, name: String },
+    Delete { paths: Vec<PathBuf> },
+    EmptyTrash,
+    Purge { id: String, name: String },
+    /// Choose a folder inside the folder being shown to move or copy things into.
+    Target { paths: Vec<PathBuf>, copy: bool, target: PathBuf },
+    Share { rel: String, days: Option<u64> },
+    /// Share a folder of the person's own files with other people (`rel` inside them): whom, and how.
+    ShareWith { rel: String, chosen: BTreeSet<String>, writable: bool },
+    ZipName { paths: Vec<PathBuf>, name: String },
+    /// Choose a folder of the server for a shared section (`section`) or a mount.
+    PickFolder { section: bool, list: Option<FolderList>, error: Option<String> },
+    /// Make, rename or remove a collection, or add things to one.
+    Collection(crate::collections::Ask),
+}
+
+/// What marks a group among the names chosen in the share dialog (sign-in names never hold a colon).
+pub const GROUP_MARK: &str = "group:";
+
+pub enum Action {
+    Go(Place),
+    Open(Entry),
+    Preview(Entry),
+    /// Show the file in a tab of the browser.
+    OpenOutside(PathBuf),
+    Star(Vec<PathBuf>),
+    AskRename(PathBuf),
+    AskDelete(Vec<PathBuf>),
+    AskTarget(Vec<PathBuf>, bool),
+    AskZip(Vec<PathBuf>),
+    AskShare(PathBuf),
+    /// Share a folder of one's own files with other people.
+    AskShareWith(PathBuf),
+    /// End sharing a folder with someone (the share's id).
+    EndShare(String),
+    Unzip(PathBuf),
+    /// Download to the person's computer.
+    SaveCopy(Vec<PathBuf>),
+    Duplicate(Vec<PathBuf>),
+    AddFiles,
+    Restore(String),
+    StopLink(String),
+    Back,
+    Forward,
+    Up,
+    /// Show another of the person's folders: their own, a shared section or a mount.
+    OpenRoot(usize),
+    OpenRemote(String),
+    /// Copy things into the top of another of the person's folders.
+    SendTo(Vec<PathBuf>, usize),
+    /// Add things to a collection (a dialog asks which).
+    AskCollect(Vec<PathBuf>),
+    /// Take things out of the collection being shown.
+    TakeOut(Vec<PathBuf>),
+    SignOut,
+}
+
+pub enum ViewContent {
+    Loading,
+    Picture(egui::TextureHandle),
+    Text { text: String, cut: bool },
+    Model { mesh: Arc<crate::stl::Mesh>, texture: Option<egui::TextureHandle>, yaw: f32, pitch: f32, drawn: Option<(f32, f32, usize)> },
+    Zip(Vec<(String, u64, bool)>),
+    /// The browser can show it in a tab of its own (videos, sound, PDFs).
+    InTab(String),
+    Nothing(String),
+}
+
+pub struct Viewer {
+    pub entry: Entry,
+    pub content: ViewContent,
+    pub zoom: f32,
+    pub pan: egui::Vec2,
+}
+
+/// What is being dragged inside the page.
+pub struct Drag {
+    pub paths: Vec<PathBuf>,
+    /// What the badge beside the pointer says: a name, or "3 items".
+    pub label: String,
+    pub is_dir: bool,
+}
+
+/// Where something can be dropped.
+#[derive(Clone, PartialEq)]
+pub enum DropAt {
+    /// A folder of the place being shown.
+    Folder(PathBuf),
+    /// Another of the person's places (its top).
+    Root(usize),
+    Trash,
+    /// One of the person's collections (by its id): what is dropped is added to it.
+    Collection(String),
+}
+
+/// A move that can be taken back for a few seconds: where each thing is now, and the folder it came from.
+pub struct Undo {
+    pub text: String,
+    pub back: Vec<(PathBuf, PathBuf)>,
+    pub root: String,
+    pub at: Instant,
+}
+
+pub struct Toast {
+    pub text: String,
+    pub bad: bool,
+    pub at: Instant,
+}
+
+/// What the details panel shows about the one selected thing.
+pub struct Detail {
+    pub path: PathBuf,
+    pub size: Option<(u32, u32)>,
+    pub photo: Vec<(String, String)>,
+    pub model: Option<(usize, [f32; 3])>,
+}
+
+/// A folder's size being worked out on the server, or worked out.
+pub struct SizeAsk {
+    pub generation: u64,
+    pub path: PathBuf,
+    /// None while the server works it out.
+    pub answer: Option<Result<FolderSize, String>>,
+}
+
+/// The sign-in form.
+#[derive(Default)]
+pub struct SignIn {
+    pub name: String,
+    pub password: String,
+    pub error: Option<String>,
+    pub waiting: bool,
+}
+
+/// An FTP mount being looked at.
+pub struct Remote {
+    pub mount: FtpInfo,
+    /// Where we are inside the mount ("" is the top, parts joined by '/').
+    pub path: String,
+    pub entries: Vec<RemoteEntry>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub selected: Option<String>,
+}
+
+/// What is typed into the forms of Settings and the control panel.
+pub struct Forms {
+    /// Settings of a member: 0 general, 1 their mounts.
+    pub tab: usize,
+    pub user_name: String,
+    pub user_display: String,
+    pub user_password: String,
+    pub user_admin: bool,
+    pub user_error: Option<String>,
+    /// The user whose password is being set again, and the new one.
+    pub reset: Option<(String, String)>,
+    pub my_password: String,
+    pub my_note: Option<(String, bool)>,
+    pub provider_enabled: bool,
+    pub provider_issuer: String,
+    pub provider_client_id: String,
+    /// Empty: keep the one there is.
+    pub provider_secret: String,
+    pub provider_create: bool,
+    pub provider_note: Option<(String, bool)>,
+    pub section_name: String,
+    pub section_folder: Option<String>,
+    pub section_writable: bool,
+    pub mount_kind: MountKind,
+    pub mount_name: String,
+    pub mount_folder: Option<String>,
+    pub nfs_source: String,
+    pub ftp_host: String,
+    pub ftp_port: String,
+    pub ftp_user: String,
+    pub ftp_password: String,
+    pub ftp_dir: String,
+    pub mount_writable: bool,
+    pub mount_everyone: bool,
+    pub place_error: Option<String>,
+    pub directory: crate::panel::DirectoryForm,
+    pub people: crate::panel::PeopleForm,
+    pub groups: crate::panel::GroupsForm,
+    pub mail: crate::panel::MailForm,
+    pub field_sets: crate::panel::FieldSetsForm,
+}
+
+impl Default for Forms {
+    fn default() -> Forms {
+        Forms {
+            tab: 0,
+            user_name: String::new(),
+            user_display: String::new(),
+            user_password: String::new(),
+            user_admin: false,
+            user_error: None,
+            reset: None,
+            my_password: String::new(),
+            my_note: None,
+            provider_enabled: false,
+            provider_issuer: String::new(),
+            provider_client_id: String::new(),
+            provider_secret: String::new(),
+            provider_create: false,
+            provider_note: None,
+            section_name: String::new(),
+            section_folder: None,
+            section_writable: true,
+            mount_kind: MountKind::Ftp,
+            mount_name: String::new(),
+            mount_folder: None,
+            nfs_source: String::new(),
+            ftp_host: String::new(),
+            ftp_port: "21".into(),
+            ftp_user: String::new(),
+            ftp_password: String::new(),
+            ftp_dir: String::new(),
+            mount_writable: true,
+            mount_everyone: true,
+            place_error: None,
+            directory: Default::default(),
+            people: Default::default(),
+            groups: Default::default(),
+            mail: Default::default(),
+            field_sets: Default::default(),
+        }
+    }
+}
+
+/// Something to do with the page once an answer has come.
+type Job = Box<dyn FnOnce(&mut FileflopApp)>;
+
+// ───────────────────────── thumbnails ─────────────────────────
+
+enum Slot {
+    Wanted,
+    Asked,
+    Ready(egui::TextureHandle),
+    Failed,
+}
+
+/// A picture that came back: which round asked, for which file (path, size, time), and the bytes.
+type Arrived = (u64, (PathBuf, u64, u64), Option<Vec<u8>>);
+
+/// The first lines of a text file, as they came back (none when the server had none).
+type HeadArrived = (u64, (PathBuf, u64, u64), Option<Vec<String>>);
+
+/// Where the first lines of a text file are: wished for, asked, here (empty: nothing to show).
+enum HeadSlot {
+    Wanted,
+    Asked,
+    Ready(Rc<Vec<String>>),
+}
+
+/// Thumbnails, asked of the server a few at a time and kept as long as the folder is shown. Text files
+/// get their first lines instead, which the page draws itself.
+pub struct Thumbs {
+    slots: HashMap<(PathBuf, u64, u64), Slot>,
+    queue: Vec<(PathBuf, u64, u64)>,
+    asked: usize,
+    arrived: Rc<RefCell<Vec<Arrived>>>,
+    heads: HashMap<(PathBuf, u64, u64), HeadSlot>,
+    head_queue: Vec<(PathBuf, u64, u64)>,
+    heads_arrived: Rc<RefCell<Vec<HeadArrived>>>,
+    pub kinds: Vec<Kind>,
+    root: String,
+    generation: u64,
+}
+
+impl Thumbs {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn settled(&self) -> bool {
+        self.asked == 0
+            && self.arrived.borrow().is_empty()
+            && self.heads_arrived.borrow().is_empty()
+            && !self.slots.values().any(|s| matches!(s, Slot::Wanted | Slot::Asked))
+            && !self.heads.values().any(|s| matches!(s, HeadSlot::Wanted | HeadSlot::Asked))
+    }
+
+    fn new() -> Thumbs {
+        Thumbs {
+            slots: HashMap::new(),
+            queue: Vec::new(),
+            asked: 0,
+            arrived: Rc::new(RefCell::new(Vec::new())),
+            heads: HashMap::new(),
+            head_queue: Vec::new(),
+            heads_arrived: Rc::new(RefCell::new(Vec::new())),
+            kinds: Vec::new(),
+            root: String::new(),
+            generation: 0,
+        }
+    }
+
+    /// Forgets everything: another folder is shown.
+    fn clear(&mut self, root: &str) {
+        self.slots.clear();
+        self.queue.clear();
+        self.heads.clear();
+        self.head_queue.clear();
+        self.root = root.to_string();
+        self.generation += 1;
+        self.asked = 0;
+    }
+
+    pub fn get(&mut self, e: &Entry) -> Option<egui::TextureHandle> {
+        if e.is_dir || !self.kinds.contains(&e.kind) {
+            return None;
+        }
+        let key = (e.path.clone(), e.modified, e.size);
+        match self.slots.get(&key) {
+            Some(Slot::Ready(t)) => Some(t.clone()),
+            Some(_) => None,
+            None => {
+                self.slots.insert(key.clone(), Slot::Wanted);
+                self.queue.push(key);
+                None
+            }
+        }
+    }
+
+    /// The first lines of a text file (asked for when first wanted: only rows on screen ask).
+    pub fn head(&mut self, e: &Entry) -> Option<Rc<Vec<String>>> {
+        if e.is_dir || !matches!(e.kind, Kind::Text | Kind::Code) {
+            return None;
+        }
+        let key = (e.path.clone(), e.modified, e.size);
+        match self.heads.get(&key) {
+            Some(HeadSlot::Ready(lines)) if !lines.is_empty() => Some(lines.clone()),
+            Some(_) => None,
+            None => {
+                self.heads.insert(key.clone(), HeadSlot::Wanted);
+                self.head_queue.push(key);
+                None
+            }
+        }
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        let heads: Vec<_> = self.heads_arrived.borrow_mut().drain(..).collect();
+        for (generation, key, lines) in heads {
+            if generation != self.generation {
+                continue;
+            }
+            self.asked = self.asked.saturating_sub(1);
+            if self.heads.contains_key(&key) {
+                self.heads.insert(key, HeadSlot::Ready(Rc::new(lines.unwrap_or_default())));
+            }
+        }
+        while self.asked < THUMBS_AT_ONCE {
+            let Some(key) = self.head_queue.pop() else { break };
+            if !matches!(self.heads.get(&key), Some(HeadSlot::Wanted)) {
+                continue;
+            }
+            self.heads.insert(key.clone(), HeadSlot::Asked);
+            self.asked += 1;
+            let url = net::url("/api/head", &[("root", &self.root), ("path", &key.0.to_string_lossy())]);
+            let (arrived, ctx, generation) = (self.heads_arrived.clone(), ctx.clone(), self.generation);
+            net::spawn(async move {
+                let lines = match net::fetch("GET", &url, Body::Empty).await {
+                    Ok((200, b)) => serde_json::from_slice::<Head>(&b).ok().map(|h| h.lines),
+                    _ => None,
+                };
+                arrived.borrow_mut().push((generation, key, lines));
+                ctx.request_repaint();
+            });
+        }
+        let arrived: Vec<_> = self.arrived.borrow_mut().drain(..).collect();
+        for (generation, key, bytes) in arrived {
+            if generation != self.generation {
+                continue;
+            }
+            self.asked = self.asked.saturating_sub(1);
+            if !self.slots.contains_key(&key) {
+                continue;
+            }
+            let img = bytes.and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
+            let slot = match img {
+                Some(img) => {
+                    let size = [img.width() as usize, img.height() as usize];
+                    Slot::Ready(ctx.load_texture(format!("thumb:{}", key.0.display()), egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
+                }
+                None => Slot::Failed,
+            };
+            self.slots.insert(key, slot);
+        }
+        // The newest wishes first: they are what is on screen now.
+        while self.asked < THUMBS_AT_ONCE {
+            let Some(key) = self.queue.pop() else { break };
+            if !matches!(self.slots.get(&key), Some(Slot::Wanted)) {
+                continue;
+            }
+            self.slots.insert(key.clone(), Slot::Asked);
+            self.asked += 1;
+            let url = net::url("/api/thumb", &[("root", &self.root), ("path", &key.0.to_string_lossy())]);
+            let (arrived, ctx, generation) = (self.arrived.clone(), ctx.clone(), self.generation);
+            net::spawn(async move {
+                let bytes = match net::fetch("GET", &url, Body::Empty).await {
+                    Ok((200, b)) => Some(b),
+                    _ => None,
+                };
+                arrived.borrow_mut().push((generation, key, bytes));
+                ctx.request_repaint();
+            });
+        }
+    }
+}
+
+// ───────────────────────── the page ─────────────────────────
+
+pub struct FileflopApp {
+    ctx: egui::Context,
+    inbox: Rc<RefCell<Vec<Job>>>,
+    /// Bumps when another folder is shown, so late answers about the old one are dropped.
+    generation: u64,
+    pub settings: Prefs,
+    pub pal: Pal,
+    system_dark: bool,
+    /// The zoom Fileflop last asked the drawing library for.
+    zoom_asked: f32,
+    /// The Scratchpad: the person's pads and the one that is open.
+    pub pads: crate::pads::PadsState,
+    pub panel: crate::panel::PanelState,
+    /// Whether the browser was told that Ctrl+F is the page's own.
+    own_find: bool,
+    pub drag: Option<Drag>,
+    /// What the pointer (with the things dragged, or with files from the computer) is over in this frame.
+    pub drop_at: Option<DropAt>,
+    /// Every place something could be dropped in this frame, for files that arrive from the computer.
+    pub drop_spots: Vec<(egui::Rect, DropAt)>,
+    /// Since when the pointer has been over the same folder (a folder held over opens after a moment).
+    held_over: Option<(DropAt, Instant)>,
+    pub undo: Option<Undo>,
+    /// What the server said by itself since the last frame.
+    signals: Rc<RefCell<Vec<net::Signal>>>,
+    /// The connection for the server's news: asked for, and open right now.
+    listening: bool,
+    news_open: bool,
+    news_lost: bool,
+    /// When to quietly ask again for what is shown, because the server said it changed.
+    refresh_at: Option<Instant>,
+    /// While the news can't be had, the page looks again by itself now and then.
+    looked_at: Instant,
+    pub state: Option<State>,
+    pub load_error: Option<String>,
+    pub user: Option<Me>,
+    /// Always "/": paths on the page are inside the folder being shown.
+    pub home: PathBuf,
+    /// A place and folder a link from a mail asked for, opened once the person is in.
+    pub wanted: Option<(String, String)>,
+    pub meta: Meta,
+    pub place: Place,
+    back: Vec<Place>,
+    forward: Vec<Place>,
+    pub items: Vec<Entry>,
+    /// The folder `items` came from, and whether it is being asked for now.
+    items_dir: Option<PathBuf>,
+    pub listing: bool,
+    pub selection: BTreeSet<PathBuf>,
+    anchor: Option<PathBuf>,
+    pub index: Vec<Entry>,
+    pub index_ready: bool,
+    pub tree_open: BTreeSet<PathBuf>,
+    tree_cache: HashMap<PathBuf, Vec<(PathBuf, String)>>,
+    pub thumbs: Thumbs,
+    pub logo: egui::TextureHandle,
+    /// Which of this Fileflop's pictures `logo` shows (`Looks::picture`; 0: Fileflop's own).
+    pub logo_for: u64,
+    pub search: String,
+    pub focus_search: bool,
+    /// What the server found inside files for the search (`inside.rs`).
+    pub inside: crate::inside::Inside,
+    /// Only things rated at least this are listed (0: everything).
+    pub min_rating: u8,
+    /// A folder's size, asked for with a click: which folder, and the answer once it is here.
+    pub folder_size: Option<SizeAsk>,
+    /// In a narrow window the side list and the details panel are hidden until asked for.
+    pub side_open: bool,
+    pub details_open: bool,
+    pub narrow: bool,
+    pub tiny: bool,
+    pub viewer: Option<Viewer>,
+    pub dialog: Option<Dialog>,
+    pub dialog_shown: bool,
+    pub toasts: Vec<Toast>,
+    pub actions: Vec<Action>,
+    pub busy: usize,
+    pub detail: Option<Detail>,
+    pub tag_input: String,
+    pub scroll_top: bool,
+    pub roots: Vec<RootInfo>,
+    pub root: usize,
+    pub ftp_mounts: Vec<FtpInfo>,
+    pub sign_in: SignIn,
+    pub remote: Option<Remote>,
+    pub forms: Forms,
+    /// People, sections and mounts, as the Settings pages show them.
+    pub admin: AdminView,
+    /// The other people, for choosing whom to share with (None: not asked yet, or on the way).
+    pub people: Option<Vec<Person>>,
+    /// The groups, for choosing whom to share with (None: not asked yet).
+    pub share_groups: Option<Vec<GroupName>>,
+    /// The folders the person shares with others.
+    pub my_shares: Vec<ShareView>,
+    was_focused: bool,
+    /// The Comments tab of the details panel.
+    pub comments: crate::comments::CommentsState,
+    /// The person's collections, and the one being shown.
+    pub collections: crate::collections::CollectionsState,
+    /// Fields of one's own being typed in the details panel.
+    pub own_fields: crate::fields::FieldsState,
+}
+
+impl FileflopApp {
+    pub fn new(ctx: &egui::Context) -> Self {
+        let (n, px) = crate::logo::rgba(192);
+        let logo = ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([n as usize, n as usize], &px), egui::TextureOptions::LINEAR);
+        let dark = ctx.input(|i| i.raw.system_theme.map(|t| t == egui::Theme::Dark)).unwrap_or(true);
+        let mut app = Self {
+            ctx: ctx.clone(),
+            inbox: Rc::new(RefCell::new(Vec::new())),
+            generation: 0,
+            settings: Prefs::default(),
+            pal: Pal::dark(),
+            system_dark: dark,
+            zoom_asked: 1.0,
+            pads: Default::default(),
+            panel: Default::default(),
+            drag: None,
+            drop_at: None,
+            drop_spots: Vec::new(),
+            held_over: None,
+            undo: None,
+            own_find: false,
+            signals: Rc::new(RefCell::new(Vec::new())),
+            listening: false,
+            news_open: false,
+            news_lost: false,
+            refresh_at: None,
+            looked_at: Instant::now(),
+            state: None,
+            load_error: None,
+            user: None,
+            home: PathBuf::from("/"),
+            meta: Meta::default(),
+            place: Place::Files(PathBuf::from("/")),
+            back: Vec::new(),
+            forward: Vec::new(),
+            items: Vec::new(),
+            items_dir: None,
+            listing: false,
+            selection: BTreeSet::new(),
+            anchor: None,
+            index: Vec::new(),
+            index_ready: false,
+            tree_open: BTreeSet::new(),
+            tree_cache: HashMap::new(),
+            thumbs: Thumbs::new(),
+            logo,
+            logo_for: 0,
+            search: String::new(),
+            focus_search: false,
+            inside: Default::default(),
+            min_rating: 0,
+            folder_size: None,
+            side_open: false,
+            details_open: false,
+            narrow: false,
+            tiny: false,
+            viewer: None,
+            dialog: None,
+            dialog_shown: false,
+            toasts: Vec::new(),
+            actions: Vec::new(),
+            busy: 0,
+            detail: None,
+            tag_input: String::new(),
+            scroll_top: false,
+            roots: Vec::new(),
+            root: 0,
+            ftp_mounts: Vec::new(),
+            sign_in: SignIn::default(),
+            remote: None,
+            forms: Forms::default(),
+            admin: AdminView::default(),
+            people: None,
+            share_groups: None,
+            my_shares: Vec::new(),
+            was_focused: true,
+            comments: Default::default(),
+            wanted: fileflop_shared::api::open_link(&crate::net::fragment()),
+            collections: Default::default(),
+            own_fields: Default::default(),
+        };
+        theme::install_fonts(ctx);
+        app.apply_theme(ctx);
+        app.load_state();
+        app
+    }
+
+    // ───────────────────────── asking the server ─────────────────────────
+
+    fn send_raw(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<Vec<u8>, String>) + 'static) {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        net::spawn(async move {
+            let answer = net::fetch(method, &url, body).await;
+            let (signed_out, result) = match answer {
+                Ok((status, bytes)) if (200..300).contains(&status) => (false, Ok(bytes)),
+                Ok((status, bytes)) => {
+                    let text = String::from_utf8_lossy(&bytes).trim().to_string();
+                    let text = if text.is_empty() || text.len() > 400 || text.starts_with('<') { format!("The server answered with an error ({status}).") } else { text };
+                    (status == 401, Err(text))
+                }
+                Err(e) => (false, Err(e)),
+            };
+            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
+                if signed_out && app.user.is_some() {
+                    app.signed_out();
+                    app.sign_in.error = Some("You were signed out. Please sign in again.".into());
+                    return;
+                }
+                done(app, result)
+            }));
+            ctx.request_repaint();
+        });
+    }
+
+    fn send<T: DeserializeOwned + 'static>(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<T, String>) + 'static) {
+        self.send_raw(method, url, body, move |app, r| {
+            let r = r.and_then(|bytes| serde_json::from_slice::<T>(&bytes).map_err(|_| "The server's answer couldn't be read.".to_string()));
+            done(app, r)
+        });
+    }
+
+    pub fn get<T: DeserializeOwned + 'static>(&self, url: String, done: impl FnOnce(&mut FileflopApp, Result<T, String>) + 'static) {
+        self.send("GET", url, Body::Empty, done);
+    }
+
+    pub fn post<B: serde::Serialize, T: DeserializeOwned + 'static>(&self, url: &str, body: &B, done: impl FnOnce(&mut FileflopApp, Result<T, String>) + 'static) {
+        let text = serde_json::to_string(body).unwrap_or_default();
+        self.send("POST", url.to_string(), Body::Json(text), done);
+    }
+
+    /// The id of the folder being shown. While a collection is shown, its things are read through it (see
+    /// `fileflop_shared::collections::ROOT_MARK`).
+    pub fn root_id(&self) -> String {
+        match &self.place {
+            Place::Collection(id) => format!("{}{id}", fileflop_shared::collections::ROOT_MARK),
+            _ => self.place_root_id(),
+        }
+    }
+
+    /// The id of the person's place the side list has chosen (also while a collection is shown).
+    pub fn place_root_id(&self) -> String {
+        self.roots.get(self.root).map(|r| r.id.clone()).unwrap_or_default()
+    }
+
+    /// The address of a file of the folder being shown.
+    pub fn file_url(&self, path: &Path, mode: &str) -> String {
+        net::url("/api/file", &[("root", &self.root_id()), ("path", &path.to_string_lossy()), ("mode", mode)])
+    }
+
+    // ───────────────────────── signing in ─────────────────────────
+
+    pub fn load_state(&mut self) {
+        self.get("/api/state".into(), |app, r: Result<State, String>| match r {
+            Ok(s) => app.apply_state(s),
+            Err(e) => app.load_error = Some(e),
+        });
+    }
+
+    /// Everything the server says at the start or after signing in.
+    fn apply_state(&mut self, s: State) {
+        self.load_error = None;
+        self.sign_in.waiting = false;
+        if let Some(e) = &s.sign_in_error {
+            self.sign_in.error = Some(e.clone());
+        }
+        self.thumbs.kinds = s.thumb_kinds.clone();
+        let entering = self.user.is_none() && s.me.is_some();
+        self.user = s.me.clone();
+        self.roots = s.roots.clone();
+        self.ftp_mounts = s.ftp.clone();
+        if s.me.is_some() {
+            self.settings = s.prefs.clone();
+            let ctx = self.ctx.clone();
+            self.apply_theme(&ctx);
+            self.listen();
+        }
+        if s.first_run && s.me.is_none() {
+            if !matches!(self.dialog, Some(Dialog::Welcome { .. })) {
+                self.dialog = Some(Dialog::Welcome { samples: true, name: String::new(), password: String::new(), error: None });
+            }
+        } else if matches!(self.dialog, Some(Dialog::Welcome { .. })) {
+            self.dialog = None;
+        }
+        // The Scratchpad switched off while it is open: back to the files.
+        if !s.rights.pad && self.place == Place::Pads {
+            self.go(Place::Files(self.home.clone()));
+        }
+        self.state = Some(s);
+        self.follow_looks();
+        if entering {
+            self.sign_in = SignIn::default();
+            self.root = usize::MAX;
+            self.show_root(0);
+            self.load_shares();
+            if let Some((root, path)) = self.wanted.take() {
+                if let Some(i) = self.roots.iter().position(|r| r.id == root) {
+                    self.show_root(i);
+                    if !path.is_empty() {
+                        self.go(Place::Files(self.home.join(path)));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn first_user(&mut self, name: &str, password: &str, samples: bool) -> Result<(), String> {
+        if password.chars().count() < 8 {
+            return Err("A password needs at least 8 characters.".into());
+        }
+        let body = FirstRun { name: name.trim().to_string(), password: password.to_string(), samples };
+        self.busy += 1;
+        self.post("/api/first", &body, |app, r: Result<State, String>| {
+            app.busy = app.busy.saturating_sub(1);
+            match r {
+                Ok(s) => {
+                    app.dialog = None;
+                    app.apply_state(s);
+                }
+                Err(e) => {
+                    if let Some(Dialog::Welcome { error, .. }) = &mut app.dialog {
+                        *error = Some(e);
+                    }
+                }
+            }
+        });
+        Ok(())
+    }
+
+    pub fn try_sign_in(&mut self) {
+        let body = fileflop_shared::api::SignIn { name: self.sign_in.name.clone(), password: std::mem::take(&mut self.sign_in.password) };
+        self.sign_in.waiting = true;
+        self.sign_in.error = None;
+        self.post("/api/sign-in", &body, |app, r: Result<State, String>| {
+            app.sign_in.waiting = false;
+            match r {
+                Ok(s) => app.apply_state(s),
+                Err(e) => app.sign_in.error = Some(e),
+            }
+        });
+    }
+
+    /// Sends the browser to the organisation's sign-in; it comes back to Fileflop by itself.
+    pub fn provider_sign_in(&mut self) {
+        self.sign_in.waiting = true;
+        net::go_to("/oidc/start");
+    }
+
+    pub fn sign_out(&mut self) {
+        self.post("/api/sign-out", &(), |app, _: Result<bool, String>| {
+            app.signed_out();
+            app.load_state();
+        });
+    }
+
+    // ───────────────────────── the server's news ─────────────────────────
+
+    /// Opens the connection on which the server says what changed elsewhere (another browser, another
+    /// person in a shared section, another program), so this page shows it by itself.
+    fn listen(&mut self) {
+        if self.listening {
+            return;
+        }
+        self.listening = true;
+        let (signals, ctx) = (self.signals.clone(), self.ctx.clone());
+        net::listen(move |s| {
+            signals.borrow_mut().push(s);
+            ctx.request_repaint();
+        });
+    }
+
+    fn take_news(&mut self, ctx: &egui::Context) {
+        let signals: Vec<net::Signal> = self.signals.borrow_mut().drain(..).collect();
+        for s in signals {
+            match s {
+                net::Signal::Open => {
+                    // Whatever happened while the connection was away is fetched once.
+                    if self.news_lost {
+                        self.refresh_at = Some(Instant::now());
+                    }
+                    self.news_open = true;
+                    self.news_lost = false;
+                    // An open pad asks what it missed while the news was away, and the list is read again.
+                    self.pad_ask();
+                    if self.pads.loaded {
+                        self.pads_load();
+                    }
+                }
+                net::Signal::Lost => {
+                    if self.news_open {
+                        self.news_open = false;
+                        self.news_lost = true;
+                        // Signed out elsewhere, or switched off? The state says; else the browser reconnects.
+                        self.get("/api/state".into(), |app, r: Result<State, String>| {
+                            if let Ok(s) = r {
+                                if s.me.is_none() && app.user.is_some() {
+                                    app.signed_out();
+                                    app.apply_state(s);
+                                }
+                            }
+                        });
+                    }
+                }
+                net::Signal::News(text) => match serde_json::from_str::<News>(&text) {
+                    Ok(News::Changed { root, .. }) => {
+                        // (A collection shown holds things of any place: it looks again at any change.)
+                        if root.is_empty() || root == self.place_root_id() || self.shown_collection().is_some() {
+                            // A moment's wait gathers a burst of changes into one look.
+                            self.refresh_at.get_or_insert(Instant::now() + Duration::from_millis(300));
+                        }
+                    }
+                    Ok(News::Places) => self.refresh_roots(),
+                    Ok(News::Pad(edit)) => self.pad_news(edit),
+                    Ok(News::Pads) => self.pads_load(),
+                    Ok(News::Closed) => {
+                        // Signed out or switched off: the state says so. Otherwise connect again and look.
+                        net::stop_listening();
+                        self.listening = false;
+                        self.news_open = false;
+                        self.get("/api/state".into(), |app, r: Result<State, String>| match r {
+                            Ok(s) if s.me.is_none() => {
+                                if app.user.is_some() {
+                                    app.signed_out();
+                                    app.apply_state(s);
+                                }
+                            }
+                            _ => {
+                                app.listen();
+                                app.refresh_at = Some(Instant::now());
+                            }
+                        });
+                    }
+                    Err(_) => {}
+                },
+            }
+        }
+        if self.user.is_none() {
+            self.refresh_at = None;
+            return;
+        }
+        // Without the news (a proxy that cuts it, a server that is away) the page looks every half minute.
+        if self.listening && !self.news_open && self.looked_at.elapsed() > Duration::from_secs(30) && ctx.input(|i| i.focused) {
+            self.refresh_at.get_or_insert(Instant::now());
+        }
+        if let Some(at) = self.refresh_at {
+            let now = Instant::now();
+            if at > now {
+                ctx.request_repaint_after(at - now);
+            } else if self.busy == 0 {
+                self.refresh_at = None;
+                self.looked_at = now;
+                if self.place == Place::Remote {
+                    // (FTP servers are only asked when the person does something there.)
+                } else {
+                    self.reload_quietly();
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+        }
+        if self.listening && !self.news_open {
+            ctx.request_repaint_after(Duration::from_secs(31));
+        }
+    }
+
+    /// Is the connection that brings the server's news there?
+    pub fn news_open(&self) -> bool {
+        self.news_open
+    }
+
+    /// Forgets everything about the person who was signed in.
+    fn signed_out(&mut self) {
+        self.pads = Default::default();
+        net::stop_listening();
+        self.listening = false;
+        self.news_open = false;
+        self.refresh_at = None;
+        self.generation += 1;
+        self.user = None;
+        self.viewer = None;
+        self.dialog = None;
+        self.remote = None;
+        self.roots.clear();
+        self.ftp_mounts.clear();
+        self.items.clear();
+        self.items_dir = None;
+        self.index.clear();
+        self.index_ready = false;
+        self.tree_cache.clear();
+        self.selection.clear();
+        self.meta = Meta::default();
+        self.place = Place::Files(self.home.clone());
+        self.back.clear();
+        self.forward.clear();
+        self.sign_in = SignIn::default();
+        self.forms = Forms::default();
+        self.admin = AdminView::default();
+        self.people = None;
+        self.my_shares.clear();
+        self.thumbs.clear("");
+        self.comments = Default::default();
+        self.collections = Default::default();
+    }
+
+    // ───────────────────────── looks ─────────────────────────
+
+    pub fn apply_theme(&mut self, ctx: &egui::Context) {
+        self.pal = Pal::named(&self.theme_shown(), self.system_dark);
+        theme::apply(ctx, &self.pal);
+        self.apply_zoom(ctx);
+    }
+
+    /// Draws the whole page at the person's zoom.
+    pub fn apply_zoom(&mut self, ctx: &egui::Context) {
+        self.settings.zoom = fileflop_shared::meta::zoom_in_range(self.settings.zoom);
+        self.zoom_asked = self.settings.zoom;
+        ctx.set_zoom_factor(self.settings.zoom);
+    }
+
+    /// Sets the zoom, shows it and keeps it.
+    pub fn set_zoom(&mut self, ctx: &egui::Context, zoom: f32) {
+        self.settings.zoom = zoom;
+        self.apply_zoom(ctx);
+        self.save_settings();
+    }
+
+    /// A zoom that didn't come from Fileflop's own buttons (the keys Ctrl or Cmd with +, - and 0, where
+    /// the page gets them) is taken over and kept like one that did.
+    fn follow_key_zoom(&mut self, ctx: &egui::Context) {
+        let now = ctx.zoom_factor();
+        if (now - self.zoom_asked).abs() > 0.001 {
+            self.set_zoom(ctx, now);
+        }
+    }
+
+    /// Keeps the person's choices on the server, so they follow them to any browser.
+    pub fn save_settings(&self) {
+        if self.user.is_some() {
+            self.post("/api/prefs", &self.settings, |app, r: Result<Prefs, String>| {
+                if let Err(e) = r {
+                    app.oops(format!("Your choices couldn't be kept: {e}"));
+                }
+            });
+        }
+    }
+
+    pub fn server_settings(&self) -> ServerSettings {
+        self.state.as_ref().map(|s| s.server.clone()).unwrap_or_default()
+    }
+
+    pub fn save_server(&mut self, s: ServerSettings) {
+        if let Some(st) = &mut self.state {
+            st.server = s.clone();
+        }
+        self.admin_op(AdminOp::SaveServer(s), |app, r| match r {
+            Ok(()) => app.load_state(),
+            Err(e) => app.oops(e),
+        });
+    }
+
+    // ───────────────────────── the control panel's own (plan 022) ─────────────────────────
+
+    /// Whole features as an admin switched them (everything on before the server has said).
+    pub fn features(&self) -> Features {
+        Features::of(&self.server_settings())
+    }
+
+    /// This Fileflop's name, picture and default theme.
+    pub fn site_looks(&self) -> Looks {
+        self.state.as_ref().map(|s| s.looks.clone()).unwrap_or_default()
+    }
+
+    /// The theme drawn: the person's, or for "auto" this Fileflop's default when an admin chose one.
+    pub fn theme_shown(&self) -> String {
+        let default = self.site_looks().theme;
+        if self.settings.theme == "auto" && !default.is_empty() {
+            default
+        } else {
+            self.settings.theme.clone()
+        }
+    }
+
+    /// After the server said where things stand: the picture and the theme follow the looks.
+    pub fn follow_looks(&mut self) {
+        let ctx = self.ctx.clone();
+        self.apply_theme(&ctx);
+        let want = self.site_looks().picture;
+        if want == self.logo_for {
+            return;
+        }
+        self.logo_for = want;
+        if want == 0 {
+            let (n, px) = crate::logo::rgba(192);
+            self.logo = ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([n as usize, n as usize], &px), egui::TextureOptions::LINEAR);
+            return;
+        }
+        let url = net::url(PICTURE_ROUTE, &[("v", &want.to_string())]);
+        self.send_raw("GET", url, Body::Empty, move |app, r| {
+            // (A newer picture may have been asked for meanwhile; and a picture that can't be read leaves the logo.)
+            let Ok(bytes) = r else { return };
+            if app.logo_for != want {
+                return;
+            }
+            if let Ok(img) = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) {
+                let img = img.to_rgba8();
+                let size = [img.width() as usize, img.height() as usize];
+                app.logo = app.ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR);
+            }
+        });
+    }
+
+    /// Where the logo goes inside the square `r`: all of it, its sides kept as they are (a picture of its own
+    /// needn't be square).
+    pub fn logo_in(&self, r: egui::Rect) -> egui::Rect {
+        let [w, h] = self.logo.size();
+        let k = r.width().min(r.height()) / (w.max(h).max(1) as f32);
+        egui::Rect::from_center_size(r.center(), egui::vec2(w as f32 * k, h as f32 * k))
+    }
+
+    /// An admin change of the control panel's own; then the page asks where things stand.
+    pub fn control_op(&mut self, op: AdminOp, done_text: &'static str) {
+        self.admin_op(op, move |app, r| match r {
+            Ok(()) => {
+                app.load_state();
+                if !done_text.is_empty() {
+                    app.toast(done_text);
+                }
+            }
+            Err(e) => app.oops(e),
+        });
+    }
+
+    /// "Choose a picture…": a file from the computer, sent as it is (the server checks it).
+    #[cfg(target_arch = "wasm32")]
+    pub fn choose_picture(&mut self) {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        net::pick_files(move |files| {
+            let Some(file) = files.into_iter().next() else { return };
+            net::spawn(async move {
+                let read = net::read_file(&file).await;
+                inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| match read {
+                    Ok(bytes) if bytes.len() > MOST_PICTURE => app.oops(format!("That picture is too big: it may have at most {} KB.", MOST_PICTURE / 1024)),
+                    Ok(bytes) => app.control_op(AdminOp::SetPicture { bytes }, "The picture is in"),
+                    Err(e) => app.oops(e),
+                }));
+                ctx.request_repaint();
+            });
+        });
+    }
+
+    /// (The picture program has no files to choose.)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn choose_picture(&mut self) {}
+
+    /// "Upload a folder…": a folder from the computer, with what is inside it, into the folder shown.
+    #[cfg(target_arch = "wasm32")]
+    pub fn choose_folder_upload(&mut self) {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        net::pick_folder(move |files| {
+            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| app.upload_folder(files)));
+            ctx.request_repaint();
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn choose_folder_upload(&mut self) {}
+
+    /// Sends the files of a folder chosen on the computer ("Trip/Day 1/a.jpg") into the folder shown; the
+    /// server makes the folders.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn upload_folder(&mut self, files: Vec<(String, Body)>) {
+        if files.is_empty() {
+            return;
+        }
+        if !self.may().upload {
+            return self.oops("You may not upload. Ask an admin.");
+        }
+        if !self.features().folder_uploads {
+            return self.oops("Uploading folders is switched off here.");
+        }
+        if let Err(e) = self.check_writable() {
+            return self.oops(e);
+        }
+        if !matches!(self.place, Place::Files(_)) {
+            self.go(Place::Files(self.home.clone()));
+        }
+        let (root, dir) = (self.root_id(), self.current_dir().to_string_lossy().to_string());
+        let total = files.len();
+        let top = files.first().and_then(|(p, _)| p.split('/').next()).unwrap_or_default().to_string();
+        let left = Rc::new(RefCell::new(total));
+        let failed = Rc::new(RefCell::new(0usize));
+        for (path, body) in files {
+            let (sub, name) = match path.rsplit_once('/') {
+                Some((sub, name)) => (sub.to_string(), name.to_string()),
+                None => (String::new(), path.clone()),
+            };
+            self.busy += 1;
+            let (left, failed, top) = (left.clone(), failed.clone(), top.clone());
+            let url = net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", &name), ("sub", &sub)]);
+            self.send("POST", url, body, move |app, r: Result<OpResult, String>| {
+                app.busy = app.busy.saturating_sub(1);
+                if let Err(e) = r {
+                    *failed.borrow_mut() += 1;
+                    if *failed.borrow() == 1 {
+                        app.oops(format!("\"{path}\": {e}"));
+                    }
+                }
+                *left.borrow_mut() -= 1;
+                if *left.borrow() == 0 {
+                    let failed = *failed.borrow();
+                    if failed == 0 {
+                        app.toast(format!("Added \"{top}\" ({})", count_words(total)));
+                    }
+                    app.reload();
+                }
+            });
+        }
+    }
+
+    // ───────────────────────── people and their folders ─────────────────────────
+
+    /// May the signed-in person change things in the folder being shown?
+    pub fn writable(&self) -> bool {
+        self.roots.get(self.root).map(|r| r.writable).unwrap_or(false)
+    }
+
+    pub fn check_writable(&self) -> Result<(), String> {
+        if self.writable() {
+            Ok(())
+        } else {
+            Err("You can look here, but not change anything.".into())
+        }
+    }
+
+    /// The name of the folder being shown: "My files", a shared section, a mount.
+    pub fn root_name(&self) -> String {
+        self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_else(|| "My files".into())
+    }
+
+    pub fn is_admin(&self) -> bool {
+        self.user.as_ref().map(|u| u.is_admin()).unwrap_or(false)
+    }
+
+    /// What kind of place is being shown.
+    pub fn root_kind(&self) -> Option<RootKind> {
+        self.roots.get(self.root).map(|r| r.kind)
+    }
+
+    /// Is the place being shown someone else's folder, shared with this person?
+    pub fn in_shared(&self) -> bool {
+        self.root_kind() == Some(RootKind::Shared)
+    }
+
+    /// Whose folder is shown, when someone shared it with this person.
+    pub fn shared_by(&self) -> Option<String> {
+        self.roots.get(self.root).filter(|r| r.kind == RootKind::Shared).map(|r| r.owner.clone())
+    }
+
+    /// Asks again which folders the person has, after people, sections or mounts changed.
+    pub fn refresh_roots(&mut self) {
+        // (What the person shares may have changed too: a folder renamed, moved or put in the trash.)
+        self.load_shares();
+        self.get("/api/state".into(), |app, r: Result<State, String>| {
+            let Ok(s) = r else { return };
+            let shown = app.roots.get(app.root).map(|r| r.id.clone());
+            app.roots = s.roots.clone();
+            app.ftp_mounts = s.ftp.clone();
+            app.user = s.me.clone();
+            app.thumbs.kinds = s.thumb_kinds.clone();
+            app.state = Some(s);
+            app.follow_looks();
+            match shown.and_then(|id| app.roots.iter().position(|r| r.id == id)) {
+                Some(i) => app.root = i,
+                None => {
+                    app.root = usize::MAX;
+                    app.show_root(0);
+                }
+            }
+            if let Some(r) = &app.remote {
+                if !app.ftp_mounts.iter().any(|m| m.id == r.mount.id) {
+                    app.remote = None;
+                    app.root = usize::MAX;
+                    app.show_root(0);
+                }
+            }
+        });
+    }
+
+    /// Shows one of the person's folders (their own, a shared section, a mount).
+    pub fn show_root(&mut self, index: usize) {
+        let Some(root) = self.roots.get(index).cloned() else { return };
+        let same = index == self.root;
+        self.root = index;
+        self.viewer = None;
+        self.remote = None;
+        if same {
+            self.go(Place::Files(self.home.clone()));
+            return;
+        }
+        self.generation += 1;
+        self.thumbs.clear(&root.id);
+        self.meta = Meta::default();
+        self.back.clear();
+        self.forward.clear();
+        self.tree_open.clear();
+        self.selection.clear();
+        self.search.clear();
+        self.items.clear();
+        self.items_dir = None;
+        self.place = Place::Files(self.home.clone());
+        self.reload();
+    }
+
+    pub fn admin_op(&mut self, op: AdminOp, done: impl FnOnce(&mut FileflopApp, Result<(), String>) + 'static) {
+        self.busy += 1;
+        self.post("/api/admin", &op, move |app, r: Result<AdminView, String>| {
+            app.busy = app.busy.saturating_sub(1);
+            match r {
+                Ok(v) => {
+                    app.admin = v;
+                    app.refresh_roots();
+                    done(app, Ok(()))
+                }
+                Err(e) => done(app, Err(e)),
+            }
+        });
+    }
+
+    pub fn load_admin(&mut self) {
+        self.get("/api/admin".into(), |app, r: Result<AdminView, String>| {
+            if let Ok(v) = r {
+                app.forms.provider_enabled = v.provider.enabled;
+                app.forms.provider_issuer = v.provider.issuer.clone();
+                app.forms.provider_client_id = v.provider.client_id.clone();
+                app.forms.provider_create = v.provider.create_accounts;
+                app.forms.directory.load(&v.directory);
+                app.forms.mail.load(&v.mail);
+                app.admin = v;
+            }
+        });
+    }
+
+    /// Lists a folder of the server in the folder chooser.
+    pub fn pick_folder_at(&mut self, path: String) {
+        self.get(net::url("/api/folders", &[("path", &path)]), |app, r: Result<FolderList, String>| {
+            if let Some(Dialog::PickFolder { list, error, .. }) = &mut app.dialog {
+                match r {
+                    Ok(l) => {
+                        *list = Some(l);
+                        *error = None;
+                    }
+                    Err(e) => *error = Some(e),
+                }
+            }
+        });
+    }
+
+    // ───────────────────────── FTP mounts ─────────────────────────
+
+    fn open_remote(&mut self, id: &str) {
+        let Some(mount) = self.ftp_mounts.iter().find(|m| m.id == id).cloned() else { return };
+        self.viewer = None;
+        self.remote = Some(Remote { mount, path: String::new(), entries: Vec::new(), loading: false, error: None, selected: None });
+        self.selection.clear();
+        if self.place != Place::Remote {
+            self.go(Place::Remote);
+        }
+        self.remote_list();
+    }
+
+    /// Asks the server what is in the folder being shown.
+    pub fn remote_list(&mut self) {
+        let Some(r) = &mut self.remote else { return };
+        r.error = None;
+        r.selected = None;
+        r.loading = true;
+        let (mount, path) = (r.mount.id.clone(), r.path.clone());
+        let url = net::url("/api/remote/list", &[("mount", &mount), ("path", &path)]);
+        self.get(url, move |app, res: Result<Vec<RemoteEntry>, String>| {
+            if let Some(r) = app.remote.as_mut().filter(|r| r.mount.id == mount && r.path == path) {
+                r.loading = false;
+                match res {
+                    Ok(entries) => r.entries = entries,
+                    Err(e) => r.error = Some(e),
+                }
+            }
+        });
+    }
+
+    pub fn remote_go(&mut self, path: String) {
+        if let Some(r) = &mut self.remote {
+            r.path = path;
+            r.entries.clear();
+        }
+        self.remote_list();
+    }
+
+    pub fn remote_join(&self, name: &str) -> String {
+        match &self.remote {
+            Some(r) if !r.path.is_empty() => format!("{}/{name}", r.path),
+            _ => name.to_string(),
+        }
+    }
+
+    fn remote_op(&mut self, op: RemoteOp, relist: bool) {
+        let Some(r) = &self.remote else { return };
+        self.busy += 1;
+        let body = RemoteRequest { mount: r.mount.id.clone(), op };
+        self.post("/api/remote/op", &body, move |app, res: Result<OpResult, String>| {
+            app.busy = app.busy.saturating_sub(1);
+            match res {
+                Ok(done) => {
+                    app.toast(done.text);
+                    if relist {
+                        app.remote_list();
+                    }
+                }
+                Err(e) => app.oops(e),
+            }
+        });
+    }
+
+    fn remote_writable(&mut self) -> bool {
+        let ok = self.remote.as_ref().map(|r| r.mount.writable).unwrap_or(false);
+        if !ok {
+            self.oops("You can look here, but not change anything.");
+        }
+        ok
+    }
+
+    fn remote_url(&self, name: &str, mode: &str) -> Option<String> {
+        let r = self.remote.as_ref()?;
+        Some(net::url("/api/remote/file", &[("mount", &r.mount.id), ("path", &self.remote_join(name)), ("mode", mode)]))
+    }
+
+    /// Downloads a file of the server to the person's computer, or copies it into "My files".
+    pub fn remote_fetch(&mut self, name: &str, to_home: bool) {
+        if to_home {
+            let path = self.remote_join(name);
+            self.remote_op(RemoteOp::ToHome { path }, false);
+        } else if let Some(u) = self.remote_url(name, "download") {
+            net::download(&u);
+        }
+    }
+
+    /// Shows a file of the server in a tab of the browser.
+    pub fn remote_look(&mut self, name: &str) {
+        if let Some(u) = self.remote_url(name, "inline") {
+            net::open_tab(&u);
+        }
+    }
+
+    pub fn remote_new_folder(&mut self, name: &str) -> Result<(), String> {
+        valid_name(name)?;
+        if self.remote_writable() {
+            let path = self.remote_join(name.trim());
+            self.remote_op(RemoteOp::NewFolder { path }, true);
+        }
+        Ok(())
+    }
+
+    pub fn remote_rename(&mut self, from: &str, name: &str) -> Result<(), String> {
+        valid_name(name)?;
+        if self.remote_writable() {
+            let (a, b) = (self.remote_join(from), self.remote_join(name.trim()));
+            self.remote_op(RemoteOp::Rename { from: a, to: b }, true);
+        }
+        Ok(())
+    }
+
+    pub fn remote_delete(&mut self, name: &str, is_dir: bool) {
+        if self.remote_writable() {
+            let path = self.remote_join(name);
+            self.remote_op(RemoteOp::Remove { path, is_dir }, true);
+        }
+    }
+
+    // ───────────────────────── messages ─────────────────────────
+
+    pub fn toast(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if !text.is_empty() {
+            self.toasts.push(Toast { text, bad: false, at: Instant::now() });
+        }
+    }
+
+    pub fn oops(&mut self, text: impl Into<String>) {
+        self.toasts.push(Toast { text: text.into(), bad: true, at: Instant::now() });
+    }
+
+    pub fn rel(&self, path: &Path) -> String {
+        model::rel(&self.home, path)
+    }
+
+    pub fn starred(&self, path: &Path) -> bool {
+        self.meta.stars.contains(&self.rel(path))
+    }
+
+    /// The folder new things go into: the one being shown, or the top.
+    pub fn current_dir(&self) -> PathBuf {
+        match &self.place {
+            Place::Files(d) => d.clone(),
+            _ => self.home.clone(),
+        }
+    }
+
+    /// Something of the folder being shown, from what the page knows.
+    pub fn known(&self, path: &Path) -> Option<&Entry> {
+        self.items.iter().find(|e| e.path == path).or_else(|| self.index.iter().find(|e| e.path == path))
+    }
+
+    // ───────────────────────── reading the folder ─────────────────────────
+
+    /// Asks again for everything after something changed.
+    pub fn reload(&mut self) {
+        self.detail = None;
+        self.folder_size = None;
+        self.reload_quietly();
+    }
+
+    /// The same, for a change that happened elsewhere: what the person has selected, typed or opened
+    /// stays as it is.
+    pub fn reload_quietly(&mut self) {
+        if self.user.is_none() || self.roots.is_empty() {
+            return;
+        }
+        let generation = self.generation;
+        let root = self.place_root_id();
+        let hidden = if self.settings.show_hidden { "1" } else { "0" };
+        if let Place::Files(d) = self.place.clone() {
+            self.list_folder(d);
+        } else {
+            self.refresh_items();
+        }
+        self.collections_load();
+        if let Place::Collection(id) = self.place.clone() {
+            self.collection_load(&id);
+        }
+        self.comments_reload();
+        self.get(net::url("/api/meta", &[("root", &root)]), move |app, r: Result<Meta, String>| {
+            if app.generation == generation {
+                if let Ok(m) = r {
+                    app.meta = m;
+                    if app.place == Place::Starred || app.place == Place::Search || app.min_rating > 0 || app.settings.sort_key == model::SortKey::Rating {
+                        app.refresh_items();
+                    }
+                }
+            }
+        });
+        self.get(net::url("/api/index", &[("root", &root), ("hidden", hidden)]), move |app, r: Result<Vec<Entry>, String>| {
+            if app.generation != generation {
+                return;
+            }
+            match r {
+                Ok(index) => {
+                    app.index = index;
+                    app.index_ready = true;
+                    // (What was found inside files is asked again too: something may have moved or gone.)
+                    app.inside_again();
+                    app.build_tree();
+                    if !matches!(app.place, Place::Files(_)) {
+                        let keep = app.selection.clone();
+                        app.refresh_items();
+                        app.selection = keep.into_iter().filter(|p| app.items.iter().any(|e| &e.path == p)).collect();
+                    }
+                }
+                Err(e) => app.oops(e),
+            }
+        });
+    }
+
+    /// Asks for what's in one folder.
+    fn list_folder(&mut self, dir: PathBuf) {
+        if self.items_dir.as_ref() != Some(&dir) {
+            self.items.clear();
+        }
+        self.listing = true;
+        let generation = self.generation;
+        let hidden = if self.settings.show_hidden { "1" } else { "0" };
+        let url = net::url("/api/list", &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("me", &net::page_name())]);
+        self.get(url, move |app, r: Result<Vec<Entry>, String>| {
+            if app.generation != generation || app.place != Place::Files(dir.clone()) {
+                return;
+            }
+            app.listing = false;
+            match r {
+                Ok(mut items) => {
+                    app.sort_items(&mut items);
+                    let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
+                    folders.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
+                    app.tree_cache.insert(dir.clone(), folders);
+                    // (The tree at the side keeps every folder; the rating filter is for the list only.)
+                    app.keep_rated(&mut items);
+                    app.items = items;
+                    app.items_dir = Some(dir);
+                    let present: BTreeSet<&PathBuf> = app.items.iter().map(|e| &e.path).collect();
+                    app.selection.retain(|p| present.contains(p));
+                }
+                Err(e) => {
+                    app.oops(e);
+                    if dir != app.home {
+                        app.place = Place::Files(app.home.clone());
+                        app.list_folder(app.home.clone());
+                    }
+                }
+            }
+        });
+    }
+
+    /// The tree at the side, from everything the index found.
+    fn build_tree(&mut self) {
+        let mut tree: HashMap<PathBuf, Vec<(PathBuf, String)>> = HashMap::new();
+        for e in self.index.iter().filter(|e| e.is_dir) {
+            if let Some(parent) = e.path.parent() {
+                tree.entry(parent.to_path_buf()).or_default().push((e.path.clone(), e.name.clone()));
+            }
+        }
+        for v in tree.values_mut() {
+            v.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
+        }
+        self.tree_cache = tree;
+    }
+
+    /// Works out what the current place shows.
+    pub fn refresh_items(&mut self) {
+        let mut items: Vec<Entry> = match &self.place {
+            Place::Files(dir) => {
+                if self.items_dir.as_ref() != Some(dir) {
+                    let d = dir.clone();
+                    return self.list_folder(d);
+                }
+                std::mem::take(&mut self.items)
+            }
+            Place::Photos => self.index.iter().filter(|e| e.kind.is_picture()).cloned().collect(),
+            Place::Recent => self.index.iter().filter(|e| !e.is_dir).cloned().collect(),
+            Place::Starred => self.index.iter().filter(|e| self.meta.stars.contains(&model::rel(&self.home, &e.path))).cloned().collect(),
+            Place::Search => {
+                // "rating:4" asks for that rating or more; the other words are looked for in names and tags.
+                // (A field of one's own: "number:2026-014".)
+                let (by_field, typed) = fileflop_shared::fields::field_words(&self.search, self.field_sets());
+                let (words, least) = fileflop_shared::meta::search_words(&typed);
+                if words.is_empty() && self.search.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    let mut found: Vec<Entry> = self
+                        .index
+                        .iter()
+                        .filter(|e| {
+                            let name = e.name.to_lowercase();
+                            let tags = self.meta.tags.get(&model::rel(&self.home, &e.path)).map(|t| t.join(" ").to_lowercase()).unwrap_or_default();
+                            (least == 0 || self.meta.rating(&model::rel(&self.home, &e.path)) >= least) && words.iter().all(|w| name.contains(w) || tags.contains(w)) && self.answers_fields(&model::rel(&self.home, &e.path), &by_field)
+                        })
+                        .take(SEARCH_CAP)
+                        .cloned()
+                        .collect();
+                    // And what the server found inside files.
+                    let have: BTreeSet<PathBuf> = found.iter().map(|e| e.path.clone()).collect();
+                    let room = SEARCH_CAP.saturating_sub(found.len());
+                    found.extend(self.inside_entries(&have, least).into_iter().take(room));
+                    found
+                }
+            }
+            Place::Collection(id) => self.collection_entries(id),
+            Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel => Vec::new(),
+        };
+        if !matches!(self.place, Place::Files(_) | Place::Collection(_)) {
+            self.keep_rated(&mut items);
+        }
+        // What is shown now isn't a folder's list: coming back to that folder reads it again.
+        if !matches!(self.place, Place::Files(_)) {
+            self.items_dir = None;
+        }
+        match self.place {
+            Place::Photos => items.sort_by_key(|e| std::cmp::Reverse(e.modified)),
+            Place::Recent => {
+                items.sort_by_key(|e| std::cmp::Reverse(e.modified));
+                items.truncate(RECENT_COUNT);
+            }
+            _ => self.sort_items(&mut items),
+        }
+        self.items = items;
+        let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();
+        self.selection.retain(|p| present.contains(p));
+        self.detail = None;
+    }
+
+    /// Sorts by the chosen column; by rating, with the notes about files.
+    fn sort_items(&self, items: &mut [Entry]) {
+        let (meta, home) = (&self.meta, &self.home);
+        model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| meta.rating(&model::rel(home, &e.path)));
+    }
+
+    /// Leaves out what is rated less than the rating filter asks for.
+    fn keep_rated(&self, items: &mut Vec<Entry>) {
+        if self.min_rating > 0 {
+            items.retain(|e| self.meta.rating(&self.rel(&e.path)) >= self.min_rating);
+        }
+    }
+
+    /// Sets the rating filter and lists again.
+    pub fn set_min_rating(&mut self, n: u8) {
+        self.min_rating = n;
+        // (A folder's list was already cut down: read it again.)
+        self.items_dir = None;
+        self.refresh_items();
+    }
+
+    /// Gives something a rating (0 takes it away) and keeps it.
+    pub fn rate(&mut self, path: &Path, n: u8) {
+        let rel = self.rel(path);
+        self.meta.set_rating(&rel, n);
+        self.save_meta();
+    }
+
+    /// Asks the server how much a folder holds.
+    pub fn ask_size(&mut self, path: PathBuf) {
+        let generation = self.generation;
+        self.folder_size = Some(SizeAsk { generation, path: path.clone(), answer: None });
+        let url = net::url("/api/size", &[("root", &self.root_id()), ("path", &path.to_string_lossy())]);
+        self.get(url, move |app, r: Result<FolderSize, String>| {
+            if let Some(ask) = app.folder_size.as_mut().filter(|a| a.generation == generation && a.path == path) {
+                ask.answer = Some(r);
+            }
+        });
+    }
+
+    /// The size of this folder, when it was asked for (and it is still the folder it was asked for).
+    pub fn size_of(&self, path: &Path) -> Option<&SizeAsk> {
+        self.folder_size.as_ref().filter(|a| a.generation == self.generation && a.path == path)
+    }
+
+    /// The folders inside a folder, for the tree at the side.
+    pub fn subfolders(&mut self, dir: &Path) -> Vec<(PathBuf, String)> {
+        self.tree_cache.get(dir).cloned().unwrap_or_default()
+    }
+
+    pub fn total_size(&self) -> u64 {
+        self.index.iter().map(|e| e.size).sum()
+    }
+
+    pub fn file_count(&self) -> usize {
+        self.index.iter().filter(|e| !e.is_dir).count()
+    }
+
+    // ───────────────────────── going places ─────────────────────────
+
+    pub fn go(&mut self, place: Place) {
+        if place == self.place {
+            return;
+        }
+        if place != Place::Search {
+            self.search.clear();
+        }
+        if place == Place::Panel && !matches!(self.place, Place::Settings | Place::Search) {
+            self.panel.from = Some(self.place.clone());
+        }
+        let old = std::mem::replace(&mut self.place, place);
+        if old != Place::Search {
+            self.back.push(old);
+        }
+        self.forward.clear();
+        self.arrived();
+    }
+
+    fn arrived(&mut self) {
+        self.folder_size = None;
+        self.selection.clear();
+        self.anchor = None;
+        self.scroll_top = true;
+        if let Place::Files(d) = &self.place {
+            // The tree opens along the way to this folder.
+            let mut p = d.clone();
+            while p.pop() && p.starts_with(&self.home) {
+                self.tree_open.insert(p.clone());
+            }
+        }
+        if matches!(self.place, Place::Settings | Place::Panel) {
+            self.load_admin();
+        }
+        // Thumbnails are asked of the place shown: a collection's things through the collection.
+        let root = self.root_id();
+        if self.thumbs.root != root {
+            self.thumbs.clear(&root);
+        }
+        if let Place::Collection(id) = self.place.clone() {
+            self.collection_load(&id);
+        }
+        if self.place == Place::Pads {
+            return self.pads_arrived();
+        }
+        self.refresh_items();
+    }
+
+    /// A place that is gone (a removed collection) leaves the way back and forward.
+    pub fn forget_place(&mut self, place: &Place) {
+        self.back.retain(|p| p != place);
+        self.forward.retain(|p| p != place);
+    }
+
+    pub fn can_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    pub fn can_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+
+    pub fn parent_place(&self) -> Option<Place> {
+        match &self.place {
+            Place::Files(d) if *d != self.home => d.parent().filter(|p| p.starts_with(&self.home)).map(|p| Place::Files(p.to_path_buf())),
+            _ => None,
+        }
+    }
+
+    // ───────────────────────── selecting ─────────────────────────
+
+    pub fn click(&mut self, path: &Path, modifiers: egui::Modifiers) {
+        if modifiers.shift {
+            if let Some(a) = self.anchor.clone() {
+                let ia = self.items.iter().position(|e| e.path == a);
+                let ib = self.items.iter().position(|e| e.path == path);
+                if let (Some(ia), Some(ib)) = (ia, ib) {
+                    if !modifiers.command {
+                        self.selection.clear();
+                    }
+                    for e in &self.items[ia.min(ib)..=ia.max(ib)] {
+                        self.selection.insert(e.path.clone());
+                    }
+                    self.detail = None;
+                    return;
+                }
+            }
+        }
+        if modifiers.command {
+            if !self.selection.remove(path) {
+                self.selection.insert(path.to_path_buf());
+            }
+        } else {
+            self.selection.clear();
+            self.selection.insert(path.to_path_buf());
+        }
+        self.anchor = Some(path.to_path_buf());
+        self.detail = None;
+    }
+
+    /// A tick box: this one into or out of the selection; the others stay as they are.
+    pub fn toggle(&mut self, path: &Path) {
+        if !self.selection.remove(path) {
+            self.selection.insert(path.to_path_buf());
+        }
+        self.anchor = Some(path.to_path_buf());
+        self.detail = None;
+    }
+
+    /// The heading's tick box: everything shown, or (when all of it already is) nothing.
+    pub fn toggle_all(&mut self) {
+        if !self.items.is_empty() && self.items.iter().all(|e| self.selection.contains(&e.path)) {
+            self.selection.clear();
+        } else {
+            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+        }
+        self.detail = None;
+    }
+
+    /// A right-click on something outside the selection selects just that.
+    pub fn context_select(&mut self, path: &Path) {
+        if !self.selection.contains(path) {
+            self.selection.clear();
+            self.selection.insert(path.to_path_buf());
+            self.anchor = Some(path.to_path_buf());
+            self.detail = None;
+        }
+    }
+
+    pub fn selected(&self) -> Vec<PathBuf> {
+        self.items.iter().filter(|e| self.selection.contains(&e.path)).map(|e| e.path.clone()).collect()
+    }
+
+    pub fn single(&self) -> Option<&Entry> {
+        if self.selection.len() == 1 {
+            let p = self.selection.iter().next()?;
+            self.items.iter().find(|e| &e.path == p)
+        } else {
+            None
+        }
+    }
+
+    /// What the details panel needs to know about the one selected thing.
+    pub fn detail_for(&mut self, e: &Entry) -> &Detail {
+        if self.detail.as_ref().map(|d| d.path != e.path).unwrap_or(true) {
+            let d = Detail { path: e.path.clone(), size: None, photo: Vec::new(), model: None };
+            if matches!(e.kind, Kind::Image | Kind::Model3d) {
+                let path = e.path.clone();
+                let url = net::url("/api/detail", &[("root", &self.root_id()), ("path", &path.to_string_lossy())]);
+                self.get(url, move |app, r: Result<fileflop_shared::api::Detail, String>| {
+                    if let (Some(d), Ok(got)) = (app.detail.as_mut().filter(|d| d.path == path), r) {
+                        d.size = got.size;
+                        d.photo = got.photo;
+                        d.model = got.model;
+                    }
+                });
+            }
+            self.detail = Some(d);
+        }
+        self.detail.as_ref().unwrap()
+    }
+
+    // ───────────────────────── sharing links ─────────────────────────
+
+    pub fn link_address(&self, token: &str) -> String {
+        let base = self.state.as_ref().map(|s| s.public_url.clone()).unwrap_or_default();
+        format!("{base}/s/{token}")
+    }
+
+    pub fn make_link(&mut self, rel: &str, days: Option<u64>) {
+        self.op(Op::Link { path: rel.to_string(), days }, |_, _| {});
+    }
+
+    // ───────────────────────── sharing with people ─────────────────────────
+
+    /// Asks which folders the person shares with others.
+    pub fn load_shares(&mut self) {
+        if self.user.is_none() {
+            return;
+        }
+        self.get("/api/shares".into(), |app, r: Result<Vec<ShareView>, String>| {
+            if let Ok(v) = r {
+                app.my_shares = v;
+            }
+        });
+    }
+
+    /// Asks who else there is, for the dialog that shares a folder.
+    pub fn load_people(&mut self) {
+        self.get("/api/people".into(), |app, r: Result<Vec<Person>, String>| match r {
+            Ok(v) => app.people = Some(v),
+            Err(e) => {
+                app.people = Some(Vec::new());
+                app.oops(e);
+            }
+        });
+        self.get("/api/groups".into(), |app, r: Result<Vec<GroupName>, String>| {
+            app.share_groups = Some(r.unwrap_or_default());
+            // A share dialog opened before the groups were here: the groups that have the folder are ticked now.
+            let rel = match &app.dialog {
+                Some(Dialog::ShareWith { rel, .. }) => rel.clone(),
+                _ => return,
+            };
+            let keys: Vec<String> = app.shares_of(&rel).iter().filter(|s| !s.group.is_empty()).map(|s| app.share_key(s)).collect();
+            if let Some(Dialog::ShareWith { chosen, .. }) = &mut app.dialog {
+                chosen.retain(|c| c != GROUP_MARK);
+                chosen.extend(keys);
+            }
+        });
+    }
+
+    /// The people a folder of the person's own files is shared with now.
+    pub fn shares_of(&self, rel: &str) -> Vec<&ShareView> {
+        let path = format!("/{rel}");
+        self.my_shares.iter().filter(|s| s.path == path).collect()
+    }
+
+    fn share_op(&mut self, op: ShareOp, said: String) {
+        self.busy += 1;
+        self.post("/api/share", &op, move |app, r: Result<Vec<ShareView>, String>| {
+            app.busy = app.busy.saturating_sub(1);
+            match r {
+                Ok(v) => {
+                    app.my_shares = v;
+                    app.toast(said);
+                }
+                Err(e) => app.oops(e),
+            }
+        });
+    }
+
+    /// Shares a folder of the person's own files (`rel` inside them) with the people named, and the groups
+    /// (chosen as `GROUP_MARK` and their id).
+    pub fn share_with(&mut self, rel: &str, chosen: Vec<String>, writable: bool) -> Result<(), String> {
+        if chosen.is_empty() {
+            return Err("Choose someone to share it with.".into());
+        }
+        let (groups, names): (Vec<String>, Vec<String>) = chosen.into_iter().partition(|c| c.starts_with(GROUP_MARK));
+        let groups: Vec<String> = groups.into_iter().map(|g| g[GROUP_MARK.len()..].to_string()).collect();
+        let said = match (names.len(), groups.len()) {
+            (1, 0) => "Shared with 1 person".to_string(),
+            (n, 0) => format!("Shared with {n} people"),
+            (0, 1) => "Shared with 1 group".to_string(),
+            (0, g) => format!("Shared with {g} groups"),
+            (n, g) => format!("Shared with {n} {} and {g} {}", if n == 1 { "person" } else { "people" }, if g == 1 { "group" } else { "groups" }),
+        };
+        self.share_op(ShareOp::Give { path: format!("/{rel}"), to: names, writable, groups }, said);
+        Ok(())
+    }
+
+    /// The key a share's receiver has in the share dialog: a sign-in name, or `GROUP_MARK` and a group's id.
+    pub fn share_key(&self, s: &ShareView) -> String {
+        if s.group.is_empty() {
+            return s.to.name.clone();
+        }
+        let id = self.share_groups.as_ref().and_then(|l| l.iter().find(|g| g.name == s.group)).map(|g| g.id.clone()).unwrap_or_default();
+        format!("{GROUP_MARK}{id}")
+    }
+
+    // ───────────────────────── doing things ─────────────────────────
+
+    /// Asks the server to do something in the folder being shown; then shows what changed.
+    pub fn op(&mut self, op: Op, then: impl FnOnce(&mut FileflopApp, &OpResult) + 'static) {
+        self.busy += 1;
+        let generation = self.generation;
+        let body = OpRequest { root: self.root_id(), op };
+        self.post("/api/op", &body, move |app, r: Result<OpResult, String>| {
+            app.busy = app.busy.saturating_sub(1);
+            if app.generation != generation {
+                return;
+            }
+            match r {
+                Ok(done) => {
+                    app.meta = done.meta.clone();
+                    app.toast(done.text.clone());
+                    for p in &done.problems {
+                        app.oops(p.clone());
+                    }
+                    let select = done.select.clone();
+                    then(app, &done);
+                    app.reload_keeping(select);
+                }
+                Err(e) => {
+                    app.oops(e);
+                    app.reload();
+                }
+            }
+        });
+    }
+
+    /// Reads again, then selects `select` (when it is in the list).
+    fn reload_keeping(&mut self, select: Vec<PathBuf>) {
+        self.reload();
+        if !select.is_empty() {
+            // The new list isn't here yet: the selection waits for it.
+            self.selection = select.into_iter().collect();
+        }
+    }
+
+    pub fn save_meta(&mut self) {
+        if let Err(e) = self.check_writable() {
+            // Stars, tags and notes live inside the folder itself: no changing them where the person may only look.
+            self.oops(e);
+            self.reload();
+            return;
+        }
+        let meta = self.meta.clone();
+        self.op(Op::Notes { meta }, |_, _| {});
+    }
+
+    /// Sends files from the person's computer into the folder being shown (or to the FTP server).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // files are only picked in the browser
+    pub fn upload(&mut self, files: Vec<(String, Body)>) {
+        self.upload_into(files, None);
+    }
+
+    /// The same, into one folder of the place being shown (files dropped onto a folder).
+    pub fn upload_into(&mut self, files: Vec<(String, Body)>, folder: Option<PathBuf>) {
+        if files.is_empty() {
+            return;
+        }
+        if !self.may().upload {
+            return self.oops("You may not upload. Ask an admin.");
+        }
+        let url_of: Box<dyn Fn(&str) -> String> = if self.place == Place::Remote {
+            if !self.remote_writable() {
+                return;
+            }
+            let Some(r) = &self.remote else { return };
+            let (mount, path) = (r.mount.id.clone(), r.path.clone());
+            Box::new(move |name| net::url("/api/remote/upload", &[("mount", &mount), ("path", &path), ("name", name)]))
+        } else {
+            if let Err(e) = self.check_writable() {
+                self.oops(e);
+                return;
+            }
+            if !matches!(self.place, Place::Files(_)) && folder.is_none() {
+                self.go(Place::Files(self.home.clone()));
+            }
+            let (root, dir) = (self.root_id(), folder.unwrap_or_else(|| self.current_dir()).to_string_lossy().to_string());
+            Box::new(move |name| net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", name)]))
+        };
+        let remote = self.place == Place::Remote;
+        let total = files.len();
+        let left = Rc::new(RefCell::new(total));
+        for (name, body) in files {
+            self.busy += 1;
+            let left = left.clone();
+            self.send("POST", url_of(&name), body, move |app, r: Result<OpResult, String>| {
+                app.busy = app.busy.saturating_sub(1);
+                match r {
+                    Ok(done) if total == 1 => app.toast(done.text),
+                    Ok(_) => {}
+                    Err(e) => app.oops(format!("\"{name}\": {e}")),
+                }
+                *left.borrow_mut() -= 1;
+                if *left.borrow() == 0 {
+                    if total > 1 {
+                        app.toast(format!("Added {}", count_words(total)));
+                    }
+                    if remote {
+                        app.remote_list();
+                    } else {
+                        app.reload();
+                    }
+                }
+            });
+        }
+    }
+
+    pub fn apply_actions(&mut self) {
+        for a in std::mem::take(&mut self.actions) {
+            self.apply(a);
+        }
+    }
+
+    fn apply(&mut self, action: Action) {
+        let changes = matches!(
+            action,
+            Action::AskRename(_) | Action::AskDelete(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::StopLink(_)
+        ) || (matches!(action, Action::AddFiles) && self.place != Place::Remote);
+        if changes && !self.writable() {
+            self.oops("You can look here, but not change anything.");
+            return;
+        }
+        if matches!(action, Action::AskShare(_) | Action::StopLink(_) | Action::Restore(_) | Action::AskShareWith(_)) && self.in_shared() {
+            self.oops("Only the person who shared this folder can do that.");
+            return;
+        }
+        // What is switched off for the person (the server refuses it too).
+        let may = self.may();
+        let off = match &action {
+            Action::AddFiles if !may.upload => Some("You may not upload. Ask an admin."),
+            Action::SaveCopy(_) if !may.download => Some("You may not download files. Ask an admin."),
+            Action::AskShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
+            Action::AskShareWith(_) if !may.share => Some("You may not share folders with people. Ask an admin."),
+            Action::Go(Place::Pads) if !may.pad => Some("You may not use the Scratchpad. Ask an admin."),
+            _ => None,
+        };
+        if let Some(text) = off {
+            self.oops(text);
+            return;
+        }
+        if self.collection_action(&action) {
+            return;
+        }
+        match action {
+            Action::OpenRoot(i) => self.show_root(i),
+            Action::OpenRemote(id) => self.open_remote(&id),
+            Action::SendTo(paths, index) => {
+                let Some(root) = self.roots.get(index).cloned().filter(|r| r.writable) else {
+                    self.oops("You can't put things there.");
+                    return;
+                };
+                self.op(Op::SendTo { paths, to: root.id }, |_, _| {});
+            }
+            Action::SignOut => self.sign_out(),
+            Action::AskCollect(paths) => self.ask_collect(&paths),
+            Action::TakeOut(_) => {}
+            Action::Go(place) => {
+                self.viewer = None;
+                self.go(place);
+            }
+            Action::Back => {
+                if let Some(p) = self.back.pop() {
+                    let old = std::mem::replace(&mut self.place, p);
+                    self.forward.push(old);
+                    self.search.clear();
+                    self.arrived();
+                }
+            }
+            Action::Forward => {
+                if let Some(p) = self.forward.pop() {
+                    let old = std::mem::replace(&mut self.place, p);
+                    self.back.push(old);
+                    self.arrived();
+                }
+            }
+            Action::Up => {
+                if let Some(p) = self.parent_place() {
+                    self.go(p);
+                }
+            }
+            Action::Open(e) => {
+                if e.is_dir {
+                    self.go(Place::Files(e.path));
+                } else {
+                    self.open_viewer(e);
+                }
+            }
+            Action::Preview(e) => {
+                if !e.is_dir {
+                    self.open_viewer(e);
+                }
+            }
+            Action::OpenOutside(p) => net::open_tab(&self.file_url(&p, "inline")),
+            Action::Star(paths) => {
+                let rels: Vec<String> = paths.iter().map(|p| self.rel(p)).collect();
+                let all = rels.iter().all(|r| self.meta.stars.contains(r));
+                for r in rels {
+                    if all {
+                        self.meta.stars.remove(&r);
+                    } else {
+                        self.meta.stars.insert(r);
+                    }
+                }
+                self.save_meta();
+                if self.place == Place::Starred {
+                    self.refresh_items();
+                }
+            }
+            Action::AskRename(p) => {
+                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                self.dialog = Some(Dialog::Rename { path: p, name });
+            }
+            Action::AskDelete(paths) => {
+                if !paths.is_empty() {
+                    self.dialog = Some(Dialog::Delete { paths });
+                }
+            }
+            Action::AskTarget(paths, copy) => {
+                if !paths.is_empty() {
+                    self.dialog = Some(Dialog::Target { paths, copy, target: self.home.clone() });
+                }
+            }
+            Action::AskZip(paths) => {
+                if let Some(first) = paths.first() {
+                    let name = if paths.len() == 1 { first.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into()) } else { "Archive".into() };
+                    self.dialog = Some(Dialog::ZipName { paths, name });
+                }
+            }
+            Action::AskShare(p) => {
+                self.dialog = Some(Dialog::Share { rel: self.rel(&p), days: Some(crate::pages::DEFAULT_LINK_DAYS) });
+            }
+            Action::AskShareWith(p) => {
+                if self.root_kind() != Some(RootKind::Home) {
+                    self.oops("Only folders of your own files can be shared with people.");
+                    return;
+                }
+                if self.people.is_none() || self.share_groups.is_none() {
+                    self.load_people();
+                }
+                // Those who have it already are ticked: sharing again changes only look or change.
+                let rel = self.rel(&p);
+                let have: Vec<&ShareView> = self.shares_of(&rel);
+                let writable = have.first().map(|s| s.writable).unwrap_or(false);
+                let chosen = have.iter().map(|s| self.share_key(s)).collect();
+                self.dialog = Some(Dialog::ShareWith { rel, chosen, writable });
+            }
+            Action::EndShare(id) => self.share_op(ShareOp::End { id }, "Sharing ended".into()),
+            Action::Unzip(path) => self.op(Op::Unzip { path }, |_, _| {}),
+            Action::SaveCopy(paths) => {
+                for p in &paths {
+                    net::download(&self.file_url(p, "download"));
+                }
+            }
+            Action::Duplicate(paths) => self.op(Op::Duplicate { paths }, |_, _| {}),
+            #[cfg(target_arch = "wasm32")]
+            Action::AddFiles => {
+                let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+                net::pick_files(move |files| {
+                    let files: Vec<(String, Body)> = files.into_iter().map(|f| (f.name(), Body::File(f))).collect();
+                    inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| app.upload(files)));
+                    ctx.request_repaint();
+                });
+            }
+            // (Choosing files is the browser's part; the picture program has none to choose.)
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::AddFiles => {}
+            Action::Restore(id) => self.op(Op::Restore { id }, |_, _| {}),
+            Action::StopLink(token) => self.op(Op::StopLink { token }, |_, _| {}),
+        }
+    }
+
+    pub fn do_delete(&mut self, paths: Vec<PathBuf>) {
+        if let Err(e) = self.check_writable() {
+            self.oops(e);
+            return;
+        }
+        self.viewer = None;
+        self.op(Op::Trash { paths }, |_, _| {});
+    }
+
+    pub fn do_rename(&mut self, path: &Path, name: &str) -> Result<(), String> {
+        self.check_writable()?;
+        valid_name(name)?;
+        self.op(Op::Rename { path: path.to_path_buf(), name: name.trim().to_string() }, |_, _| {});
+        Ok(())
+    }
+
+    pub fn do_target(&mut self, paths: Vec<PathBuf>, copy: bool, target: PathBuf) {
+        if let Err(e) = self.check_writable() {
+            self.oops(e);
+            return;
+        }
+        if copy {
+            return self.op(Op::Copy { paths, target }, |_, _| {});
+        }
+        // A move can be taken back for a few seconds, when every thing was moved.
+        let from: Vec<PathBuf> = paths.iter().map(|p| p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| PathBuf::from("/"))).collect();
+        let root = self.root_id();
+        self.op(Op::Move { paths, target }, move |app, done| {
+            if !done.select.is_empty() && done.select.len() == from.len() && done.problems.is_empty() {
+                // (The line with the Undo button says it; the plain message isn't shown twice.)
+                app.toasts.retain(|t| t.text != done.text);
+                app.undo = Some(Undo { text: done.text.clone(), back: done.select.iter().cloned().zip(from).collect(), root, at: Instant::now() });
+            }
+        });
+    }
+
+    /// Puts back what the last move moved.
+    pub fn undo_move(&mut self) {
+        let Some(u) = self.undo.take() else { return };
+        if u.root != self.root_id() {
+            return;
+        }
+        let mut by_folder: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+        for (now, from) in u.back {
+            match by_folder.iter_mut().find(|(f, _)| *f == from) {
+                Some((_, v)) => v.push(now),
+                None => by_folder.push((from, vec![now])),
+            }
+        }
+        for (target, paths) in by_folder {
+            self.op(Op::Move { paths, target }, |_, _| {});
+        }
+    }
+
+    // ───────────────────────── dragging ─────────────────────────
+
+    /// Starts dragging `path`: the whole selection when it is part of it, else it alone.
+    pub fn start_drag(&mut self, e: &Entry) {
+        if self.dialog.is_some() || matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel) {
+            return;
+        }
+        if !self.selection.contains(&e.path) {
+            self.selection.clear();
+            self.selection.insert(e.path.clone());
+            self.anchor = Some(e.path.clone());
+        }
+        let paths = self.selected();
+        let paths = if paths.is_empty() { vec![e.path.clone()] } else { paths };
+        let label = if paths.len() == 1 { e.name.clone() } else { count_words(paths.len()) };
+        self.drag = Some(Drag { paths, label, is_dir: e.is_dir });
+    }
+
+    /// May what is being dragged (or files from the computer, when nothing is) be dropped there?
+    pub fn may_drop(&self, at: &DropAt) -> bool {
+        if let DropAt::Collection(id) = at {
+            return self.may_drop_into(id);
+        }
+        // Things of a collection only go into another collection (their own places are elsewhere).
+        if self.shown_collection().is_some() {
+            return false;
+        }
+        match (&self.drag, at) {
+            (None, DropAt::Folder(_)) => self.writable(),
+            (None, _) => false,
+            // Not into itself or a folder inside it, and not where it already is.
+            (Some(d), DropAt::Folder(t)) => self.writable() && !d.paths.iter().any(|p| t.starts_with(p)) && !d.paths.iter().all(|p| p.parent() == Some(t.as_path())),
+            (Some(_), DropAt::Root(i)) => *i != self.root && self.roots.get(*i).map(|r| r.writable).unwrap_or(false),
+            (Some(_), DropAt::Trash) => self.writable(),
+            (_, DropAt::Collection(_)) => false,
+        }
+    }
+
+    /// Where the pointer is while something is dragged: the page's own things, or files from the computer.
+    pub fn drag_pos(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
+        if self.drag.is_some() {
+            return ctx.pointer_latest_pos();
+        }
+        if ctx.input(|i| i.raw.hovered_files.is_empty() && i.raw.dropped_files.is_empty()) {
+            return None;
+        }
+        let zoom = ctx.zoom_factor().max(0.1);
+        net::file_drag_at().map(|(x, y)| egui::pos2(x / zoom, y / zoom))
+    }
+
+    /// Says that `rect` is a place to drop things; lights it up when the pointer is over it with something.
+    pub fn drop_spot(&mut self, ui: &egui::Ui, rect: egui::Rect, at: DropAt) {
+        let seen = rect.intersect(ui.clip_rect());
+        if !seen.is_positive() {
+            return;
+        }
+        self.drop_spots.push((seen, at.clone()));
+        let Some(pos) = self.drag_pos(ui.ctx()) else { return };
+        if !seen.contains(pos) {
+            return;
+        }
+        if self.may_drop(&at) {
+            ui.painter().rect_stroke(rect.shrink(1.0), egui::CornerRadius::same(10), egui::Stroke::new(2.0, self.pal.accent), egui::StrokeKind::Inside);
+            self.drop_at = Some(at);
+        }
+    }
+
+    /// At the end of a frame: the badge beside the pointer, opening a folder that is held over, and the drop.
+    pub fn drag_frame(&mut self, ctx: &egui::Context) {
+        let Some(drag) = &self.drag else {
+            self.held_over = None;
+            return;
+        };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.drag = None;
+            self.drop_at = None;
+            return;
+        }
+        let copy = ctx.input(|i| i.modifiers.alt);
+        if ctx.input(|i| i.pointer.any_released() || !i.pointer.any_down()) {
+            let paths = drag.paths.clone();
+            // Where it was let go, from every place drawn in this frame (whatever was drawn before the
+            // drag began counts too).
+            let at = ctx.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos()));
+            let target = at.and_then(|pos| self.drop_spots.iter().rev().find(|(rect, spot)| rect.contains(pos) && self.may_drop(spot)).map(|(_, spot)| spot.clone()));
+            self.drop_at = None;
+            self.drag = None;
+            self.held_over = None;
+            match target {
+                Some(DropAt::Folder(target)) => self.do_target(paths, copy, target),
+                Some(DropAt::Root(i)) => self.actions.push(Action::SendTo(paths, i)),
+                Some(DropAt::Trash) => self.actions.push(Action::AskDelete(paths)),
+                Some(DropAt::Collection(id)) => self.drop_into_collection(id, &paths),
+                None => {}
+            }
+            return;
+        }
+        // A folder held over for a moment opens, so the drop can go deeper.
+        match (&self.drop_at, &self.held_over) {
+            (Some(at), Some((held, since))) if at == held => {
+                if let DropAt::Folder(p) = at {
+                    if since.elapsed() > Duration::from_millis(1100) && self.place != Place::Files(p.clone()) {
+                        let p = p.clone();
+                        self.held_over = None;
+                        self.go(Place::Files(p));
+                    }
+                }
+            }
+            (Some(at), _) => self.held_over = Some((at.clone(), Instant::now())),
+            (None, _) => self.held_over = None,
+        }
+        let Some(drag) = &self.drag else { return };
+        let pal = self.pal;
+        let word = match &self.drop_at {
+            Some(DropAt::Folder(_)) if copy => "Copy here",
+            Some(DropAt::Folder(_)) => "Move here",
+            Some(DropAt::Root(_)) => "Copy here",
+            Some(DropAt::Trash) => "To the trash",
+            Some(DropAt::Collection(_)) => "Add to the collection",
+            None => "",
+        };
+        ctx.set_cursor_icon(if self.drop_at.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::NoDrop });
+        if let Some(pos) = ctx.pointer_latest_pos() {
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag-badge")));
+            let text = if word.is_empty() { drag.label.clone() } else { format!("{}  ·  {word}", drag.label) };
+            let g = crate::widgets::elided(&p, &text, theme::font(13.0), pal.text, 280.0);
+            let rect = egui::Rect::from_min_size(pos + egui::vec2(14.0, 16.0), egui::vec2(g.size().x + 44.0, 32.0));
+            p.rect(rect, egui::CornerRadius::same(9), pal.raised, egui::Stroke::new(1.0, if self.drop_at.is_some() { pal.accent } else { pal.border }), egui::StrokeKind::Inside);
+            crate::icons::draw(&p, egui::Rect::from_min_size(rect.min + egui::vec2(10.0, 8.0), egui::vec2(16.0, 16.0)), if drag.is_dir { crate::icons::Icon::Folder } else { crate::icons::Icon::File }, pal.accent);
+            p.galley(egui::pos2(rect.min.x + 34.0, rect.center().y - g.size().y / 2.0), g, pal.text);
+        }
+        ctx.request_repaint();
+    }
+
+    pub fn do_zip(&mut self, paths: Vec<PathBuf>, name: &str) -> Result<(), String> {
+        self.check_writable()?;
+        valid_name(name)?;
+        self.op(Op::Zip { paths, name: name.trim().to_string() }, |_, _| {});
+        Ok(())
+    }
+
+    pub fn do_new_folder(&mut self, name: &str) -> Result<(), String> {
+        self.check_writable()?;
+        valid_name(name)?;
+        // A new folder goes into the folder of the place chosen; from a collection, its top.
+        if self.shown_collection().is_some() {
+            self.go(Place::Files(self.home.clone()));
+        }
+        if self.items.iter().any(|e| e.name == name.trim()) {
+            return Err(format!("\"{}\" already exists here.", name.trim()));
+        }
+        self.op(Op::NewFolder { dir: self.current_dir(), name: name.trim().to_string() }, |_, _| {});
+        Ok(())
+    }
+
+    pub fn empty_trash(&mut self) {
+        if let Err(e) = self.check_writable() {
+            self.oops(e);
+            return;
+        }
+        self.op(Op::EmptyTrash, |_, _| {});
+    }
+
+    pub fn purge(&mut self, id: &str) {
+        self.op(Op::Purge { id: id.to_string() }, |_, _| {});
+    }
+
+    // ───────────────────────── looking at a file ─────────────────────────
+
+    pub fn open_viewer(&mut self, e: Entry) {
+        let path = e.path.clone();
+        let root = self.root_id();
+        let p = path.to_string_lossy().to_string();
+        let shown = move |app: &mut FileflopApp, content: ViewContent| {
+            if let Some(v) = app.viewer.as_mut().filter(|v| v.entry.path == path) {
+                v.content = content;
+            }
+        };
+        let content = match e.kind {
+            Kind::Text | Kind::Code => {
+                #[derive(serde::Deserialize)]
+                struct Text {
+                    text: String,
+                    cut: bool,
+                }
+                self.get(net::url("/api/text", &[("root", &root), ("path", &p)]), move |app, r: Result<Text, String>| {
+                    let c = match r {
+                        Ok(t) => ViewContent::Text { text: t.text, cut: t.cut },
+                        Err(e) => ViewContent::Nothing(e),
+                    };
+                    shown(app, c)
+                });
+                ViewContent::Loading
+            }
+            Kind::Archive if model::ext_of(&e.name) == "zip" || model::ext_of(&e.name) == "jar" => {
+                self.get(net::url("/api/zip", &[("root", &root), ("path", &p)]), move |app, r: Result<ZipList, String>| {
+                    let c = match r {
+                        Ok(list) => ViewContent::Zip(list),
+                        Err(e) => ViewContent::Nothing(e),
+                    };
+                    shown(app, c)
+                });
+                ViewContent::Loading
+            }
+            Kind::Model3d if e.size <= MODEL_MOST_BYTES => {
+                self.send_raw("GET", self.file_url(&e.path, "raw"), Body::Empty, move |app, r| {
+                    let c = match r.and_then(|b| crate::stl::parse(&b)) {
+                        Ok(m) => ViewContent::Model { mesh: Arc::new(m), texture: None, yaw: 0.0, pitch: 0.0, drawn: None },
+                        Err(e) => ViewContent::Nothing(e),
+                    };
+                    shown(app, c)
+                });
+                ViewContent::Loading
+            }
+            kind if self.thumbs.kinds.contains(&kind) => {
+                let ctx = self.ctx.clone();
+                self.send_raw("GET", net::url("/api/preview", &[("root", &root), ("path", &p)]), Body::Empty, move |app, r| {
+                    let img = r.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
+                    let c = match img {
+                        Some(img) => {
+                            let size = [img.width() as usize, img.height() as usize];
+                            ViewContent::Picture(ctx.load_texture("preview", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
+                        }
+                        None => ViewContent::Nothing("This file couldn't be shown.".into()),
+                    };
+                    shown(app, c)
+                });
+                ViewContent::Loading
+            }
+            Kind::Video | Kind::Audio | Kind::Pdf => ViewContent::InTab("Your browser shows this in a tab of its own.".into()),
+            _ => ViewContent::Nothing("Fileflop can't show this kind of file itself.".into()),
+        };
+        self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO });
+    }
+
+    /// Steps to the next or previous file of the list while looking at one.
+    pub fn viewer_step(&mut self, by: i32) {
+        let Some(v) = &self.viewer else { return };
+        let files: Vec<&Entry> = self.items.iter().filter(|e| !e.is_dir).collect();
+        let Some(i) = files.iter().position(|e| e.path == v.entry.path) else { return };
+        let j = i as i32 + by;
+        if j >= 0 && (j as usize) < files.len() {
+            let e = files[j as usize].clone();
+            self.selection.clear();
+            self.selection.insert(e.path.clone());
+            self.open_viewer(e);
+        }
+    }
+
+    /// Nothing is on its way from the server any more: what is drawn now is what stays.
+    /// (The picture program waits for this.)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn settled(&self) -> bool {
+        let looking = self.viewer.as_ref().map(|v| matches!(v.content, ViewContent::Loading)).unwrap_or(false);
+        (self.state.is_some() || self.load_error.is_some())
+            && self.busy == 0
+            && net::waiting() == 0
+            && self.inbox.borrow().is_empty()
+            && self.thumbs.settled()
+            && (self.user.is_none() || self.index_ready)
+            && !looking
+            && !self.inside_waiting()
+    }
+
+    // ───────────────────────── every frame ─────────────────────────
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        let jobs: Vec<Job> = self.inbox.borrow_mut().drain(..).collect();
+        for job in jobs {
+            job(self);
+        }
+        self.thumbs.poll(ctx);
+        self.take_news(ctx);
+        self.toasts.retain(|t| t.at.elapsed().as_secs_f32() < TOAST_SECONDS);
+        if !self.toasts.is_empty() || self.busy > 0 {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+    }
+
+    /// (Dropping files is the browser's part.)
+    #[cfg(not(target_arch = "wasm32"))]
+    fn dropped(&mut self, _ctx: &egui::Context) {}
+
+    /// Files dropped onto the page go into the folder being shown.
+    #[cfg(target_arch = "wasm32")]
+    fn dropped(&mut self, ctx: &egui::Context) {
+        let files: Vec<(String, Body)> = ctx.input(|i| {
+            i.raw.dropped_files.iter().filter_map(|f| Some((f.path().file_name()?.to_string_lossy().to_string(), Body::File(f.web_file()?.clone())))).collect()
+        });
+        if !files.is_empty() && self.dialog.is_none() && self.user.is_some() {
+            // Dropped onto a folder: into that folder. Anywhere else: into the folder being shown.
+            let onto = self.drag_pos(ctx).and_then(|pos| {
+                self.drop_spots.iter().rev().find_map(|(rect, at)| match at {
+                    DropAt::Folder(p) if rect.contains(pos) && self.place != Place::Remote && self.shown_collection().is_none() => Some(p.clone()),
+                    _ => None,
+                })
+            });
+            self.upload_into(files, onto);
+        }
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        use egui::Key;
+        if self.dialog.is_some() || self.user.is_none() {
+            return;
+        }
+        let typing = ctx.text_edit_focused();
+        let (cmd, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
+        let pressed = |k: Key| ctx.input(|i| i.key_pressed(k));
+        if cmd && pressed(Key::F) {
+            self.viewer = None;
+            self.focus_search = true;
+            return;
+        }
+        if self.viewer.is_some() {
+            if pressed(Key::Escape) || (pressed(Key::Space) && !typing) {
+                self.viewer = None;
+            } else if pressed(Key::ArrowRight) {
+                self.viewer_step(1);
+            } else if pressed(Key::ArrowLeft) {
+                self.viewer_step(-1);
+            }
+            return;
+        }
+        if typing {
+            return;
+        }
+        let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel);
+        if pressed(Key::Escape) {
+            self.selection.clear();
+        }
+        if cmd && pressed(Key::ArrowUp) || pressed(Key::Backspace) && !cmd {
+            self.actions.push(Action::Up);
+        }
+        if cmd && pressed(Key::OpenBracket) {
+            self.actions.push(Action::Back);
+        }
+        if cmd && pressed(Key::CloseBracket) {
+            self.actions.push(Action::Forward);
+        }
+        if !browsing {
+            return;
+        }
+        if cmd && pressed(Key::A) {
+            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+            self.detail = None;
+        }
+        if cmd && shift && pressed(Key::N) && self.may().upload {
+            self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
+        }
+        let selected = self.selected();
+        if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
+            self.actions.push(Action::AskDelete(selected.clone()));
+        }
+        if let Some(e) = self.single().cloned() {
+            if pressed(Key::Enter) {
+                self.actions.push(Action::Open(e.clone()));
+            }
+            if pressed(Key::Space) {
+                self.actions.push(Action::Preview(e.clone()));
+            }
+            if pressed(Key::F2) {
+                self.actions.push(Action::AskRename(e.path.clone()));
+            }
+        }
+        // Arrow keys walk through the list.
+        let step = if pressed(Key::ArrowRight) || pressed(Key::ArrowDown) {
+            1
+        } else if pressed(Key::ArrowLeft) || pressed(Key::ArrowUp) && !cmd {
+            -1
+        } else {
+            0
+        };
+        if step != 0 && !self.items.is_empty() {
+            let at = self.anchor.as_ref().and_then(|a| self.items.iter().position(|e| &e.path == a));
+            let next = match at {
+                Some(i) => (i as i32 + step).clamp(0, self.items.len() as i32 - 1) as usize,
+                None => 0,
+            };
+            let p = self.items[next].path.clone();
+            self.selection.clear();
+            self.selection.insert(p.clone());
+            self.anchor = Some(p);
+            self.detail = None;
+        }
+    }
+}
+
+/// Names can't be empty, hold a slash or be "." / ".." (the server checks again).
+pub fn valid_name(name: &str) -> Result<(), String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("Give it a name first.".into());
+    }
+    if n.contains('/') || n.contains('\\') || n.contains(':') {
+        return Err("A name can't contain / \\ or :".into());
+    }
+    if n == "." || n == ".." || n == OWN_DIR {
+        return Err("That name is reserved.".into());
+    }
+    Ok(())
+}
+
+pub fn count_words(n: usize) -> String {
+    if n == 1 {
+        "1 item".into()
+    } else {
+        format!("{n} items")
+    }
+}
+
+impl eframe::App for FileflopApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // "Auto" follows the system's light or dark.
+        if let Some(t) = raw.system_theme {
+            let dark = t == egui::Theme::Dark;
+            if dark != self.system_dark {
+                self.system_dark = dark;
+                if self.settings.theme == "auto" {
+                    self.apply_theme(ctx);
+                }
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.poll(&ctx);
+        self.follow_key_zoom(&ctx);
+        // Back from another tab or program: show what changed meanwhile.
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.was_focused && self.user.is_some() && self.busy == 0 && self.dialog.is_none() {
+            if self.place == Place::Remote {
+                self.remote_list();
+            } else {
+                self.reload();
+            }
+        }
+        self.was_focused = focused;
+        self.dropped(&ctx);
+        self.keys(&ctx);
+        self.apply_actions();
+        self.pad_pump(&ctx);
+        let own_find = self.place == Place::Pads && self.pads.open.is_some() && self.dialog.is_none();
+        if own_find != self.own_find {
+            self.own_find = own_find;
+            net::own_find(own_find);
+        }
+        self.drop_at = None;
+        self.drop_spots.clear();
+        self.draw(ui);
+        self.drag_frame(&ctx);
+        self.apply_actions();
+    }
+}

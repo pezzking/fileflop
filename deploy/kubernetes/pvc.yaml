@@ -1,0 +1,11 @@
+# /data: people's files, settings, accounts, the trash and the thumbnail cache. Size it for the files.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fileflop-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  # storageClassName: fast   # the cluster's default class when left out
+  resources:
+    requests:
+      storage: 50Gi

@@ -1,0 +1,59 @@
+# Every push to main and every pull request: the tests. By hand ("Run workflow", with "image" ticked): also the
+# image for both platforms, looked inside and tried, as scripts/release.sh --build-only does. Nothing is published.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Also build and try the image (takes about an hour)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: Tests
+        run: cargo test --workspace
+
+  image:
+    if: github.event_name == 'workflow_dispatch' && inputs.image
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room on the disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-about
+          key: cargo-about-${{ runner.os }}-0.8
+      - name: cargo-about
+        run: command -v cargo-about || cargo install cargo-about --locked --features cli
+      - name: Build and try the image
+        run: scripts/release.sh --build-only
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,32 @@
+# HTTPS in front of Fileflop. Written for ingress-nginx with cert-manager; change the class, the issuer and the
+# host for your cluster. The host has to match FILEFLOP_PUBLIC_URL in deployment.yaml.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fileflop
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    # Uploads: allow big files, and give slow ones time.
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    # The news for open pages (/api/events) is one long answer: pass it on as it comes. It says something
+    # every 20 seconds, so the read timeout above is long enough.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [files.example.com]
+      secretName: fileflop-tls
+  rules:
+    - host: files.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: fileflop
+                port:
+                  name: http

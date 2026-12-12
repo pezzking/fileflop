@@ -1,0 +1,17 @@
+# Only the sources go into the build; nothing of this computer.
+target/
+dist/
+plans/
+shots/
+tmp/
+data/
+# Hidden files and folders (git's, logins, a computer's own settings) and notes at the top that aren't the image's.
+.*
+/*.md
+!/README.md
+!/THIRD-PARTY.md
+*.pem
+*.key
+*.p12
+*.log
+.DS_Store

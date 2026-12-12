@@ -1,0 +1,1445 @@
+//! Searching inside files: an index of the words in people's files, built by one thread of its own and
+//! kept under the data folder (`<data>/index`, readable by Fileflop's user only).
+//!
+//! What is read: plain text and code, files without a known kind that look like text, PDFs (Ghostscript),
+//! Word, Excel and PowerPoint files and their OpenDocument cousins (read by Fileflop itself; the old
+//! `.doc`, `.xls`, `.ppt` and `.rtf` through LibreOffice first). What is never read: hidden files and
+//! folders (a name starting with a dot, Fileflop's own `.fileflop` among them, so the trash too), links,
+//! FTP and network mounts, and Fileflop's own folders.
+//!
+//! The index answers only "which files hold these words"; it never decides who may see them. A search
+//! is for one place of the asking person (`api::place`, the same check as listing), and each file found
+//! is looked up again in that place (`Place::find`) and read again before it is shown, so a file that
+//! moved, changed or went away is never shown from what the index remembers.
+//!
+//! The index follows changes: every change Fileflop makes is told to the hub (`live.rs`), which hands
+//! the folders on here; folders open in a page are watched for other programs' changes; and every
+//! `FULL_EVERY` all folders are looked through again (only files whose size or date changed are read).
+//!
+//! On disk: `files.json` (which files were read, their size and date, how it went) and `text/<n>.txt`
+//! (the text read from PDFs and office files, so they needn't be read again at the next start). The
+//! words themselves are kept in memory and made again from these at the start. Nothing of it is logged.
+
+use crate::accounts::{MountKind, User};
+use crate::http::{json, problem, respond, Answer, App};
+use crate::model::{self, Kind, OWN_DIR};
+use crate::thumbs::{self, Helpers, Ran};
+use fileflop_shared::search::{InsideAnswer, InsideHit, SearchInfo};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// At most this much text of one file is read (bytes).
+pub const TEXT_MOST: usize = 5_000_000;
+/// PDFs and office files bigger than this aren't read.
+pub const SOURCE_MOST: u64 = 200_000_000;
+/// A helper program reading one file is stopped after this long.
+pub const HELPER_TIME: Duration = Duration::from_secs(60);
+/// The most text the whole index takes (bytes).
+pub const MOST_TEXT: u64 = 500_000_000;
+/// A look through all folders stops after this many files and folders.
+const WALK_MOST: usize = 2_000_000;
+/// All folders are looked through again this often.
+const FULL_EVERY: Duration = Duration::from_secs(600);
+/// At most this many different words of one file are kept.
+const WORDS_PER_FILE: usize = 100_000;
+/// Words shorter than this aren't kept or looked for; longer ones are kept up to `WORD_MOST` letters.
+const WORD_LEAST: usize = 2;
+const WORD_MOST: usize = 40;
+/// A search word stands for at most this many kept words that start with it.
+const TERMS_PER_WORD: usize = 20_000;
+/// An answer shows at most this many files, looks at no more than `CHECK_MOST` and takes no longer
+/// than `ANSWER_TIME`.
+const HITS_MOST: usize = 200;
+const CHECK_MOST: usize = 1000;
+const ANSWER_TIME: Duration = Duration::from_secs(3);
+/// A shown line is cut to about this many letters.
+const LINE_MOST: usize = 160;
+
+// ───────────────────────── what is kept ─────────────────────────
+
+/// How reading a file went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum How {
+    Read,
+    /// Longer than `TEXT_MOST`: only the start was read.
+    Cut,
+    /// Not text after all (a file of no known kind that holds other things).
+    NotText,
+    /// The helper program or the reader failed.
+    Failed,
+    /// The helper program took longer than `HELPER_TIME`.
+    TooLong,
+    /// Bigger than `SOURCE_MOST`.
+    TooBig,
+    /// The index was full.
+    Full,
+}
+
+impl How {
+    fn searched(self) -> bool {
+        matches!(self, How::Read | How::Cut)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Doc {
+    /// The real path, links resolved (folders are walked without following links).
+    path: PathBuf,
+    size: u64,
+    /// Nanoseconds since 1970.
+    modified: u64,
+    /// The file's device and inode, to know a moved file again without reading it (0: not known).
+    #[serde(default)]
+    dev: u64,
+    #[serde(default)]
+    ino: u64,
+    how: How,
+    /// The number of its text in `text/` (PDFs and office files); None: read from the file itself.
+    #[serde(default)]
+    stored: Option<u64>,
+    /// How much text was read.
+    #[serde(default)]
+    bytes: u64,
+}
+
+/// `files.json`
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Table {
+    next: u64,
+    docs: Vec<Doc>,
+}
+
+#[derive(Default)]
+struct Index {
+    /// By number; None: no longer there (its number is given out again only when the index is packed).
+    docs: Vec<Option<Doc>>,
+    live: usize,
+    by_path: BTreeMap<PathBuf, u32>,
+    /// Each word, and the numbers of the files holding it (rising).
+    terms: BTreeMap<Box<str>, u32>,
+    postings: Vec<Vec<u32>>,
+    text_bytes: u64,
+    next_stored: u64,
+    /// Read from `files.json` at the start: files read before, taken over by the first look through all
+    /// folders when they are still the same, without running a helper program again.
+    before: HashMap<PathBuf, Doc>,
+    loaded: bool,
+    /// Every folder has been looked through once.
+    ready: bool,
+    /// The last look through all folders stopped at `WALK_MOST`.
+    walk_cut: bool,
+    changed: bool,
+}
+
+impl Index {
+    fn add(&mut self, doc: Doc, words: &HashSet<Box<str>>) -> Vec<u64> {
+        let mut old_text = Vec::new();
+        if let Some(old) = self.by_path.get(&doc.path).copied() {
+            old_text.extend(self.kill(old).and_then(|d| d.stored));
+        }
+        let id = self.docs.len() as u32;
+        for w in words {
+            let t = match self.terms.get(w) {
+                Some(t) => *t,
+                None => {
+                    let t = self.postings.len() as u32;
+                    self.postings.push(Vec::new());
+                    self.terms.insert(w.clone(), t);
+                    t
+                }
+            };
+            self.postings[t as usize].push(id);
+        }
+        if doc.how.searched() {
+            self.text_bytes += doc.bytes;
+        }
+        self.by_path.insert(doc.path.clone(), id);
+        self.docs.push(Some(doc));
+        self.live += 1;
+        self.changed = true;
+        old_text
+    }
+
+    fn kill(&mut self, id: u32) -> Option<Doc> {
+        let doc = self.docs.get_mut(id as usize)?.take()?;
+        self.live -= 1;
+        if doc.how.searched() {
+            self.text_bytes = self.text_bytes.saturating_sub(doc.bytes);
+        }
+        if self.by_path.get(&doc.path) == Some(&id) {
+            self.by_path.remove(&doc.path);
+        }
+        self.changed = true;
+        Some(doc)
+    }
+
+    fn rename(&mut self, id: u32, to: PathBuf) {
+        let Some(Some(doc)) = self.docs.get_mut(id as usize) else { return };
+        if self.by_path.get(&doc.path) == Some(&id) {
+            self.by_path.remove(&doc.path);
+        }
+        doc.path = to.clone();
+        self.by_path.insert(to, id);
+        self.changed = true;
+    }
+
+    /// The files known below a folder (the folder itself sorts first; what is inside follows it).
+    fn under(&self, dir: &Path) -> Vec<(PathBuf, u32)> {
+        self.by_path.range(dir.to_path_buf()..).take_while(|(p, _)| p.starts_with(dir)).map(|(p, id)| (p.clone(), *id)).collect()
+    }
+
+    /// The files holding every one of the words (each word: any kept word starting with it).
+    fn matching(&self, words: &[String]) -> Vec<u32> {
+        let mut found: Option<HashSet<u32>> = None;
+        for w in words {
+            let mut these = HashSet::new();
+            let from = std::ops::Bound::Included(w.as_str());
+            for (_, t) in self.terms.range::<str, _>((from, std::ops::Bound::Unbounded)).take_while(|(k, _)| k.starts_with(w.as_str())).take(TERMS_PER_WORD) {
+                these.extend(self.postings[*t as usize].iter().copied());
+            }
+            found = Some(match found {
+                None => these,
+                Some(f) => f.intersection(&these).copied().collect(),
+            });
+        }
+        let mut v: Vec<u32> = found.unwrap_or_default().into_iter().filter(|id| self.docs.get(*id as usize).map(|d| d.is_some()).unwrap_or(false)).collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Gives the files new numbers without the gaps, and drops words no file holds any more.
+    fn pack(&mut self) {
+        let mut new_id = vec![u32::MAX; self.docs.len()];
+        let mut docs = Vec::with_capacity(self.live);
+        for (i, d) in std::mem::take(&mut self.docs).into_iter().enumerate() {
+            if let Some(d) = d {
+                new_id[i] = docs.len() as u32;
+                docs.push(Some(d));
+            }
+        }
+        let mut terms = BTreeMap::new();
+        let mut postings = Vec::new();
+        let old_postings = std::mem::take(&mut self.postings);
+        for (word, t) in std::mem::take(&mut self.terms) {
+            let p: Vec<u32> = old_postings[t as usize].iter().filter_map(|id| Some(new_id[*id as usize]).filter(|n| *n != u32::MAX)).collect();
+            if !p.is_empty() {
+                terms.insert(word, postings.len() as u32);
+                postings.push(p);
+            }
+        }
+        self.by_path = docs.iter().enumerate().filter_map(|(i, d)| d.as_ref().map(|d| (d.path.clone(), i as u32))).collect();
+        self.docs = docs;
+        self.terms = terms;
+        self.postings = postings;
+    }
+}
+
+// ───────────────────────── the work to do ─────────────────────────
+
+#[derive(Default)]
+pub struct Queue {
+    /// Real folders where something changed: looked through again, with everything inside.
+    dirs: BTreeSet<PathBuf>,
+    /// Every folder.
+    all: bool,
+    /// Forget everything and read every file again.
+    again: bool,
+}
+
+/// What the index thread is asked to do; the hub adds to it.
+#[derive(Default)]
+pub struct Jobs {
+    queue: Mutex<Queue>,
+    bell: Condvar,
+}
+
+impl Jobs {
+    pub fn folders<'a>(&self, dirs: impl IntoIterator<Item = &'a PathBuf>) {
+        let mut q = self.queue.lock().unwrap();
+        q.dirs.extend(dirs.into_iter().cloned());
+        self.bell.notify_one();
+    }
+
+    pub fn everything(&self) {
+        self.queue.lock().unwrap().all = true;
+        self.bell.notify_one();
+    }
+
+    fn again(&self) {
+        let mut q = self.queue.lock().unwrap();
+        q.again = true;
+        q.all = true;
+        self.bell.notify_one();
+    }
+
+    #[cfg(test)]
+    fn take(&self) -> Queue {
+        std::mem::take(&mut *self.queue.lock().unwrap())
+    }
+
+    /// Waits for work, at most `most`; with nothing asked by then, it is a look through everything.
+    fn wait(&self, most: Duration) -> Queue {
+        let start = Instant::now();
+        let mut q = self.queue.lock().unwrap();
+        while q.dirs.is_empty() && !q.all && !q.again {
+            let left = most.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                q.all = true;
+                break;
+            }
+            q = self.bell.wait_timeout(q, left).unwrap().0;
+        }
+        std::mem::take(&mut *q)
+    }
+}
+
+/// The index of the server, in `App`.
+#[derive(Default)]
+pub struct Search {
+    index: Mutex<Index>,
+    pub jobs: Arc<Jobs>,
+    /// `<data>/index`; None: nothing is kept (an `App` of a test that doesn't search).
+    dir: Option<PathBuf>,
+    /// Fileflop's own folders, never read.
+    skip: Vec<PathBuf>,
+    /// The index thread is reading files now.
+    busy: Mutex<bool>,
+}
+
+impl Search {
+    /// The index kept in `data` (the data folder). Fixed when the server starts: the index thread
+    /// doesn't ask `store` again.
+    pub fn new(data: &Path) -> Search {
+        let data = data.canonicalize().unwrap_or_else(|_| data.to_path_buf());
+        let skip = ["config", "pads", "cache", "work", "log", "index", "editors"].iter().map(|n| data.join(n)).collect();
+        Search { dir: Some(data.join("index")), skip, ..Search::default() }
+    }
+
+    /// Whether the index leaves this path alone (Fileflop's own folders).
+    #[cfg(test)]
+    pub(crate) fn skips(&self, path: &Path) -> bool {
+        self.skip.iter().any(|s| path.starts_with(s))
+    }
+
+    fn text_path(&self, n: u64) -> Option<PathBuf> {
+        Some(self.dir.as_ref()?.join("text").join(format!("{n}.txt")))
+    }
+
+    /// Forgets everything, on disk too.
+    fn forget(&self) {
+        let mut ix = self.index.lock().unwrap();
+        // (The numbers of kept texts go on rising: an answer being made now never reads another file's text
+        // under an old number.)
+        *ix = Index { loaded: true, next_stored: ix.next_stored, ..Index::default() };
+        if let Some(d) = &self.dir {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Reads `files.json` once.
+    fn load(&self) {
+        let mut ix = self.index.lock().unwrap();
+        if ix.loaded {
+            return;
+        }
+        ix.loaded = true;
+        let Some(d) = &self.dir else { return };
+        let table: Table = std::fs::read(d.join("files.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        ix.next_stored = table.next;
+        ix.before = table.docs.into_iter().map(|d| (d.path.clone(), d)).collect();
+    }
+
+    fn save(&self) {
+        let Some(d) = &self.dir else { return };
+        let text = {
+            let mut ix = self.index.lock().unwrap();
+            if !ix.changed {
+                return;
+            }
+            ix.changed = false;
+            let docs: Vec<Doc> = ix.docs.iter().flatten().cloned().collect();
+            serde_json::to_vec(&Table { next: ix.next_stored, docs }).unwrap_or_default()
+        };
+        if make_private_dir(d).is_ok() {
+            let _ = write_private(&d.join("files.json"), &text);
+        }
+    }
+}
+
+/// A folder only Fileflop's user may open.
+fn make_private_dir(d: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(d)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Writes a file only Fileflop's user may read, by way of a new file put in its place.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("new");
+    {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut f = options.open(&tmp)?;
+        std::io::Write::write_all(&mut f, bytes)?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
+/// Starts the index thread, and has the hub tell it of changes.
+pub fn start(app: Arc<App>) {
+    let _ = app.hub.search.set(app.search.jobs.clone());
+    app.search.jobs.everything();
+    std::thread::spawn(move || loop {
+        let q = app.search.jobs.wait(FULL_EVERY);
+        work(&app, q);
+    });
+}
+
+/// Does what was asked until now, in this thread (for tests: without the index thread).
+#[cfg(test)]
+pub fn catch_up(app: &App) {
+    let q = app.search.jobs.take();
+    work(app, q);
+}
+
+fn on(app: &App) -> bool {
+    app.settings.lock().unwrap().search
+}
+
+fn work(app: &App, mut q: Queue) {
+    let s = &app.search;
+    if s.dir.is_none() {
+        return;
+    }
+    if !on(app) {
+        let had = { s.index.lock().unwrap().live > 0 } || s.dir.as_ref().map(|d| d.exists()).unwrap_or(false);
+        if had {
+            s.forget();
+        }
+        return;
+    }
+    if q.again {
+        s.forget();
+    }
+    let first = !s.index.lock().unwrap().loaded;
+    s.load();
+    if first || !s.index.lock().unwrap().ready {
+        q.all = true;
+    }
+    *s.busy.lock().unwrap() = true;
+    let roots = roots_of(app, &s.skip);
+    let tops: Vec<PathBuf> = if q.all { roots.clone() } else { q.dirs.iter().filter(|d| within(d, &roots)).cloned().collect() };
+    sync(app, &tops, &roots, q.all);
+    if q.all && on(app) {
+        let gone: Vec<u64> = {
+            let mut ix = s.index.lock().unwrap();
+            ix.ready = true;
+            let before = std::mem::take(&mut ix.before);
+            before.into_values().filter_map(|d| d.stored).collect()
+        };
+        for n in gone {
+            if let Some(p) = s.text_path(n) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+        sweep_text(s);
+    }
+    {
+        let mut ix = s.index.lock().unwrap();
+        let dead = ix.docs.len() - ix.live;
+        if dead > 1000 && dead > ix.live {
+            ix.pack();
+        }
+    }
+    if on(app) {
+        s.save();
+    }
+    *s.busy.lock().unwrap() = false;
+}
+
+/// Removes texts in `text/` that no file of the index has.
+fn sweep_text(s: &Search) {
+    let Some(d) = &s.dir else { return };
+    let kept: HashSet<u64> = s.index.lock().unwrap().docs.iter().flatten().filter_map(|d| d.stored).collect();
+    let Ok(rd) = std::fs::read_dir(d.join("text")) else { return };
+    for item in rd.flatten() {
+        let n = item.path().file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok());
+        if n.map(|n| !kept.contains(&n)).unwrap_or(true) {
+            let _ = std::fs::remove_file(item.path());
+        }
+    }
+}
+
+/// The folders whose files are read: every person's home, the shared sections, and mounts of folders of
+/// this computer. Not FTP or network mounts, nor Fileflop's own folders.
+fn roots_of(app: &App, skip: &[PathBuf]) -> Vec<PathBuf> {
+    let folders: Vec<PathBuf> = {
+        let a = app.accounts.lock().unwrap();
+        a.users.iter().map(|u| u.home.clone()).chain(a.sections.iter().map(|s| s.folder.clone())).chain(a.mounts.iter().filter(|m| m.kind == MountKind::Folder).map(|m| m.folder.clone())).collect()
+    };
+    let mut roots: Vec<PathBuf> = folders.into_iter().filter_map(|f| f.canonicalize().ok()).filter(|f| f.is_dir() && !skip.iter().any(|s| f.starts_with(s))).collect();
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// Whether a folder lies in one of the roots, and nowhere hidden in it.
+fn within(dir: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|r| dir.strip_prefix(r).map(|rel| !hidden_in(rel)).unwrap_or(false))
+}
+
+fn hidden_in(rel: &Path) -> bool {
+    rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+}
+
+/// How a file's text is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reader {
+    Plain,
+    /// No known kind: read when it looks like text.
+    Maybe,
+    Pdf,
+    /// Word, Excel and PowerPoint files and the OpenDocument ones: zip files of XML.
+    Zipped,
+    /// The old office files: LibreOffice makes them into the zipped kind first.
+    Old,
+}
+
+fn reader_of(name: &str) -> Option<Reader> {
+    let ext = model::ext_of(name);
+    match ext.as_str() {
+        "docx" | "docm" | "xlsx" | "xlsm" | "pptx" | "pptm" | "odt" | "ods" | "odp" => return Some(Reader::Zipped),
+        "doc" | "xls" | "ppt" | "rtf" => return Some(Reader::Old),
+        _ => {}
+    }
+    match model::kind_of(name, false) {
+        Kind::Text | Kind::Code => Some(Reader::Plain),
+        Kind::Pdf => Some(Reader::Pdf),
+        Kind::Other => Some(Reader::Maybe),
+        _ => None,
+    }
+}
+
+/// A file found when looking through folders.
+struct Seen {
+    path: PathBuf,
+    size: u64,
+    modified: u64,
+    dev: u64,
+    ino: u64,
+    reader: Reader,
+}
+
+fn nanos(md: &std::fs::Metadata) -> u64 {
+    md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0)
+}
+
+#[cfg(unix)]
+fn inode(md: &std::fs::Metadata) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    (md.dev(), md.ino())
+}
+
+#[cfg(not(unix))]
+fn inode(_md: &std::fs::Metadata) -> (u64, u64) {
+    (0, 0)
+}
+
+/// The files below `top` that may hold text: no hidden names, no links followed, only plain files.
+/// False when it stopped at `most`.
+fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, most: usize) -> bool {
+    let mut stack = vec![top.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if skip.iter().any(|s| dir.starts_with(s)) || ["/proc", "/sys", "/dev"].iter().any(|s| dir == Path::new(s)) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for item in rd.flatten() {
+            *count += 1;
+            if *count > most {
+                return false;
+            }
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || model::is_own(&name) {
+                continue;
+            }
+            let path = item.path();
+            let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
+            if md.is_dir() {
+                stack.push(path);
+            } else if md.is_file() && md.len() > 0 {
+                if let Some(reader) = reader_of(&name) {
+                    let (dev, ino) = inode(&md);
+                    out.push(Seen { path, size: md.len(), modified: nanos(&md), dev, ino, reader });
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Looks through the folders `tops` (all of them when `all`: then files no longer in any root go), takes
+/// note of what went or moved, and reads what is new or changed.
+fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
+    let s = &app.search;
+    // A folder inside another one that is looked through anyway is left out.
+    let mut tops: Vec<PathBuf> = tops.to_vec();
+    tops.sort();
+    tops.dedup();
+    let tops: Vec<PathBuf> = tops.iter().filter(|t| !tops.iter().any(|o| o != *t && t.starts_with(o))).cloned().collect();
+    let mut seen = Vec::new();
+    let mut count = 0;
+    let mut complete = true;
+    for t in &tops {
+        complete &= walk(t, &s.skip, &mut seen, &mut count, WALK_MOST);
+    }
+    let mut read: Vec<(Seen, Option<Doc>)> = Vec::new();
+    let mut drop_text = Vec::new();
+    {
+        let mut ix = s.index.lock().unwrap();
+        if all {
+            ix.walk_cut = !complete;
+        }
+        let mut known: Vec<(PathBuf, u32)> = tops.iter().flat_map(|t| ix.under(t)).collect();
+        if all {
+            known.extend(ix.by_path.iter().filter(|(p, _)| !roots.iter().any(|r| p.starts_with(r))).map(|(p, id)| (p.clone(), *id)));
+        }
+        let here: HashSet<&Path> = seen.iter().map(|f| f.path.as_path()).collect();
+        // Files no longer where they were: perhaps moved (the same inode, size and date somewhere else).
+        let mut moved: HashMap<(u64, u64), u32> = HashMap::new();
+        let mut gone = Vec::new();
+        if complete {
+            for (p, id) in &known {
+                if !here.contains(p.as_path()) {
+                    match ix.docs[*id as usize].as_ref() {
+                        Some(d) if d.ino != 0 => {
+                            moved.insert((d.dev, d.ino), *id);
+                        }
+                        _ => gone.push(*id),
+                    }
+                }
+            }
+        }
+        for f in seen {
+            if let Some(id) = ix.by_path.get(&f.path).copied() {
+                // (One left out because the index was full is read again only when it fits now.)
+                let same = ix.docs[id as usize].as_ref().map(|d| d.size == f.size && d.modified == f.modified && !(d.how == How::Full && ix.text_bytes + d.bytes <= MOST_TEXT)).unwrap_or(false);
+                if !same {
+                    read.push((f, None));
+                }
+                continue;
+            }
+            if f.ino != 0 {
+                if let Some(id) = moved.get(&(f.dev, f.ino)).copied() {
+                    if ix.docs[id as usize].as_ref().map(|d| d.size == f.size && d.modified == f.modified).unwrap_or(false) {
+                        moved.remove(&(f.dev, f.ino));
+                        ix.rename(id, f.path);
+                        continue;
+                    }
+                }
+            }
+            let before = ix.before.remove(&f.path).filter(|d| d.size == f.size && d.modified == f.modified && d.how != How::Full);
+            read.push((f, before));
+        }
+        for id in gone.into_iter().chain(moved.into_values()) {
+            if let Some(d) = ix.kill(id) {
+                drop_text.extend(d.stored);
+            }
+        }
+    }
+    for n in drop_text {
+        if let Some(p) = s.text_path(n) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    let helpers = app.helpers();
+    for (f, before) in read {
+        if !on(app) {
+            return;
+        }
+        let Some((doc, text)) = take_in(s, f, before, &helpers) else { continue };
+        let mut words = HashSet::new();
+        if let Some(t) = &text {
+            words_of(t, |w| {
+                if words.len() < WORDS_PER_FILE {
+                    words.insert(w.into());
+                }
+            });
+        }
+        let mut ix = s.index.lock().unwrap();
+        let mut doc = doc;
+        if doc.how.searched() && ix.text_bytes + doc.bytes > MOST_TEXT {
+            doc.how = How::Full;
+            words.clear();
+            if let Some(n) = doc.stored.take() {
+                if let Some(p) = s.text_path(n) {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+        let old = ix.add(doc, &words);
+        drop(ix);
+        for n in old {
+            if let Some(p) = s.text_path(n) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+}
+
+/// Reads a file's text (or takes what was read before the server started): the note to keep, and the
+/// text. None: nothing to keep (its helper program isn't there; it may be later).
+fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Option<(Doc, Option<String>)> {
+    if let Some(b) = before {
+        match (b.how.searched(), b.stored) {
+            (true, Some(n)) => {
+                if let Some(text) = s.text_path(n).and_then(|p| read_text(&p).ok()) {
+                    return Some((b, Some(text)));
+                }
+            }
+            (false, _) => return Some((b, None)),
+            _ => {}
+        }
+    }
+    let mut doc = Doc { path: f.path.clone(), size: f.size, modified: f.modified, dev: f.dev, ino: f.ino, how: How::Read, stored: None, bytes: 0 };
+    let read = match f.reader {
+        Reader::Plain => read_text(&f.path).map(Some).map_err(|_| How::Failed),
+        Reader::Maybe => match looks_like_text(&f.path) {
+            Some(true) => read_text(&f.path).map(Some).map_err(|_| How::Failed),
+            Some(false) => Err(How::NotText),
+            None => Err(How::Failed),
+        },
+        Reader::Pdf | Reader::Zipped | Reader::Old if f.size > SOURCE_MOST => Err(How::TooBig),
+        Reader::Pdf => pdf_text(&f.path, helpers),
+        Reader::Zipped => zipped_text(&f.path).map(Some).ok_or(How::Failed),
+        Reader::Old => old_office_text(&f.path, helpers),
+    };
+    let text = match read {
+        Ok(None) => return None,
+        Ok(Some(t)) => t,
+        Err(how) => {
+            doc.how = how;
+            return Some((doc, None));
+        }
+    };
+    let (text, cut) = cut_text(text);
+    doc.how = if cut { How::Cut } else { How::Read };
+    doc.bytes = text.len() as u64;
+    if matches!(f.reader, Reader::Pdf | Reader::Zipped | Reader::Old) {
+        let n = {
+            let mut ix = s.index.lock().unwrap();
+            ix.next_stored += 1;
+            ix.next_stored
+        };
+        if let (Some(d), Some(p)) = (&s.dir, s.text_path(n)) {
+            if make_private_dir(d).and_then(|_| make_private_dir(&d.join("text"))).and_then(|_| write_private(&p, text.as_bytes())).is_ok() {
+                doc.stored = Some(n);
+            }
+        }
+    }
+    Some((doc, Some(text)))
+}
+
+/// At most `TEXT_MOST` bytes of it, cut where a letter ends.
+fn cut_text(mut text: String) -> (String, bool) {
+    if text.len() <= TEXT_MOST {
+        return (text, false);
+    }
+    let mut end = TEXT_MOST;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    (text, true)
+}
+
+/// The start of a file as text (one byte more than `TEXT_MOST`, so a cut is noticed).
+fn read_text(path: &Path) -> std::io::Result<String> {
+    let f = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    f.take(TEXT_MOST as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A file of no known kind is text when its start has no zero bytes and is UTF-8. None: not readable.
+fn looks_like_text(path: &Path) -> Option<bool> {
+    let f = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    f.take(4096).read_to_end(&mut bytes).ok()?;
+    if bytes.contains(&0) {
+        return Some(false);
+    }
+    Some(match std::str::from_utf8(&bytes) {
+        Ok(_) => true,
+        // Cut in the middle of a letter at the end is fine.
+        Err(e) => e.error_len().is_none(),
+    })
+}
+
+/// The text of a PDF, by Ghostscript. Ok(None): Ghostscript isn't there or isn't allowed.
+fn pdf_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
+    let Some(gs) = &h.gs else { return Ok(None) };
+    let dir = thumbs::scratch_dir();
+    let out = dir.join("out.txt");
+    let ran = thumbs::run_within(std::process::Command::new(gs).args(["-q", "-dSAFER", "-dNOPAUSE", "-dBATCH", "-sDEVICE=txtwrite"]).arg(format!("-sOutputFile={}", out.display())).arg(path), HELPER_TIME);
+    let text = read_text(&out);
+    let _ = std::fs::remove_dir_all(&dir);
+    match ran {
+        Ran::Done => text.map(Some).map_err(|_| How::Failed),
+        Ran::TooLong => Err(How::TooLong),
+        Ran::Failed => Err(How::Failed),
+    }
+}
+
+/// The text of an old office file: LibreOffice makes it into the zipped kind, which is then read.
+/// Ok(None): LibreOffice isn't there or isn't allowed.
+fn old_office_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
+    let Some(soffice) = &h.soffice else { return Ok(None) };
+    let to = match model::ext_of(&path.to_string_lossy()).as_str() {
+        "xls" => "xlsx",
+        "ppt" => "pptx",
+        _ => "docx",
+    };
+    let dir = thumbs::scratch_dir();
+    // A profile of its own, so it never waits for a LibreOffice drawing a thumbnail at the same time.
+    let profile = format!("-env:UserInstallation=file://{}", dir.join("profile").display());
+    let ran = thumbs::run_within(std::process::Command::new(soffice).arg(profile).args(["--headless", "--norestore", "--convert-to", to, "--outdir"]).arg(&dir).arg(path), HELPER_TIME);
+    let made = std::fs::read_dir(&dir).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().map(|e| e == to).unwrap_or(false)));
+    let text = made.and_then(|p| zipped_text(&p));
+    let _ = std::fs::remove_dir_all(&dir);
+    match ran {
+        Ran::Done => text.map(Some).ok_or(How::Failed),
+        Ran::TooLong => Err(How::TooLong),
+        Ran::Failed => Err(How::Failed),
+    }
+}
+
+/// The text of a Word, Excel or PowerPoint file, or an OpenDocument one: the words in its XML parts.
+fn zipped_text(path: &Path) -> Option<String> {
+    let f = std::fs::File::open(path).ok()?;
+    let mut zip = zip::ZipArchive::new(f).ok()?;
+    let mut names: Vec<String> = zip.file_names().map(|n| n.to_string()).collect();
+    let number = |n: &str| n.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0);
+    names.retain(|n| {
+        n == "word/document.xml"
+            || (n.starts_with("word/header") || n.starts_with("word/footer") || n == "word/footnotes.xml") && n.ends_with(".xml")
+            || n == "xl/sharedStrings.xml"
+            || (n.starts_with("ppt/slides/slide") || n.starts_with("ppt/notesSlides/notesSlide")) && n.ends_with(".xml")
+            || n == "content.xml"
+    });
+    // Slides in their order (slide2 before slide10).
+    names.sort_by(|a, b| (a.starts_with("ppt/notesSlides"), number(a), a.as_str()).cmp(&(b.starts_with("ppt/notesSlides"), number(b), b.as_str())));
+    if names.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    for n in names {
+        let Ok(part) = zip.by_name(&n) else { continue };
+        let mut xml = Vec::new();
+        // (A part that unpacks to more than this is cut: a zip file can be made to unpack to a lot.)
+        if part.take(4 * TEXT_MOST as u64).read_to_end(&mut xml).is_err() {
+            continue;
+        }
+        xml_words(&String::from_utf8_lossy(&xml), &mut out);
+        out.push('\n');
+        if out.len() > TEXT_MOST {
+            break;
+        }
+    }
+    Some(out)
+}
+
+/// The text between the tags of XML, a line for each paragraph, row or shared string.
+fn xml_words(xml: &str, out: &mut String) {
+    let mut rest = xml;
+    while let Some(lt) = rest.find('<') {
+        unescape(&rest[..lt], out);
+        let Some(gt) = rest[lt..].find('>') else { return };
+        let tag = &rest[lt + 1..lt + gt];
+        let name = tag.trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
+        let local = name.rsplit(':').next().unwrap_or(name);
+        if tag.starts_with('/') && matches!(local, "p" | "h" | "si" | "tr" | "row" | "table-row") || matches!(local, "br" | "cr") && !tag.starts_with('/') {
+            out.push('\n');
+        } else if matches!(local, "tab" | "s" | "tc" | "table-cell") && !tag.starts_with('/') {
+            out.push(' ');
+        }
+        rest = &rest[lt + gt + 1..];
+    }
+    unescape(rest, out);
+}
+
+fn unescape(text: &str, out: &mut String) {
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        let Some(semi) = after.find(';').filter(|s| *s <= 10) else {
+            out.push('&');
+            rest = after;
+            continue;
+        };
+        let name = &after[..semi];
+        let c = match name {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ if name.starts_with("#x") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
+            _ if name.starts_with('#') => name[1..].parse().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        match c {
+            Some(c) => out.push(c),
+            None => {
+                out.push('&');
+                out.push_str(name);
+                out.push(';');
+            }
+        }
+        rest = &after[semi + 1..];
+    }
+    out.push_str(rest);
+}
+
+/// The words of a text, in small letters: letters and digits, at least `WORD_LEAST` long, cut at
+/// `WORD_MOST`.
+fn words_of(text: &str, mut f: impl FnMut(&str)) {
+    let mut w = String::new();
+    let mut n = 0;
+    let mut flush = |w: &mut String, n: &mut usize| {
+        if *n >= WORD_LEAST {
+            f(w);
+        }
+        w.clear();
+        *n = 0;
+    };
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            if n < WORD_MOST {
+                w.extend(c.to_lowercase());
+                n += 1;
+            }
+        } else if n > 0 {
+            flush(&mut w, &mut n);
+        }
+    }
+    flush(&mut w, &mut n);
+}
+
+/// What a search looks for: the words of the search box (not "rating:4"), as the index keeps words.
+fn wanted(q: &str) -> Vec<String> {
+    let (words, _) = fileflop_shared::meta::search_words(q);
+    let mut out: Vec<String> = Vec::new();
+    for w in &words {
+        words_of(w, |t| {
+            if !out.iter().any(|o| o == t) {
+                out.push(t.to_string());
+            }
+        });
+    }
+    out
+}
+
+fn small_letters(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// The line that holds most of the words (the first of those), cut around the first word in it. None:
+/// the text doesn't hold every word (the file changed since it was read).
+fn line_of(text: &str, words: &[String]) -> Option<(u32, String)> {
+    let mut found = vec![false; words.len()];
+    let mut best: Option<(usize, u32, &str)> = None;
+    for (i, line) in text.lines().enumerate() {
+        let low = small_letters(line);
+        let mut score = 0;
+        for (k, w) in words.iter().enumerate() {
+            if low.contains(w.as_str()) {
+                found[k] = true;
+                score += 1;
+            }
+        }
+        if score > best.map(|b| b.0).unwrap_or(0) {
+            best = Some((score, i as u32 + 1, line));
+        }
+        if score == words.len() {
+            break;
+        }
+    }
+    if !found.iter().all(|f| *f) {
+        return None;
+    }
+    let (_, number, line) = best?;
+    Some((number, shown_line(line, words)))
+}
+
+/// A line as shown: tabs as spaces, nothing that isn't printed, at most `LINE_MOST` letters around the
+/// first word.
+fn shown_line(line: &str, words: &[String]) -> String {
+    let chars: Vec<char> = line.chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| !c.is_control()).collect();
+    let low: Vec<char> = chars.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+    let low_text: String = low.iter().collect();
+    let at = words.iter().filter_map(|w| low_text.find(w.as_str()).map(|b| low_text[..b].chars().count())).min().unwrap_or(0);
+    let start = if chars.len() <= LINE_MOST { 0 } else { at.saturating_sub(LINE_MOST / 3).min(chars.len() - LINE_MOST) };
+    let end = (start + LINE_MOST).min(chars.len());
+    let mut out: String = chars[start..end].iter().collect::<String>();
+    out = out.trim().to_string();
+    if start > 0 {
+        out = format!("…{}", out.trim_start());
+    }
+    if end < chars.len() {
+        out.push('…');
+    }
+    out
+}
+
+// ───────────────────────── answering ─────────────────────────
+
+/// Files of one place of this person holding the words: only what they may see now, each looked up
+/// again in that place and read again.
+pub(crate) fn inside(app: &App, user: &User, root: &str, q: &str) -> Result<InsideAnswer, Answer> {
+    if !on(app) {
+        return Ok(InsideAnswer::default());
+    }
+    let p = crate::api::place(app, user, root)?;
+    let words = wanted(q);
+    let s = &app.search;
+    let (found, ready) = {
+        let ix = s.index.lock().unwrap();
+        let found: Vec<Doc> = if words.is_empty() { Vec::new() } else { ix.matching(&words).into_iter().filter_map(|id| ix.docs[id as usize].as_ref()).filter(|d| d.how.searched() && d.path.starts_with(&p.folder)).cloned().collect() };
+        (found, ix.ready)
+    };
+    let mut answer = InsideAnswer { on: true, ready, hits: Vec::new(), more: false };
+    let mut found = found;
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    let start = Instant::now();
+    for (looked, d) in found.iter().enumerate() {
+        if answer.hits.len() >= HITS_MOST || looked >= CHECK_MOST || start.elapsed() > ANSWER_TIME {
+            answer.more = true;
+            break;
+        }
+        let Ok(rel) = d.path.strip_prefix(&p.folder) else { continue };
+        if hidden_in(rel) || rel.components().any(|c| c.as_os_str() == OWN_DIR) {
+            continue;
+        }
+        // Looked up again in the person's place, as listing does: links resolved, inside it, not hidden.
+        let Ok(real) = p.find(&format!("/{}", rel.to_string_lossy())) else { continue };
+        if real != d.path {
+            continue;
+        }
+        let Ok(md) = std::fs::symlink_metadata(&real) else { continue };
+        if !md.is_file() {
+            continue;
+        }
+        if md.len() != d.size || nanos(&md) != d.modified {
+            // Changed since it was read: read again soon; not shown from what the index remembers.
+            if let Some(dir) = real.parent() {
+                s.jobs.folders([&dir.to_path_buf()]);
+            }
+            continue;
+        }
+        let text = match d.stored {
+            Some(n) => s.text_path(n).and_then(|t| read_text(&t).ok()),
+            None => read_text(&real).ok().map(|t| cut_text(t).0),
+        };
+        let Some(text) = text else { continue };
+        let Some((line, shown)) = line_of(&text, &words) else { continue };
+        let Some(entry) = model::Entry::from_path(&real) else { continue };
+        let line = if d.stored.is_some() { 0 } else { line };
+        answer.hits.push(InsideHit { entry: p.entry(entry), line, text: shown });
+    }
+    Ok(answer)
+}
+
+/// `GET /api/search?root=&q=`
+pub fn answer(req: tiny_http::Request, app: &App, user: &User) {
+    let root = crate::http::query(&req, "root").unwrap_or_default();
+    let q = crate::http::query(&req, "q").unwrap_or_default();
+    match inside(app, user, &root, &q) {
+        Ok(a) => respond(req, json(&a)),
+        Err(a) => respond(req, a),
+    }
+}
+
+/// `GET /api/search/state` (admins only): what the control panel's page shows.
+pub fn state(req: tiny_http::Request, app: &App, user: &User) {
+    if !user.is_admin() {
+        return respond(req, problem(403, "You may not do that."));
+    }
+    respond(req, json(&info(app)));
+}
+
+fn count(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+pub(crate) fn info(app: &App) -> SearchInfo {
+    let s = &app.search;
+    let mut i = SearchInfo { on: on(app), most_bytes: MOST_TEXT, ..SearchInfo::default() };
+    let mut by_how: HashMap<How, u64> = HashMap::new();
+    {
+        let ix = s.index.lock().unwrap();
+        i.ready = ix.ready && !*s.busy.lock().unwrap();
+        i.text_bytes = ix.text_bytes;
+        for d in ix.docs.iter().flatten() {
+            *by_how.entry(d.how).or_default() += 1;
+        }
+        i.files = by_how.get(&How::Read).copied().unwrap_or(0) + by_how.get(&How::Cut).copied().unwrap_or(0);
+        if ix.walk_cut {
+            i.notes.push(format!("There are more than {WALK_MOST} files and folders: only the first ones are searched inside."));
+        }
+    }
+    let n = |h: How| by_how.get(&h).copied().unwrap_or(0);
+    if n(How::Cut) > 0 {
+        i.notes.push(format!("{} longer than 5 MB of text: only the first 5 MB of each is searched.", count(n(How::Cut), "file is", "files are")));
+    }
+    if n(How::TooBig) > 0 {
+        i.notes.push(format!("{} bigger than 200 MB: not searched inside.", count(n(How::TooBig), "PDF or office file is", "PDF or office files are")));
+    }
+    if n(How::TooLong) > 0 {
+        i.notes.push(format!("{} longer than a minute to read: left out.", count(n(How::TooLong), "file took", "files took")));
+    }
+    if n(How::Failed) > 0 {
+        i.notes.push(format!("{} be read (damaged, locked with a password, or not what its name says): left out.", count(n(How::Failed), "file couldn't", "files couldn't")));
+    }
+    if n(How::Full) > 0 {
+        i.notes.push(format!("The index is full: it holds the most text it may (500 MB). {} left out.", count(n(How::Full), "file is", "files are")));
+    }
+    let h = app.helpers();
+    if h.gs.is_none() {
+        i.notes.push("Ghostscript isn't on the server or isn't allowed (Thumbnails page): PDFs aren't searched inside.".into());
+    }
+    if h.soffice.is_none() {
+        i.notes.push("LibreOffice isn't on the server or isn't allowed (Thumbnails page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
+    }
+    if let Some(d) = &s.dir {
+        i.disk_bytes = crate::ops::folder_size(d, Duration::from_secs(2), 1_000_000).bytes;
+    }
+    i
+}
+
+/// The control panel's changes: on or off, and reading everything again.
+pub(crate) fn admin(app: &App, op: &fileflop_shared::api::AdminOp) -> Result<(), Answer> {
+    use fileflop_shared::api::AdminOp;
+    match op {
+        AdminOp::SetSearch { on } => {
+            let mut s = app.settings.lock().unwrap().clone();
+            s.search = *on;
+            crate::store::save_settings(&s).map_err(|e| problem(500, &e))?;
+            *app.settings.lock().unwrap() = s;
+            // (Woken, the index thread builds the index, or removes it.)
+            app.search.jobs.everything();
+            Ok(())
+        }
+        AdminOp::RebuildSearch => {
+            if !on(app) {
+                return Err(problem(400, "Searching inside files is switched off. Switch it on first."));
+            }
+            app.search.jobs.again();
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::{Accounts, Role, Section};
+    use fileflop_shared::api::{AdminOp, Op, OpRequest};
+    use std::sync::Mutex;
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn app_with(a: Accounts, data: &Path) -> App {
+        App {
+            accounts: Mutex::new(a),
+            settings: Mutex::new(Default::default()),
+            sessions: Mutex::new(Default::default()),
+            pending: Mutex::new(Default::default()),
+            found: Default::default(),
+            hub: Default::default(),
+            pads: Default::default(),
+            web_dir: PathBuf::new(),
+            public_url: "http://localhost:8080".into(),
+            mail: Default::default(),
+            search: Search::new(data),
+        }
+    }
+
+    struct World {
+        _keep: Scratch,
+        d: PathBuf,
+        app: App,
+        alice: User,
+        riley: User,
+        casey: User,
+    }
+
+    fn world(tag: &str) -> World {
+        let d = std::env::temp_dir().join(format!("fileflop-test-{}-search-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let keep = Scratch(d.clone());
+        let homes = d.join("data/homes");
+        let mut a = Accounts::default();
+        let alice = a.add_user("alice", "Alice", None, Role::Admin, None, &homes).unwrap();
+        let riley = a.add_user("riley", "Riley", None, Role::Member, None, &homes).unwrap();
+        let casey = a.add_user("casey", "Casey", None, Role::Member, None, &homes).unwrap();
+        for f in ["Projects/Inside", "Private", ".hidden"] {
+            std::fs::create_dir_all(alice.home.join(f)).unwrap();
+        }
+        std::fs::create_dir_all(alice.home.join(OWN_DIR)).unwrap();
+        for (f, text) in [
+            ("Projects/plan.md", "# Plan\n\nThe walrus meets the carpenter on Tuesday.\n"),
+            ("Projects/Inside/deep.rs", "fn main() {\n    let pelican = 3;\n}\n"),
+            ("Private/secret.txt", "line one\nthe zeppelin password is here\n"),
+            (".hidden/stash.txt", "zeppelin in a hidden folder\n"),
+            (".fileflop/meta.json", "{\"zeppelin\": 1}"),
+        ] {
+            std::fs::write(alice.home.join(f), text).unwrap();
+        }
+        std::fs::create_dir_all(riley.home.join("Mine")).unwrap();
+        std::fs::write(riley.home.join("Mine/r.txt"), "riley writes about a zeppelin\n").unwrap();
+        // A section only for the designers, riley among them; casey isn't.
+        let g = a.add_group("Designers").unwrap();
+        a.set_members(&g.id, std::slice::from_ref(&riley.id)).unwrap();
+        std::fs::create_dir_all(d.join("design")).unwrap();
+        std::fs::write(d.join("design/brief.txt"), "brief about the albatross\n").unwrap();
+        a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), writable: true, everyone: false, groups: vec![fileflop_shared::api::SectionGroup { id: g.id.clone(), writable: false }] });
+        std::fs::create_dir_all(d.join("data")).unwrap();
+        let app = app_with(a, &d.join("data"));
+        let _ = app.hub.search.set(app.search.jobs.clone());
+        app.search.jobs.everything();
+        catch_up(&app);
+        World { _keep: keep, d, app, alice, riley, casey }
+    }
+
+    fn home(u: &User) -> String {
+        format!("home-{}", u.id)
+    }
+
+    /// (path, line, text) of each file found.
+    fn hits(app: &App, u: &User, root: &str, q: &str) -> Vec<(String, u32, String)> {
+        inside(app, u, root, q).map_err(|a| a.status_code().0).unwrap().hits.into_iter().map(|h| (h.entry.path.to_string_lossy().to_string(), h.line, h.text)).collect()
+    }
+
+    fn paths(app: &App, u: &User, root: &str, q: &str) -> Vec<String> {
+        hits(app, u, root, q).into_iter().map(|h| h.0).collect()
+    }
+
+    fn status(app: &App, u: &User, root: &str, q: &str) -> u16 {
+        inside(app, u, root, q).map(|_| 200).unwrap_or_else(|a| a.status_code().0)
+    }
+
+    fn file_op(app: &App, u: &User, root: &str, o: Op) {
+        let r = crate::api::do_op(app, u, OpRequest { root: root.into(), op: o }, &mut Default::default());
+        assert!(r.as_ref().map(|r| r.problems.is_empty()).unwrap_or(false));
+    }
+
+    #[test]
+    fn finds_a_word_with_its_line() {
+        let w = world("finds");
+        let (app, alice) = (&w.app, &w.alice);
+        assert_eq!(hits(app, alice, &home(alice), "walrus"), [("/Projects/plan.md".to_string(), 3, "The walrus meets the carpenter on Tuesday.".to_string())]);
+        // Capitals don't matter; a word may be the start of one; all words must be in the file.
+        assert_eq!(paths(app, alice, &home(alice), "WALR tuesday"), ["/Projects/plan.md"]);
+        assert_eq!(hits(app, alice, &home(alice), "pelican")[0].1, 2);
+        assert!(paths(app, alice, &home(alice), "walrus pelican").is_empty());
+        assert!(paths(app, alice, &home(alice), "x").is_empty(), "one letter finds nothing inside");
+        // Hidden things never: a hidden folder, Fileflop's own folder.
+        assert_eq!(paths(app, alice, &home(alice), "zeppelin"), ["/Private/secret.txt"]);
+        // A long line is cut around the word.
+        let long = format!("{}needle{}", "a ".repeat(300), " b".repeat(300));
+        std::fs::write(alice.home.join("long.txt"), long).unwrap();
+        app.search.jobs.folders([&alice.home.canonicalize().unwrap()]);
+        catch_up(app);
+        let h = hits(app, alice, &home(alice), "needle");
+        assert!(h[0].2.contains("needle") && h[0].2.starts_with('…') && h[0].2.ends_with('…') && h[0].2.chars().count() <= LINE_MOST + 2, "{:?}", h[0].2);
+    }
+
+    #[test]
+    fn finds_only_where_the_person_may_look() {
+        let w = world("rights");
+        let (app, alice, riley, casey) = (&w.app, &w.alice, &w.riley, &w.casey);
+        // Another person's home: refused as a place, and not found from one's own.
+        assert_eq!(status(app, riley, &home(alice), "walrus"), 404);
+        assert!(paths(app, riley, &home(riley), "walrus").is_empty());
+        assert_eq!(paths(app, riley, &home(riley), "zeppelin"), ["/Mine/r.txt"]);
+        // A section only for a group: riley (in it) finds, casey (not in it) gets nothing.
+        assert_eq!(paths(app, riley, "s1", "albatross"), ["/brief.txt"]);
+        assert_eq!(status(app, casey, "s1", "albatross"), 404);
+        // A folder shared with riley: found there, named from it; not what is beside it; ends with the share.
+        let share = app.accounts.lock().unwrap().give(&alice.id, "Projects", &riley.id, false).unwrap().id;
+        assert_eq!(paths(app, riley, &share, "walrus"), ["/plan.md"]);
+        assert!(paths(app, riley, &share, "zeppelin").is_empty(), "Private isn't shared");
+        app.accounts.lock().unwrap().end_share(&alice.id, &share).unwrap();
+        assert_eq!(status(app, riley, &share, "walrus"), 404);
+        // Removed from the group: the section is gone for riley.
+        let g = app.accounts.lock().unwrap().groups[0].id.clone();
+        app.accounts.lock().unwrap().set_members(&g, &[]).unwrap();
+        assert_eq!(status(app, riley, "s1", "albatross"), 404);
+    }
+
+    #[test]
+    fn follows_renames_removals_and_the_trash() {
+        let w = world("follow");
+        let (app, alice) = (&w.app, &w.alice);
+        let h = home(alice);
+        let tell = |dirs: &[&str]| {
+            let real: Vec<PathBuf> = dirs.iter().map(|d| alice.home.join(d).canonicalize().unwrap()).collect();
+            app.hub.changed(&app.accounts.lock().unwrap(), &real, None, "");
+            catch_up(app);
+        };
+        // A rename of the folder: found under the new name (without reading it again).
+        file_op(app, alice, &h, Op::Rename { path: "/Projects".into(), name: "Plans".into() });
+        tell(&[""]);
+        assert_eq!(paths(app, alice, &h, "walrus"), ["/Plans/plan.md"]);
+        // Moved: found where it is now.
+        file_op(app, alice, &h, Op::Move { paths: vec!["/Plans/plan.md".into()], target: "/Private".into() });
+        tell(&["Plans", "Private"]);
+        assert_eq!(paths(app, alice, &h, "walrus"), ["/Private/plan.md"]);
+        // Changed: the new words are found, the old ones not, even before the index hears of it.
+        std::fs::write(alice.home.join("Private/plan.md"), "Now about an octopus.\n").unwrap();
+        assert!(paths(app, alice, &h, "walrus").is_empty(), "a changed file isn't shown from what the index remembers");
+        tell(&["Private"]);
+        assert_eq!(paths(app, alice, &h, "octopus"), ["/Private/plan.md"]);
+        // Into the trash: not found (the trash is Fileflop's own folder).
+        file_op(app, alice, &h, Op::Trash { paths: vec!["/Private/plan.md".into()] });
+        app.hub.changed(&app.accounts.lock().unwrap(), &[], Some(&alice.home.canonicalize().unwrap()), "");
+        catch_up(app);
+        assert!(paths(app, alice, &h, "octopus").is_empty());
+        // Removed by another program: not found, even before the index hears of it.
+        std::fs::remove_file(alice.home.join("Private/secret.txt")).unwrap();
+        assert!(paths(app, alice, &h, "zeppelin").is_empty());
+        tell(&["Private"]);
+        assert!(app.search.index.lock().unwrap().by_path.keys().all(|p| !p.ends_with("secret.txt")), "and forgotten");
+    }
+
+    #[test]
+    fn switched_off_finds_and_keeps_nothing() {
+        let w = world("off");
+        let (app, alice) = (&w.app, &w.alice);
+        let index = w.d.join("data/index");
+        assert!(index.join("files.json").is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&index).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(index.join("files.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(w.d.clone()));
+        assert!(admin(app, &AdminOp::SetSearch { on: false }).is_ok());
+        catch_up(app);
+        let a = inside(app, alice, &home(alice), "walrus").ok().unwrap();
+        assert!(!a.on && a.hits.is_empty());
+        assert!(!index.exists(), "the index is removed");
+        assert_eq!(admin(app, &AdminOp::RebuildSearch).map_err(|a| a.status_code().0), Err(400));
+        std::fs::write(alice.home.join("new.txt"), "a quokka").unwrap();
+        app.search.jobs.everything();
+        catch_up(app);
+        assert!(!index.exists() && app.search.index.lock().unwrap().live == 0, "nothing is read while off");
+        // On again: built again.
+        assert!(admin(app, &AdminOp::SetSearch { on: true }).is_ok());
+        catch_up(app);
+        assert_eq!(paths(app, alice, &home(alice), "quokka"), ["/new.txt"]);
+        assert!(crate::store::load_settings().search);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn kept_between_starts_and_built_again() {
+        let w = world("restart");
+        let alice = w.alice.clone();
+        // A second server on the same data: what was read before is taken over.
+        let a2 = std::mem::take(&mut *w.app.accounts.lock().unwrap());
+        let app2 = app_with(a2, &w.d.join("data"));
+        app2.search.jobs.everything();
+        catch_up(&app2);
+        assert_eq!(paths(&app2, &alice, &home(&alice), "walrus"), ["/Projects/plan.md"]);
+        app2.search.jobs.again();
+        catch_up(&app2);
+        assert_eq!(paths(&app2, &alice, &home(&alice), "walrus"), ["/Projects/plan.md"]);
+    }
+
+    #[test]
+    fn office_files_and_text_without_a_kind() {
+        let w = world("office");
+        let (app, alice) = (&w.app, &w.alice);
+        // A tiny Word file: a zip with its document part.
+        let f = std::fs::File::create(alice.home.join("letter.docx")).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut z, br#"<?xml version="1.0"?><w:document><w:body><w:p><w:r><w:t>Dear Riley,</w:t></w:r></w:p><w:p><w:r><w:t>the narwhal &amp; the </w:t></w:r><w:r><w:t>heron</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+        z.finish().unwrap();
+        std::fs::write(alice.home.join("README"), "a file without a kind, about a capybara\n").unwrap();
+        std::fs::write(alice.home.join("blob"), b"capybara\0\x01\x02").unwrap();
+        app.search.jobs.everything();
+        catch_up(app);
+        assert_eq!(hits(app, alice, &home(alice), "narwhal heron"), [("/letter.docx".to_string(), 0, "the narwhal & the heron".to_string())]);
+        assert_eq!(paths(app, alice, &home(alice), "capybara"), ["/README"]);
+        let ix = app.search.index.lock().unwrap();
+        let stored = ix.docs.iter().flatten().find(|d| d.path.ends_with("letter.docx")).unwrap().stored;
+        assert!(stored.is_some(), "the text of an office file is kept");
+    }
+
+    /// Only where Ghostscript is installed (it is in the image); elsewhere this test checks nothing.
+    #[test]
+    fn pdfs_through_ghostscript_when_it_is_there() {
+        let found = Helpers::detect();
+        if found.gs.is_none() {
+            eprintln!("Ghostscript isn't here: PDFs not tried");
+            return;
+        }
+        let mut w = world("pdf");
+        w.app.found = found;
+        let pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 60>>stream\nBT /F1 18 Tf 20 100 Td (The aardvark sleeps) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+        std::fs::write(w.alice.home.join("Projects/note.pdf"), pdf).unwrap();
+        w.app.search.jobs.everything();
+        catch_up(&w.app);
+        assert_eq!(hits(&w.app, &w.alice, &home(&w.alice), "aardvark"), [("/Projects/note.pdf".to_string(), 0, "The aardvark sleeps".to_string())]);
+    }
+
+    #[test]
+    fn words_and_lines() {
+        let mut v = Vec::new();
+        words_of("Größe: 12 x_y a ÉCOLE", |w| v.push(w.to_string()));
+        assert_eq!(v, ["größe", "12", "école"]);
+        assert_eq!(wanted("rating:4 Plan-B"), ["plan"]);
+        let mut out = String::new();
+        xml_words("<a:p><a:t>one &lt;two&gt;</a:t></a:p><a:p><a:t>&#x41;&#66;</a:t></a:p>", &mut out);
+        assert_eq!(out, "one <two>\nAB\n");
+        assert_eq!(line_of("first\nsecond walrus\nwalrus carpenter\n", &["walrus".into(), "carp".into()]), Some((3, "walrus carpenter".into())));
+        assert_eq!(line_of("walrus\n", &["walrus".into(), "carp".into()]), None);
+    }
+
+    #[test]
+    fn settings_of_before_still_load() {
+        let old: crate::store::ServerSettings = serde_json::from_str(r#"{"sharing":false,"helpers":{"gs":false}}"#).unwrap();
+        assert!(old.search && !old.sharing && !old.helper_allowed("gs"));
+        let op: AdminOp = serde_json::from_str(r#"{"SaveServer":{"sharing":true,"helpers":{}}}"#).unwrap();
+        assert!(matches!(op, AdminOp::SaveServer(s) if s.search));
+    }
+}

@@ -1,0 +1,365 @@
+//! Thumbnails and big previews, made on the server and kept in its cache.
+//!
+//! Pictures and 3D models are drawn by Fileflop itself. Videos, PDFs and office documents need a
+//! helper program, the same ones the original's server uses (ffmpeg, LibreOffice, ImageMagick,
+//! vips, Ghostscript); on a Mac, Quick Look stands in for any that are missing.
+
+use fileflop_shared::model::Kind;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// The longest side of a thumbnail, in pixels (sharp on a tile of 180 points on a retina screen).
+pub const THUMB_EDGE: u32 = 360;
+/// The longest side of a big preview.
+pub const PREVIEW_EDGE: u32 = 2200;
+/// A helper program that takes longer than this is stopped.
+pub const HELPER_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Default)]
+pub struct Helpers {
+    pub vips: Option<PathBuf>,
+    pub magick: Option<PathBuf>,
+    pub ffmpeg: Option<PathBuf>,
+    pub soffice: Option<PathBuf>,
+    pub gs: Option<PathBuf>,
+    pub quicklook: Option<PathBuf>,
+}
+
+fn find(names: &[&str], extra_dirs: &[&str]) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].iter().chain(extra_dirs) {
+        dirs.push(PathBuf::from(d));
+    }
+    for d in dirs {
+        for n in names {
+            let p = d.join(n);
+            if p.is_file() {
+                return Some(p);
+            }
+            if cfg!(windows) {
+                let p = d.join(format!("{n}.exe"));
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+impl Helpers {
+    pub fn detect() -> Helpers {
+        Helpers {
+            vips: find(&["vipsthumbnail"], &[]),
+            magick: find(&["magick"], &[]),
+            ffmpeg: find(&["ffmpeg"], &[]),
+            soffice: find(&["soffice"], &["/Applications/LibreOffice.app/Contents/MacOS", "/opt/libreoffice/program", "C:\\Program Files\\LibreOffice\\program"]),
+            gs: find(&["gs", "gswin64c"], &[]),
+            quicklook: if cfg!(target_os = "macos") { find(&["qlmanage"], &[]) } else { None },
+        }
+    }
+
+    /// (key, what it's called, what it draws, where it was found)
+    pub fn list(&self) -> Vec<(&'static str, &'static str, &'static str, Option<&PathBuf>)> {
+        let mut v = vec![
+            ("vips", "vips", "Unusual picture formats", self.vips.as_ref()),
+            ("magick", "ImageMagick", "Unusual picture formats and PDFs", self.magick.as_ref()),
+            ("ffmpeg", "FFmpeg", "Videos", self.ffmpeg.as_ref()),
+            ("soffice", "LibreOffice", "Office documents", self.soffice.as_ref()),
+            ("gs", "Ghostscript", "PDFs", self.gs.as_ref()),
+        ];
+        if cfg!(target_os = "macos") {
+            v.push(("quicklook", "Quick Look (macOS)", "Videos, PDFs and documents when nothing else can", self.quicklook.as_ref()));
+        }
+        v
+    }
+
+    /// Keeps only the helpers the person allows.
+    pub fn allowed(&self, allow: impl Fn(&str) -> bool) -> Helpers {
+        let keep = |key: &str, p: &Option<PathBuf>| if allow(key) { p.clone() } else { None };
+        Helpers {
+            vips: keep("vips", &self.vips),
+            magick: keep("magick", &self.magick),
+            ffmpeg: keep("ffmpeg", &self.ffmpeg),
+            soffice: keep("soffice", &self.soffice),
+            gs: keep("gs", &self.gs),
+            quicklook: keep("quicklook", &self.quicklook),
+        }
+    }
+}
+
+/// Runs a helper program quietly; stops it when it takes too long.
+fn run(cmd: &mut Command) -> bool {
+    run_within(cmd, HELPER_TIMEOUT) == Ran::Done
+}
+
+/// How a helper program ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ran {
+    Done,
+    Failed,
+    /// It took longer than it may and was stopped.
+    TooLong,
+}
+
+/// Runs a helper program quietly (its own arguments, no shell); stops it after `limit`.
+pub(crate) fn run_within(cmd: &mut Command, limit: Duration) -> Ran {
+    let Ok(mut child) = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return Ran::Failed };
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return if status.success() { Ran::Done } else { Ran::Failed },
+            Ok(None) if start.elapsed() > limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ran::TooLong;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(30)),
+            Err(_) => return Ran::Failed,
+        }
+    }
+}
+
+pub(crate) fn scratch_dir() -> PathBuf {
+    let mut b = [0u8; 6];
+    let _ = getrandom::fill(&mut b);
+    let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let d = std::env::temp_dir().join(format!("fileflop-work-{name}"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+fn first_png(dir: &Path) -> Option<image::DynamicImage> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|e| e == "png" || e == "jpg").unwrap_or(false)).collect();
+    found.sort();
+    image::open(found.first()?).ok()
+}
+
+/// A picture of a file made by a helper program, or nothing when no helper can.
+fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<image::DynamicImage> {
+    let dir = scratch_dir();
+    let out = dir.join("out.png");
+    let size = edge.to_string();
+    let mut result = None;
+    let done = |r: &Option<image::DynamicImage>| r.is_some();
+
+    match kind {
+        Kind::Video => {
+            if let Some(ffmpeg) = &h.ffmpeg {
+                // A frame one second in; a very short film gives its first frame.
+                for at in ["1", "0"] {
+                    let scale = format!("scale={edge}:{edge}:force_original_aspect_ratio=decrease");
+                    if run(Command::new(ffmpeg).args(["-y", "-loglevel", "error", "-ss", at, "-i"]).arg(path).args(["-frames:v", "1", "-vf", &scale]).arg(&out)) {
+                        result = image::open(&out).ok();
+                    }
+                    if done(&result) {
+                        break;
+                    }
+                }
+            }
+        }
+        Kind::Pdf => {
+            if let Some(gs) = &h.gs {
+                let res = if edge > 800 { "150" } else { "42" };
+                let target = format!("-sOutputFile={}", out.display());
+                if run(Command::new(gs).args(["-q", "-dSAFER", "-dNOPAUSE", "-dBATCH", "-sDEVICE=png16m", "-dFirstPage=1", "-dLastPage=1", "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4"]).arg(format!("-r{res}")).arg(target).arg(path)) {
+                    result = image::open(&out).ok();
+                }
+            }
+            if !done(&result) {
+                if let Some(magick) = &h.magick {
+                    let mut first = path.as_os_str().to_os_string();
+                    first.push("[0]");
+                    if run(Command::new(magick).arg(first).args(["-background", "white", "-flatten", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
+                        result = image::open(&out).ok();
+                    }
+                }
+            }
+        }
+        Kind::Doc | Kind::Sheet | Kind::Slides => {
+            if let Some(soffice) = &h.soffice {
+                // LibreOffice draws the first page as a picture.
+                if run(Command::new(soffice).args(["--headless", "--norestore", "--convert-to", "png", "--outdir"]).arg(&dir).arg(path)) {
+                    result = first_png(&dir);
+                }
+            }
+        }
+        Kind::ImageExtra => {
+            if let Some(vips) = &h.vips {
+                if run(Command::new(vips).arg(path).args(["-s", &size, "-o"]).arg(&out)) {
+                    result = image::open(&out).ok();
+                }
+            }
+            if !done(&result) {
+                if let Some(magick) = &h.magick {
+                    let mut first = path.as_os_str().to_os_string();
+                    first.push("[0]");
+                    if run(Command::new(magick).arg(first).args(["-auto-orient", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
+                        result = image::open(&out).ok();
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    if !done(&result) {
+        if let Some(ql) = &h.quicklook {
+            if run(Command::new(ql).args(["-t", "-s", &size, "-o"]).arg(&dir).arg(path)) {
+                result = first_png(&dir);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// How a photo must be turned to stand upright (the camera's note in the file), 1..=8.
+fn orientation(path: &Path) -> u32 {
+    let Ok(file) = std::fs::File::open(path) else { return 1 };
+    let mut reader = std::io::BufReader::new(file);
+    exif::Reader::new()
+        .read_from_container(&mut reader)
+        .ok()
+        .and_then(|e| e.get_field(exif::Tag::Orientation, exif::In::PRIMARY).and_then(|f| f.value.get_uint(0)))
+        .unwrap_or(1)
+}
+
+fn upright(img: image::DynamicImage, orientation: u32) -> image::DynamicImage {
+    match orientation {
+        2 => img.fliph(),
+        3 => img.rotate180(),
+        4 => img.flipv(),
+        5 => img.rotate90().fliph(),
+        6 => img.rotate90(),
+        7 => img.rotate270().fliph(),
+        8 => img.rotate270(),
+        _ => img,
+    }
+}
+
+/// The picture of a file, at most `edge` pixels on its longest side.
+pub fn picture(path: &Path, kind: Kind, edge: u32, helpers: &Helpers) -> Option<image::RgbaImage> {
+    let img = match kind {
+        Kind::Image => {
+            let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+            upright(img, orientation(path))
+        }
+        Kind::Model3d => {
+            let mesh = fileflop_shared::stl::load(path).ok()?;
+            let n = edge.min(900) as usize;
+            let px = fileflop_shared::stl::render(&mesh, n, 0.0, 0.0);
+            image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(n as u32, n as u32, px)?)
+        }
+        _ => helper_picture(path, kind, edge, helpers)?,
+    };
+    let img = if img.width() > edge || img.height() > edge {
+        if edge <= THUMB_EDGE {
+            img.thumbnail(edge, edge)
+        } else {
+            img.resize(edge, edge, image::imageops::FilterType::Triangle)
+        }
+    } else {
+        img
+    };
+    Some(img.to_rgba8())
+}
+
+/// Which kinds can have a thumbnail at all.
+pub fn can_thumbnail(kind: Kind, h: &Helpers) -> bool {
+    match kind {
+        Kind::Image | Kind::Model3d => true,
+        Kind::Video => h.ffmpeg.is_some() || h.quicklook.is_some(),
+        Kind::Pdf => h.gs.is_some() || h.magick.is_some() || h.quicklook.is_some(),
+        Kind::Doc | Kind::Sheet | Kind::Slides => h.soffice.is_some() || h.quicklook.is_some(),
+        Kind::ImageExtra => h.vips.is_some() || h.magick.is_some() || h.quicklook.is_some(),
+        _ => false,
+    }
+}
+
+/// At most this many pictures are made at once (helpers like LibreOffice are heavy).
+const AT_ONCE: usize = 3;
+
+static RUNNING: Mutex<usize> = Mutex::new(0);
+static FREE: Condvar = Condvar::new();
+
+/// Waits for a turn to make a picture; the turn ends when the returned value is dropped.
+struct Turn;
+
+impl Turn {
+    fn take() -> Turn {
+        let mut n = RUNNING.lock().unwrap();
+        while *n >= AT_ONCE {
+            n = FREE.wait(n).unwrap();
+        }
+        *n += 1;
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *RUNNING.lock().unwrap() -= 1;
+        FREE.notify_one();
+    }
+}
+
+fn fnv(text: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in text.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// A picture of a file as PNG, at most `edge` pixels on its longest side. Kept in `cache` (when given),
+/// under a name made from the file's place, time and size, so a changed file gets a new picture.
+pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Option<Vec<u8>> {
+    let md = std::fs::metadata(path).ok()?;
+    let modified = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let cached = cache.map(|d| d.join(format!("{:016x}.png", fnv(&format!("v3|{}|{}|{}|{edge}", path.display(), modified, md.len())))));
+    if let Some(bytes) = cached.as_ref().and_then(|p| std::fs::read(p).ok()) {
+        return Some(bytes);
+    }
+    let img = {
+        let _turn = Turn::take();
+        picture(path, kind, edge, helpers)?
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    let bytes = out.into_inner();
+    if let Some(p) = &cached {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, &bytes);
+    }
+    Some(bytes)
+}
+
+/// Photo details read from the file: camera, lens settings, when it was taken.
+pub fn photo_details(path: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(file) = std::fs::File::open(path) else { return out };
+    let mut reader = std::io::BufReader::new(file);
+    let Ok(data) = exif::Reader::new().read_from_container(&mut reader) else { return out };
+    let mut add = |label: &str, tag: exif::Tag| {
+        if let Some(f) = data.get_field(tag, exif::In::PRIMARY) {
+            let v = f.display_value().with_unit(&data).to_string();
+            let v = v.trim_matches('"').trim().to_string();
+            if !v.is_empty() {
+                out.push((label.to_string(), v));
+            }
+        }
+    };
+    add("Taken", exif::Tag::DateTimeOriginal);
+    add("Camera", exif::Tag::Model);
+    add("Lens", exif::Tag::LensModel);
+    add("Exposure", exif::Tag::ExposureTime);
+    add("Aperture", exif::Tag::FNumber);
+    add("ISO", exif::Tag::PhotographicSensitivity);
+    add("Focal length", exif::Tag::FocalLength);
+    out
+}

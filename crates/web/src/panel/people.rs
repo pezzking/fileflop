@@ -1,0 +1,541 @@
+//! The control panel's page of people: a table of who has an account (with a quick search and sorting),
+//! the form of one person (their details, last day, password, role, ways in), and adding a person.
+
+use crate::app::{Dialog, FileflopApp};
+use crate::icons::Icon;
+use crate::theme::{font, Pal};
+use crate::widgets::*;
+use eframe::egui::{self, Align2, CornerRadius, Margin, Pos2, Rect, RichText, Sense, Stroke, Ui};
+use fileflop_shared::api::{AdminOp, UserView};
+use std::cmp::Ordering;
+
+pub const PAGE: super::Page = super::Page { id: "people", title: "People", line: "Who may sign in to Fileflop, and as what.", icon: Icon::Person, draw: FileflopApp::people_page };
+
+/// A column of the table.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Column {
+    #[default]
+    Name,
+    Email,
+    Company,
+    Role,
+    Made,
+    LastSignIn,
+    EndsOn,
+}
+
+impl Column {
+    fn label(self) -> &'static str {
+        match self {
+            Column::Name => "Name",
+            Column::Email => "E-mail",
+            Column::Company => "Company",
+            Column::Role => "Role",
+            Column::Made => "Added",
+            Column::LastSignIn => "Last sign-in",
+            Column::EndsOn => "Last day",
+        }
+    }
+    /// Its width; the name takes what is left.
+    fn width(self) -> f32 {
+        match self {
+            Column::Name => 0.0,
+            Column::Email => 160.0,
+            Column::Company => 104.0,
+            Column::Role => 66.0,
+            Column::Made => 92.0,
+            Column::LastSignIn => 104.0,
+            Column::EndsOn => 92.0,
+        }
+    }
+}
+
+/// The columns besides the name, in the order shown.
+const COLUMNS: [Column; 6] = [Column::Email, Column::Company, Column::Role, Column::Made, Column::LastSignIn, Column::EndsOn];
+/// Which go first when the window is too narrow for all of them (the role and the e-mail move under the name;
+/// everything is in the person's form).
+const LEAVE_FIRST: [Column; 6] = [Column::Role, Column::Company, Column::Made, Column::Email, Column::EndsOn, Column::LastSignIn];
+const NAME_AT_LEAST: f32 = 180.0;
+const ROW: f32 = 46.0;
+
+/// The People page's own state: the quick search, the order, and the person whose form is open.
+#[derive(Default)]
+pub struct PeopleForm {
+    pub search: String,
+    pub sort: Column,
+    /// Biggest or latest first.
+    pub down: bool,
+    pub open: Option<PersonForm>,
+}
+
+/// One person's details as typed in their form, not saved yet.
+#[derive(Clone, Default)]
+pub struct PersonForm {
+    pub id: String,
+    pub display: String,
+    pub email: String,
+    pub company: String,
+    pub note: String,
+    pub ends_on: String,
+    pub error: Option<String>,
+}
+
+impl PersonForm {
+    fn of(u: &UserView) -> PersonForm {
+        PersonForm { id: u.id.clone(), display: u.display.clone(), email: u.email.clone(), company: u.company.clone(), note: u.note.clone(), ends_on: u.ends_on.clone(), error: None }
+    }
+}
+
+/// "3 Mar 2026"; 0: `none`.
+fn day_of(secs: u64, none: &str) -> String {
+    fileflop_shared::model::day_of(secs).unwrap_or_else(|| none.into())
+}
+
+fn last_day(ends_on: &str) -> String {
+    fileflop_shared::model::day_text(ends_on)
+}
+
+fn last_sign_in(secs: u64) -> String {
+    if secs == 0 {
+        "never".into()
+    } else {
+        fileflop_shared::model::human_time(secs)
+    }
+}
+
+fn how_they_sign_in(u: &UserView) -> &'static str {
+    match (u.has_password, u.linked, u.directory) {
+        (_, true, true) => "organisation and directory",
+        (_, true, false) => "signs in at the organisation",
+        (_, false, true) => "signs in through the directory",
+        (true, false, false) => "signs in with a password",
+        (false, false, false) => "no password yet",
+    }
+}
+
+/// Empty texts go last whichever way the column is sorted.
+fn by_text(a: &str, b: &str, down: bool) -> Ordering {
+    match (a.is_empty(), b.is_empty()) {
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        _ => {
+            let o = a.to_lowercase().cmp(&b.to_lowercase());
+            if down {
+                o.reverse()
+            } else {
+                o
+            }
+        }
+    }
+}
+
+fn sorted(users: &[UserView], search: &str, sort: Column, down: bool) -> Vec<UserView> {
+    let q = search.trim().to_lowercase();
+    let mut list: Vec<UserView> = users.iter().filter(|u| q.is_empty() || [&u.name, &u.display, &u.email, &u.company, &u.note].iter().any(|t| t.to_lowercase().contains(&q))).cloned().collect();
+    let flip = |o: Ordering| if down { o.reverse() } else { o };
+    list.sort_by(|a, b| {
+        let o = match sort {
+            Column::Name => flip(a.shown_name().to_lowercase().cmp(&b.shown_name().to_lowercase())),
+            Column::Email => by_text(&a.email, &b.email, down),
+            Column::Company => by_text(&a.company, &b.company, down),
+            Column::Role => flip(b.admin.cmp(&a.admin)),
+            Column::Made => flip(a.made.cmp(&b.made)),
+            Column::LastSignIn => flip(a.last_sign_in.cmp(&b.last_sign_in)),
+            Column::EndsOn => by_text(&a.ends_on, &b.ends_on, down),
+        };
+        o.then_with(|| a.shown_name().to_lowercase().cmp(&b.shown_name().to_lowercase()))
+    });
+    list
+}
+
+/// The round first letter in front of a name.
+fn initial(ui: &Ui, center: Pos2, radius: f32, u: &UserView, pal: &Pal) {
+    ui.painter().circle_filled(center, radius, pal.accent_soft);
+    let letter = u.shown_name().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    ui.painter().text(center, Align2::CENTER_CENTER, letter, font(radius), pal.accent);
+}
+
+impl FileflopApp {
+    fn people_page(&mut self, ui: &mut Ui) {
+        // The form of one person, in place of the table, while it is open and they are still there.
+        if let Some(id) = self.forms.people.open.as_ref().map(|f| f.id.clone()) {
+            match self.admin.users.iter().find(|u| u.id == id).cloned() {
+                Some(u) => return self.person_page(ui, &u),
+                None if !self.admin.users.is_empty() => self.forms.people.open = None,
+                None => {}
+            }
+        }
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let count = self.admin.users.len();
+                let words = if count == 1 { "1 person".to_string() } else { format!("{count} people") };
+                let words_w = text_width(ui.painter(), &words, font(12.5)) + 8.0;
+                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a person").desired_width((ui.available_width() - words_w - 8.0).clamp(120.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(words).font(font(12.5)).color(pal.subtle));
+                });
+            });
+            ui.add_space(8.0);
+            self.people_table(ui);
+            ui.add_space(6.0);
+            small(ui, "Click a person to see or change everything about them.", &pal);
+            small(ui, "Fileflop keeps people apart inside it. Someone who can open the server's folders directly can still read the files.", &pal);
+        });
+        ui.add_space(10.0);
+        self.add_person_card(ui);
+    }
+
+    fn people_table(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
+        let width = ui.available_width();
+        // The columns that fit, the name taking the rest.
+        let mut shown: Vec<Column> = COLUMNS.to_vec();
+        for c in LEAVE_FIRST {
+            if width - shown.iter().map(|c| c.width()).sum::<f32>() >= NAME_AT_LEAST {
+                break;
+            }
+            shown.retain(|s| *s != c);
+        }
+        let w_name = width - shown.iter().map(|c| c.width()).sum::<f32>();
+        let email_in_name = !shown.contains(&Column::Email);
+        let role_in_name = !shown.contains(&Column::Role);
+
+        // The column names; a click sorts, a second click turns the order round.
+        let (head, _) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::hover());
+        let mut x = head.min.x;
+        for c in std::iter::once(Column::Name).chain(shown.iter().copied()) {
+            let w = if c == Column::Name { w_name } else { c.width() };
+            let r = Rect::from_min_size(Pos2::new(x, head.min.y), egui::vec2(w, head.height()));
+            let resp = ui.interact(r, ui.scope_id().with(("people-col", c.label())), Sense::click());
+            let on = self.forms.people.sort == c;
+            let ink = if on { pal.accent } else if resp.hovered() { pal.text } else { pal.faint };
+            let tx = if c == Column::Name { r.min.x + 10.0 } else { r.min.x };
+            let tw = text_width(ui.painter(), c.label(), font(12.0));
+            ui.painter().text(Pos2::new(tx, r.center().y), Align2::LEFT_CENTER, c.label(), font(12.0), ink);
+            if on {
+                let a = Rect::from_min_size(Pos2::new(tx + tw + 5.0, r.center().y - 5.0), egui::vec2(10.0, 10.0));
+                let (top, bottom) = (a.min.y + 1.0, a.max.y - 1.0);
+                let (tip, base) = if self.forms.people.down { (bottom, top) } else { (top, bottom) };
+                ui.painter().add(egui::Shape::line(vec![Pos2::new(a.min.x, base), Pos2::new(a.center().x, tip), Pos2::new(a.max.x, base)], Stroke::new(1.5, ink)));
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if on {
+                    self.forms.people.down = !self.forms.people.down;
+                } else {
+                    self.forms.people.sort = c;
+                    // Dates: the latest first.
+                    self.forms.people.down = matches!(c, Column::Made | Column::LastSignIn);
+                }
+            }
+            x += w;
+        }
+        ui.painter().hline(head.x_range(), head.max.y, Stroke::new(1.0, pal.border));
+        ui.add_space(2.0);
+
+        let list = sorted(&self.admin.users, &self.forms.people.search, self.forms.people.sort, self.forms.people.down);
+        if list.is_empty() {
+            ui.add_space(6.0);
+            small(ui, if self.admin.users.is_empty() { "Nobody yet." } else { "Nobody matches that." }, &pal);
+            return;
+        }
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for u in list {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, ROW), Sense::click());
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            let p = ui.painter().clone();
+            if resp.hovered() {
+                p.rect_filled(rect, CornerRadius::same(9), pal.hover);
+            }
+            let off = u.disabled || u.ended;
+            initial(ui, Pos2::new(rect.min.x + 24.0, rect.center().y), 13.0, &u, &pal);
+            let name_x = rect.min.x + 46.0;
+            let name_w = w_name - 56.0;
+            let you = if u.id == me { " (you)" } else { "" };
+            let g = elided(&p, &format!("{}{you}", u.shown_name()), font(14.0), if off { pal.faint } else { pal.text }, name_w);
+            p.galley(Pos2::new(name_x, rect.min.y + 6.0), g, pal.text);
+            let mut second = u.name.clone();
+            if u.disabled {
+                second.push_str(" · switched off");
+            } else if u.ended {
+                second.push_str(" · ended");
+            }
+            if role_in_name {
+                second.push_str(if u.admin { " · admin" } else { " · member" });
+            }
+            if email_in_name && !u.email.is_empty() {
+                second = format!("{second} · {}", u.email);
+            }
+            let g = elided(&p, &second, font(11.5), pal.faint, name_w);
+            p.galley(Pos2::new(name_x, rect.min.y + 25.0), g, pal.faint);
+            let mut x = rect.min.x + w_name;
+            for c in &shown {
+                let (text, ink) = match c {
+                    Column::Email => (u.email.clone(), pal.subtle),
+                    Column::Company => (u.company.clone(), pal.subtle),
+                    Column::Role => ((if u.admin { "Admin" } else { "Member" }).to_string(), pal.subtle),
+                    Column::Made => (day_of(u.made, "not known"), pal.subtle),
+                    Column::LastSignIn => (last_sign_in(u.last_sign_in), pal.subtle),
+                    Column::EndsOn => (if u.ends_on.is_empty() { "—".into() } else { last_day(&u.ends_on) }, if u.ended { pal.danger } else { pal.subtle }),
+                    Column::Name => (String::new(), pal.subtle),
+                };
+                let g = elided(&p, &text, font(13.0), ink, c.width() - 10.0);
+                p.galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, ink);
+                x += c.width();
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.forms.people.open = Some(PersonForm::of(&u));
+                self.forms.reset = None;
+                self.forms.directory.ways = None;
+            }
+        }
+    }
+
+    fn add_person_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Add a person", &pal);
+            ui.add_space(4.0);
+            ui.columns(2, |cols| {
+                field(&mut cols[0], "Name to sign in with", &mut self.forms.user_name, false, "riley", &pal);
+                field(&mut cols[1], "Full name (optional)", &mut self.forms.user_display, false, "Riley Reader", &pal);
+            });
+            field(ui, "Password", &mut self.forms.user_password, true, "At least 8 characters", &pal);
+            ui.add_space(2.0);
+            ui.checkbox(&mut self.forms.user_admin, "An admin: may add people, shared sections and mounts");
+            if let Some(e) = &self.forms.user_error {
+                note(ui, e, true, &pal);
+            }
+            ui.add_space(6.0);
+            if primary_button(ui, "Add person", Some(Icon::Plus), None).clicked() {
+                let f = &self.forms;
+                let op = AdminOp::AddPerson { name: f.user_name.clone(), display: f.user_display.clone(), password: f.user_password.clone(), admin: f.user_admin };
+                let who = if f.user_display.trim().is_empty() { f.user_name.trim().to_string() } else { f.user_display.trim().to_string() };
+                self.admin_op(op, move |app, r| match r {
+                    Ok(()) => {
+                        app.forms.user_name.clear();
+                        app.forms.user_display.clear();
+                        app.forms.user_password.clear();
+                        app.forms.user_admin = false;
+                        app.forms.user_error = None;
+                        app.toast(format!("{who} can sign in now"));
+                    }
+                    Err(e) => app.forms.user_error = Some(e),
+                });
+            }
+        });
+    }
+
+    /// One person: what is known about them, their details to change, and what they may do.
+    fn person_page(&mut self, ui: &mut Ui, u: &UserView) {
+        let pal = self.pal;
+        let me = self.user.as_ref().map(|m| m.id.clone()).unwrap_or_default();
+        let mut ops: Vec<AdminOp> = Vec::new();
+        if soft_button(ui, "All people", Some(Icon::Left), &pal, false).clicked() {
+            self.forms.people.open = None;
+            return;
+        }
+        ui.add_space(10.0);
+
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), Sense::hover());
+                initial(ui, dot.center(), 18.0, u, &pal);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add(egui::Label::new(RichText::new(u.shown_name()).font(font(17.0)).color(if u.disabled || u.ended { pal.faint } else { pal.text })).truncate());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        tag(ui, if u.admin { "Admin" } else { "Member" }, &pal);
+                        if u.id == me {
+                            tag(ui, "you", &pal);
+                        }
+                        if u.disabled {
+                            tag(ui, "switched off", &pal);
+                        }
+                        if u.ended {
+                            tag(ui, "ended", &pal);
+                        }
+                    });
+                });
+            });
+            ui.add_space(6.0);
+            small(ui, &format!("Name to sign in with: {} · {} · Added: {} · Last sign-in: {}", u.name, how_they_sign_in(u), day_of(u.made, "not known"), last_sign_in(u.last_sign_in)), &pal);
+            if u.ended {
+                note(ui, &format!("The last day was {}: they can't sign in. Clear it or choose a later day to let them in again.", last_day(&u.ends_on)), true, &pal);
+            }
+        });
+        ui.add_space(10.0);
+
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Details", &pal);
+            ui.add_space(4.0);
+            let Some(f) = self.forms.people.open.as_mut() else { return };
+            let two = ui.available_width() >= 460.0;
+            let pair = |ui: &mut Ui, a: &mut dyn FnMut(&mut Ui), b: &mut dyn FnMut(&mut Ui)| {
+                if two {
+                    ui.columns(2, |cols| {
+                        a(&mut cols[0]);
+                        b(&mut cols[1]);
+                    });
+                } else {
+                    a(ui);
+                    b(ui);
+                }
+            };
+            {
+                let (display, email) = (&mut f.display, &mut f.email);
+                pair(ui, &mut |ui| _ = field(ui, "Full name", display, false, "", &pal), &mut |ui| _ = field(ui, "E-mail", email, false, "", &pal));
+            }
+            {
+                let (company, ends_on) = (&mut f.company, &mut f.ends_on);
+                pair(ui, &mut |ui| _ = field(ui, "Company", company, false, "", &pal), &mut |ui| _ = field(ui, "Last day, like 2027-03-31", ends_on, false, "No end", &pal));
+            }
+            ui.label(RichText::new("Note").font(font(12.5)).color(pal.subtle));
+            ui.add(egui::TextEdit::multiline(&mut f.note).desired_rows(3).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+            small(ui, "After the last day they can't sign in, and pages they have open stop working. The e-mail address is only shown to admins.", &pal);
+            if let Some(e) = &f.error {
+                note(ui, e, true, &pal);
+            }
+            ui.add_space(6.0);
+            if primary_button(ui, "Save", None, None).clicked() {
+                let op = AdminOp::SetDetails { id: f.id.clone(), display: f.display.clone(), email: f.email.clone(), company: f.company.clone(), note: f.note.clone(), ends_on: f.ends_on.clone() };
+                self.admin_op(op, |app, r| {
+                    let f = app.forms.people.open.as_mut();
+                    match r {
+                        Ok(()) => {
+                            if let Some(f) = f {
+                                f.error = None;
+                            }
+                            app.toast("Saved");
+                        }
+                        Err(e) => match f {
+                            Some(f) => f.error = Some(e),
+                            None => app.oops(e),
+                        },
+                    }
+                });
+            }
+        });
+        ui.add_space(10.0);
+
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Signing in", &pal);
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                if soft_button(ui, "Set password", None, &pal, false).clicked() {
+                    self.forms.reset = Some((u.id.clone(), String::new()));
+                }
+                if soft_button(ui, if u.admin { "Make member" } else { "Make admin" }, None, &pal, false).clicked() {
+                    ops.push(AdminOp::SetRole { id: u.id.clone(), admin: !u.admin });
+                }
+                if u.id != me && soft_button(ui, if u.disabled { "Switch on" } else { "Switch off" }, None, &pal, false).clicked() {
+                    ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
+                }
+                if (self.admin.directory.settings.enabled || u.directory || u.linked) && soft_button(ui, "Ways in", None, &pal, false).clicked() {
+                    let open = self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false);
+                    self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
+                }
+                if u.id != me && soft_button(ui, "Remove", Some(Icon::Trash), &pal, true).on_hover_text("Their files stay on the server").clicked() {
+                    self.dialog = Some(Dialog::RemoveUser { id: u.id.clone(), name: u.shown_name().to_string() });
+                }
+            });
+            if self.forms.reset.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
+                let mut done = false;
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if let Some((_, pw)) = &mut self.forms.reset {
+                        ui.add(egui::TextEdit::singleline(pw).password(true).hint_text("New password").desired_width(220.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                    }
+                    if soft_button(ui, "Save", None, &pal, false).clicked() {
+                        let pw = self.forms.reset.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
+                        ops.push(AdminOp::SetPassword { id: u.id.clone(), password: pw });
+                        done = true;
+                    }
+                    if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                        done = true;
+                    }
+                });
+                if done {
+                    self.forms.reset = None;
+                }
+            }
+            if self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
+                ui.add_space(6.0);
+                self.ways_row(ui, u, &mut ops);
+            }
+        });
+        ui.add_space(10.0);
+        self.person_rights(ui, &u.id, u.admin, &u.rights);
+
+        for op in ops {
+            self.admin_op(op, |app, r| {
+                if let Err(e) = r {
+                    app.oops(e);
+                }
+            });
+        }
+    }
+
+    /// Link the person to someone of the directory, or take a way in away.
+    fn ways_row(&mut self, ui: &mut Ui, u: &UserView, ops: &mut Vec<AdminOp>) {
+        let pal = self.pal;
+        let enabled = self.admin.directory.settings.enabled;
+        ui.horizontal_wrapped(|ui| {
+            if u.directory {
+                small(ui, "Signs in through the directory.", &pal);
+                if soft_button(ui, "Unlink the directory", None, &pal, false).clicked() {
+                    ops.push(AdminOp::Unlink { id: u.id.clone(), directory: true });
+                }
+            } else if enabled {
+                if let Some((_, name)) = &mut self.forms.directory.ways {
+                    ui.add(egui::TextEdit::singleline(name).hint_text("Their name in the directory").desired_width(220.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                }
+                if soft_button(ui, "Link", None, &pal, false).clicked() {
+                    let name = self.forms.directory.ways.as_ref().map(|(_, n)| n.clone()).unwrap_or_default();
+                    ops.push(AdminOp::LinkDirectory { id: u.id.clone(), name });
+                }
+            }
+            if u.linked && soft_button(ui, "Unlink the organisation", None, &pal, false).clicked() {
+                ops.push(AdminOp::Unlink { id: u.id.clone(), directory: false });
+            }
+        });
+        if !u.has_password && (u.directory as u8 + u.linked as u8) == 1 {
+            small(ui, "Without a password, unlinking leaves this person no way in.", &pal);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn person(name: &str, email: &str, made: u64, admin: bool) -> UserView {
+        UserView { id: name.into(), name: name.into(), display: String::new(), admin, has_password: true, linked: false, disabled: false, home: String::new(), directory: false, email: email.into(), company: String::new(), note: String::new(), made, last_sign_in: 0, ends_on: String::new(), ended: false, rights: Default::default() }
+    }
+
+    #[test]
+    fn the_table_finds_and_sorts() {
+        let all = [person("casey", "", 30, false), person("alice", "alice@example.com", 10, true), person("riley", "riley@example.org", 20, false)];
+        let names = |l: Vec<UserView>| l.into_iter().map(|u| u.name).collect::<Vec<_>>();
+        assert_eq!(names(sorted(&all, "", Column::Name, false)), ["alice", "casey", "riley"]);
+        assert_eq!(names(sorted(&all, "", Column::Name, true)), ["riley", "casey", "alice"]);
+        assert_eq!(names(sorted(&all, "", Column::Made, true)), ["casey", "riley", "alice"]);
+        assert_eq!(names(sorted(&all, "", Column::Role, false)), ["alice", "casey", "riley"]);
+        // Without an address: last, either way round.
+        assert_eq!(names(sorted(&all, "", Column::Email, false)), ["alice", "riley", "casey"]);
+        assert_eq!(names(sorted(&all, "", Column::Email, true)), ["riley", "alice", "casey"]);
+        assert_eq!(names(sorted(&all, "EXAMPLE.ORG", Column::Name, false)), ["riley"]);
+        assert!(sorted(&all, "nobody", Column::Name, false).is_empty());
+    }
+}

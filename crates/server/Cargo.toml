@@ -1,0 +1,45 @@
+[package]
+name = "fileflop-server"
+description = "Fileflop's server: the files, accounts, thumbnails and sharing links, and the page it serves"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "fileflop"
+path = "src/main.rs"
+
+[features]
+# `fileflop --screenshot <file.png>`: a picture of the page, for checking how it looks without a browser.
+# It brings the window code with it, so the image is built without it (`--no-default-features`).
+default = ["picture"]
+picture = ["dep:fileflop-web", "fileflop-web/picture"]
+
+[dependencies]
+fileflop-shared.workspace = true
+fileflop-web = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+image.workspace = true
+# Zip and unzip.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# The web server: the page, the API, sharing links.
+tiny_http = "0.12"
+# Photo details.
+kamadak-exif = "0.6"
+getrandom = "0.3"
+argon2 = "0.5"
+# Packing the web editors' files once, so a browser fetches a quarter of them (editors.rs).
+brotli = { version = "8", default-features = false, features = ["std"] }
+sha2 = "0.10"
+base64 = "0.22"
+suppaftp = "6"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+# Sign-in through an LDAP directory: its blocking connection, TLS by rustls with ring (as ureq), no OpenSSL.
+ldap3 = { version = "0.12", default-features = false, features = ["sync", "tls-rustls-ring"] }
+# The TLS settings for a directory with its own CA certificate.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# Mail (notifications): lettre's blocking SMTP client, TLS by rustls with ring (as above), no async runtime.
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls", "ring", "webpki-roots"] }

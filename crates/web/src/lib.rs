@@ -1,0 +1,60 @@
+//! Fileflop's page: the screens, drawn with egui in the browser (WebAssembly). The files and
+//! everything about them stay on the server; this asks it over `/api`. Outside the browser it is only
+//! drawn to take pictures of it (`picture.rs`, the feature `picture`); without that feature there is
+//! nothing here outside the browser.
+#![cfg(any(target_arch = "wasm32", feature = "picture"))]
+
+mod admin;
+mod app;
+mod collections;
+mod comments;
+mod editors;
+mod fields;
+mod icons;
+mod inside;
+mod net;
+mod pads;
+mod pages;
+mod panel;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod picture;
+mod theme;
+mod themes;
+mod views;
+mod widgets;
+
+pub use fileflop_shared::{logo, model, stl};
+
+#[cfg(target_arch = "wasm32")]
+pub use in_the_browser::WebHandle;
+
+#[cfg(target_arch = "wasm32")]
+mod in_the_browser {
+    use crate::app;
+    use wasm_bindgen::prelude::*;
+
+    /// What `start.js` holds on to: the running page.
+    #[wasm_bindgen]
+    pub struct WebHandle {
+        runner: eframe::WebRunner,
+    }
+
+    #[wasm_bindgen]
+    impl WebHandle {
+        #[allow(clippy::new_without_default)]
+        #[wasm_bindgen(constructor)]
+        pub fn new() -> Self {
+            Self { runner: eframe::WebRunner::new() }
+        }
+
+        /// Starts drawing into the canvas.
+        pub async fn start(&self, canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
+            self.runner.start(canvas, eframe::WebOptions::default(), Box::new(|cc| Ok(Box::new(app::FileflopApp::new(&cc.egui_ctx))))).await
+        }
+
+        /// What went wrong, when the page stopped.
+        pub fn panic_message(&self) -> Option<String> {
+            self.runner.panic_summary().map(|s| s.message())
+        }
+    }
+}
