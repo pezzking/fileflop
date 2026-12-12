@@ -169,7 +169,8 @@ if [ "$CI_RUN" = 0 ]; then
     gh auth token | docker login ghcr.io -u "$(gh api user -q .login)" --password-stdin >/dev/null
 fi
 build --platform "$PLATFORMS" --push -t "$IMAGE:$V" -t "$IMAGE:latest"
-DIGEST="$(docker buildx imagetools inspect "$IMAGE:$V" --format '{{json .Manifest}}' | sed -n 's/.*"digest":"\([^"]*\)".*/\1/p' | head -1)"
+DIGEST="$(docker buildx imagetools inspect "$IMAGE:$V" | awk '/^Digest:/ { print $2; exit }')"
+[ -n "$DIGEST" ] || stop "the pushed image's digest wasn't found"
 
 say "Tag and release"
 if [ "$CI_RUN" = 0 ]; then
