@@ -1,16 +1,17 @@
 //! The page's own editor for text and code files: the whole file in a text area with line numbers and
 //! colours, Markdown with its formatted preview beside it (or behind a Write | Preview switch in a narrow
-//! window), JSON and XML checked as they are typed and tidied on request. Saved through the server, which
+//! window), buttons above it for Markdown's marks (`mdtools.rs`) and the two sides scrolling together, JSON and XML checked as they are typed and tidied on request. Saved through the server, which
 //! refuses a file that changed since it was opened; overwriting it then asks first, and so does closing with
 //! changes that aren't saved.
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::markdown::{self, Block};
+use crate::mdtools::{self, Tool};
 use crate::model::{self, Entry, Kind};
 use crate::net;
 use crate::syntax::{self, Lang};
-use crate::theme::{self, display, font, mono};
+use crate::theme::{self, display, font, mono, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align, Align2, CornerRadius, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
 use fileflop_shared::api::{SaveConflict, TextSave, TextSaved, TextToEdit, TEXT_EDIT_MOST};
@@ -66,11 +67,63 @@ pub struct TextEditor {
     ext: String,
     lang: Lang,
     checked: Option<u64>,
-    md: Option<(u64, Rc<Vec<Block>>)>,
+    md: Option<(u64, Rc<Vec<Block>>, Rc<Vec<usize>>)>,
+    /// What is chosen in the text (its two ends, in characters), as last seen.
+    chosen: (usize, usize),
+    text_id: Option<egui::Id>,
+    /// A Markdown button was pressed: done to the text at the next frame.
+    tool: Option<Tool>,
+    together: Together,
     /// The coloured text as last laid out, by the text, the width and the theme (laying out a big file at
     /// every frame would be slow).
     colours: Option<((u64, u32, [u8; 8]), std::sync::Arc<egui::Galley>)>,
     focus: bool,
+}
+
+/// Markdown's text and its formatted view scrolling together: how far each is scrolled, how long each is,
+/// and where each block begins in the formatted view. The side that was scrolled leads the other.
+#[derive(Default)]
+struct Together {
+    write: f32,
+    write_most: f32,
+    write_long: f32,
+    preview: f32,
+    preview_most: f32,
+    preview_long: f32,
+    tops: Vec<f32>,
+    /// The text area is to be scrolled here at the next frame (the formatted view was scrolled).
+    set_write: Option<f32>,
+    /// The formatted view was scrolled and the text isn't where it belongs yet.
+    follows: bool,
+}
+
+/// Where `x` of one side is on the other, between the places both know (`pairs`, growing on both sides).
+fn across(x: f32, pairs: &[(f32, f32)]) -> f32 {
+    let mut before = (0.0, 0.0);
+    for &(a, b) in pairs {
+        if x <= a {
+            let t = if a > before.0 { (x - before.0) / (a - before.0) } else { 0.0 };
+            return before.1 + t * (b - before.1);
+        }
+        before = (a, b);
+    }
+    before.1
+}
+
+/// The places both sides know: the top, each block's beginning, the end.
+fn pairs(write: &[f32], preview: &[f32], write_long: f32, preview_long: f32) -> Vec<(f32, f32)> {
+    let mut out: Vec<(f32, f32)> = vec![(0.0, 0.0)];
+    for (a, b) in write.iter().zip(preview) {
+        let last = out[out.len() - 1];
+        if *a > last.0 && *b > last.1 {
+            out.push((*a, *b));
+        }
+    }
+    let last = out[out.len() - 1];
+    if write_long > last.0 && preview_long > last.1 {
+        out.push((write_long, preview_long));
+    }
+    out
 }
 
 fn hash(text: &str) -> u64 {
@@ -106,14 +159,16 @@ impl TextEditor {
         }
     }
 
-    fn blocks(&mut self) -> Rc<Vec<Block>> {
+    /// The Markdown as blocks, and the line each begins on.
+    fn blocks(&mut self) -> (Rc<Vec<Block>>, Rc<Vec<usize>>) {
         let h = hash(&self.text);
         match &self.md {
-            Some((k, b)) if *k == h => b.clone(),
+            Some((k, b, l)) if *k == h => (b.clone(), l.clone()),
             _ => {
-                let b = Rc::new(markdown::parse(&self.text));
-                self.md = Some((h, b.clone()));
-                b
+                let (b, l) = markdown::parse_lines(&self.text);
+                let (b, l) = (Rc::new(b), Rc::new(l));
+                self.md = Some((h, b.clone(), l.clone()));
+                (b, l)
             }
         }
     }
@@ -164,6 +219,10 @@ impl FileflopApp {
             lang,
             checked: None,
             md: None,
+            chosen: (0, 0),
+            text_id: None,
+            tool: None,
+            together: Together::default(),
             colours: None,
             focus: true,
         });
@@ -263,7 +322,17 @@ impl FileflopApp {
     /// Keys while the editor is open: Esc closes (or answers no to a question), Ctrl/Cmd+S saves.
     pub fn text_editor_keys(&mut self, ctx: &egui::Context) {
         let Some(ed) = self.text_editor.as_mut() else { return };
-        let (esc, save) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Escape), i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)));
+        // (Esc closes an open menu first, such as the table's: that one takes the key itself.)
+        let menu = egui::Popup::is_any_open(ctx);
+        let (esc, save) = ctx.input_mut(|i| (!menu && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape), i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)));
+        if ed.is_markdown() && ed.may_save && ed.ask.is_none() && !ed.loading {
+            let (bold, italic) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND, egui::Key::B), i.consume_key(egui::Modifiers::COMMAND, egui::Key::I)));
+            if bold {
+                ed.tool = Some(Tool::Bold);
+            } else if italic {
+                ed.tool = Some(Tool::Italic);
+            }
+        }
         if esc {
             if ed.ask.is_some() {
                 ed.ask = None;
@@ -341,6 +410,32 @@ impl FileflopApp {
             });
         }
 
+        // ── Markdown's buttons, above the text ──
+        if ed.is_markdown() && ed.may_save && !ed.loading && ed.failed.is_none() && (wide || ed.pane == Pane::Write) {
+            egui::Frame::new().inner_margin(Margin { left: 18, right: 18, top: 8, bottom: 0 }).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(t) = md_tools(ui, &pal) {
+                        ed.tool = Some(t);
+                    }
+                });
+            });
+            ui.add_space(-4.0);
+        }
+        if let Some(tool) = ed.tool.take() {
+            let (text, chosen) = mdtools::apply(&ed.text, ed.chosen, tool);
+            ed.text = text;
+            ed.chosen = chosen;
+            ed.note = None;
+            if let Some(id) = ed.text_id {
+                use egui::text::{CCursor, CCursorRange};
+                let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+                // (The cursor stands at the second end: the first is where choosing began.)
+                state.cursor.set_char_range(Some(CCursorRange { primary: CCursor::new(chosen.1), secondary: CCursor::new(chosen.0), h_pos: None }));
+                state.store(ui.ctx(), id);
+            }
+            ed.focus = true;
+        }
+
         // ── the text ──
         let mut area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 12.0));
         if ed.loading {
@@ -376,24 +471,64 @@ impl FileflopApp {
             } else {
                 (Some(area), None)
             };
+            let (blocks, lines) = if ed.is_markdown() { ed.blocks() } else { Default::default() };
+            // Scrolling together: the text leads when it was scrolled (or grew under the cursor) since the
+            // last frame; the formatted view leads while the mouse is over it.
+            let (was, led) = (ed.together.write, ed.together.set_write.is_some());
+            let mut begins = Vec::new();
             if let Some(r) = write_rect {
-                self.text_area(ui, &mut ed, r);
+                begins = self.text_area(ui, &mut ed, r, if both { &lines } else { &[] });
             }
             if let Some(r) = preview_rect {
                 ui.painter().rect(r, CornerRadius::same(12), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-                let blocks = ed.blocks();
                 let dir = ed.entry.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(egui::vec2(4.0, 6.0))));
-                ScrollArea::vertical().id_salt("md-preview").auto_shrink([false, false]).show(&mut child, |ui| {
+                let mut scroll = ScrollArea::vertical().id_salt("md-preview").auto_shrink([false, false]);
+                let t = &ed.together;
+                // (Only the side under the mouse leads: else each would answer the other's answer.)
+                let over = ui.rect_contains_pointer(r);
+                let leads = both && !led && !over && (t.write - was).abs() > 0.5;
+                if leads {
+                    let to = if t.write >= t.write_most - 1.0 { t.preview_most } else { across(t.write, &pairs(&begins, &t.tops, t.write_long, t.preview_long)) };
+                    scroll = scroll.vertical_scroll_offset(to.clamp(0.0, t.preview_most));
+                }
+                let mut tops = Vec::new();
+                let shown = scroll.show(&mut child, |ui| {
                     egui::Frame::new().inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
                         ui.set_max_width(ui.available_width().min(760.0));
                         if blocks.is_empty() {
                             ui.label(RichText::new("Nothing to show yet.").font(font(13.5)).color(pal.faint));
                         }
                         let mut pictures = |src: &str| self.md_picture(&dir, src);
-                        markdown::show(ui, &blocks, &mut markdown::Look { pal, pictures: &mut pictures });
+                        markdown::show_marked(ui, &blocks, &mut markdown::Look { pal, pictures: &mut pictures }, &mut tops);
                     });
                 });
+                let t = &mut ed.together;
+                let top = shown.inner_rect.min.y - shown.state.clamped_offset().y;
+                t.tops = tops.iter().map(|y| y - top).collect();
+                t.preview_long = shown.content_size.y;
+                t.preview_most = (shown.content_size.y - shown.inner_rect.height()).max(0.0);
+                let now = shown.state.clamped_offset().y;
+                // The formatted view was scrolled: the text follows at the next frame.
+                // (It follows until it is there: the text is put in place a frame later than it was asked.)
+                if both && over {
+                    if (now - t.preview).abs() > 0.5 {
+                        t.follows = true;
+                    }
+                    if t.follows {
+                        let back: Vec<(f32, f32)> = pairs(&begins, &t.tops, t.write_long, t.preview_long).into_iter().map(|(a, b)| (b, a)).collect();
+                        let to = if now >= t.preview_most - 1.0 { t.write_most } else { across(now, &back) }.clamp(0.0, t.write_most);
+                        if (to - t.write).abs() > 0.5 {
+                            t.set_write = Some(to);
+                            ui.ctx().request_repaint();
+                        } else {
+                            t.follows = false;
+                        }
+                    }
+                } else {
+                    t.follows = false;
+                }
+                t.preview = now;
             }
             // ── under the text ──
             let line = Rect::from_min_max(Pos2::new(area.min.x, area.max.y + 6.0), Pos2::new(area.max.x, area.max.y + under));
@@ -462,8 +597,9 @@ impl FileflopApp {
         }
     }
 
-    /// The text area: line numbers, colours, wrapped to the width there is.
-    fn text_area(&mut self, ui: &mut Ui, ed: &mut TextEditor, r: Rect) {
+    /// The text area: line numbers, colours, wrapped to the width there is. Says how far down the text each
+    /// of the lines in `marks` begins (the lines Markdown's blocks begin on).
+    fn text_area(&mut self, ui: &mut Ui, ed: &mut TextEditor, r: Rect, marks: &[usize]) -> Vec<f32> {
         let pal = self.pal;
         ui.painter().rect(r, CornerRadius::same(12), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(egui::vec2(4.0, 6.0))));
@@ -472,7 +608,12 @@ impl FileflopApp {
         let digits = lines.to_string().len().max(2) as f32;
         let gutter = 14.0 + digits * 8.2;
         let interactive = ed.may_save;
-        ScrollArea::vertical().id_salt("text-edit").auto_shrink([false, false]).show(&mut child, |ui| {
+        let mut scroll = ScrollArea::vertical().id_salt("text-edit").auto_shrink([false, false]);
+        if let Some(to) = ed.together.set_write.take() {
+            scroll = scroll.vertical_scroll_offset(to);
+        }
+        let mut begins: Vec<f32> = Vec::with_capacity(marks.len());
+        let shown = scroll.show(&mut child, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(gutter + 8.0);
@@ -507,6 +648,31 @@ impl FileflopApp {
                 if out.response.changed() {
                     ed.note = None;
                 }
+                ed.text_id = Some(out.response.id);
+                if let Some(c) = out.cursor_range {
+                    ed.chosen = (c.secondary.index.0, c.primary.index.0);
+                }
+                // Where the lines asked about begin (the first row of each).
+                if !marks.is_empty() {
+                    let (mut next, mut line, mut starts) = (0, 0, true);
+                    for row in &out.galley.rows {
+                        if starts {
+                            while next < marks.len() && marks[next] <= line {
+                                begins.push(out.galley_pos.y + row.pos.y);
+                                next += 1;
+                            }
+                            if next >= marks.len() {
+                                break;
+                            }
+                        }
+                        starts = row.ends_with_newline;
+                        if starts {
+                            line += 1;
+                        }
+                    }
+                    let last = begins.last().copied().unwrap_or(out.galley_pos.y);
+                    begins.resize(marks.len(), last);
+                }
                 // Line numbers: on the first row of each line, the rows on screen only.
                 let clip = ui.clip_rect();
                 let x = out.galley_pos.x - 12.0;
@@ -529,6 +695,15 @@ impl FileflopApp {
                 }
             });
         });
+        let top = shown.inner_rect.min.y - shown.state.clamped_offset().y;
+        for y in begins.iter_mut() {
+            *y -= top;
+        }
+        let t = &mut ed.together;
+        t.write = shown.state.clamped_offset().y;
+        t.write_long = shown.content_size.y;
+        t.write_most = (shown.content_size.y - shown.inner_rect.height()).max(0.0);
+        begins
     }
 
     /// The editor's questions: close without saving, overwrite a changed file, reload and lose changes.
@@ -593,4 +768,125 @@ impl FileflopApp {
             _ => {}
         }
     }
+}
+
+/// What a button above the Markdown text shows.
+enum Mark {
+    Words(&'static str),
+    Code(&'static str),
+    Italic,
+    Struck,
+    /// Two angles: code inside a line.
+    Angles,
+    Icon(Icon),
+    Quote,
+    Rule,
+}
+
+fn tool_button(ui: &mut Ui, mark: Mark, tip: &str, pal: &Pal) -> egui::Response {
+    let wide = matches!(&mark, Mark::Words(w) | Mark::Code(w) if w.len() > 1);
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(if wide { 36.0 } else { 30.0 }, 30.0), Sense::click());
+    let hot = resp.hovered();
+    if hot {
+        ui.painter().rect_filled(r, CornerRadius::same(8), pal.raised);
+    }
+    let ink = if hot { pal.text } else { pal.subtle };
+    let p = ui.painter();
+    let c = r.center();
+    match mark {
+        Mark::Words(w) => {
+            p.text(c, Align2::CENTER_CENTER, w, display(13.5), ink);
+        }
+        Mark::Code(w) => {
+            p.text(c, Align2::CENTER_CENTER, w, mono(12.5), ink);
+        }
+        Mark::Italic => {
+            let mut job = egui::text::LayoutJob::default();
+            job.append("I", 0.0, egui::TextFormat { font_id: display(14.0), color: ink, italics: true, ..Default::default() });
+            let g = p.layout_job(job);
+            p.galley(c - g.size() / 2.0, g, ink);
+        }
+        Mark::Struck => {
+            p.text(c, Align2::CENTER_CENTER, "S", display(13.5), ink);
+            p.hline(c.x - 7.0..=c.x + 7.0, c.y + 0.5, Stroke::new(1.3, ink));
+        }
+        Mark::Angles => {
+            let s = Stroke::new(1.5, ink);
+            p.line(vec![Pos2::new(c.x - 3.0, c.y - 4.5), Pos2::new(c.x - 7.5, c.y), Pos2::new(c.x - 3.0, c.y + 4.5)], s);
+            p.line(vec![Pos2::new(c.x + 3.0, c.y - 4.5), Pos2::new(c.x + 7.5, c.y), Pos2::new(c.x + 3.0, c.y + 4.5)], s);
+        }
+        Mark::Icon(i) => crate::icons::draw(p, Rect::from_center_size(c, egui::vec2(17.0, 17.0)), i, ink),
+        Mark::Quote => {
+            p.vline(c.x - 7.0, c.y - 6.0..=c.y + 6.0, Stroke::new(2.2, ink));
+            for (y, w) in [(-4.0, 10.0), (0.0, 7.0), (4.0, 10.0)] {
+                p.hline(c.x - 3.0..=c.x - 3.0 + w, c.y + y, Stroke::new(1.4, ink));
+            }
+        }
+        Mark::Rule => {
+            p.hline(c.x - 8.0..=c.x + 8.0, c.y, Stroke::new(1.6, ink));
+        }
+    }
+    resp.on_hover_text(tip)
+}
+
+/// The buttons above the Markdown text. Says which was pressed.
+fn md_tools(ui: &mut Ui, pal: &Pal) -> Option<Tool> {
+    ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
+    let mut picked = None;
+    let gap = |ui: &mut Ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(11.0, 30.0), Sense::hover());
+        ui.painter().vline(r.center().x, r.min.y + 7.0..=r.max.y - 7.0, Stroke::new(1.0, pal.border));
+    };
+    let mut button = |ui: &mut Ui, mark: Mark, tip: &str, tool: Tool| {
+        if tool_button(ui, mark, tip, pal).clicked() {
+            picked = Some(tool);
+        }
+    };
+    button(ui, Mark::Words("B"), "Bold (Ctrl+B)", Tool::Bold);
+    button(ui, Mark::Italic, "Italic (Ctrl+I)", Tool::Italic);
+    button(ui, Mark::Struck, "Struck through", Tool::Strike);
+    button(ui, Mark::Angles, "Code, inside a line", Tool::Code);
+    gap(ui);
+    button(ui, Mark::Words("H1"), "Heading", Tool::Heading(1));
+    button(ui, Mark::Words("H2"), "Smaller heading", Tool::Heading(2));
+    button(ui, Mark::Words("H3"), "Smallest heading", Tool::Heading(3));
+    gap(ui);
+    button(ui, Mark::Icon(Icon::List), "List", Tool::Bullets);
+    button(ui, Mark::Words("1."), "Numbered list", Tool::Numbers);
+    button(ui, Mark::Icon(Icon::Check), "List of things to do", Tool::Tasks);
+    button(ui, Mark::Quote, "Quote", Tool::Quote);
+    gap(ui);
+    button(ui, Mark::Icon(Icon::Link), "Link", Tool::Link);
+    button(ui, Mark::Code("{ }"), "Block of code", Tool::CodeBlock);
+    button(ui, Mark::Rule, "Line across", Tool::Rule);
+    // A table: its size is picked from a grid.
+    let table = tool_button(ui, Mark::Icon(Icon::Grid), "Table", pal);
+    egui::Popup::menu(&table).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        const COLS: usize = 8;
+        const ROWS: usize = 6;
+        const CELL: f32 = 22.0;
+        ui.spacing_mut().item_spacing = egui::vec2(0.0, 6.0);
+        ui.label(RichText::new("New table").font(font(12.5)).color(pal.subtle));
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(COLS as f32 * CELL, ROWS as f32 * CELL), Sense::click());
+        let over = resp.hover_pos().map(|p| ((((p.x - r.min.x) / CELL) as usize).min(COLS - 1) + 1, (((p.y - r.min.y) / CELL) as usize).min(ROWS - 1) + 1));
+        for row in 0..ROWS {
+            for col in 0..COLS {
+                let cell = Rect::from_min_size(Pos2::new(r.min.x + col as f32 * CELL, r.min.y + row as f32 * CELL), egui::vec2(CELL, CELL)).shrink(2.0);
+                let on = over.is_some_and(|(c, r)| col < c && row < r);
+                ui.painter().rect(cell, CornerRadius::same(4), if on { pal.accent.gamma_multiply(0.35) } else { pal.raised }, Stroke::new(1.0, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
+            }
+        }
+        let words = match over {
+            Some((c, r)) => format!("{c} {} wide, {r} {} under the headings", if c == 1 { "column" } else { "columns" }, if r == 1 { "row" } else { "rows" }),
+            None => "Point at how big it should be.".to_string(),
+        };
+        ui.label(RichText::new(words).font(font(12.5)).color(pal.text));
+        if resp.clicked() {
+            if let Some((c, r)) = over {
+                picked = Some(Tool::Table(r, c));
+            }
+            ui.close();
+        }
+    });
+    picked
 }

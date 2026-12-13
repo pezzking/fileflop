@@ -13,6 +13,7 @@ mod fields;
 mod icons;
 mod inside;
 mod markdown;
+mod mdtools;
 mod net;
 mod pads;
 mod pages;

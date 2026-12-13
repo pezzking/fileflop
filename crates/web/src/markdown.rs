@@ -76,6 +76,15 @@ struct TableState {
 
 /// Reads Markdown into blocks.
 pub fn parse(text: &str) -> Vec<Block> {
+    parse_lines(text).0
+}
+
+/// Reads Markdown into blocks, and says on which line of the text (the first is 0) each block begins: the
+/// editor keeps its text and the formatted view beside it at the same place with that.
+pub fn parse_lines(text: &str) -> (Vec<Block>, Vec<usize>) {
+    // Where each block of the whole text begins, in bytes; `open` is where the one being read began.
+    let mut begins: Vec<usize> = Vec::new();
+    let mut open: Option<usize> = None;
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut holders: Vec<(Holder, Vec<Block>)> = vec![(Holder::Top, Vec::new())];
     let mut lists: Vec<(Option<u64>, Vec<Item>)> = Vec::new();
@@ -114,7 +123,15 @@ pub fn parse(text: &str) -> Vec<Block> {
         Run { text, strong: strong > 0, em: em > 0, strike: strike > 0, code, link, dead_link }
     };
 
-    for ev in Parser::new_ext(text, opts) {
+    for (ev, range) in Parser::new_ext(text, opts).into_offset_iter() {
+        let done = holders.first().map(|h| h.1.len()).unwrap_or(0);
+        if begins.len() < done {
+            begins.resize(done, open.unwrap_or(range.start));
+            open = None;
+        }
+        if open.is_none() && holders.len() == 1 {
+            open = Some(range.start);
+        }
         if let Some((_, alt)) = image.as_mut() {
             match ev {
                 Event::End(TagEnd::Image) => {
@@ -321,7 +338,20 @@ pub fn parse(text: &str) -> Vec<Block> {
         let (_, blocks) = holders.pop().unwrap_or((Holder::Top, Vec::new()));
         holders[0].1.extend(blocks);
     }
-    holders.pop().map(|h| h.1).unwrap_or_default()
+    let blocks = holders.pop().map(|h| h.1).unwrap_or_default();
+    begins.resize(blocks.len(), open.unwrap_or(text.len()));
+    // Bytes to lines, in one walk (the blocks come in the order of the text).
+    let mut lines = Vec::with_capacity(begins.len());
+    let (mut at, mut line) = (0, 0);
+    for b in begins {
+        let b = b.min(text.len());
+        if b >= at {
+            line += text.as_bytes()[at..b].iter().filter(|c| **c == b'\n').count();
+            at = b;
+        }
+        lines.push(line);
+    }
+    (blocks, lines)
 }
 
 /// A picture's address and words, from the marked text a picture is kept as while reading.
@@ -430,7 +460,13 @@ fn words(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, color: Color32, pa
 
 /// Draws the blocks, one under another.
 pub fn show(ui: &mut Ui, blocks: &[Block], look: &mut Look) {
+    show_marked(ui, blocks, look, &mut Vec::new());
+}
+
+/// Draws the blocks, and says how far down the screen each one begins.
+pub fn show_marked(ui: &mut Ui, blocks: &[Block], look: &mut Look, tops: &mut Vec<f32>) {
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+    tops.clear();
     for (n, b) in blocks.iter().enumerate() {
         if n > 0 {
             ui.add_space(match b {
@@ -439,6 +475,7 @@ pub fn show(ui: &mut Ui, blocks: &[Block], look: &mut Look) {
                 _ => 12.0,
             });
         }
+        tops.push(ui.cursor().min.y);
         block(ui, b, look, n, 0);
     }
 }

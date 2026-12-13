@@ -74,7 +74,7 @@ build's once, in the background, into `/data/cache/editors`. A browser then fetc
 quotes, code, links and pictures from the same place; "Formatted | Text" at the top shows its text instead. HTML
 written in it is shown as text, and only web and mail links open (in a new tab). Text and code files (`.txt`, `.md`,
 `.json`, `.xml`, `.yaml`, `.toml`, `.ini`, `.log`, `.html`, `.css`, `.js`, `.py`, `.rs`, `.sql` and more) have "Edit": the
-file opens in the page with line numbers and colours, Markdown with its formatted preview beside it (in a narrow
+file opens in the page with line numbers and colours, Markdown with buttons for its marks (bold, lists, a table…) and its formatted preview beside it, the two scrolling together (in a narrow
 window "Write | Preview"), and JSON and XML are checked as you type ("Not valid JSON: line 4…") and tidied with
 "Format". Saving writes the file back; when someone changed it since you opened it, Fileflop says so and offers
 "Reload" or "Overwrite" (which asks, and puts what was there in the trash). Closing with changes that aren't saved
