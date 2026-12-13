@@ -54,6 +54,9 @@ pub struct HomeMount {
     pub name: String,
     /// Empty: a home can be in it. Else why not, in a sentence.
     pub why_not: String,
+    /// People who are not admins see the whole of it too (for everyone, or for groups): then they see
+    /// everyone's folders in it.
+    pub members_see: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

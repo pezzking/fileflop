@@ -320,7 +320,7 @@ pub fn view(app: &App) -> UsersView {
         sync_hours: SYNC_HOURS.load(std::sync::atomic::Ordering::Relaxed),
         sync_warning: crate::sync::warning(&a),
         default_home,
-        mounts: a.mounts.iter().filter(|m| m.everyone || m.owner.is_empty() || a.user(&m.owner).is_some_and(|o| o.is_admin())).map(|m| HomeMount { id: m.id.clone(), name: m.name.clone(), why_not: homes::why_not(m).unwrap_or_default() }).collect(),
+        mounts: a.mounts.iter().filter(|m| m.everyone || m.owner.is_empty() || a.user(&m.owner).is_some_and(|o| o.is_admin())).map(|m| HomeMount { id: m.id.clone(), name: m.name.clone(), why_not: homes::why_not(m).unwrap_or_default(), members_see: m.everyone || !m.groups.is_empty() }).collect(),
         homes: homes_v,
         to_apply,
     }
