@@ -28,6 +28,8 @@
   let savedOnce = false;
   let queue = Promise.resolve();
   let toastTimer = 0;
+  let peekTimer = 0;
+  let lastState = '';
 
   // ───────── showing ─────────
 
@@ -66,6 +68,23 @@
     $('state').dataset.state = state;
     $('state').title = text;
     $('state-text').textContent = text;
+    // The bar is out of the way while the editor works: it stays while there is something to answer or
+    // nothing is open yet, and shows itself for a moment when what it says matters (viewing, a failed save).
+    const stays = !opened || state === 'failed' || state === 'asking';
+    $('bar').classList.toggle('pinned', stays);
+    $('bar').classList.toggle('still', !opened);
+    if (state !== lastState) {
+      const was = lastState;
+      lastState = state;
+      if (!stays && (was === 'opening' || was === 'failed' || was === 'asking' || state === 'look')) peek(was === 'opening' ? 4000 : 2500);
+    }
+  }
+
+  /** Shows the bar for a moment. */
+  function peek(ms) {
+    $('bar').classList.add('peek');
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => $('bar').classList.remove('peek'), ms);
   }
 
   /** From looking to editing: the same file stays open, and what the place allows is said as for any edit. */
