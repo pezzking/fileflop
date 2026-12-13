@@ -457,6 +457,9 @@ pub struct AdminView {
     /// Admins only: what the server's environment sets (shown as "set by the environment", not changeable).
     #[serde(default)]
     pub env: crate::env::EnvView,
+    /// Admins only: people who are not admins have no own files ("My files") now.
+    #[serde(default)]
+    pub no_member_homes: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -592,6 +595,9 @@ pub enum AdminOp {
     RemoveFieldSet { id: String },
     /// Searching inside files: on or off (off also removes the index).
     SetSearch { on: bool },
+    /// People who are not admins have their own files ("My files"), or not (`on` false). Nothing in their
+    /// homes is touched either way.
+    SetMemberHomes { on: bool },
     /// Reads every file again for searching inside them.
     RebuildSearch,
 }

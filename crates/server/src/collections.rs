@@ -209,6 +209,8 @@ fn find(app: &App, user: &User, places: &mut Places, k: &Kept) -> Found {
     }
     let p = match place_once(app, user, places, &k.root) {
         Ok(p) => p,
+        // (A home that is switched off for now, the person's own or the one a share is in: kept for later.)
+        Err(404) | Err(403) if app.accounts.lock().unwrap().home_put_aside(user, &page_root(user, &k.root)) => return Found::Away,
         Err(404) | Err(403) => return Found::Gone,
         Err(_) => return Found::Away,
     };

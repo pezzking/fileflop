@@ -41,6 +41,10 @@ pub fn groups(app: &App) -> Vec<GroupName> {
 pub fn mine(app: &App, user: &User) -> Vec<ShareView> {
     let given: Vec<(crate::accounts::Share, Person, String)> = {
         let a = app.accounts.lock().unwrap();
+        // (Without own files now, what was shared from them is put aside: not listed, not given.)
+        if !a.has_home(user) {
+            return Vec::new();
+        }
         a.shares
             .iter()
             .filter(|s| s.owner == user.id)

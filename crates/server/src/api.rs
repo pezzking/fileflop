@@ -28,6 +28,7 @@ pub(crate) const NO_UPLOAD: &str = "You may not upload or add new files and fold
 pub(crate) const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
 const NO_LINKS: &str = "You may not make sharing links. Ask an admin.";
 const NO_PAD: &str = "You may not use the Scratchpad. Ask an admin.";
+pub(crate) const NO_HOME: &str = "My files is switched off here: work in the shared places you were given. Ask an admin if you need your own files.";
 const NO_PURGE: &str = "You may not empty the trash or delete things for good. Ask an admin.";
 const GONE: &str = "That isn't there any more.";
 
@@ -214,7 +215,9 @@ impl Place {
 pub(crate) fn place(app: &App, user: &User, id: &str) -> Result<Place, Answer> {
     let (root, managed) = {
         let a = app.accounts.lock().unwrap();
-        let root = a.roots_for(user).into_iter().find(|r| r.id == id).ok_or_else(|| problem(404, "That folder isn't one of yours."))?;
+        let found = a.roots_for(user).into_iter().find(|r| r.id == id);
+        // (The person's own home, while they have no own files: said plainly, not as a stranger's folder.)
+        let root = found.ok_or_else(|| if id == format!("home-{}", user.id) { problem(403, NO_HOME) } else { problem(404, "That folder isn't one of yours.") })?;
         let managed = a.mounts.iter().find(|m| m.id == id && m.kind == AMount::Nfs && !m.nfs_source.is_empty()).map(|m| m.nfs_source.clone());
         (root, managed)
     };
@@ -1329,6 +1332,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         groups: if admin { a.groups.iter().map(|g| GroupView { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
         mail: if admin { crate::mail::view(&a.mail, &app.public_url) } else { Default::default() },
         env: if admin { a.env.view() } else { Default::default() },
+        no_member_homes: admin && a.no_member_homes,
     }
 }
 
@@ -1664,6 +1668,11 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 m.everyone = everyone;
                 m.owner.clear();
                 m.groups = groups;
+            }
+            AdminOp::SetMemberHomes { on } => {
+                only_admin()?;
+                crate::env::not_set_by_it(&a, fileflop_shared::env::MY_FILES_FOR_MEMBERS).map_err(bad)?;
+                a.no_member_homes = !on;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}

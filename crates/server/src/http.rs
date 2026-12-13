@@ -421,7 +421,7 @@ fn handle(req: Request, app: &Arc<App>) {
         return;
     }
     if path.starts_with("/s/") {
-        let places: Vec<PathBuf> = crate::control::link_places(&app.accounts.lock().unwrap()).into_iter().map(|p| p.folder).collect();
+        let places: Vec<PathBuf> = crate::control::link_places_in_use(&app.accounts.lock().unwrap());
         let sharing = app.settings.lock().unwrap().sharing;
         let from = crate::log::address(&req);
         if let Some((folder, file)) = crate::share::handle(req, &places, sharing) {

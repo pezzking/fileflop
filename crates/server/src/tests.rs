@@ -1743,6 +1743,8 @@ fn the_server_lets_in_only_who_signed_in() {
 
     the_log_holds_what_happened_and_no_secret(port, &root, home_id, &session, &member);
 
+    member_homes_can_be_switched_off(port, &root, &session, &member);
+
     settings_from_the_environment_hold(port, &root, &session);
 
     // A rating: kept from the page's notes, told to the other open pages, and a folder's size worked out on
@@ -1830,6 +1832,142 @@ fn the_server_lets_in_only_who_signed_in() {
 }
 
 const ENV_MAIL_SECRET: &str = "env-mail-secret-Kx72";
+
+/// "My files" switched off for members (`the_server_lets_in_only_who_signed_in`): every request on the
+/// member's home is refused (with a key too), their sharing link and the folder they shared stop working, a
+/// shared section still works, the admin keeps their own files, nothing on disk is touched, and switching it
+/// back brings everything back (the thing of the home in a collection too).
+fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: &str, member: &str) {
+    use fileflop_shared::api::{AdminView, KeyAnswer, RootKind, ShareView, State};
+    use fileflop_shared::collections::{CollectionDone, CollectionShown};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
+    let state_of = |cookie: &str| serde_json::from_slice::<State>(&get_as(cookie, "/api/state").2).unwrap();
+    let switch = |on: bool| ask(port, "POST", "/api/admin", &admin, format!(r#"{{"SetMemberHomes":{{"on":{on}}}}}"#).as_bytes()).0;
+
+    // Riley's own files, a section for everyone, a link, a folder shared with the admin, a key, a collection.
+    let home = state_of(member).roots.into_iter().find(|r| r.kind == RootKind::Home).expect("riley has My files").id;
+    let disk = root.join("data/homes").join(home.trim_start_matches("home-"));
+    std::fs::create_dir_all(disk.join("Aside/Inner")).unwrap();
+    std::fs::write(disk.join("Aside/mine.txt"), b"RILEYS-OWN").unwrap();
+    let team = root.join("handbook");
+    std::fs::create_dir_all(&team).unwrap();
+    std::fs::write(team.join("rules.txt"), b"RULES").unwrap();
+    let add = format!(r#"{{"AddSection":{{"name":"Handbook","folder":"{}","writable":true}}}}"#, team.display());
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, add.as_bytes()).0, 200);
+    let section = state_of(member).roots.into_iter().find(|r| r.name == "Handbook").expect("riley sees the section").id;
+    let op_as = |place: &str, op: &str| ask(port, "POST", "/api/op", &riley, format!(r#"{{"root":"{place}","op":{op}}}"#).as_bytes()).0;
+    assert_eq!(op_as(&home, r#"{"Link":{"path":"/Aside/mine.txt","days":null}}"#), 200);
+    let meta: Meta = serde_json::from_slice(&get_as(member, &format!("/api/meta?root={home}")).2).unwrap();
+    let token = meta.links.iter().find(|l| l.path == "Aside/mine.txt").expect("the link").token.clone();
+    assert_eq!(get(port, &format!("/s/{token}/download")), (200, b"RILEYS-OWN".to_vec()));
+    let (status, _, body) = ask(port, "POST", "/api/share", &riley, br#"{"Give":{"path":"/Aside","to":["admin"],"writable":false}}"#);
+    assert_eq!(status, 200);
+    let share = serde_json::from_slice::<Vec<ShareView>>(&body).unwrap()[0].id.clone();
+    let admin_sees_it = || state_of(session).roots.iter().any(|r| r.kind == RootKind::Shared && r.id == share);
+    assert!(admin_sees_it());
+    let (status, _, body) = ask(port, "POST", "/api/keys", &riley, br#"{"Make":{"name":"script","change":true,"last_day":""}}"#);
+    assert_eq!(status, 200);
+    let made: KeyAnswer = serde_json::from_slice(&body).unwrap();
+    let bearer = format!("Bearer {}", made.made.unwrap());
+    let key_id = made.keys.iter().find(|k| k.name == "script").unwrap().id.clone();
+    let by_key = |path: &str| ask(port, "GET", path, &[("Authorization", bearer.as_str())], b"").0;
+    assert_eq!(by_key(&format!("/api/list?root={home}&path=/")), 200);
+    let make = format!(r#"{{"Make":{{"name":"Trip","things":[{{"root":"{home}","path":"/Aside/mine.txt"}},{{"root":"{section}","path":"/rules.txt"}}]}}}}"#);
+    let (status, _, body) = ask(port, "POST", "/api/collection", &riley, make.as_bytes());
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let collection = serde_json::from_slice::<CollectionDone>(&body).unwrap().id;
+    let shown = || serde_json::from_slice::<CollectionShown>(&get_as(member, &format!("/api/collection?id={collection}")).2).unwrap().items.len();
+    assert_eq!(shown(), 2);
+
+    // Only an admin switches it.
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, br#"{"SetMemberHomes":{"on":false}}"#).0, 403);
+    assert_eq!(switch(false), 200);
+    let view: AdminView = serde_json::from_slice(&get_as(session, "/api/admin").2).unwrap();
+    assert!(view.no_member_homes);
+    let seen: AdminView = serde_json::from_slice(&get_as(member, "/api/admin").2).unwrap();
+    assert!(!seen.no_member_homes, "a member isn't told the setting");
+
+    // Riley: no My files among the places; the section is still there and works.
+    let roots = state_of(member).roots;
+    assert!(roots.iter().all(|r| r.kind != RootKind::Home && r.id != home), "{roots:?}");
+    assert!(roots.iter().any(|r| r.id == section));
+    assert_eq!(get_as(member, &format!("/api/file?root={section}&path=/rules.txt&mode=raw")).2, b"RULES");
+    assert_eq!(op_as(&section, r#"{"NewFolder":{"dir":"/","name":"Riley was here"}}"#), 200);
+    assert_eq!(by_key(&format!("/api/list?root={section}&path=/")), 200);
+    // Every way into the home is refused, with a plain sentence and nothing of what is in it.
+    let refused = |what: &str, status: u16, body: &[u8]| {
+        assert!(status == 403 || status == 404, "{what}: {status}");
+        let text = String::from_utf8_lossy(body);
+        assert!(!text.contains("RILEYS-OWN") && !text.contains("mine.txt") && !text.contains("Inner"), "{what}: {text}");
+    };
+    for path in ["/", "/Aside", "/Aside/mine.txt"] {
+        for what in ["list", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit"] {
+            let (status, _, body) = get_as(member, &format!("/api/{what}?root={home}&path={path}"));
+            refused(&format!("{what} {path}"), status, &body);
+        }
+        for mode in ["raw", "download", "inline"] {
+            let (status, _, body) = get_as(member, &format!("/api/file?root={home}&path={path}&mode={mode}"));
+            refused(&format!("file {path} {mode}"), status, &body);
+        }
+    }
+    let (status, _, body) = get_as(member, &format!("/api/list?root={home}&path=/"));
+    assert_eq!(status, 403);
+    assert!(String::from_utf8_lossy(&body).contains("My files is switched off here"));
+    let (status, _, body) = get_as(member, &format!("/api/search?root={home}&q=riley"));
+    refused("search", status, &body);
+    for (route, body) in [
+        ("/api/op", format!(r#"{{"root":"{home}","op":{{"NewFolder":{{"dir":"/","name":"New"}}}}}}"#)),
+        ("/api/op", format!(r#"{{"root":"{home}","op":{{"Trash":{{"paths":["/Aside/mine.txt"]}}}}}}"#)),
+        ("/api/op", format!(r#"{{"root":"{home}","op":{{"Link":{{"path":"/Aside","days":null}}}}}}"#)),
+        ("/api/op", format!(r#"{{"root":"{section}","op":{{"SendTo":{{"paths":["/rules.txt"],"to":"{home}"}}}}}}"#)),
+        ("/api/upload?root=HOME&dir=/&name=new.txt", "NEW".to_string()),
+        ("/api/download", format!(r#"{{"root":"{home}","paths":["/Aside"],"encrypt":false,"password":"Generate"}}"#)),
+        ("/api/comment", format!(r#"{{"root":"{home}","path":"/Aside/mine.txt","op":{{"Add":{{"text":"hi"}}}}}}"#)),
+        ("/api/share", r#"{"Give":{"path":"/Aside/Inner","to":["admin"],"writable":false}}"#.to_string()),
+        ("/api/collection", format!(r#"{{"Make":{{"name":"Two","things":[{{"root":"{home}","path":"/Aside"}}]}}}}"#)),
+        ("/api/pad/from-file", format!(r#"{{"root":"{home}","path":"/Aside/mine.txt"}}"#)),
+        ("/api/text/save", format!(r#"{{"root":"{home}","path":"/Aside/mine.txt","text":"X","stamp":"","overwrite":true}}"#)),
+    ] {
+        let route = route.replace("HOME", &home);
+        let (status, _, answer) = ask(port, "POST", &route, &riley, body.as_bytes());
+        refused(&route, status, &answer);
+    }
+    assert_eq!(by_key(&format!("/api/list?root={home}&path=/")), 403, "a key neither");
+    assert_eq!(by_key(&format!("/api/file?root={home}&path=/Aside/mine.txt&mode=raw")), 403);
+    // Nothing of the home is listed as shared by riley, given to the admin, or reachable by the link.
+    assert_eq!(get_as(member, "/api/shares").2, b"[]");
+    assert!(!admin_sees_it(), "a folder shared from the home is put aside");
+    assert_eq!(get_as(session, &format!("/api/list?root={share}&path=/")).0, 404);
+    assert_eq!(get(port, &format!("/s/{token}/download")).0, 404);
+    assert!(String::from_utf8_lossy(&get_as(session, "/api/links/all").2).contains("riley"), "the admin still sees the link");
+    // The collection shows what is reachable, and keeps the thing of the home.
+    assert_eq!(shown(), 1);
+    // The admin keeps their own files.
+    assert!(state_of(session).roots.iter().any(|r| r.kind == RootKind::Home));
+    // Nothing on disk was touched.
+    assert_eq!(std::fs::read(disk.join("Aside/mine.txt")).unwrap(), b"RILEYS-OWN");
+    assert!(!disk.join("New").exists() && !disk.join("new.txt").exists() && !disk.join("rules.txt").exists());
+
+    // Switched on again: everything is back as it was.
+    assert_eq!(switch(true), 200);
+    assert!(state_of(member).roots.iter().any(|r| r.id == home));
+    assert_eq!(get_as(member, &format!("/api/file?root={home}&path=/Aside/mine.txt&mode=raw")).2, b"RILEYS-OWN");
+    assert_eq!(by_key(&format!("/api/list?root={home}&path=/")), 200);
+    assert_eq!(get(port, &format!("/s/{token}/download")), (200, b"RILEYS-OWN".to_vec()));
+    assert!(admin_sees_it());
+    assert_eq!(serde_json::from_slice::<Vec<ShareView>>(&get_as(member, "/api/shares").2).unwrap().len(), 1);
+    assert_eq!(shown(), 2, "the thing of the home is in the collection again");
+
+    // Tidied up for the tests after this one.
+    assert_eq!(op_as(&home, &format!(r#"{{"StopLink":{{"token":"{token}"}}}}"#)), 200);
+    assert_eq!(ask(port, "POST", "/api/share", &riley, format!(r#"{{"End":{{"id":"{share}"}}}}"#).as_bytes()).0, 200);
+    assert_eq!(ask(port, "POST", "/api/keys", &riley, format!(r#"{{"End":{{"id":"{key_id}"}}}}"#).as_bytes()).0, 200);
+    assert_eq!(ask(port, "POST", "/api/collection", &riley, format!(r#"{{"Remove":{{"id":"{collection}"}}}}"#).as_bytes()).0, 200);
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, format!(r#"{{"RemovePlace":{{"id":"{section}","section":true}}}}"#).as_bytes()).0, 200);
+    std::fs::remove_dir_all(disk.join("Aside")).unwrap();
+}
 
 /// Mail settings from the environment (`the_server_lets_in_only_who_signed_in`): the admin's page is told
 /// which are set and never the password; a change to them is refused with the variable's name, a change to
