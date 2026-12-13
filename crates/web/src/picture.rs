@@ -54,7 +54,7 @@
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
 //! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;Enter;Escape;type:XX" (the
-//! last types "XX"), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
+//! last types "XX"; "alt+ArrowDown" holds Alt), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
 //! FILEFLOP_SHOT_HOMES=off: "My files" is switched off for members (with FILEFLOP_SHOT_AS=member: riley starts
 //! in a section; with FILEFLOP_SHOT_ENV=1 the environment switches it off, locked on panel:features);
 //! =nowhere: also every place for everyone becomes one for groups, and riley is in no group, so riley has
@@ -718,36 +718,39 @@ impl eframe::App for Taker {
             }
         }
         // FILEFLOP_SHOT_FIND=<words>: Ctrl+F, the words typed, then the keys of FILEFLOP_SHOT_PRESS (before
-        // the clicks, which begin at frame 40).
-        if let Ok(words) = std::env::var("FILEFLOP_SHOT_FIND") {
-            let at = 28;
-            let key = |key, modifiers, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        // the clicks, which begin at frame 40). Without FILEFLOP_SHOT_FIND the keys are pressed from frame 70, once
+        // the page has what it asked for ("alt+ArrowDown": with Alt held).
+        let find = std::env::var("FILEFLOP_SHOT_FIND").ok();
+        let at = if find.is_some() { 28 } else { 60 };
+        let key = |key, modifiers, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        if let Some(words) = find {
             if self.frames == at || self.frames == at + 1 {
                 raw.events.push(key(egui::Key::F, egui::Modifiers::COMMAND, self.frames == at));
             }
             if self.frames == at + 4 {
                 raw.events.push(egui::Event::Text(words));
             }
-            let presses = std::env::var("FILEFLOP_SHOT_PRESS").unwrap_or_default();
-            for (n, press) in presses.split(';').filter(|p| !p.trim().is_empty()).enumerate() {
-                let down = at + 10 + 6 * n as u32;
-                if self.frames != down && self.frames != down + 1 {
-                    continue;
+        }
+        let presses = std::env::var("FILEFLOP_SHOT_PRESS").unwrap_or_default();
+        for (n, press) in presses.split(';').filter(|p| !p.trim().is_empty()).enumerate() {
+            let down = at + 10 + 6 * n as u32;
+            if self.frames != down && self.frames != down + 1 {
+                continue;
+            }
+            // ("type:words": those words typed.)
+            if let Some(words) = press.trim().strip_prefix("type:") {
+                if self.frames == down {
+                    raw.events.push(egui::Event::Text(words.to_string()));
                 }
-                // ("type:words": those words typed.)
-                if let Some(words) = press.trim().strip_prefix("type:") {
-                    if self.frames == down {
-                        raw.events.push(egui::Event::Text(words.to_string()));
-                    }
-                    continue;
-                }
-                let (shift, name) = match press.trim().strip_prefix("shift+") {
-                    Some(k) => (true, k),
-                    None => (false, press.trim()),
-                };
-                if let Some(k) = egui::Key::from_name(name) {
-                    raw.events.push(key(k, if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE }, self.frames == down));
-                }
+                continue;
+            }
+            let (modifiers, name) = match press.trim().split_once('+') {
+                Some(("shift", k)) => (egui::Modifiers::SHIFT, k),
+                Some(("alt", k)) => (egui::Modifiers::ALT, k),
+                _ => (egui::Modifiers::NONE, press.trim()),
+            };
+            if let Some(k) = egui::Key::from_name(name) {
+                raw.events.push(key(k, modifiers, self.frames == down));
             }
         }
         // (FILEFLOP_SHOT_SCROLL_SIDE=300: the same, sideways, at the same place.)

@@ -341,7 +341,8 @@ a folder, and a text file can be opened as a new pad. The editor has line number
 of its lines are no longer in the pad. The eye button in a pad's top line chooses whether long lines wrap, how
 big the text is, and whether the text is shown as Markdown beside it (in a narrow window, instead of it). A line
 starting with `- [ ]` or `- [x]` gets a box, in the text and in the preview: a click ticks or unticks it, as an edit
-like any other. Under the text, a quiet line counts its words and characters (of the selection, when there is one). A pad can be pinned to the top of the list (the pin on its card, kept with the pad), and with more
+like any other. Under the text, a quiet line counts its words and characters (of the selection, when there is one).
+Keys: Alt+Enter makes a new pad, Alt+Up and Alt+Down open the pad above or below in the list (Option on a Mac). A pad can be pinned to the top of the list (the pin on its card, kept with the pad), and with more
 than eight pads a field above the list filters them by title and first lines. A removed pad stays under "Removed pads" for 30 days and can be brought back.
 Pads are each person's own, live in `/data/pads` (not among
 the files), and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.

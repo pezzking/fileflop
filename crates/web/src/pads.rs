@@ -163,6 +163,28 @@ fn counts_words(words: usize, chars: usize) -> String {
     format!("{} · {}", many(words, "word", "words"), many(chars, "character", "characters"))
 }
 
+/// Which pad of the list (`ids`, as shown) comes `step` places from the one open now (`now`): the first
+/// when none is open, and no further than either end.
+fn step_in(ids: &[String], now: Option<&str>, step: i32) -> Option<usize> {
+    if ids.is_empty() {
+        return None;
+    }
+    match now.and_then(|id| ids.iter().position(|i| i == id)) {
+        Some(at) => Some((at as i64 + step as i64).clamp(0, ids.len() as i64 - 1) as usize),
+        None => Some(0),
+    }
+}
+
+/// The keys of the Scratchpad, as said on the page: a new pad, and the pad above or below. (Alt with a letter
+/// types a character on a Mac, and Ctrl+N and Ctrl+Tab are the browser's: so Alt with Enter and the arrows.)
+fn keys_said(ctx: &egui::Context) -> (&'static str, &'static str) {
+    if ctx.os() == egui::os::OperatingSystem::Mac {
+        ("Option+Return", "Option+Up and Option+Down")
+    } else {
+        ("Alt+Enter", "Alt+Up and Alt+Down")
+    }
+}
+
 fn mark_of(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -317,6 +339,17 @@ impl FileflopApp {
                 }
             }
         });
+    }
+
+    /// Opens the pad `step` places below the open one in the list as it is shown (above, when negative).
+    fn pad_step(&mut self, step: i32) {
+        let shown: Vec<String> = self.pads.list.iter().filter(|p| pad_matches(p, &self.pads.filter)).map(|p| p.id.clone()).collect();
+        // (While one is still being fetched, from that one: several presses go on as far.)
+        let now = self.pads.opening.clone().or_else(|| self.pads.open.as_ref().map(|p| p.id().to_string()));
+        if let Some(at) = step_in(&shown, now.as_deref(), step) {
+            let id = shown[at].clone();
+            self.pad_open(&id);
+        }
     }
 
     /// Makes a pad and opens it in the Scratchpad.
@@ -595,6 +628,27 @@ impl FileflopApp {
 
     pub fn pads_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        // The keys, taken before any field sees them: a new pad, and the pad above or below in the list.
+        if self.dialog.is_none() && self.may().pad {
+            let (new, step) = ui.input_mut(|i| {
+                let new = i.consume_key(egui::Modifiers::ALT, egui::Key::Enter);
+                let step = if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
+                    1
+                } else if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
+                    -1
+                } else {
+                    0
+                };
+                (new, step)
+            });
+            if new {
+                self.pad_new("", "");
+            }
+            if step != 0 {
+                self.pad_step(step);
+            }
+        }
+        let new_tip = format!("New pad ({})", keys_said(ui.ctx()).0);
         if self.pads.loaded && self.pads.list.is_empty() && self.pads.removed.is_empty() && self.pads.open.is_none() {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.28).max(20.0));
@@ -604,7 +658,7 @@ impl FileflopApp {
                 ui.label(RichText::new("No pads yet").font(display(20.0)).color(pal.text));
                 ui.label(RichText::new("A pad is a page of plain text. What you type is kept by itself,\nshows at once in every browser you have open, and keeps its history.").font(font(13.5)).color(pal.subtle));
                 ui.add_space(12.0);
-                if primary_button(ui, "New pad", Some(Icon::Plus), None).clicked() {
+                if primary_button(ui, "New pad", Some(Icon::Plus), None).on_hover_text(&new_tip).clicked() {
                     self.pad_new("", "");
                 }
             });
@@ -683,9 +737,10 @@ impl FileflopApp {
         ui.add_space(9.0);
         ui.horizontal(|ui| {
             ui.add_space(2.0);
-            ui.label(RichText::new("Pads").font(display(15.0)).color(pal.text));
+            let (new_key, step_keys) = keys_said(ui.ctx());
+            ui.label(RichText::new("Pads").font(display(15.0)).color(pal.text)).on_hover_text(format!("{step_keys} open the pad above or below."));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                new = icon_button(ui, Icon::Plus, "New pad", &pal, false, true).clicked();
+                new = icon_button(ui, Icon::Plus, &format!("New pad ({new_key})"), &pal, false, true).clicked();
             });
         });
         if new {
@@ -839,7 +894,7 @@ impl FileflopApp {
                     // The list of pads folds away; while it is away, a new pad is made from here.
                     fold = icon_button(ui, Icon::List, if list_shown { "Hide the list of pads" } else { "Show the list of pads" }, &pal, list_shown, true).clicked();
                     if !list_shown {
-                        new = icon_button(ui, Icon::Plus, "New pad", &pal, false, true).clicked();
+                        new = icon_button(ui, Icon::Plus, &format!("New pad ({})", keys_said(ui.ctx()).0), &pal, false, true).clicked();
                     }
                     ui.add_space(6.0);
                 }
@@ -1189,6 +1244,8 @@ impl FileflopApp {
             }
             let words = match (selected, pad.counted) {
                 (Some((w, c)), _) => format!("Selected: {}", counts_words(w, c)),
+                // (An empty pad says nothing.)
+                (None, Some((_, (_, 0)))) => String::new(),
                 (None, Some((_, (w, c)))) => counts_words(w, c),
                 (None, None) => String::new(),
             };
@@ -1355,6 +1412,18 @@ mod tests {
         assert_eq!(counts_words(1, 1), "1 word · 1 character");
         assert_eq!(counts_words(128, 742), "128 words · 742 characters");
         assert_eq!(counts_words(0, 0), "0 words · 0 characters");
+    }
+
+    #[test]
+    fn the_next_pad_is_the_one_below_and_stops_at_the_ends() {
+        let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(step_in(&ids, Some("a"), 1), Some(1));
+        assert_eq!(step_in(&ids, Some("b"), -1), Some(0));
+        assert_eq!(step_in(&ids, Some("c"), 1), Some(2), "the last stays the last");
+        assert_eq!(step_in(&ids, Some("a"), -1), Some(0), "the first stays the first");
+        assert_eq!(step_in(&ids, None, 1), Some(0), "none open: the first");
+        assert_eq!(step_in(&ids, Some("gone"), -1), Some(0), "the open one isn't shown (filtered out): the first");
+        assert_eq!(step_in(&[], Some("a"), 1), None);
     }
 
     #[test]
