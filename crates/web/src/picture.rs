@@ -34,6 +34,9 @@
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
 //! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
 //! "Edit in Samplecraft" and panel:editors has one found.
+//! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
+//! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
+//! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -107,6 +110,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
         sample_mail(&picture)?;
     }
     sample_control_panel()?;
+    if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("look:") || p.starts_with("edit:")) {
+        sample_texts()?;
+    }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
     if member {
         // The page is drawn signed in as the member.
@@ -286,6 +292,38 @@ fn sample_control_panel() -> Result<(), String> {
     }
     if std::env::var("FILEFLOP_SHOT_FEATURES").as_deref() == Ok("off") {
         ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false, updates: false }))?;
+    }
+    Ok(())
+}
+
+/// Made-up text files in "Notes", for the viewer and the text editor.
+fn sample_texts() -> Result<(), String> {
+    use fileflop_shared::api::{RootKind, State};
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+    let md = "# Garden plan\n\nA plan for the **spring beds**, with *notes* from the last ~~two~~ three seasons. \
+Seeds come from [the seed shop](https://example.com/seeds); questions go to [alice](mailto:alice@example.com). \
+Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Clean the shed\n- [ ] Dig the north bed\n  \
+- Compost first\n  - Then the edging\n- [ ] Plant the beans\n\n## Beds\n\n| Bed | Plant | Rows | Sun |\n|:----|:------|-----:|:---:|\n\
+| North | Beans | 4 | half |\n| South | Tomatoes | 6 | full |\n| East | Lettuce and spinach, mixed | 12 | shade |\n\n\
+> Water early in the morning, never at noon.\n> The soil keeps it longer.\n\n### Steps\n\n1. Loosen the soil\n2. Add compost\n3. Sow in rows\n\n\
+```rust\nfn rows(bed_cm: u32, gap_cm: u32) -> u32 {\n    // One row every gap, none at the edge.\n    bed_cm / gap_cm - 1\n}\n```\n\n\
+<div class=\"note\">HTML stays as text.</div>\n\n---\n\n![Dunes in the evening](../Photos/Dunes.jpg)\n";
+    let files: [(&str, &str); 4] = [
+        ("Markdown sample.md", md),
+        ("settings.json", "{\"name\":\"Garden\",\"beds\":[{\"bed\":\"North\",\"rows\":4,\"sun\":0.5},{\"bed\":\"South\",\"rows\":6,\"sun\":1.0}],\"water\":{\"early\":true,\"litres\":12.50},\"notes\":null}"),
+        ("broken.json", "{\n  \"name\": \"Garden\",\n  \"beds\": [\"North\", \"South\"]\n  \"water\": true\n}\n"),
+        ("feed.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- made-up news -->\n<feed lang=\"en\"><title>Garden news</title><entry id=\"1\"><title>Beans are up</title><link href=\"https://example.com/beans\"/><summary>The <b>north</b> bed is green &amp; growing.</summary></entry><entry id=\"2\"><title>Rain on Friday</title></entry></feed>\n"),
+    ];
+    for (name, text) in files {
+        let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Notes")]);
+        match net::fetch_now("POST", &url, Body::Json(text.to_string()))? {
+            (200..=299, _) => {}
+            (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        }
     }
     Ok(())
 }
@@ -521,6 +559,20 @@ impl eframe::App for Taker {
                 Ok("search") => {
                     self.app.search = std::env::var("FILEFLOP_SHOT_SEARCH").unwrap_or_else(|_| "shelves".into());
                     self.app.go(crate::app::Place::Search);
+                }
+                Ok(p) if p.starts_with("look:") || p.starts_with("edit:") => {
+                    let path = std::path::PathBuf::from(&p[5..]);
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let size = 4000;
+                    let modified = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() - 3600).unwrap_or(0);
+                    let e = crate::model::Entry { kind: crate::model::kind_of(&name, false), name, is_dir: false, size, modified, path: path.clone() };
+                    self.app.go(crate::app::Place::Files(path.parent().map(|d| d.to_path_buf()).unwrap_or_default()));
+                    self.app.md_as_text = std::env::var("FILEFLOP_SHOT_MD").as_deref() == Ok("text");
+                    if p.starts_with("look:") {
+                        self.app.open_viewer(e);
+                    } else {
+                        self.app.open_text_editor(&e);
+                    }
                 }
                 Ok("panel") => self.app.open_panel(None),
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),

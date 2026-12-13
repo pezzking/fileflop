@@ -36,6 +36,8 @@ impl FileflopApp {
             if menu_row(ui, Icon::Pencil, &format!("Edit in {}", editor.name), &pal, false) {
                 self.open_in_editor(e);
             }
+        } else if self.may_edit_text(e) && menu_row(ui, Icon::Pencil, "Edit", &pal, false) {
+            self.open_text_editor(e);
         }
     }
 
@@ -47,6 +49,11 @@ impl FileflopApp {
             let tip = if self.writable() || self.collection_item(&e.path).is_some() { "Opens in a new tab; saving goes back here." } else { "Opens in a new tab. You can look here, but saving keeps a copy in your own files." };
             if soft_button(ui, &format!("Edit in {}", editor.name), Some(Icon::Pencil), &pal, false).on_hover_text(tip).clicked() {
                 self.open_in_editor(e);
+            }
+        } else if self.may_edit_text(e) {
+            ui.add_space(6.0);
+            if soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text("Edit the text here; saving goes back to the file.").clicked() {
+                self.open_text_editor(e);
             }
         }
     }

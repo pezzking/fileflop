@@ -208,6 +208,29 @@ pub fn segmented(ui: &mut Ui, choices: &[(&str, &str)], current: &str, pal: &Pal
     picked
 }
 
+/// The same as `segmented`, as one piece that never wraps: it fits in a bar laid out from either side.
+pub fn segmented_line(ui: &mut Ui, choices: &[(&str, &str)], current: &str, pal: &Pal) -> Option<String> {
+    let f = font(13.5);
+    let widths: Vec<f32> = choices.iter().map(|(_, label)| text_width(ui.painter(), label, f.clone()) + 26.0).collect();
+    let total = widths.iter().sum::<f32>() + 4.0 * (choices.len().saturating_sub(1)) as f32;
+    let (all, _) = ui.allocate_exact_size(egui::vec2(total, 32.0), Sense::hover());
+    let mut picked = None;
+    let mut x = all.min.x;
+    for ((key, label), w) in choices.iter().zip(widths) {
+        let rect = Rect::from_min_size(Pos2::new(x, all.min.y), egui::vec2(w, 32.0));
+        x += w + 4.0;
+        let resp = ui.interact(rect, ui.scope_id().with(("segment", *key)), Sense::click());
+        let on = *key == current;
+        let fill = if on { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
+        ui.painter().rect(rect, CornerRadius::same(9), fill, Stroke::new(1.0, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, *label, f.clone(), if on { pal.accent } else { pal.text });
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            picked = Some(key.to_string());
+        }
+    }
+    picked
+}
+
 /// A small heading in capitals.
 pub fn caption(ui: &mut Ui, text: &str, pal: &Pal) {
     ui.label(egui::RichText::new(text.to_uppercase()).font(font(11.0)).color(pal.faint).extra_letter_spacing(0.8));

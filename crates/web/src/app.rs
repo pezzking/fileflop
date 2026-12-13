@@ -117,12 +117,61 @@ pub enum Action {
 pub enum ViewContent {
     Loading,
     Picture(egui::TextureHandle),
-    Text { text: String, cut: bool },
+    /// A text file; Markdown also read into blocks, to show it formatted.
+    Text { text: String, cut: bool, md: Option<Rc<Vec<crate::markdown::Block>>> },
     Model { mesh: Arc<crate::stl::Mesh>, texture: Option<egui::TextureHandle>, yaw: f32, pitch: f32, drawn: Option<(f32, f32, usize)> },
     Zip(Vec<(String, u64, bool)>),
     /// The browser can show it in a tab of its own (videos, sound, PDFs).
     InTab(String),
     Nothing(String),
+}
+
+/// A picture Markdown shows, as far as it has come.
+pub enum MdPicture {
+    Asked,
+    Ready(egui::TextureHandle),
+    No,
+}
+
+/// The path of a picture a Markdown file in `dir` names with `src`, inside the person's place: a relative
+/// address only (no scheme, no `//`), without `?…` or `#…`, `%20` and the like decoded; None when it leaves
+/// the top of the place. The server checks it again.
+pub fn picture_path(dir: &Path, src: &str) -> Option<String> {
+    let src = src.trim();
+    let before_scheme = src.split(['/', '?', '#']).next().unwrap_or_default();
+    if src.is_empty() || src.starts_with("//") || before_scheme.contains(':') {
+        return None;
+    }
+    let src = src.split(['?', '#']).next().unwrap_or_default();
+    let decoded = percent_decode(src)?;
+    let mut parts: Vec<String> = if decoded.starts_with('/') { Vec::new() } else { dir.to_string_lossy().split('/').filter(|p| !p.is_empty()).map(str::to_string).collect() };
+    for part in decoded.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            p => parts.push(p.to_string()),
+        }
+    }
+    (!parts.is_empty()).then(|| format!("/{}", parts.join("/")))
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 pub struct Viewer {
@@ -551,6 +600,12 @@ pub struct FileflopApp {
     pub narrow: bool,
     pub tiny: bool,
     pub viewer: Option<Viewer>,
+    /// The page's own editor for a text or code file (`textedit.rs`), over everything else while open.
+    pub text_editor: Option<crate::textedit::TextEditor>,
+    /// Markdown is shown as its text, not formatted (the "Formatted | Text" switch; for this visit only).
+    pub md_as_text: bool,
+    /// Pictures that Markdown shows, by place and path.
+    pub md_pictures: HashMap<(String, String), MdPicture>,
     pub dialog: Option<Dialog>,
     pub dialog_shown: bool,
     pub toasts: Vec<Toast>,
@@ -639,6 +694,9 @@ impl FileflopApp {
             narrow: false,
             tiny: false,
             viewer: None,
+            text_editor: None,
+            md_as_text: false,
+            md_pictures: HashMap::new(),
             dialog: None,
             dialog_shown: false,
             toasts: Vec::new(),
@@ -962,6 +1020,8 @@ impl FileflopApp {
         self.generation += 1;
         self.user = None;
         self.viewer = None;
+        self.text_editor = None;
+        self.md_pictures.clear();
         self.dialog = None;
         self.remote = None;
         self.roots.clear();
@@ -2531,6 +2591,7 @@ impl FileflopApp {
         };
         let content = match e.kind {
             Kind::Text | Kind::Code => {
+                let name = e.name.clone();
                 #[derive(serde::Deserialize)]
                 struct Text {
                     text: String,
@@ -2538,7 +2599,10 @@ impl FileflopApp {
                 }
                 self.get(net::url("/api/text", &[("root", &root), ("path", &p)]), move |app, r: Result<Text, String>| {
                     let c = match r {
-                        Ok(t) => ViewContent::Text { text: t.text, cut: t.cut },
+                        Ok(t) => {
+                            let md = matches!(model::ext_of(&name).as_str(), "md" | "markdown").then(|| Rc::new(crate::markdown::parse(&t.text)));
+                            ViewContent::Text { text: t.text, cut: t.cut, md }
+                        }
                         Err(e) => ViewContent::Nothing(e),
                     };
                     shown(app, c)
@@ -2586,6 +2650,39 @@ impl FileflopApp {
         self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO });
     }
 
+    /// A picture a Markdown file in `dir` shows, by the address written in it: only one beside it in the
+    /// person's place (a relative address), drawn by the server like any preview; one from the web is not
+    /// fetched (its words are shown as a link instead).
+    pub fn md_picture(&mut self, dir: &Path, src: &str) -> crate::markdown::Pic {
+        use crate::markdown::Pic;
+        let Some(path) = picture_path(dir, src) else { return Pic::No };
+        let name = path.rsplit('/').next().unwrap_or_default().to_string();
+        if !self.thumbs.kinds.contains(&model::kind_of(&name, false)) || self.shown_collection().is_some() {
+            return Pic::No;
+        }
+        let key = (self.root_id(), path.clone());
+        match self.md_pictures.get(&key) {
+            Some(MdPicture::Ready(t)) => return Pic::Ready(t.clone()),
+            Some(MdPicture::Asked) => return Pic::Waiting,
+            Some(MdPicture::No) => return Pic::No,
+            None => {}
+        }
+        self.md_pictures.insert(key.clone(), MdPicture::Asked);
+        let ctx = self.ctx.clone();
+        self.send_raw("GET", net::url("/api/preview", &[("root", &key.0), ("path", &path)]), Body::Empty, move |app, r| {
+            let img = r.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
+            let got = match img {
+                Some(img) => {
+                    let size = [img.width() as usize, img.height() as usize];
+                    MdPicture::Ready(ctx.load_texture(format!("md:{}", key.1), egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
+                }
+                None => MdPicture::No,
+            };
+            app.md_pictures.insert(key, got);
+        });
+        Pic::Waiting
+    }
+
     /// Steps to the next or previous file of the list while looking at one.
     pub fn viewer_step(&mut self, by: i32) {
         let Some(v) = &self.viewer else { return };
@@ -2604,7 +2701,9 @@ impl FileflopApp {
     /// (The picture program waits for this.)
     #[cfg(not(target_arch = "wasm32"))]
     pub fn settled(&self) -> bool {
-        let looking = self.viewer.as_ref().map(|v| matches!(v.content, ViewContent::Loading)).unwrap_or(false);
+        let looking = self.viewer.as_ref().map(|v| matches!(v.content, ViewContent::Loading)).unwrap_or(false)
+            || self.text_editor.as_ref().map(|t| t.loading || t.saving).unwrap_or(false)
+            || self.md_pictures.values().any(|p| matches!(p, MdPicture::Asked));
         (self.state.is_some() || self.load_error.is_some())
             && self.busy == 0
             && net::waiting() == 0
@@ -2655,6 +2754,11 @@ impl FileflopApp {
     fn keys(&mut self, ctx: &egui::Context) {
         use egui::Key;
         if self.dialog.is_some() || self.user.is_none() {
+            return;
+        }
+        // The text editor has keys of its own, and nothing behind it moves while it is open.
+        if self.text_editor.is_some() {
+            self.text_editor_keys(ctx);
             return;
         }
         let typing = ctx.text_edit_focused();

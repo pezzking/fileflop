@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Dates in the person's own time zone (in the browser: through JavaScript's clock).
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Markdown read into blocks for the page to draw (pure Rust; no HTML writer, no command line).
+pulldown-cmark = { version = "0.13", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
 
 # Debug builds: optimise the libraries so drawing stays smooth and pictures decode fast.

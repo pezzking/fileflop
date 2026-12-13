@@ -178,7 +178,9 @@ impl FileflopApp {
             self.toasts_ui(&ctx);
             return;
         }
-        if self.viewer.is_some() {
+        if self.text_editor.is_some() {
+            egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| self.text_editor_ui(ui));
+        } else if self.viewer.is_some() {
             egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| self.viewer_ui(ui));
         } else {
             let width = ui.max_rect().width();
@@ -1483,6 +1485,8 @@ impl FileflopApp {
                 let mut acts: Vec<(Icon, String, RowAct)> = vec![(Icon::Eye, if e.is_dir { "Open".to_string() } else { "Look at it".to_string() }, RowAct::Look)];
                 if let Some(editor) = self.editor_for(&e) {
                     acts.push((Icon::Pencil, format!("Edit in {}", editor.name), RowAct::Edit));
+                } else if self.may_edit_text(&e) {
+                    acts.push((Icon::Pencil, "Edit".to_string(), RowAct::Edit));
                 }
                 if self.may().download {
                     acts.push((Icon::Download, "Download".to_string(), RowAct::Download));
@@ -1639,7 +1643,8 @@ impl FileflopApp {
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
                         match act {
                             RowAct::Look => self.actions.push(Action::Open(e.clone())),
-                            RowAct::Edit => self.open_in_editor(&e),
+                            RowAct::Edit if self.editor_for(&e).is_some() => self.open_in_editor(&e),
+                            RowAct::Edit => self.open_text_editor(&e),
                             RowAct::Download => self.actions.push(Action::SaveCopy(vec![e.path.clone()])),
                         }
                     }
