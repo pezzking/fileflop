@@ -521,9 +521,13 @@ impl FileflopApp {
         let may_edit = self.may_edit_text(&e);
         // A narrow window has the switch on a line of its own, under the bar.
         let bar = ui.available_width();
-        let switch_below = is_md && bar < 700.0;
-        // In a narrow window the size and date, then "3 of 9", give way to the name.
-        let (show_meta, show_count) = (bar >= 760.0, bar >= 600.0);
+        let switch_below = is_md && bar < 780.0;
+        // (The switch in the bar takes this much of it.)
+        let switch = if is_md && !switch_below { 200.0 } else { 0.0 };
+        // In a narrow window the size and date, then "3 of 9", give way to the name; the size and date also to
+        // words being found.
+        let finding = is_text && v.find.open;
+        let (show_meta, show_count) = (bar >= if finding { 1100.0 } else { 760.0 } + switch, bar >= 600.0);
         let position = {
             let files: Vec<&Entry> = self.items.iter().filter(|x| !x.is_dir).collect();
             files.iter().position(|x| x.path == e.path).map(|i| (i + 1, files.len()))
@@ -539,7 +543,23 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, e.kind, "", &pal);
             ui.add_space(4.0);
-            let right = 220.0 + if may_edit { 36.0 } else { 0.0 } + if is_text && bar >= 480.0 { 36.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 };
+            // Finding words has a field in this line. In a narrow window the other buttons make room for it while
+            // words are being found; in a very narrow one it is a button until it is asked for.
+            let (tiny, narrow) = (bar < 480.0, bar < if is_md { 900.0 } else { 700.0 });
+            let find_tight = bar < 950.0 + switch;
+            let squeezed = is_text && ((narrow && v.find.open) || (tiny && v.find.wanted(ui.ctx(), "look")));
+            let find_room = if !is_text {
+                0.0
+            } else if tiny && !squeezed {
+                40.0
+            } else {
+                v.find.inline_width(find_tight)
+            };
+            let right = if squeezed {
+                24.0 + find_room + if tiny || position.is_none() { 0.0 } else { 84.0 }
+            } else {
+                220.0 + if may_edit { 36.0 } else { 0.0 } + find_room - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
+            };
             let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
@@ -552,39 +572,49 @@ impl FileflopApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // (A text file in a narrow window: finding takes the place of opening it in a new tab.)
-                let tight = is_text && bar < 480.0;
-                if !tight && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if !(is_text && narrow) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
-                if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
+                if !squeezed && self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
                     self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
                 }
-                if let Some(editor) = self.editor_for(&e) {
+                if squeezed {
+                } else if let Some(editor) = self.editor_for(&e) {
                     if icon_button(ui, Icon::Pencil, &format!("Edit in {} (opens in a new tab)", editor.name), &pal, false, true).clicked() {
                         self.open_in_editor(&e);
                     }
                 } else if may_edit && icon_button(ui, Icon::Pencil, "Edit", &pal, false, true).clicked() {
                     edit = true;
                 }
-                if is_text && icon_button(ui, Icon::Search, "Find in this file (Ctrl+F)", &pal, v.find.open, true).clicked() {
-                    if v.find.open {
-                        v.find.close();
+                // Finding words: a small field here, always there.
+                if let ViewContent::Text { cut, md, .. } = &v.content {
+                    let hint = if *cut {
+                        "Find in the part shown"
+                    } else if md.is_some() {
+                        "Find in the text"
                     } else {
-                        let from = v.find.from;
-                        v.find.open_at(from);
+                        "Find in this file"
+                    };
+                    if tiny && !squeezed {
+                        if icon_button(ui, Icon::Search, "Find in this file (Ctrl+F)", &pal, false, true).clicked() {
+                            let from = v.find.from;
+                            v.find.open_at(from);
+                        }
+                    } else {
+                        v.find.inline(ui, "look", hint, &pal, find_tight);
                     }
                 }
                 // (A thing of a collection is starred and shared where it is.)
                 let in_collection = self.shown_collection().is_some();
-                if !in_collection && self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
+                if !squeezed && !in_collection && self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
                     self.actions.push(Action::AskShare(e.path.clone()));
                 }
                 let starred = self.starred(&e.path);
-                if !in_collection && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
+                if !squeezed && !in_collection && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
                 ui.add_space(10.0);
-                if let Some((i, n)) = position {
+                if let Some((i, n)) = position.filter(|_| !(squeezed && tiny)) {
                     if icon_button(ui, Icon::Right, "Next (→)", &pal, false, i < n).clicked() {
                         step = 1;
                     }
@@ -610,23 +640,7 @@ impl FileflopApp {
             });
         }
 
-        let mut area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
-        // Finding words: the bar on top of the text, as wide as its sheet.
-        if let ViewContent::Text { cut, md, .. } = &v.content {
-            if v.find.open {
-                let width = area.width().min(940.0);
-                let bar = Rect::from_min_size(Pos2::new(area.center().x - width / 2.0, area.min.y), egui::vec2(width, 32.0));
-                let hint = if *cut {
-                    "Find in the part shown"
-                } else if md.is_some() {
-                    "Find in the text"
-                } else {
-                    "Find in this file"
-                };
-                v.find.bar(ui, bar, "look", hint, &pal);
-                area.min.y += crate::find::BAR;
-            }
-        }
+        let area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
         let stage = if pal.dark { Color32::from_rgb(11, 13, 18) } else { Color32::from_rgb(236, 239, 246) };
         // (Markdown is shown as its text while finding: the formatted view has no one place for each find.)
         let as_text = self.md_as_text || v.find.open;

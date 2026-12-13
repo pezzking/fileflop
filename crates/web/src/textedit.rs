@@ -403,9 +403,18 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, ed.entry.kind, "", &pal);
             ui.add_space(2.0);
-            // Room for the buttons on the right: Save, finding, and Format for JSON and XML.
-            let buttons = 130.0 + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 };
-            let room = (ui.available_width() - buttons - 110.0).max(60.0);
+            // Room for what is on the right: Save, finding, and Format for JSON and XML. In a narrow window the
+            // others make room while words are being found; in a very narrow one finding is a button until asked for.
+            let (tiny, narrow) = (width < 480.0, width < 700.0);
+            let find_tight = width < 900.0;
+            let squeezed = (narrow && ed.find.open) || (tiny && ed.find.wanted(ui.ctx(), "edit"));
+            let find_room = if tiny && !squeezed { 44.0 } else { ed.find.inline_width(find_tight) };
+            let buttons = if squeezed {
+                (if tiny { 20.0 } else { 104.0 }) + find_room
+            } else {
+                104.0 + find_room + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
+            };
+            let room = (ui.available_width() - buttons).max(if squeezed { 36.0 } else { 60.0 });
             let g = elided(ui.painter(), &ed.entry.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
             ui.painter().galley(Pos2::new(r.min.x, r.center().y - g.size().y / 2.0), g, pal.text);
@@ -418,27 +427,34 @@ impl FileflopApp {
             } else {
                 ""
             };
-            if !state.is_empty() {
+            if !state.is_empty() && !squeezed {
                 ui.label(RichText::new(state).font(font(12.5)).color(if changed { pal.star } else { pal.subtle }));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(14.0);
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if ed.may_save {
+                if ed.may_save && !(squeezed && tiny) {
                     let on = changed && !ed.saving;
                     let r = ui.add_enabled_ui(on, |ui| primary_button(ui, "Save", None, Some(76.0))).inner;
                     if r.on_hover_text(if on { "Save (Ctrl+S)" } else { "Nothing to save" }).clicked() && on {
                         save = true;
                     }
                 }
-                if syntax::format(&ed.ext, "").is_some() && !ed.loading && ed.failed.is_none() && soft_button(ui, "Format", None, &pal, false).on_hover_text("Lay it out again, two spaces a level").clicked() {
+                if !squeezed && syntax::format(&ed.ext, "").is_some() && !ed.loading && ed.failed.is_none() && soft_button(ui, "Format", None, &pal, false).on_hover_text("Lay it out again, two spaces a level").clicked() {
                     format = true;
                 }
-                if !ed.loading && ed.failed.is_none() && icon_button(ui, Icon::Search, "Find in the text (Ctrl+F)", &pal, ed.find.open, true).clicked() {
-                    if ed.find.open {
-                        ed.close_find();
+                // Finding words: a small field here, always there.
+                if !ed.loading && ed.failed.is_none() {
+                    if tiny && !squeezed {
+                        if icon_button(ui, Icon::Search, "Find in the text (Ctrl+F)", &pal, false, true).clicked() {
+                            ed.open_find();
+                        }
                     } else {
-                        ed.open_find();
+                        ed.find.inline(ui, "edit", "Find in the text", &pal, find_tight);
+                    }
+                    // (What is found is in the text, not in the preview a narrow window may be showing.)
+                    if ed.find.open {
+                        ed.pane = Pane::Write;
                     }
                 }
             });
@@ -486,14 +502,6 @@ impl FileflopApp {
 
         // ── the text ──
         let mut area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 12.0));
-        // Finding words: the bar on top of the text.
-        if ed.find.open && !ed.loading && ed.failed.is_none() {
-            let bar = Rect::from_min_size(area.min, egui::vec2(area.width(), 32.0));
-            if ed.find.bar(ui, bar, "edit", "Find in the text", &pal) {
-                ed.close_find();
-            }
-            area.min.y += crate::find::BAR;
-        }
         if ed.loading {
             ui.put(Rect::from_center_size(area.center(), egui::vec2(30.0, 30.0)), egui::Spinner::new().size(26.0).color(pal.accent));
         } else if let Some(why) = ed.failed.clone() {

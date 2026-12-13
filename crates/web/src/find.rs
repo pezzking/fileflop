@@ -7,13 +7,10 @@
 use crate::icons::{self, Icon};
 use crate::theme::{font, Pal};
 use crate::widgets::{icon_button, text_width};
-use eframe::egui::{self, Align, Align2, CornerRadius, Galley, Layout, Margin, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui};
+use eframe::egui::{self, Align2, CornerRadius, Galley, Margin, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui};
 
 /// More than this many aren't looked for (the count then says "or more").
 pub const MOST: usize = 10_000;
-
-/// How high the bar is, with the room under it.
-pub const BAR: f32 = 44.0;
 
 /// A character in small letters, one for one (so places stay the same).
 fn small(c: char) -> char {
@@ -97,6 +94,8 @@ pub struct Find {
     made_from: Option<(u64, String, bool)>,
     /// The field takes the focus at the next frame.
     focus: bool,
+    /// The field gives the focus up at the next frame (finding was ended with Esc).
+    leave: bool,
     /// The find shown is to be scrolled to (and, in the editor, chosen).
     pub go: bool,
 }
@@ -109,7 +108,8 @@ fn field_id(salt: &str) -> egui::Id {
 impl Find {
     /// Opens the bar (or gives its field the focus again), looking from `from`.
     pub fn open_at(&mut self, from: usize) {
-        self.open = true;
+        // (Open is: there are words to find. The field is always there, in the view's top line.)
+        self.open = !self.query.is_empty();
         self.focus = true;
         self.from = from;
         // (Made again, so what is there is gone to.)
@@ -118,6 +118,8 @@ impl Find {
 
     pub fn close(&mut self) {
         self.open = false;
+        self.query.clear();
+        self.leave = true;
         self.focus = false;
         self.go = false;
     }
@@ -163,14 +165,15 @@ impl Find {
             self.open_at(from);
             return KeyDid::Opened;
         }
-        if !self.open {
+        // (Esc in the empty field too: the cursor goes back to the text, and the view stays.)
+        let in_field = ctx.memory(|m| m.has_focus(field_id(salt)));
+        if !self.open && !in_field {
             return KeyDid::Nothing;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.close();
             return KeyDid::Closed;
         }
-        let in_field = ctx.memory(|m| m.has_focus(field_id(salt)));
         let shift = egui::Modifiers::SHIFT;
         let (back, next) = ctx.input_mut(|i| {
             let back = i.consume_key(shift, egui::Key::F3) || (in_field && i.consume_key(shift, egui::Key::Enter));
@@ -184,74 +187,80 @@ impl Find {
         KeyDid::Nothing
     }
 
-    /// The bar, one line in `rect`: the field, how many were found, the one before, the next, "Match case",
-    /// close. `hint` is what the empty field says. True when it was closed.
-    pub fn bar(&mut self, ui: &mut Ui, rect: Rect, salt: &str, hint: &str, pal: &Pal) -> bool {
-        let mut close = false;
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)));
-        let ui = &mut child;
-        ui.spacing_mut().item_spacing.x = 2.0;
-        // The count has room for the widest it says, so nothing beside it moves while going from one to the next.
-        let count_font = font(12.5);
-        let (words, ink) = if self.query.is_empty() {
-            (String::new(), pal.subtle)
-        } else if self.hits.is_empty() {
-            ("No matches".to_string(), pal.danger)
-        } else if self.hits.len() >= MOST {
-            (format!("{} of {MOST}+", self.at + 1), pal.subtle)
-        } else {
-            (format!("{} of {}", self.at + 1, self.hits.len()), pal.subtle)
-        };
-        // (Only more than 8888 finds make it wider.)
-        let count_width = ["No matches", "8888 of 8888", words.as_str()].iter().map(|w| text_width(ui.painter(), w, count_font.clone())).fold(0.0, f32::max) + 8.0;
-        let buttons = count_width + 4.0 * 32.0 + 6.0 * 2.0 + 12.0;
-        let width = (ui.available_width() - buttons).clamp(110.0, 320.0);
+    /// How wide `inline` is, so a top line can leave it room.
+    pub fn inline_width(&self, tight: bool) -> f32 {
+        let field = if tight { 96.0 } else { 170.0 } + 8.0;
+        let found = if self.query.is_empty() { 0.0 } else { 3.0 * 44.0 + if tight { 0.0 } else { 92.0 } };
+        field + found
+    }
+
+    /// Whether the person is finding or about to: words typed, or the cursor in the field (or on its way there).
+    /// A very narrow top line shows a button until then, and the field in place of its other buttons after.
+    pub fn wanted(&self, ctx: &egui::Context, salt: &str) -> bool {
+        self.open || self.focus || ctx.memory(|m| m.has_focus(field_id(salt)))
+    }
+
+    /// The field in a view's top line, laid out from the right: always there, and once words are typed, how
+    /// many were found, "Match case", the one before and the next. `hint` is what the empty field says;
+    /// `tight`: little room (a narrow field, no count).
+    pub fn inline(&mut self, ui: &mut Ui, salt: &str, hint: &str, pal: &Pal, tight: bool) {
+        let finding = !self.query.is_empty();
+        let mut pressed = false;
+        if finding {
+            let some = !self.hits.is_empty();
+            if icon_button(ui, Icon::Down, "The next one (Enter)", pal, false, some).clicked() {
+                self.step(1);
+                pressed = true;
+            }
+            if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", pal, false, some).clicked() {
+                self.step(-1);
+                pressed = true;
+            }
+            if case_button(ui, self.case, pal).clicked() {
+                self.case = !self.case;
+                pressed = true;
+            }
+            if !tight {
+                // The count has room for the widest it says, so nothing beside it moves while going from one to the next.
+                let count_font = font(12.5);
+                let (words, ink) = if self.hits.is_empty() {
+                    ("No matches".to_string(), pal.danger)
+                } else if self.hits.len() >= MOST {
+                    (format!("{} of {MOST}+", self.at + 1), pal.subtle)
+                } else {
+                    (format!("{} of {}", self.at + 1, self.hits.len()), pal.subtle)
+                };
+                let count_width = ["No matches", "888 of 888", words.as_str()].iter().map(|w| text_width(ui.painter(), w, count_font.clone())).fold(0.0, f32::max) + 8.0;
+                let (slot, _) = ui.allocate_exact_size(egui::vec2(count_width, 30.0), Sense::hover());
+                ui.painter().text(Pos2::new(slot.min.x + 4.0, slot.center().y), Align2::LEFT_CENTER, words, count_font, ink);
+            }
+        }
         let id = field_id(salt);
         let edit = egui::TextEdit::singleline(&mut self.query)
             .id(id)
             .hint_text(RichText::new(hint).color(pal.faint))
             .font(font(13.5))
-            .desired_width(width)
+            .desired_width(if tight { 96.0 } else { 170.0 })
             .margin(Margin { left: 30, right: 8, top: 6, bottom: 6 });
         let r = ui.add(edit);
         icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(r.rect.min.x + 9.0, r.rect.center().y - 7.5), egui::vec2(15.0, 15.0)), Icon::Search, pal.faint);
-        if self.focus {
-            self.focus = false;
+        if std::mem::take(&mut self.leave) {
+            r.surrender_focus();
+        } else if std::mem::take(&mut self.focus) {
             r.request_focus();
-            // The words from last time are chosen, so typing takes their place.
+            // The words that are there are chosen, so typing takes their place.
             let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
             let at = egui::text::CCursor::new;
             state.cursor.set_char_range(Some(egui::text::CCursorRange::two(at(0), at(self.query.chars().count()))));
             egui::TextEdit::store_state(ui.ctx(), id, state);
-        }
-        ui.add_space(6.0);
-        let (slot, _) = ui.allocate_exact_size(egui::vec2(count_width, 30.0), Sense::hover());
-        ui.painter().text(Pos2::new(slot.min.x, slot.center().y), Align2::LEFT_CENTER, words, count_font, ink);
-        let some = !self.hits.is_empty();
-        // (After a button, the field has the focus again, so Enter goes on to the next.)
-        let mut pressed = false;
-        if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", pal, false, some).clicked() {
-            self.step(-1);
-            pressed = true;
-        }
-        if icon_button(ui, Icon::Down, "The next one (Enter)", pal, false, some).clicked() {
-            self.step(1);
-            pressed = true;
-        }
-        ui.add_space(6.0);
-        if case_button(ui, self.case, pal).clicked() {
-            self.case = !self.case;
-            pressed = true;
-        }
-        if pressed {
+        } else if pressed {
+            // (After a button, the field has the focus again, so Enter goes on to the next.)
             r.request_focus();
         }
-        ui.add_space(6.0);
-        if icon_button(ui, Icon::Close, "Stop finding (Esc)", pal, false, true).clicked() {
-            self.close();
-            close = true;
+        self.open = !self.query.is_empty();
+        if !self.open {
+            self.go = false;
         }
-        close
     }
 
     /// The marks on what was found, on the rows of `galley` (drawn at `at`) that are inside `clip`; the find
