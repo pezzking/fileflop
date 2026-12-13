@@ -37,7 +37,15 @@ pub enum Role {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Linked {
-    Oidc { issuer: String, subject: String },
+    Oidc {
+        issuer: String,
+        subject: String,
+        /// The value of the join claim the provider last sent (`ldap::Settings::join_claim`), kept while the
+        /// join with the directory is on, so the person's first sign-in through the directory finds this
+        /// account. None: not known (files of before have none).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        join: Option<String>,
+    },
     Ldap { id: String },
 }
 
@@ -59,7 +67,7 @@ enum LinksOnDisk {
 fn read_links<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Linked>, D::Error> {
     Ok(match LinksOnDisk::deserialize(d)? {
         LinksOnDisk::Many(v) => v,
-        LinksOnDisk::One(Some(o)) => vec![Linked::Oidc { issuer: o.issuer, subject: o.subject }],
+        LinksOnDisk::One(Some(o)) => vec![Linked::Oidc { issuer: o.issuer, subject: o.subject, join: None }],
         LinksOnDisk::One(None) => Vec::new(),
     })
 }
@@ -515,32 +523,119 @@ impl Accounts {
 
     /// The user for someone the sign-in provider vouches for: found by provider address and the provider's
     /// own id for the person (never by e-mail, which can change hands). A new person gets an account when allowed.
+    /// (The server signs in with `user_for_identity_joined`.)
+    #[cfg(test)]
     pub fn user_for_identity(&mut self, identity: &oidc::Identity, homes: &Path) -> Result<User, String> {
+        self.user_for_identity_joined(identity, None, homes).map(|(u, _)| u)
+    }
+
+    /// The join of the provider with the directory is on: switched on, and both ways in are.
+    pub fn join_on(&self) -> bool {
+        self.ldap.join_provider && self.ldap.enabled && self.provider.enabled
+    }
+
+    /// The claim the provider's ID token is read for, while the join is on; else empty.
+    pub fn join_claim(&self) -> String {
+        if self.join_on() {
+            self.ldap.join_claim.trim().to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    /// Whether a sign-in through the provider should ask the directory for an entry to join: the join is on,
+    /// no account has this provider account yet, and the provider sent the claim. The directory's settings
+    /// and the claim's value, to ask it with (without holding the accounts).
+    pub fn join_lookup_for(&self, identity: &oidc::Identity) -> Option<(crate::ldap::Settings, String)> {
+        if !self.join_on() || self.user_of_identity(identity).is_some() {
+            return None;
+        }
+        let value = identity.join_value.as_deref().map(str::trim).filter(|v| !v.is_empty())?;
+        Some((self.ldap.clone(), value.to_string()))
+    }
+
+    /// The account that has this provider account, if one does.
+    fn user_of_identity(&self, identity: &oidc::Identity) -> Option<usize> {
         let issuer = identity.issuer.trim_end_matches('/');
-        let is_them = |l: &Linked| matches!(l, Linked::Oidc { issuer: i, subject } if i.trim_end_matches('/') == issuer && *subject == identity.subject);
+        self.users.iter().position(|u| u.links.iter().any(|l| matches!(l, Linked::Oidc { issuer: i, subject, .. } if i.trim_end_matches('/') == issuer && *subject == identity.subject)))
+    }
+
+    /// An account someone may be joined into: it works, has no Fileflop password, and no way in of that kind yet.
+    fn may_join(u: &User, ldap: bool) -> bool {
+        u.works() && u.password.is_none() && if ldap { !u.has_ldap() } else { !u.has_oidc() }
+    }
+
+    /// The same as `user_for_identity`, with `entry`: the one entry the directory found for the person's join
+    /// claim (`ldap::entry_for_provider`), when the join is on and nobody has this provider account yet. An
+    /// account that holds that entry's link (and may be joined) gets this provider account too; when none
+    /// holds it, a new account (when the provider may make them) gets both. True when a join was made.
+    pub fn user_for_identity_joined(&mut self, identity: &oidc::Identity, entry: Option<&crate::ldap::Person>, homes: &Path) -> Result<(User, bool), String> {
+        let issuer = identity.issuer.trim_end_matches('/');
         // A full name only when the provider gave one (its name falls back to the e-mail, then the id).
         let full = identity.name.trim();
         let full = if full == identity.email.trim() || full == identity.subject { "" } else { full };
         let email = valid_email(&identity.email).unwrap_or_default();
-        if let Some(u) = self.users.iter_mut().find(|u| u.links.iter().any(is_them)) {
-            u.may_come_in()?;
-            fill_in(u, full, &email);
-            let u = u.clone();
+        let join_on = self.join_on();
+        // (Refreshed at every sign-in while the join is on; gone when the provider stopped sending it.)
+        let join = identity.join_value.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        let mut joined = false;
+        let found = match self.user_of_identity(identity) {
+            Some(i) => Some(i),
+            None => match entry.filter(|_| join_on) {
+                Some(p) => {
+                    let holder = self.users.iter().position(|u| u.links.iter().any(|l| matches!(l, Linked::Ldap { id } if *id == p.id)));
+                    match holder {
+                        Some(i) if Self::may_join(&self.users[i], false) => {
+                            self.users[i].links.push(Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: join.clone() });
+                            joined = true;
+                            Some(i)
+                        }
+                        // Held by an account that can't be joined: no join; the plain rules below.
+                        Some(_) => None,
+                        None if self.provider.create_accounts => {
+                            let name = self.free_name(&identity.name);
+                            let linked = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: join.clone() };
+                            let user = self.add_linked(&name, &identity.name, Role::Member, linked, homes)?;
+                            let i = self.users.iter().position(|u| u.id == user.id).ok_or("That user is gone.")?;
+                            self.users[i].links.push(Linked::Ldap { id: p.id.clone() });
+                            self.users[i].email = email.clone();
+                            joined = true;
+                            Some(i)
+                        }
+                        None => None,
+                    }
+                }
+                None => None,
+            },
+        };
+        if let Some(i) = found {
+            self.users[i].may_come_in()?;
+            if join_on {
+                for l in self.users[i].links.iter_mut() {
+                    if let Linked::Oidc { issuer: li, subject, join: j } = l {
+                        if li.trim_end_matches('/') == issuer && *subject == identity.subject {
+                            *j = join.clone();
+                        }
+                    }
+                }
+            }
+            fill_in(&mut self.users[i], full, &email);
+            let u = self.users[i].clone();
             if let Some(names) = &identity.groups {
                 self.fill_groups(&u.id, names);
             }
-            return Ok(u);
+            return Ok((u, joined));
         }
         if !self.provider.create_accounts {
             return Err(NO_ACCOUNT_YET.into());
         }
         let name = self.free_name(&identity.name);
-        let linked = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone() };
+        let linked = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: if join_on { join } else { None } };
         let user = self.add_linked(&name, &identity.name, Role::Member, linked, homes)?;
         if let Some(names) = &identity.groups {
             self.fill_groups(&user.id, names);
         }
-        Ok(self.fill_in_new(&user.id, &email).unwrap_or(user))
+        Ok((self.fill_in_new(&user.id, &email).unwrap_or(user), false))
     }
 
     /// The e-mail address a provider or the directory handed over, kept with a new account.
@@ -578,19 +673,55 @@ impl Accounts {
     /// else a new account when allowed, with a free name ("alice2" when "alice" is taken).
     /// With an admin group set, the person's role follows it (but the last admin is never made a member).
     pub fn user_for_ldap(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> Result<User, String> {
+        self.user_for_ldap_joined(typed, person, homes).map(|(u, _)| u)
+    }
+
+    /// The account of someone of the provider the directory's person may be joined into (the join is on):
+    /// the one account whose provider link (of the provider set now) remembers the same join value, whatever
+    /// the capitals, and that may be joined. None when there is none, or more than one.
+    fn joinable_by_provider(&self, person: &crate::ldap::Person) -> Option<usize> {
+        let value = person.join_value.trim();
+        if !self.join_on() || value.is_empty() {
+            return None;
+        }
+        let issuer = self.provider.config.issuer.trim().trim_end_matches('/');
+        let remembers = |u: &User| u.links.iter().any(|l| matches!(l, Linked::Oidc { issuer: i, join: Some(j), .. } if i.trim_end_matches('/') == issuer && j.trim().to_lowercase() == value.to_lowercase()));
+        let mut them = self.users.iter().enumerate().filter(|(_, u)| remembers(u));
+        match (them.next(), them.next()) {
+            (Some((i, u)), None) if Self::may_join(u, true) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// Joining by the same sign-in name, when the admin switched it on: an account without a directory link yet.
+    fn join_by_name(&mut self, typed: &str, person: &crate::ldap::Person) -> Result<Option<usize>, String> {
+        if !self.ldap.join_by_name {
+            return Ok(None);
+        }
+        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap());
+        if let Some(i) = i {
+            self.users[i].may_come_in()?;
+            self.users[i].links.push(Linked::Ldap { id: person.id.clone() });
+        }
+        Ok(i)
+    }
+
+    /// The same as `user_for_ldap`; true when the person was joined into an account of the provider
+    /// (`joinable_by_provider`, tried before joining by name).
+    pub fn user_for_ldap_joined(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> Result<(User, bool), String> {
         let typed = typed.trim().to_lowercase();
         let is_them = |l: &Linked| matches!(l, Linked::Ldap { id } if *id == person.id);
+        let mut joined = false;
         let found = match self.users.iter().position(|u| u.links.iter().any(is_them)) {
             Some(i) => Some(i),
-            None if self.ldap.join_by_name => {
-                let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap());
-                if let Some(i) = i {
-                    self.users[i].may_come_in()?;
+            None => match self.joinable_by_provider(person) {
+                Some(i) => {
                     self.users[i].links.push(Linked::Ldap { id: person.id.clone() });
+                    joined = true;
+                    Some(i)
                 }
-                i
-            }
-            None => None,
+                None => self.join_by_name(&typed, person)?,
+            },
         };
         let email = valid_email(&person.email).unwrap_or_default();
         if let Some(i) = found {
@@ -608,7 +739,7 @@ impl Accounts {
             if let Some(names) = &person.groups {
                 self.fill_groups(&u.id, names);
             }
-            return Ok(u);
+            return Ok((u, joined));
         }
         if !self.ldap.create_accounts {
             return Err(NO_ACCOUNT_YET.into());
@@ -619,7 +750,7 @@ impl Accounts {
         if let Some(names) = &person.groups {
             self.fill_groups(&user.id, names);
         }
-        Ok(self.fill_in_new(&user.id, &email).unwrap_or(user))
+        Ok((self.fill_in_new(&user.id, &email).unwrap_or(user), false))
     }
 
     /// Links an account to a person of the directory by hand (an admin found them there).

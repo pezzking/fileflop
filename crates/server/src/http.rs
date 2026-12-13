@@ -367,15 +367,23 @@ fn provider_back(req: Request, app: &App) {
     let from = crate::log::address(&req);
     let query = req.url().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
     let started = app.pending.lock().unwrap().remove(&key).filter(|p| p.expires > now() && !p.started.state.is_empty());
-    let config = app.accounts.lock().unwrap().provider.config.clone();
+    let (config, join_claim) = {
+        let a = app.accounts.lock().unwrap();
+        (a.provider.config.clone(), a.join_claim())
+    };
     let result = match started {
         None => Err("The sign-in took too long or was started elsewhere. Please try again.".to_string()),
-        Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started).and_then(|identity| {
+        Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started, &join_claim).and_then(|identity| {
+            // The directory is asked without holding the accounts; what it found is checked again below.
+            let entry = crate::ldap::entry_for_provider(&app.accounts, &identity, &crate::ldap::find_for_join);
             let mut a = app.accounts.lock().unwrap();
             crate::env::first_admin_made(&a)?;
-            let user = a.user_for_identity(&identity, &store::homes_dir())?;
+            let (user, joined) = a.user_for_identity_joined(&identity, entry.as_ref(), &store::homes_dir())?;
             a.save()?;
             let _ = std::fs::create_dir_all(&user.home);
+            if joined {
+                crate::log::joined(&user, "Joined: also signs in at the organisation (the same person as in the directory)");
+            }
             Ok(user)
         }),
     };

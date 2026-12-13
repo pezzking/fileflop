@@ -65,6 +65,8 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
         ("FILEFLOP_LDAP_ADDRESS", "ldaps://ldap.example.com"),
         ("FILEFLOP_LDAP_BIND_PASSWORD", "made-up-password"),
         ("FILEFLOP_LDAP_BASE", "ou=people,dc=example,dc=com"),
+        ("FILEFLOP_LDAP_JOIN_PROVIDER", "1"),
+        ("FILEFLOP_LDAP_JOIN_ATTRIBUTE", "userPrincipalName"),
         ("FILEFLOP_MAIL_HOST", "mail.example.com"),
         ("FILEFLOP_MAIL_SECURITY", "starttls"),
         ("FILEFLOP_MAIL_FROM_ADDRESS", "fileflop@example.com"),

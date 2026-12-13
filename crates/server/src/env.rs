@@ -200,6 +200,9 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
         LDAP_ADMIN_GROUP => l.admin_group = t,
         LDAP_JOIN_BY_NAME => l.join_by_name = flag(v)?,
         LDAP_CREATE_ACCOUNTS => l.create_accounts = flag(v)?,
+        LDAP_JOIN_PROVIDER => l.join_provider = flag(v)?,
+        LDAP_JOIN_CLAIM => l.join_claim = t,
+        LDAP_JOIN_ATTRIBUTE => l.join_attribute = t,
         LDAP_CA_CERT => l.ca_file = t,
         MAIL_ENABLED => m.enabled = flag(v)?,
         MAIL_HOST => m.host = t.to_lowercase(),
@@ -245,6 +248,9 @@ fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
         LDAP_ADMIN_GROUP => l.admin_group = fl.admin_group.clone(),
         LDAP_JOIN_BY_NAME => l.join_by_name = fl.join_by_name,
         LDAP_CREATE_ACCOUNTS => l.create_accounts = fl.create_accounts,
+        LDAP_JOIN_PROVIDER => l.join_provider = fl.join_provider,
+        LDAP_JOIN_CLAIM => l.join_claim = fl.join_claim.clone(),
+        LDAP_JOIN_ATTRIBUTE => l.join_attribute = fl.join_attribute.clone(),
         LDAP_CA_CERT => l.ca_file = fl.ca_file.clone(),
         MAIL_ENABLED => m.enabled = fm.enabled,
         MAIL_HOST => m.host = fm.host.clone(),
@@ -801,6 +807,46 @@ mod tests {
     }
 
     #[test]
+    fn the_join_with_the_provider_is_read_locked_and_checked() {
+        let (_d, mut a) = start("env-join");
+        let dir = [(LDAP_ADDRESS, "ldaps://ldap.example.com"), (LDAP_BASE, "ou=people,dc=example,dc=com")];
+        let mut env: Vec<(&str, &str)> = dir.to_vec();
+        env.extend([(LDAP_JOIN_PROVIDER, "on"), (LDAP_JOIN_CLAIM, "upn"), (LDAP_JOIN_ATTRIBUTE, "userPrincipalName")]);
+        let r = apply(&mut a, &Env::of(&env));
+        assert!(a.ldap.enabled && a.ldap.join_provider && a.ldap.join_claim == "upn" && a.ldap.join_attribute == "userPrincipalName", "{}", joined(&r));
+        let v = a.env.view();
+        assert!(v.locked(LDAP_JOIN_PROVIDER) && v.locked(LDAP_JOIN_CLAIM) && v.locked(LDAP_JOIN_ATTRIBUTE));
+        // Locked: the page can't change them, and the file keeps its own.
+        let mut next = Parts::of(&a);
+        next.ldap.join_provider = false;
+        assert!(guard(&a, LDAP, &mut next, false).unwrap_err().contains("FILEFLOP_LDAP_JOIN_PROVIDER"));
+        let mut next = Parts::of(&a);
+        next.ldap.join_attribute = "uid".into();
+        assert!(guard(&a, LDAP, &mut next, false).unwrap_err().contains("FILEFLOP_LDAP_JOIN_ATTRIBUTE"));
+        a.save().unwrap();
+        let back = Accounts::load();
+        assert!(!back.ldap.join_provider && back.ldap.join_attribute == "uid", "not written to the file");
+        // Only the flag: the usual claim and attribute.
+        let (_d2, mut b) = start("env-join-plain");
+        let mut env: Vec<(&str, &str)> = dir.to_vec();
+        env.push((LDAP_JOIN_PROVIDER, "1"));
+        apply(&mut b, &Env::of(&env));
+        assert!(b.ldap.join_provider && b.ldap.join_claim == "preferred_username" && b.ldap.join_attribute == "uid");
+        // A wrong value is named by its variable, never said, and the directory's part stays as it was.
+        for (name, value, words) in [(LDAP_JOIN_PROVIDER, "sometimes", "FILEFLOP_LDAP_JOIN_PROVIDER is 1 or 0"), (LDAP_JOIN_ATTRIBUTE, "uid)(cn=zzq", "FILEFLOP_LDAP_JOIN_ATTRIBUTE"), (LDAP_JOIN_CLAIM, "preferred zzq", "FILEFLOP_LDAP_JOIN_CLAIM")] {
+            let (_d3, mut c) = start("env-join-wrong");
+            let mut env: Vec<(&str, &str)> = dir.to_vec();
+            env.extend([(LDAP_JOIN_PROVIDER, "1"), (name, value)]);
+            let r = apply(&mut c, &Env::of(&env));
+            let text = joined(&r);
+            assert!(text.contains(words) && text.contains("Sign-in through a directory from the environment isn't used"), "{text}");
+            assert!(!text.contains("zzq") && !text.contains("sometimes"), "{text}");
+            assert!(!c.ldap.enabled && !c.ldap.join_provider);
+        }
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
     fn a_secret_file_that_cant_be_read_stops_the_start() {
         let d = scratch("env-files");
         let good = d.join("good");
@@ -949,7 +995,7 @@ mod tests {
         let d = scratch("env-nobody");
         let mut a = Accounts::default();
         a.provider.create_accounts = true;
-        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), groups: None };
+        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), groups: None, join_value: None };
         assert!(first_admin_made(&a).unwrap_err().contains("no admin yet"));
         a.add_user("alice", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
         assert!(first_admin_made(&a).is_ok());

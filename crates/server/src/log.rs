@@ -213,6 +213,15 @@ pub fn refused(accounts: &Accounts, typed: &str, from: &str, detail: &str) {
     write(&e);
 }
 
+/// One account for someone who signs in both at the organisation and through the directory: a way in was
+/// joined to it (`words` says which), noted as a change of that account.
+pub fn joined(user: &User, words: &str) {
+    let mut e = by(LogKind::People, user);
+    e.to = user.name.clone();
+    e.detail = words.to_string();
+    write(&e);
+}
+
 pub fn signed_out(user: &User) {
     write(&by(LogKind::SignOut, user));
 }

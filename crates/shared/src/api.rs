@@ -541,6 +541,15 @@ pub struct DirectorySettings {
     pub admin_group: String,
     pub join_by_name: bool,
     pub create_accounts: bool,
+    /// One account for someone who signs in both at the organisation (OpenID Connect) and through the
+    /// directory: the organisation's claim `join_claim` is looked up in the directory's attribute
+    /// `join_attribute`. (Empty claim or attribute: the usual ones, preferred_username and uid.)
+    #[serde(default)]
+    pub join_provider: bool,
+    #[serde(default)]
+    pub join_claim: String,
+    #[serde(default)]
+    pub join_attribute: String,
     pub ca_file: String,
 }
 

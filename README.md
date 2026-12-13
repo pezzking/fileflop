@@ -110,6 +110,14 @@ usual screen; a Fileflop password is tried first, so an admin with one can alway
 account only when you allow it, and joins an existing account of the same name only when you switch that on (or
 link them by hand under "Ways in" on the People page).
 
+**One account for both ways in.** Someone who signs in through the OpenID Connect provider and also with their
+directory name gets two accounts, unless you switch on "One account for sign-in here and through your organisation"
+on the directory's card (off by default). Fileflop then looks the provider's claim (`preferred_username`) up in the
+directory's attribute (`uid`; `userPrincipalName` in Active Directory), and both ways in lead to that entry's
+account, whichever comes first. Only switch it on when the provider signs people in from this same directory. It
+never joins an account that has a Fileflop password, is switched off, or already has that way in, and it doesn't
+merge two accounts that already exist.
+
 **People** (control panel, People) is a table with a quick search; a click on a column sorts by it, a click on a
 person opens their form: full name, e-mail, company, a note and a last day, besides the password, the role and
 the ways in. After the last day (by the server's clock) the person can't sign in and pages they have open stop
@@ -170,7 +178,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | Variables | What they set |
 |---|---|
 | `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS` | Sign-in through your organisation (OpenID Connect) |
-| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_CA_CERT` | Sign-in through a directory (LDAP); `_CA_CERT` is the CA certificate's file in `/data` |
+| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE` | A mount for everyone, numbered from 1 |

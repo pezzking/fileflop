@@ -135,6 +135,13 @@ impl FileflopApp {
             env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, "Someone of the directory who signs in for the first time gets an account", &pal);
             env_check(ui, &env, LDAP_JOIN_BY_NAME, &mut f.settings.join_by_name, "Join accounts with the same name", &pal);
             small(ui, "Without this, someone called \"alice\" in the directory gets an account of their own (\"alice2\") when Fileflop already has an \"alice\". With it, they get into that account: only switch it on when the names mean the same people. Accounts can also be linked by hand, under \"Ways in\" on the People page.", &pal);
+            ui.add_space(2.0);
+            env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, "One account for sign-in here and through your organisation", &pal);
+            ui.columns(2, |cols| {
+                env_field(&mut cols[0], &env, LDAP_JOIN_CLAIM, "Claim of your organisation's sign-in", &mut f.settings.join_claim, false, "preferred_username", &pal);
+                env_field(&mut cols[1], &env, LDAP_JOIN_ATTRIBUTE, "Attribute in the directory with the same value", &mut f.settings.join_attribute, false, "uid", &pal);
+            });
+            small(ui, "Someone who signs in at your organisation gets the account of the directory entry whose attribute holds their claim, and the other way round; only switch it on when your organisation signs people in from this same directory, or someone could get into another person's account. Works while both ways in are on, and never joins an account that has a Fileflop password. Active Directory: the attribute userPrincipalName.", &pal);
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
             }

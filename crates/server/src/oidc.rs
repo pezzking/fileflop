@@ -49,6 +49,9 @@ pub struct Identity {
     pub email: String,
     /// The names in the `groups` claim; None when the provider sent none (groups are then left as they are).
     pub groups: Option<Vec<String>>,
+    /// The value of the claim the join with the directory compares (`ldap::Settings::join_claim`), when it
+    /// was asked for and the token has it as text that isn't empty (and not overly long); else None.
+    pub join_value: Option<String>,
 }
 
 /// Ok for https issuers; http only when the host is loopback (127.0.0.1, ::1, localhost).
@@ -469,6 +472,7 @@ fn identity_from_token(
     client_id: &str,
     nonce: &str,
     now: u64,
+    join_claim: &str,
 ) -> Result<Identity, String> {
     let mut parts = id_token.split('.');
     let payload = match (parts.next(), parts.next(), parts.next(), parts.next()) {
@@ -531,12 +535,21 @@ fn identity_from_token(
         Some(Value::Array(list)) => Some(list.iter().filter_map(Value::as_str).map(|g| g.trim().to_owned()).filter(|g| !g.is_empty()).take(1000).collect()),
         _ => None,
     };
+    let join_claim = join_claim.trim();
+    let join_value = if join_claim.is_empty() {
+        None
+    } else {
+        Some(text(join_claim).trim())
+            .filter(|v| !v.is_empty() && v.chars().count() <= crate::ldap::MOST_JOIN_VALUE && !v.chars().any(char::is_control))
+            .map(str::to_owned)
+    };
     Ok(Identity {
         issuer: issuer.to_owned(),
         subject: subject.to_owned(),
         name: name.to_owned(),
         email: email.to_owned(),
         groups,
+        join_value,
     })
 }
 
@@ -581,8 +594,9 @@ pub fn start(config: &Config, redirect: &str) -> Result<Started, String> {
     Ok(Started { address, state, nonce, verifier })
 }
 
-/// Finishes a sign-in when the browser comes back with `query` (the part after "?").
-pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started) -> Result<Identity, String> {
+/// Finishes a sign-in when the browser comes back with `query` (the part after "?"). `join_claim`: the
+/// claim read for the join with the directory (empty: none).
+pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started, join_claim: &str) -> Result<Identity, String> {
     let issuer = without_slash(config.issuer.trim());
     let client_id = config.client_id.trim();
     let code = read_callback(&parse_query(query), &started.state)?;
@@ -600,7 +614,7 @@ pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started) -
         ],
         &config.client_secret,
     )?;
-    identity_from_token(&id_token, issuer, client_id, &started.nonce, seconds_now())
+    identity_from_token(&id_token, issuer, client_id, &started.nonce, seconds_now(), join_claim)
 }
 
 #[cfg(test)]
@@ -869,7 +883,7 @@ mod tests {
 
     fn sign_in(config: &Config) -> (Result<Identity, String>, bool) {
         match start(config, REDIRECT) {
-            Ok(started) => (finish(config, REDIRECT, &visit(&started.address), &started), true),
+            Ok(started) => (finish(config, REDIRECT, &visit(&started.address), &started, ""), true),
             Err(problem) => (Err(problem), false),
         }
     }
@@ -906,6 +920,7 @@ mod tests {
                 name: "Alice Example".to_owned(),
                 email: "alice@example.com".to_owned(),
                 groups: None,
+                join_value: None,
             })
         );
     }
@@ -1455,6 +1470,24 @@ mod tests {
     }
 
     #[test]
+    fn the_join_claim_is_read_only_as_plain_text() {
+        const ISSUER: &str = "https://login.example.com";
+        const NOW: u64 = 1_800_000_000;
+        let read = |claim: &str, changes: &[(&'static str, Value)]| {
+            let mut claims = json!({ "iss": ISSUER, "aud": CLIENT, "sub": "user-42", "exp": NOW + 300, "nonce": "n-1" });
+            replace(&mut claims, changes);
+            identity_from_token(&make_token(&claims, false), ISSUER, CLIENT, "n-1", NOW, claim).unwrap().join_value
+        };
+        assert_eq!(read("preferred_username", &[("preferred_username", json!(" alice "))]), Some("alice".to_owned()));
+        assert_eq!(read("upn", &[("upn", json!("alice@example.com"))]), Some("alice@example.com".to_owned()));
+        assert_eq!(read("", &[("preferred_username", json!("alice"))]), None, "not asked for: the join is off");
+        assert_eq!(read("preferred_username", &[]), None, "missing");
+        for odd in [json!(""), json!("   "), json!(42), json!(["alice"]), json!({"v": "alice"}), json!(null), json!(true), json!("a\nb"), json!("x".repeat(300))] {
+            assert_eq!(read("preferred_username", &[("preferred_username", odd.clone())]), None, "{odd}");
+        }
+    }
+
+    #[test]
     fn claims_are_checked() {
         const ISSUER: &str = "https://login.example.com";
         const NOW: u64 = 1_800_000_000;
@@ -1466,7 +1499,7 @@ mod tests {
             make_token(&claims, false)
         };
         let read = |changes: &[(&'static str, Value)]| {
-            identity_from_token(&token(changes), ISSUER, CLIENT, "n-1", NOW)
+            identity_from_token(&token(changes), ISSUER, CLIENT, "n-1", NOW, "")
         };
 
         // Name: the first of name, preferred_username, email that is not empty; else the subject.
@@ -1535,11 +1568,11 @@ mod tests {
         for broken in [
             "", "abc", "a.b", "a.b.c.d", "a.!!!.c", "a.e30.c", "a.WzFd.c",
         ] {
-            let problem = identity_from_token(broken, ISSUER, CLIENT, "n-1", NOW).unwrap_err();
+            let problem = identity_from_token(broken, ISSUER, CLIENT, "n-1", NOW, "").unwrap_err();
             assert!(!problem.is_empty(), "{broken}");
         }
         assert_eq!(
-            identity_from_token("a.WzFd.c", ISSUER, CLIENT, "n-1", NOW).unwrap_err(),
+            identity_from_token("a.WzFd.c", ISSUER, CLIENT, "n-1", NOW, "").unwrap_err(),
             UNREADABLE_IDENTITY
         );
     }
