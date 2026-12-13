@@ -77,6 +77,8 @@ pub enum Dialog {
     Encrypt { paths: Vec<PathBuf>, ask: bool, encrypt: bool, pick: PasswordPick, typed: String, shown: bool },
     /// A password Fileflop made for a download, shown this once.
     MadePassword { password: String, name: String },
+    /// Share a pad with people and groups (pad_share.rs).
+    PadShare(crate::pad_share::Ask),
 }
 
 /// Which password an encrypted download gets.
@@ -1004,7 +1006,13 @@ impl FileflopApp {
                             self.refresh_at.get_or_insert(Instant::now() + Duration::from_millis(300));
                         }
                     }
-                    Ok(News::Places) => self.refresh_roots(),
+                    Ok(News::Places) => {
+                        self.refresh_roots();
+                        // (A group or a right that changed may take a shared pad away, or bring one.)
+                        if self.place == Place::Pads {
+                            self.pads_load();
+                        }
+                    }
                     Ok(News::Pad(edit)) => self.pad_news(edit),
                     Ok(News::Pads) => self.pads_load(),
                     Ok(News::Closed) => {

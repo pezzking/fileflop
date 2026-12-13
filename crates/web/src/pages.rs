@@ -940,6 +940,7 @@ impl FileflopApp {
                     });
                 }
                 Dialog::Collection(ask) => keep = self.collection_dialog(ui, ask, fresh, enter),
+                Dialog::PadShare(ask) => keep = self.pad_share_dialog(ui, ask),
                 Dialog::NewFolder { name } => {
                     title(ui, "New folder");
                     name_box(ui, name);

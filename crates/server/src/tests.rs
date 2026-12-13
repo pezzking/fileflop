@@ -1816,6 +1816,8 @@ fn the_server_lets_in_only_who_signed_in() {
 
     own_fields_hold(port, home_id, &session, &member);
 
+    crate::pad_share::tests::pads_are_shared_only_with_whom_they_are_given(port, &root, &session);
+
     // A member reads nobody's details, their own neither, and can't change them.
     let riley_id = {
         let all: fileflop_shared::api::AdminView = serde_json::from_slice(&ask(port, "GET", "/api/admin", &me, b"").2).unwrap();

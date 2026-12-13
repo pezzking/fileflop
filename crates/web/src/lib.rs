@@ -18,6 +18,7 @@ mod inside;
 mod markdown;
 mod mdtools;
 mod net;
+mod pad_share;
 mod pads;
 mod pages;
 mod places;

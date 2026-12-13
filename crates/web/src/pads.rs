@@ -99,6 +99,8 @@ fn mark_of(text: &str) -> u64 {
 
 pub struct OpenPad {
     pub client: PadClient,
+    /// Whose it is and who may do what (pad_share.rs), as the list says.
+    pub info: PadInfo,
     /// What the editor holds.
     editor: String,
     title: String,
@@ -127,6 +129,7 @@ impl OpenPad {
     fn new(open: &PadOpen) -> OpenPad {
         OpenPad {
             client: PadClient::new(open, &net::page_name()),
+            info: open.info.clone(),
             editor: open.text.clone(),
             title: open.info.title.clone(),
             kept_title: open.info.title.clone(),
@@ -190,10 +193,15 @@ impl FileflopApp {
                 // A pad that was removed elsewhere closes here.
                 if let Some(id) = app.pads.open.as_ref().map(|p| p.id().to_string()) {
                     match app.pads.list.iter().find(|p| p.id == id) {
-                        None => app.pads.open = None,
+                        None => {
+                            let info = app.pads.open.as_ref().map(|p| p.info.clone()).unwrap_or_default();
+                            app.pad_lost(&info);
+                        }
                         Some(info) => {
                             let title = info.title.clone();
+                            let listed = info.clone();
                             if let Some(p) = &mut app.pads.open {
+                                p.info = listed;
                                 if p.title == p.kept_title {
                                     p.title = title.clone();
                                 }
@@ -377,7 +385,8 @@ impl FileflopApp {
                     p.sent_at = None;
                 }
                 Err(e) if e == GONE => {
-                    app.pads.open = None;
+                    let info = p.info.clone();
+                    app.pad_lost(&info);
                     app.pads_load();
                     return;
                 }
@@ -407,8 +416,15 @@ impl FileflopApp {
                 Ok(_) => {}
                 Err(e) if e == BEHIND => app.pad_ask(),
                 Err(e) if e == GONE => {
+                    let info = p.info.clone();
+                    app.pad_lost(&info);
+                    app.pads_load();
+                }
+                // Made read only meanwhile: what was typed last isn't kept; the pad opens again as it is.
+                Err(e) if e == READ_ONLY => {
                     app.pads.open = None;
-                    app.oops("This pad was removed.");
+                    app.oops("You can only read this pad now. What you typed last wasn't kept.");
+                    app.pad_open(&wanted);
                     app.pads_load();
                 }
                 Err(e) => p.problem = Some(e),
@@ -630,7 +646,8 @@ impl FileflopApp {
                     y += 17.0;
                 }
                 let when = format!("{} · {}", model::human_time(pad.changed), model::human_size(pad.size));
-                p.text(Pos2::new(rect.min.x + 12.0, rect.max.y - 15.0), Align2::LEFT_CENTER, when, font(11.5), pal.faint);
+                let when = p.text(Pos2::new(rect.min.x + 12.0, rect.max.y - 15.0), Align2::LEFT_CENTER, when, font(11.5), pal.faint);
+                crate::pad_share::draw_card_note(p, rect, when.max.x, pad, &pal);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     chosen = Some(pad.id.clone());
                 }
@@ -650,6 +667,7 @@ impl FileflopApp {
 
     fn pad_view(&mut self, ui: &mut Ui) {
         let may_upload = self.may().upload;
+        let may_share = self.may().share;
         let pal = self.pal;
         let narrow = self.narrow;
         let list_shown = self.settings.pads_list;
@@ -661,6 +679,13 @@ impl FileflopApp {
             return;
         };
         let (mut rename, mut history, mut to_file, mut remove, mut back) = (false, false, false, false, false);
+        // A pad someone shared: only its owner renames, removes, shares it or sees its history (pad_share.rs).
+        let info = pad.info.clone();
+        let (owner, read_only) = (info.from.is_empty(), info.read_only);
+        let (mut share, mut quit) = (false, false);
+        if !owner {
+            pad.focus_title = false;
+        }
         // Ctrl+F (Cmd+F on a Mac) puts the cursor in the find field of the top line; Esc ends the looking.
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
             pad.find.focus = true;
@@ -671,7 +696,7 @@ impl FileflopApp {
             if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = 3.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            let buttons = (if owner && may_share { 4.0 } else if owner { 3.0 } else { 2.0 }) * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
@@ -680,7 +705,10 @@ impl FileflopApp {
             let find_field = if narrow { 96.0 } else { 180.0 };
             let find_width = find_field + 22.0 + if !finding { 0.0 } else if narrow { 76.0 } else { 176.0 };
             let title_width = (ui.available_width() - buttons - state_width - find_width).max(80.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut pad.title).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
+            let fixed_title = pad.title.clone();
+            let mut fixed_title = fixed_title.as_str();
+            let title_text: &mut dyn egui::TextBuffer = if owner { &mut pad.title } else { &mut fixed_title };
+            let r = ui.add(egui::TextEdit::singleline(title_text).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
             if std::mem::take(&mut pad.focus_title) {
                 r.request_focus();
                 // A name nobody chose yet is selected, so typing takes its place.
@@ -706,9 +734,16 @@ impl FileflopApp {
                     }
                     ui.add_space(6.0);
                 }
-                remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                if owner {
+                    remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                    share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
+                } else {
+                    quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
+                }
                 to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
-                history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                if owner {
+                    history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                }
                 ui.add_space(6.0);
                 // (From the right: the arrows, the count, the field.)
                 let find = &mut pad.find;
@@ -765,6 +800,10 @@ impl FileflopApp {
                 }
             });
         });
+        // A shared pad: from whom, or with whom (the owner's opens the share dialog).
+        if crate::pad_share::shared_line(ui, &info, &pal) && may_share {
+            share = true;
+        }
         ui.add_space(6.0);
         let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().rect_filled(line, 0.0, pal.border);
@@ -854,18 +893,25 @@ impl FileflopApp {
                 ScrollArea::vertical().id_salt("pad-text").auto_shrink([false, false]).show(ui, |ui| {
                     let rows = ((ui.available_height() / 18.0) as usize).max(6);
                     let left = ui.cursor().min.x;
+                    // (Shared to read only: the text can be selected and copied, not changed.)
+                    let fixed = read_only.then(|| std::mem::take(&mut pad.editor));
+                    let mut fixed_text = fixed.as_deref().unwrap_or("");
+                    let text: &mut dyn egui::TextBuffer = if fixed.is_some() { &mut fixed_text } else { &mut pad.editor };
                     let out = ui
                         .horizontal_top(|ui| {
                             ui.add_space(gutter);
-                            egui::TextEdit::multiline(&mut pad.editor).id(id).font(mono(13.5)).frame(Frame::NONE).desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true).hint_text("Type here. It is kept by itself.").show(ui)
+                            egui::TextEdit::multiline(text).id(id).font(mono(13.5)).frame(Frame::NONE).desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true).hint_text("Type here. It is kept by itself.").show(ui)
                         })
                         .inner;
+                    if let Some(t) = fixed {
+                        pad.editor = t;
+                    }
                     let r = &out.response;
                     if pad.focus {
                         pad.focus = false;
                         r.request_focus();
                     }
-                    if r.changed() {
+                    if r.changed() && !read_only {
                         if pad.editor.len() > MOST_TEXT {
                             // More than a pad holds: what was typed last isn't taken.
                             pad.editor = pad.client.text.clone();
@@ -1005,6 +1051,12 @@ impl FileflopApp {
         if to_file {
             let name: String = title.chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
             self.dialog = Some(Dialog::PadToFile { name: format!("{name}.md") });
+        }
+        if share {
+            self.pad_ask_share();
+        }
+        if quit {
+            self.pad_leave(&id, &title);
         }
         if remove {
             self.dialog = Some(Dialog::PadRemove { pad: id, title });

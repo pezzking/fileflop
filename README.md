@@ -339,8 +339,11 @@ history (a version a few minutes after you stop typing; all of the last day, the
 a day) and any version can be looked at, brought back or copied to a new pad. A pad's text can be saved as a file in
 a folder, and a text file can be opened as a new pad. The editor has line numbers and find (Ctrl+F); an older version shows which
 of its lines are no longer in the pad. A removed pad stays under "Removed pads" for 30 days and can be brought back.
-Pads are each person's own, live in `/data/pads` (not among
-the files), and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.
+A pad can be shared with people and groups
+(the people icon in its top line; it takes the "Share folders with people" right), each "Can read" or "Can edit": it
+shows in their list "from" you, and everyone who has it open sees the others type. Only its owner renames, removes or
+shares it, or sees its history; someone it is shared with can "Leave" it. Pads live in `/data/pads` (not among the
+files) and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.
 
 Every open page shows changes by itself: an upload, a rename or anything else done in another browser, by another
 person in a shared section, or by another program in a folder that is open (looked at every few seconds). For
