@@ -1077,6 +1077,7 @@ impl FileflopApp {
         let uploading = self.uploads.stop_all();
         self.busy = self.busy.saturating_sub(uploading);
         self.pads = Default::default();
+        self.starred_forget();
         net::stop_listening();
         self.listening = false;
         self.news_open = false;
@@ -1820,14 +1821,13 @@ impl FileflopApp {
 
     /// Sorts by the chosen column; by rating, with the notes about files.
     pub(crate) fn sort_items(&self, items: &mut [Entry]) {
-        let (meta, home) = (&self.meta, &self.home);
-        model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| meta.rating(&model::rel(home, &e.path)));
+        model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| self.rating_of(&e.path));
     }
 
     /// Leaves out what is rated less than the rating filter asks for.
     fn keep_rated(&self, items: &mut Vec<Entry>) {
         if self.min_rating > 0 {
-            items.retain(|e| self.meta.rating(&self.rel(&e.path)) >= self.min_rating);
+            items.retain(|e| self.rating_of(&e.path) >= self.min_rating);
         }
     }
 

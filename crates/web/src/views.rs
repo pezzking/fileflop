@@ -1317,7 +1317,8 @@ impl FileflopApp {
         if resp.drag_started_by(egui::PointerButton::Primary) {
             self.start_drag(e);
         }
-        if e.is_dir {
+        // (Not a folder of another place on the Starred page: things are moved in their own place.)
+        if e.is_dir && self.elsewhere(&e.path).is_none() {
             self.drop_spot(ui, resp.rect, DropAt::Folder(e.path.clone()));
         }
         if resp.double_clicked() {
@@ -1694,7 +1695,7 @@ impl FileflopApp {
                     }
                     if w_rating > 0.0 {
                         // Five small circles, filled up to the rating (only shown; it is set in the details).
-                        let n = self.meta.rating(&rel);
+                        let n = self.rating_of(&e.path);
                         for k in 1..=5u8 {
                             let c = Pos2::new(x + 5.0 + (k - 1) as f32 * 13.0, rect.center().y);
                             if k <= n {

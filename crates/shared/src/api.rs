@@ -277,6 +277,9 @@ pub struct StarredItem {
     pub path: String,
     /// Where it is, in words: "Team / Builds".
     pub place: String,
+    /// Its rating there (0: none), for the rating filter and sorting.
+    #[serde(default)]
+    pub rating: u8,
     /// As a list shows it (its path is `path`).
     pub entry: crate::model::Entry,
 }

@@ -27,6 +27,8 @@ pub const ONE_PLACE: &str = "These are in different places: download the things 
 pub struct StarredState {
     /// The server's last answer.
     got: Option<Starred>,
+    /// How many times it was asked: only the answer to the last asking is taken.
+    asked: u64,
     /// Every starred thing by its row path (see `ELSEWHERE`).
     rows: HashMap<PathBuf, StarredItem>,
 }
@@ -87,10 +89,30 @@ impl FileflopApp {
         if self.user.is_none() {
             return;
         }
-        self.get("/api/starred".into(), |app, r: Result<Starred, String>| {
+        self.starred.asked += 1;
+        let asked = self.starred.asked;
+        self.get("/api/starred".into(), move |app, r: Result<Starred, String>| {
             let Ok(s) = r else { return };
-            app.starred_heard(s);
+            if app.starred.asked == asked && app.user.is_some() {
+                app.starred_heard(s);
+            }
         });
+    }
+
+    /// Forgets what was starred (signed out); an answer still on its way is not taken.
+    pub fn starred_forget(&mut self) {
+        self.starred.got = None;
+        self.starred.rows.clear();
+        self.starred.asked += 1;
+        self.thumbs.elsewhere.clear();
+    }
+
+    /// The rating of a row (one of another place: as its place said).
+    pub fn rating_of(&self, path: &Path) -> u8 {
+        match self.elsewhere(path) {
+            Some(i) => i.rating,
+            None => self.meta.rating(&self.rel(path)),
+        }
     }
 
     fn starred_heard(&mut self, s: Starred) {

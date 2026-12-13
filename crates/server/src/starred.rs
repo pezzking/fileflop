@@ -7,15 +7,16 @@
 //! Nothing is walked: only each place's notes are read and its starred paths looked at. A place that can't
 //! be reached (a mounted source that is away, a network folder that isn't connected) is never connected or
 //! made for this; it is named in `away`. Each place is read on a thread of its own, and one that takes
-//! longer than `LIMIT` is named in `away` too and left behind (a network folder that hangs); while it still
-//! hangs, it isn't asked again.
+//! longer than `LIMIT` is named in `away` too and left behind (a network folder that hangs); while a read
+//! of it older than `LIMIT` still hangs, it isn't asked again. Nothing on disk is looked at while the
+//! accounts are held.
 
 use crate::accounts::{Root, RootKind, User};
 use crate::api::{place, Place};
 use crate::http::{json, respond, App};
 use crate::model::{self, Entry};
 use fileflop_shared::api::{Starred, StarredItem};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,8 +25,26 @@ use tiny_http::Request;
 /// How long the answer waits for all places together.
 const LIMIT: Duration = Duration::from_secs(4);
 
-/// The places (person and place) still being read by a thread that didn't answer in time.
-static HANGING: Mutex<Option<HashSet<(String, String)>>> = Mutex::new(None);
+/// The reads under way (person and place), with when each began: one older than the limit hangs.
+static READING: Mutex<Option<HashMap<(String, String), Instant>>> = Mutex::new(None);
+
+fn reading<R>(f: impl FnOnce(&mut HashMap<(String, String), Instant>) -> R) -> R {
+    f(READING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+/// Takes a read off `READING` when it ends, also when it panics; only its own mark (a later read of the
+/// same place may have put its own).
+struct Reading((String, String), Instant);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        reading(|r| {
+            if r.get(&self.0) == Some(&self.1) {
+                r.remove(&self.0);
+            }
+        });
+    }
+}
 
 /// What reading one place gave.
 pub(crate) enum Read {
@@ -46,12 +65,18 @@ fn where_words(name: &str, p: &Place, real: &Path) -> String {
     }
 }
 
-/// Is the place away now, as far as can be told by looking only (nothing is connected or made)?
+/// Is the place away now, as far as can be told by looking only (nothing is connected or made)? What is
+/// needed is copied from the accounts first, and looked at after they are let go of.
 fn away_now(app: &App, user: &User, root: &Root) -> bool {
-    let a = app.accounts.lock().unwrap();
     match root.kind {
-        RootKind::Home => crate::homes::reach(&a, user).away().is_some(),
-        RootKind::Mount => a.mounts.iter().any(|m| m.id == root.id && m.kind == crate::accounts::MountKind::Nfs && !crate::nfs::is_connected(&m.folder)),
+        RootKind::Home => {
+            let reach = crate::homes::reach(&app.accounts.lock().unwrap(), user);
+            reach.away().is_some()
+        }
+        RootKind::Mount => {
+            let nfs = app.accounts.lock().unwrap().mounts.iter().find(|m| m.id == root.id && m.kind == crate::accounts::MountKind::Nfs).map(|m| m.folder.clone());
+            nfs.is_some_and(|folder| !crate::nfs::is_connected(&folder))
+        }
         _ => false,
     }
 }
@@ -69,19 +94,20 @@ pub(crate) fn of_place(app: &App, user: &User, root: &Root) -> Read {
     let name = crate::log::shown_place(&p.root);
     let mut items = Vec::new();
     // (Through a share: only the owner's stars inside the shared folder, named from it.)
-    for key in p.meta().stars {
+    let meta = p.meta();
+    for key in &meta.stars {
         if key.is_empty() {
             continue;
         }
-        let Ok(real) = p.find(&key) else { continue };
+        let Ok(real) = p.find(key) else { continue };
         // A key that doesn't come back as itself ("..", a link that leads elsewhere, the place's top) is left out.
-        if real == p.folder || model::rel(&p.folder, &real) != key {
+        if real == p.folder || model::rel(&p.folder, &real) != *key {
             continue;
         }
         let Some(mut entry) = Entry::from_path(&real) else { continue };
         entry.path = p.virt(&real);
         let path = entry.path.to_string_lossy().to_string();
-        items.push(StarredItem { root: p.root.id.clone(), path, place: where_words(&name, &p, &real), entry });
+        items.push(StarredItem { root: p.root.id.clone(), path, place: where_words(&name, &p, &real), rating: meta.rating(key), entry });
     }
     Read::Items(items)
 }
@@ -106,24 +132,29 @@ pub(crate) fn gather_within(app: &Arc<App>, user: &User, limit: Duration) -> Sta
     let roots = app.accounts.lock().unwrap().roots_for(user);
     let (tx, rx) = mpsc::channel();
     let mut out = Starred::default();
-    let mut asked = Vec::new();
     for (i, r) in roots.iter().enumerate() {
         let key = (user.id.clone(), r.id.clone());
-        let fresh = HANGING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).insert(key.clone());
-        if !fresh {
+        let now = Instant::now();
+        // (A read of this place that began longer ago than the limit and hasn't ended hangs: the place is
+        // away, and no other thread is left behind on it. One that began lately is simply read again.)
+        let hangs = reading(|m| match m.get(&key) {
+            Some(began) if now.duration_since(*began) > limit => true,
+            _ => {
+                m.insert(key.clone(), now);
+                false
+            }
+        });
+        if hangs {
             continue;
         }
+        let mark = Reading(key, now);
         let (app, user, root, tx) = (app.clone(), user.clone(), r.clone(), tx.clone());
-        let started = std::thread::Builder::new().name("fileflop-starred".into()).spawn(move || {
+        // (When the thread can't be started, the mark goes with the closure, which is dropped.)
+        let _ = std::thread::Builder::new().name("fileflop-starred".into()).spawn(move || {
             let read = of_place(&app, &user, &root);
-            if let Some(h) = HANGING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                h.remove(&key);
-            }
+            drop(mark);
             let _ = tx.send((i, read));
         });
-        if started.is_ok() {
-            asked.push(i);
-        }
     }
     drop(tx);
     let end = Instant::now() + limit;
@@ -325,6 +356,36 @@ mod tests {
         let arc = Arc::new(app_with(app.accounts.lock().unwrap().clone()));
         let s = gather_within(&arc, alice, Duration::from_secs(10));
         assert_eq!((s.away, s.items.len()), (vec!["Board".to_string()], 2));
+    }
+
+    #[test]
+    fn two_answers_at_once_both_have_everything_and_a_hanging_read_is_away() {
+        let w = world("together");
+        let alice = w.alice.clone();
+        star(&alice.home, &["Projects/plan.txt"]);
+        star(&w.d.join("team"), &["Builds"]);
+        let arc = Arc::new(app_with(w.app.accounts.lock().unwrap().clone()));
+        // (Two tabs asking at the same moment.)
+        let asks: Vec<_> = (0..4)
+            .map(|_| {
+                let (arc, alice) = (arc.clone(), alice.clone());
+                std::thread::spawn(move || gather_within(&arc, &alice, Duration::from_secs(10)))
+            })
+            .collect();
+        for a in asks {
+            let s = a.join().unwrap();
+            assert_eq!((s.items.len(), s.away.len()), (2, 0), "{:?}", s.away);
+        }
+        assert!(reading(|m| !m.keys().any(|(u, _)| *u == alice.id)), "every read is taken off when it ends");
+        // A read of Team that began long ago and never ended: Team is away, and nobody else waits on it.
+        let key = (alice.id.clone(), "s1".to_string());
+        let long_ago = Instant::now() - Duration::from_secs(60);
+        reading(|m| m.insert(key.clone(), long_ago));
+        let s = gather_within(&arc, &alice, Duration::from_secs(5));
+        assert_eq!((s.items.len(), s.away), (1, vec!["Team".to_string()]));
+        assert_eq!(reading(|m| m.get(&key).copied()), Some(long_ago), "still the hanging one's");
+        reading(|m| m.remove(&key));
+        assert_eq!(gather_within(&arc, &alice, Duration::from_secs(10)).items.len(), 2);
     }
 
     #[test]
