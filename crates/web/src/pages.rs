@@ -527,7 +527,7 @@ impl FileflopApp {
         // In a narrow window the size and date, then "3 of 9", give way to the name; the size and date also to
         // words being found.
         let finding = is_text && v.find.open;
-        let (show_meta, show_count) = (bar >= if finding { 1100.0 } else { 760.0 } + switch, bar >= 600.0);
+        let (show_meta, show_count) = (bar >= if finding { 1150.0 } else { 820.0 } + switch, bar >= 600.0);
         let position = {
             let files: Vec<&Entry> = self.items.iter().filter(|x| !x.is_dir).collect();
             files.iter().position(|x| x.path == e.path).map(|i| (i + 1, files.len()))
@@ -546,7 +546,7 @@ impl FileflopApp {
             // Finding words has a field in this line. In a narrow window the other buttons make room for it while
             // words are being found; in a very narrow one it is a button until it is asked for.
             let (tiny, narrow) = (bar < 480.0, bar < if is_md { 900.0 } else { 700.0 });
-            let find_tight = bar < 950.0 + switch;
+            let find_tight = bar < 1000.0 + switch;
             let squeezed = is_text && ((narrow && v.find.open) || (tiny && v.find.wanted(ui.ctx(), "look")));
             let find_room = if !is_text {
                 0.0
@@ -558,7 +558,7 @@ impl FileflopApp {
             let right = if squeezed {
                 24.0 + find_room + if tiny || position.is_none() { 0.0 } else { 84.0 }
             } else {
-                220.0 + if may_edit { 36.0 } else { 0.0 } + find_room - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
+                220.0 + if may_edit { 36.0 } else { 0.0 } + find_room + if is_text && !narrow { 40.0 } else { 0.0 } - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
             };
             let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
@@ -585,6 +585,13 @@ impl FileflopApp {
                     }
                 } else if may_edit && icon_button(ui, Icon::Pencil, "Edit", &pal, false, true).clicked() {
                     edit = true;
+                }
+                // The whole text to the clipboard (in a narrow window: select it in the text).
+                if let ViewContent::Text { text, cut, .. } = &v.content {
+                    if !narrow && icon_button(ui, Icon::Copy, if *cut { "Copy the part shown" } else { "Copy the text" }, &pal, false, true).clicked() {
+                        ui.ctx().copy_text(text.clone());
+                        self.toast(if *cut { "Copied the part shown." } else { "Copied the text." });
+                    }
                 }
                 // Finding words: a small field here, always there.
                 if let ViewContent::Text { cut, md, .. } = &v.content {
@@ -715,27 +722,36 @@ impl FileflopApp {
                         if text.is_empty() {
                             ui.label(RichText::new("This file is empty.").color(pal.faint));
                         }
-                        // Laid out here, not as a label, so what was found can be marked behind it.
+                        // The text can be selected and copied, not changed. What was found is marked behind it.
                         let wrap = if code && md.is_none() {
                             f32::INFINITY
                         } else {
                             ui.set_max_width(width - 70.0);
                             ui.available_width()
                         };
-                        let galley = ui.painter().layout(text.clone(), if code { mono(13.0) } else { font(14.5) }, pal.text, wrap);
-                        let (at, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+                        let text_font = if code { mono(13.0) } else { font(14.5) };
+                        let behind = ui.painter().add(egui::Shape::Noop);
+                        let mut shown: &str = text.as_str();
+                        let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, _: f32| ui.painter().layout(buf.as_str().to_string(), text_font.clone(), pal.text, wrap);
+                        let out = egui::TextEdit::multiline(&mut shown)
+                            .id(egui::Id::unique("viewer-text"))
+                            .frame(Frame::NONE)
+                            .margin(Margin::ZERO)
+                            .desired_width(if wrap.is_finite() { wrap } else { f32::INFINITY })
+                            .desired_rows(1)
+                            .layouter(&mut layouter)
+                            .show(ui);
                         if find.open {
                             // (The text doesn't change while it is looked at: its length tells it.)
                             find.refresh(text, text.len() as u64);
-                            ui.painter().extend(find.marks(&galley, at.min, ui.clip_rect(), &pal));
+                            ui.painter().set(behind, egui::Shape::Vec(find.marks(&out.galley, out.galley_pos, ui.clip_rect(), &pal)));
                             if find.go {
                                 find.go = false;
-                                if let Some(p) = find.place(&galley, at.min) {
+                                if let Some(p) = find.place(&out.galley, out.galley_pos) {
                                     ui.scroll_to_rect(p.expand2(egui::vec2(40.0, 0.0)), Some(Align::Center));
                                 }
                             }
                         }
-                        ui.painter().galley(at.min, galley, pal.text);
                         if *cut {
                             ui.add_space(10.0);
                             ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));

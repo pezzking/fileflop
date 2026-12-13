@@ -949,6 +949,7 @@ impl FileflopApp {
         let info = pad.info.clone();
         let (owner, read_only) = (info.from.is_empty(), info.read_only);
         let (mut share, mut quit) = (false, false);
+        let mut copied = false;
         if !owner {
             pad.focus_title = false;
         }
@@ -962,13 +963,13 @@ impl FileflopApp {
             if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 }) * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            let buttons = (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 }) * 36.0 + 8.0 + if narrow { 40.0 } else if list_shown { 46.0 + 96.0 } else { 86.0 + 96.0 };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
             // Looking for words: a small field in this line, with the count and the arrows once something is typed.
             let finding = !pad.find.query.is_empty();
-            let find_field = if narrow { 96.0 } else { 180.0 };
+            let find_field = if narrow { 96.0 } else { 230.0 };
             let find_width = find_field + 22.0 + if !finding { 0.0 } else if narrow { 76.0 } else { 176.0 };
             let title_width = (ui.available_width() - buttons - state_width - find_width).max(80.0);
             let fixed_title = pad.title.clone();
@@ -999,6 +1000,16 @@ impl FileflopApp {
                         new = icon_button(ui, Icon::Plus, &format!("New pad ({})", keys_said(ui.ctx()).0), &pal, false, true).clicked();
                     }
                     ui.add_space(6.0);
+                }
+                // The whole text to the clipboard: the one thing a pad is most used for, so it has its word on it.
+                let copy_now = if narrow {
+                    icon_button(ui, Icon::Copy, "Copy the text", &pal, false, true)
+                } else {
+                    soft_button(ui, "Copy", Some(Icon::Copy), &pal, false).on_hover_text("Copy the whole text of this pad")
+                };
+                if copy_now.clicked() {
+                    ui.ctx().copy_text(pad.editor.clone());
+                    copied = true;
                 }
                 if owner {
                     remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
@@ -1036,31 +1047,11 @@ impl FileflopApp {
                     }
                 });
                 ui.add_space(6.0);
-                // (From the right: the arrows, the count, the field.)
+                // (From the right: the field, which stays where it is; then the arrows and the count beside it.)
                 let find = &mut pad.find;
                 let can = pad.looking.is_none();
-                if finding {
-                    let some = !find.hits.is_empty();
-                    if icon_button(ui, Icon::Down, "The next one (Enter)", &pal, false, some).clicked() {
-                        find.step = 1;
-                    }
-                    if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", &pal, false, some).clicked() {
-                        find.step = -1;
-                    }
-                    if !narrow {
-                        let count = if find.hits.is_empty() {
-                            "Not in this pad".to_string()
-                        } else if find.hits.len() >= MOST_FINDS {
-                            format!("{} of {MOST_FINDS} or more", find.at + 1)
-                        } else {
-                            format!("{} of {}", find.at + 1, find.hits.len())
-                        };
-                        ui.label(RichText::new(count).font(font(12.5)).color(pal.subtle));
-                        ui.add_space(2.0);
-                    }
-                }
                 let find_id = egui::Id::unique("pad-find");
-                let r = ui.add_enabled(can, egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(find_field).margin(egui::Margin::symmetric(8, 5)).hint_text("Find in this pad"));
+                let r = ui.add_enabled(can, egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(find_field).margin(egui::Margin::symmetric(10, 7)).hint_text("Find in this pad"));
                 let r = r.on_hover_text("Find in this pad (Ctrl+F). Enter: the next one. Esc: stop looking.");
                 if std::mem::take(&mut find.focus) && can {
                     r.request_focus();
@@ -1080,6 +1071,26 @@ impl FileflopApp {
                 }
                 if finding && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     find.close = true;
+                }
+                if finding {
+                    let some = !find.hits.is_empty();
+                    if icon_button(ui, Icon::Down, "The next one (Enter)", &pal, false, some).clicked() {
+                        find.step = 1;
+                    }
+                    if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", &pal, false, some).clicked() {
+                        find.step = -1;
+                    }
+                    if !narrow {
+                        let count = if find.hits.is_empty() {
+                            "Not in this pad".to_string()
+                        } else if find.hits.len() >= MOST_FINDS {
+                            format!("{} of {MOST_FINDS} or more", find.at + 1)
+                        } else {
+                            format!("{} of {}", find.at + 1, find.hits.len())
+                        };
+                        ui.label(RichText::new(count).font(font(12.5)).color(pal.subtle));
+                        ui.add_space(2.0);
+                    }
                 }
                 find.open = !find.query.is_empty();
                 ui.add_space(4.0);
@@ -1468,6 +1479,9 @@ impl FileflopApp {
         }
         if share {
             self.pad_ask_share();
+        }
+        if copied {
+            self.toast("Copied the pad's text.");
         }
         if quit {
             self.pad_leave(&id, &title);

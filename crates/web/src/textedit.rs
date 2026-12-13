@@ -392,6 +392,7 @@ impl FileflopApp {
         let width = ui.available_width();
         let wide = width >= SIDE_BY_SIDE;
         let (mut close, mut save, mut format, mut reload) = (false, false, false, false);
+        let mut copied = false;
         let changed = ed.changed();
 
         // ── the bar at the top ──
@@ -407,13 +408,13 @@ impl FileflopApp {
             // Room for what is on the right: Save, finding, and Format for JSON and XML. In a narrow window the
             // others make room while words are being found; in a very narrow one finding is a button until asked for.
             let (tiny, narrow) = (width < 480.0, width < 700.0);
-            let find_tight = width < 900.0;
+            let find_tight = width < 950.0;
             let squeezed = (narrow && ed.find.open) || (tiny && ed.find.wanted(ui.ctx(), "edit"));
             let find_room = if tiny && !squeezed { 44.0 } else { ed.find.inline_width(find_tight) };
             let buttons = if squeezed {
                 (if tiny { 20.0 } else { 104.0 }) + find_room
             } else {
-                104.0 + find_room + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
+                104.0 + find_room + if narrow { 0.0 } else { 44.0 } + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
             };
             let room = (ui.available_width() - buttons).max(if squeezed { 36.0 } else { 60.0 });
             let g = elided(ui.painter(), &ed.entry.name, font(16.0), pal.text, room);
@@ -443,6 +444,10 @@ impl FileflopApp {
                 }
                 if !squeezed && syntax::format(&ed.ext, "").is_some() && !ed.loading && ed.failed.is_none() && soft_button(ui, "Format", None, &pal, false).on_hover_text("Lay it out again, two spaces a level").clicked() {
                     format = true;
+                }
+                if !narrow && !ed.loading && ed.failed.is_none() && icon_button(ui, Icon::Copy, "Copy the text", &pal, false, true).clicked() {
+                    ui.ctx().copy_text(ed.text.clone());
+                    copied = true;
                 }
                 // Finding words: a small field here, always there.
                 if !ed.loading && ed.failed.is_none() {
@@ -633,6 +638,9 @@ impl FileflopApp {
         }
 
         // ── doing what was asked ──
+        if copied {
+            ed.note = Some(("Copied the text.".into(), false));
+        }
         if format {
             if let Some(r) = syntax::format(&ed.ext, &ed.text) {
                 match r {

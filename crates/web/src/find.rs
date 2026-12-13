@@ -189,7 +189,7 @@ impl Find {
 
     /// How wide `inline` is, so a top line can leave it room.
     pub fn inline_width(&self, tight: bool) -> f32 {
-        let field = if tight { 96.0 } else { 170.0 } + 8.0;
+        let field = if tight { 96.0 } else { 220.0 } + 8.0;
         let found = if self.query.is_empty() { 0.0 } else { 3.0 * 44.0 + if tight { 0.0 } else { 92.0 } };
         field + found
     }
@@ -204,8 +204,18 @@ impl Find {
     /// many were found, "Match case", the one before and the next. `hint` is what the empty field says;
     /// `tight`: little room (a narrow field, no count).
     pub fn inline(&mut self, ui: &mut Ui, salt: &str, hint: &str, pal: &Pal, tight: bool) {
-        let finding = !self.query.is_empty();
         let mut pressed = false;
+        let id = field_id(salt);
+        let edit = egui::TextEdit::singleline(&mut self.query)
+            .id(id)
+            .hint_text(RichText::new(hint).color(pal.faint))
+            .font(font(13.5))
+            .desired_width(if tight { 96.0 } else { 220.0 })
+            .margin(Margin { left: 32, right: 10, top: 8, bottom: 8 });
+        let r = ui.add(edit);
+        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(r.rect.min.x + 10.0, r.rect.center().y - 7.5), egui::vec2(15.0, 15.0)), Icon::Search, pal.faint);
+        // (The field first, at the right: it stays where it is when the rest shows beside it.)
+        let finding = !self.query.is_empty();
         if finding {
             let some = !self.hits.is_empty();
             if icon_button(ui, Icon::Down, "The next one (Enter)", pal, false, some).clicked() {
@@ -235,15 +245,6 @@ impl Find {
                 ui.painter().text(Pos2::new(slot.min.x + 4.0, slot.center().y), Align2::LEFT_CENTER, words, count_font, ink);
             }
         }
-        let id = field_id(salt);
-        let edit = egui::TextEdit::singleline(&mut self.query)
-            .id(id)
-            .hint_text(RichText::new(hint).color(pal.faint))
-            .font(font(13.5))
-            .desired_width(if tight { 96.0 } else { 170.0 })
-            .margin(Margin { left: 30, right: 8, top: 6, bottom: 6 });
-        let r = ui.add(edit);
-        icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(r.rect.min.x + 9.0, r.rect.center().y - 7.5), egui::vec2(15.0, 15.0)), Icon::Search, pal.faint);
         if std::mem::take(&mut self.leave) {
             r.surrender_focus();
         } else if std::mem::take(&mut self.focus) {
