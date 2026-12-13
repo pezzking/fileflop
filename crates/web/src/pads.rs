@@ -822,6 +822,8 @@ impl FileflopApp {
         }
         let mut chosen = None;
         let mut pin = None;
+        let (mut share, mut remove) = (None, None);
+        let may_share = self.may().share;
         let words = self.pads.filter.clone();
         // Room below the pads for the way to the removed ones.
         let foot = if self.pads.removed.is_empty() { 0.0 } else { 56.0 };
@@ -840,11 +842,30 @@ impl FileflopApp {
                 // (Only one's own pad: someone else's, shared, keeps the place its owner gave it.)
                 let own = pad.from.is_empty();
                 let pin_resp = ui.interact(pin_rect, egui::Id::unique(("pad-pin", &pad.id)), if own { Sense::click() } else { Sense::hover() });
+                // Beside it, on one's own pad: remove it, and share it (for who may share).
+                let small = |n: f32| Rect::from_min_size(Pos2::new(pin_rect.min.x - n * 28.0, pin_rect.min.y), pin_rect.size());
+                let side = |ui: &mut Ui, rect: Rect, what: &str, on: bool| ui.interact(rect, egui::Id::unique((what, &pad.id)), if on { Sense::click() } else { Sense::hover() });
+                let bin_resp = side(ui, small(1.0), "pad-bin", own);
+                let share_resp = side(ui, small(2.0), "pad-share", own && may_share);
+                let over = resp.hovered() || pin_resp.hovered() || bin_resp.hovered() || share_resp.hovered();
                 let p = ui.painter();
-                let fill = if active { pal.accent_soft } else if resp.hovered() || pin_resp.hovered() { pal.hover } else { pal.card };
+                let fill = if active { pal.accent_soft } else if over { pal.hover } else { pal.card };
                 p.rect(rect, CornerRadius::same(11), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
                 // (A narrow window may have no pointer to hover with: the pin is always there.)
-                if own && (pad.pinned || resp.hovered() || pin_resp.hovered() || narrow) {
+                let tools = own && (over || narrow);
+                if tools {
+                    for (r, icon, on) in [(&bin_resp, Icon::Trash, true), (&share_resp, Icon::People, may_share)] {
+                        if !on {
+                            continue;
+                        }
+                        if r.hovered() {
+                            p.rect_filled(r.rect, CornerRadius::same(7), if active { pal.card } else { pal.raised });
+                        }
+                        let ink = if !r.hovered() { pal.faint } else if icon == Icon::Trash { pal.danger } else { pal.text };
+                        icons::draw(p, r.rect.shrink(5.0), icon, ink);
+                    }
+                }
+                if own && (pad.pinned || over || narrow) {
                     if pin_resp.hovered() {
                         p.rect_filled(pin_rect, CornerRadius::same(7), if active { pal.card } else { pal.raised });
                     }
@@ -854,8 +875,16 @@ impl FileflopApp {
                 if own && pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { "Unpin: back among the others" } else { "Pin to the top of the list" }).clicked() {
                     pin = Some((pad.id.clone(), !pad.pinned));
                 }
+                if own && bin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Remove this pad…").clicked() {
+                    remove = Some((pad.id.clone(), pad.title.clone()));
+                }
+                if own && may_share && share_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Share with people…").clicked() {
+                    share = Some(pad.clone());
+                }
                 let width = rect.width() - 24.0;
-                let g = elided(p, &pad.title, font(14.5), pal.text, width - 24.0);
+                // (The title gives way to the buttons while they show.)
+                let beside = if tools { 24.0 + if may_share { 56.0 } else { 28.0 } } else { 24.0 };
+                let g = elided(p, &pad.title, font(14.5), pal.text, width - beside);
                 p.galley(rect.min + egui::vec2(12.0, 9.0), g, pal.text);
                 let mut y = rect.min.y + 31.0;
                 for line in pad.preview.lines().take(1) {
@@ -877,6 +906,12 @@ impl FileflopApp {
         });
         if let Some((id, on)) = pin {
             self.pad_pin(&id, on);
+        }
+        if let Some((pad, title)) = remove {
+            self.dialog = Some(Dialog::PadRemove { pad, title });
+        }
+        if let Some(info) = share {
+            self.pad_ask_share_of(info);
         }
         if foot > 0.0 {
             ui.add_space(6.0);

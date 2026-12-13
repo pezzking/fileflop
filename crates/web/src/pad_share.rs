@@ -62,10 +62,15 @@ impl FileflopApp {
     /// Opens the share dialog for the open pad, with those who have it ticked.
     pub fn pad_ask_share(&mut self) {
         let Some(p) = &self.pads.open else { return };
+        let info = p.info.clone();
+        self.pad_ask_share_of(info);
+    }
+
+    /// The same for any pad of the list (the button on its card).
+    pub fn pad_ask_share_of(&mut self, info: fileflop_shared::pad::PadInfo) {
         if !self.may().share {
             return self.oops("You may not share with people. Ask an admin.");
         }
-        let info = p.info.clone();
         if !info.from.is_empty() {
             return self.oops(fileflop_shared::pad::OWNERS_ONLY);
         }
