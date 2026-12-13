@@ -91,6 +91,30 @@ impl Batch {
         self.states.iter().all(|s| matches!(s, State::Arrived | State::Failed(_) | State::Stopped))
     }
 
+    /// Cancel: files still on their way are stopped, and those not started aren't sent. A file sent whole
+    /// already is left to finish: the server has all of it and keeps it.
+    pub fn stop_sending(&mut self) {
+        let (sent, sizes) = (&self.sent, &self.sizes);
+        let whole = |i: usize| sizes[i] > 0 && sent[i] >= sizes[i];
+        let (keep, stop): (Vec<_>, Vec<_>) = std::mem::take(&mut self.running).into_iter().partition(|(i, _)| whole(*i));
+        for (_, s) in stop {
+            s.stop();
+        }
+        self.running = keep;
+        self.queue.clear();
+        for i in 0..self.states.len() {
+            if self.states[i] == State::Waiting || self.states[i] == State::Sending && !whole(i) {
+                self.states[i] = State::Stopped;
+            }
+        }
+        self.stopped = true;
+    }
+
+    /// Everything has been sent; the server is still putting it in place.
+    pub fn finishing(&self) -> bool {
+        self.total() > 0 && self.sent_total() >= self.total()
+    }
+
     /// The first file that failed, with why.
     pub fn failure(&self) -> Option<(&str, &str)> {
         self.states.iter().zip(&self.names).find_map(|(s, n)| if let State::Failed(why) = s { Some((n.as_str(), why.as_str())) } else { None })
@@ -345,7 +369,7 @@ impl FileflopApp {
         let (after, failed, n) = (b.after.clone(), b.failure().is_some(), b.names.len());
         let said = b.said.clone();
         self.busy = self.busy.saturating_sub(1);
-        if !failed {
+        if !failed && !b.stopped {
             self.uploads.batches.retain(|b| b.id != id);
             let text = match &after {
                 After::Tree(top) => format!("Uploaded \"{top}\" ({})", files(n)),
@@ -368,16 +392,11 @@ impl FileflopApp {
         if b.over() {
             return;
         }
-        for (_, s) in b.running.drain(..) {
-            s.stop();
+        b.stop_sending();
+        if !b.over() {
+            // (Files sent whole are being put in place by the server: their answers end the batch.)
+            return;
         }
-        b.queue.clear();
-        for st in &mut b.states {
-            if matches!(st, State::Waiting | State::Sending) {
-                *st = State::Stopped;
-            }
-        }
-        b.stopped = true;
         let after = b.after.clone();
         self.busy = self.busy.saturating_sub(1);
         net::leaving_asks(self.uploads.running());
@@ -457,7 +476,7 @@ fn batch_ui(ui: &mut Ui, b: &mut Batch, pal: &Pal) -> Option<Press> {
             if soft_button(ui, "Dismiss", None, pal, false).clicked() {
                 press = Some(Press::Dismiss);
             }
-        } else if soft_button(ui, "Cancel", None, pal, false).clicked() {
+        } else if !b.finishing() && soft_button(ui, "Cancel", None, pal, false).clicked() {
             press = Some(Press::Stop);
         }
         let room = ui.available_width();
@@ -501,7 +520,7 @@ fn batch_ui(ui: &mut Ui, b: &mut Batch, pal: &Pal) -> Option<Press> {
     ui.add_space(2.0);
     let left_words = if b.total() > 0 { format!("{} %  ·  {} of {}", (fraction * 100.0).floor() as u32, human_size(b.sent_total()), human_size(b.total())) } else { format!("{} of {}", b.arrived(), files(b.names.len())) };
     // Everything sent, the answer not there yet: the server is putting the file in its place.
-    let right_words = if b.total() > 0 && b.sent_total() >= b.total() {
+    let right_words = if b.finishing() {
         "Finishing…".to_string()
     } else {
         match (b.rate(now), b.left(now)) {
@@ -636,6 +655,15 @@ mod tests {
         b.states = vec![State::Arrived, State::Failed("No room.".into()), State::Arrived, State::Arrived];
         assert_eq!(b.failure(), Some(("f1.bin", "No room.")));
         assert_eq!(b.failed_text(), "3 of 4 files arrived.");
+        // Cancel while one file is sent whole (the server is putting it in place): that one finishes.
+        let mut c = batch(&[10, 20, 30]);
+        c.states = vec![State::Sending, State::Sending, State::Waiting];
+        c.sent = vec![10, 5, 0];
+        c.running = vec![(0, net::Sending), (1, net::Sending)];
+        c.stop_sending();
+        assert_eq!(c.states, [State::Sending, State::Stopped, State::Stopped]);
+        assert_eq!(c.running.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0]);
+        assert!(c.stopped && !c.over() && !c.finishing());
         let mut one = batch(&[5]);
         one.states = vec![State::Stopped];
         assert_eq!((one.what(), one.stopped_text()), ("\"f0.bin\"".to_string(), "\"f0.bin\" didn't arrive; nothing of it was kept.".to_string()));
