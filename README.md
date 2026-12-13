@@ -237,7 +237,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_MOUNT_<n>_S3_ENDPOINT`, `_S3_REGION`, `_S3_BUCKET`, `_S3_PREFIX`, `_S3_ACCESS_KEY`, `_S3_SECRET_KEY`, `_S3_PATH_STYLE` | An S3 bucket (`_KIND=s3`): the store's address (`https://s3.example.org`; not set: AWS), the region (not set: `us-east-1`), the bucket, a folder in it, the keys; `_S3_PATH_STYLE=0` puts the bucket in the host name (on by default for a store that isn't AWS) |
 | `FILEFLOP_MOUNT_<n>_SMB_SERVER`, `_SMB_PORT`, `_SMB_SHARE`, `_SMB_DIR`, `_SMB_DOMAIN`, `_SMB_USER`, `_SMB_PASSWORD` | A Windows or Samba share (`_KIND=smb`): the server, the port (not set: 445), the share, a folder in it, the domain or workgroup, who signs in |
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
-| `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme). |
+| `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also sits very faintly behind the files). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 
 Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`,

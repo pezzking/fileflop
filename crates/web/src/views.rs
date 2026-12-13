@@ -201,6 +201,15 @@ impl FileflopApp {
                 self.uploads_ui(&ctx);
                 return;
             }
+            // The sign-in screen's painted sky, far behind the files: a veil of the page's colour over it keeps
+            // it faint, so nothing on the page is harder to read.
+            let scenic = self.site_looks().sign_in_background == "scenic";
+            if scenic {
+                let all = ui.max_rect();
+                crate::scene::paint(ui.painter(), all, &pal);
+                ui.painter().rect_filled(all, CornerRadius::ZERO, pal.bg.gamma_multiply(if pal.dark { 0.86 } else { 0.90 }));
+            }
+            let page = if scenic { Color32::TRANSPARENT } else { pal.bg };
             if if self.tiny { self.side_open } else { self.settings.side } {
                 let side = egui::Panel::left("side")
                     .exact_size(SIDE_WIDTH)
@@ -219,7 +228,7 @@ impl FileflopApp {
             egui::Panel::top("top")
                 .exact_size(TOP_HEIGHT)
                 .show_separator_line(false)
-                .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(18, 0)))
+                .frame(Frame::new().fill(page).inner_margin(Margin::symmetric(18, 0)))
                 .show(ui, |ui| self.topbar(ui));
             let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel) && !self.nothing_to_browse();
             // (Shown always, only while something is selected, or not at all: the person's choice.)
@@ -229,7 +238,7 @@ impl FileflopApp {
                     .exact_size(DETAILS_WIDTH)
                     .resizable(false)
                     .show_separator_line(false)
-                    .frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 0, right: 18, top: 0, bottom: 18 }))
+                    .frame(Frame::new().fill(page).inner_margin(Margin { left: 0, right: 18, top: 0, bottom: 18 }))
                     .show(ui, |ui| {
                         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(16)).show(ui, |ui| {
                             ui.set_min_height(ui.available_height());
@@ -248,7 +257,7 @@ impl FileflopApp {
                         });
                     });
             }
-            egui::CentralPanel::default().frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 18, right: 18, top: 0, bottom: 0 })).show(ui, |ui| match self.place {
+            egui::CentralPanel::default().frame(Frame::new().fill(page).inner_margin(Margin { left: 18, right: 18, top: 0, bottom: 0 })).show(ui, |ui| match self.place {
                 Place::Shared => self.shared_page(ui),
                 Place::Trash => self.trash_page(ui),
                 Place::Settings => self.settings_page(ui),
