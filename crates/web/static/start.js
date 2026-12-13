@@ -52,6 +52,20 @@ window.addEventListener("keydown", (e) => {
   if (((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") || e.key === "F3") e.preventDefault();
 }, true);
 
+// A picture (or another file) pasted into an open pad: handed to the page (window.fileflopFilesPasted), which
+// keeps it in the person's files and puts its path in the pad. Only while the page takes it
+// (window.fileflopTakesPaste), and only when the clipboard holds no text: a paste of text goes on as usual.
+window.addEventListener("paste", (e) => {
+  if (!window.fileflopTakesPaste || typeof window.fileflopFilesPasted !== "function" || !e.clipboardData) return;
+  const data = e.clipboardData;
+  if (Array.from(data.types || []).includes("text/plain")) return;
+  const files = Array.from(data.items || []).filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  window.fileflopFilesPasted(files);
+}, true);
+
 // Uploads go with XMLHttpRequest, which (unlike fetch) tells how much has been sent. Called by the page
 // (net.rs, send_with_progress): progress(bytes sent), done(status, answer); status 0: the server couldn't be
 // reached. The request's stop() ends it, and nothing is called after.

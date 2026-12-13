@@ -275,6 +275,32 @@ mod browser {
         heard.forget();
     }
 
+    /// Sets what happens when files are pasted (a picture copied) while the page takes them (`takes_paste`):
+    /// `pasted` gets each one with its name and kind ("image/png"). start.js listens, and lets a paste
+    /// that holds text go on as usual.
+    pub fn on_paste(pasted: impl Fn(Vec<(String, String, Body)>) + 'static) {
+        let Some(window) = window() else { return };
+        let heard = Closure::<dyn Fn(js_sys::Array)>::new(move |files: js_sys::Array| {
+            let mut all = Vec::new();
+            for f in files.iter() {
+                if let Ok(file) = f.dyn_into::<web_sys::File>() {
+                    all.push((file.name(), file.type_(), Body::File(file)));
+                }
+            }
+            pasted(all);
+        });
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("fileflopFilesPasted"), heard.as_ref());
+        // (It lives as long as the page.)
+        heard.forget();
+    }
+
+    /// Says whether a paste of files is the page's just now (an open pad): start.js then hands them over.
+    pub fn takes_paste(on: bool) {
+        if let Some(w) = window() {
+            let _ = js_sys::Reflect::set(&w.into(), &JsValue::from_str("fileflopTakesPaste"), &JsValue::from_bool(on));
+        }
+    }
+
     /// A request on its way that tells how far it is (an upload). `stop` ends it; nothing is called after.
     pub struct Sending {
         request: JsValue,
@@ -452,6 +478,7 @@ mod local {
     }
     pub fn stop_listening() {}
     pub fn own_find(_on: bool) {}
+    pub fn takes_paste(_on: bool) {}
     pub fn download(_address: &str) {}
     pub fn open_tab(_address: &str) {}
     pub fn go_to(_address: &str) {}

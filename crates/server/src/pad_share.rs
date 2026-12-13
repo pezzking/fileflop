@@ -533,6 +533,30 @@ pub(crate) mod tests {
         assert!(!day.contains(SECRET));
     }
 
+    /// A picture pasted or a file dropped into a pad goes into "Scratchpad" of the person's own files, made
+    /// when needed, never over a file there; only with the upload right, only into their own files, also
+    /// when uploading folders is switched off.
+    pub(crate) fn pasted_files_go_into_the_scratchpad_folder(port: u16, root: &std::path::Path, session: &str, home: &str) {
+        let admin = [("Cookie", session), (CHANGE_HEADER, "admin-paste-page"), ("Content-Type", "application/json")];
+        let up = |h: &[(&str, &str)], root_id: &str, extra: &str, bytes: &[u8]| ask(port, "POST", &format!("/api/upload?root={root_id}&dir=/&into=scratchpad&name=Pasted%20picture.png{extra}"), h, bytes);
+        let features = |folders: bool| format!(r#"{{"SetFeatures":{{"sharing":true,"pads":true,"comments":true,"folder_uploads":{folders},"editing":true,"updates":true}}}}"#);
+        assert_eq!(ask(port, "POST", "/api/admin", &admin, features(false).as_bytes()).0, 200);
+        let (status, _, body) = up(&admin, home, "", b"PNG-ONE");
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        assert!(String::from_utf8_lossy(&body).contains("/Scratchpad/Pasted picture.png"));
+        let (status, _, body) = up(&admin, home, "", b"PNG-TWO");
+        assert_eq!(status, 200);
+        assert!(String::from_utf8_lossy(&body).contains("/Scratchpad/Pasted picture (2).png"), "a name that is taken gets a number");
+        let me: fileflop_shared::api::State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[("Cookie", session)], b"").2).unwrap();
+        let folder = root.join("data/homes").join(me.me.unwrap().id).join("Scratchpad");
+        assert_eq!(std::fs::read(folder.join("Pasted picture.png")).unwrap(), b"PNG-ONE");
+        // Never somewhere else: not with a folder of its own, not outside the person's own files.
+        assert_ne!(up(&admin, home, "&sub=Elsewhere", b"x").0, 200);
+        assert!(!folder.join("Elsewhere").exists() && !folder.parent().unwrap().join("Elsewhere").exists());
+        assert_ne!(up(&admin, "someone-else", "", b"x").0, 200);
+        assert_eq!(ask(port, "POST", "/api/admin", &admin, features(true).as_bytes()).0, 200);
+    }
+
     fn edit_raw(port: u16, h: &[(&str, String); 3], pad: &str) -> (u16, String) {
         let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let body = format!(r#"{{"pad":"{pad}","epoch":"e","revision":0,"counter":9,"op":[1,"x"]}}"#);

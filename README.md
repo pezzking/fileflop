@@ -342,7 +342,9 @@ of its lines are no longer in the pad. A removed pad stays under "Removed pads" 
 A pad can be shared with people and groups
 (the people icon in its top line; it takes the "Share folders with people" right), each "Can read" or "Can edit": it
 shows in their list "from" you, and everyone who has it open sees the others type. Only its owner renames, removes or
-shares it, or sees its history; someone it is shared with can "Leave" it. Pads live in `/data/pads` (not among the
+shares it, or sees its history; someone it is shared with can "Leave" it. A picture pasted into a pad, or a file
+dropped on it, is kept in the folder "Scratchpad" of "My files" (as an upload: it needs the upload right and room),
+and its place goes into the pad as a line of text; in a shared pad the others see that line, not the file. Pads live in `/data/pads` (not among the
 files) and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.
 
 Every open page shows changes by itself: an upload, a rename or anything else done in another browser, by another

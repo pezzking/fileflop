@@ -151,6 +151,11 @@ impl OpenPad {
         &self.client.pad
     }
 
+    /// An earlier version is shown instead of the text.
+    pub fn looking_back(&self) -> bool {
+        self.looking.is_some()
+    }
+
     /// An edit the server took.
     fn took(&mut self, edit: &PadEdit) -> Took {
         let took = self.client.server(edit);
@@ -450,6 +455,34 @@ impl FileflopApp {
                 self.pad_ask();
             }
         }
+    }
+
+    /// Puts a line into the open pad at the cursor (on a line of its own), as if typed there: the place of
+    /// a file put into the pad (pad_paste.rs). False when that pad isn't open now or can't take it.
+    pub fn pad_insert_line(&mut self, pad: &str, line: &str) -> bool {
+        let ctx = self.ctx.clone();
+        let Some(p) = self.pads.open.as_mut().filter(|p| p.id() == pad && !p.info.read_only && p.looking.is_none()) else { return false };
+        let id = egui::Id::unique(("pad-editor", pad));
+        let state = egui::TextEdit::load_state(&ctx, id);
+        let chars: Vec<char> = p.editor.chars().collect();
+        let at = state.as_ref().and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0.max(r.secondary.index.0)).unwrap_or(chars.len()).min(chars.len());
+        let before = if at > 0 && chars[at - 1] != '\n' { "\n" } else { "" };
+        let after = if chars.get(at) == Some(&'\n') { "" } else { "\n" };
+        let byte = p.editor.char_indices().nth(at).map(|(b, _)| b).unwrap_or(p.editor.len());
+        let mut text = p.editor.clone();
+        text.insert_str(byte, &format!("{before}{line}{after}"));
+        if text.len() > MOST_TEXT {
+            return false;
+        }
+        p.editor = text;
+        p.client.typed(&p.editor);
+        // The cursor goes to the end of the line put in.
+        let end = egui::text::CCursor::new(at + before.len() + line.chars().count());
+        let mut state = state.unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+        egui::TextEdit::store_state(&ctx, id, state);
+        p.focus = true;
+        true
     }
 
     // ───────────────────────── history ─────────────────────────

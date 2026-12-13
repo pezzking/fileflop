@@ -1817,6 +1817,7 @@ fn the_server_lets_in_only_who_signed_in() {
     own_fields_hold(port, home_id, &session, &member);
 
     crate::pad_share::tests::pads_are_shared_only_with_whom_they_are_given(port, &root, &session);
+    crate::pad_share::tests::pasted_files_go_into_the_scratchpad_folder(port, &root, &session, home_id);
 
     // A member reads nobody's details, their own neither, and can't change them.
     let riley_id = {
