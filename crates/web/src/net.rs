@@ -275,6 +275,54 @@ mod browser {
         heard.forget();
     }
 
+    /// A request on its way that tells how far it is (an upload). `stop` ends it; nothing is called after.
+    pub struct Sending {
+        request: JsValue,
+        // (Kept while the request is on its way; dropped with it.)
+        _progress: Closure<dyn FnMut(f64)>,
+        _done: Closure<dyn FnMut(f64, JsValue)>,
+    }
+
+    impl Sending {
+        pub fn stop(&self) {
+            if let Ok(stop) = js_sys::Reflect::get(&self.request, &JsValue::from_str("stop")).and_then(|f| f.dyn_into::<js_sys::Function>()) {
+                let _ = stop.call0(&self.request);
+            }
+        }
+    }
+
+    /// Sends a POST with an XMLHttpRequest (`fileflopSend` in static/start.js), which, unlike `fetch`, tells
+    /// how much of what is sent has gone: `progress` gets the bytes so far, `done` the status and answer as
+    /// `fetch` would. The page's header and its cookies go with it, as with every change.
+    pub fn send_with_progress(url: &str, body: Body, progress: impl FnMut(f64) + 'static, done: impl FnOnce(Result<(u16, Vec<u8>), String>) + 'static) -> Result<Sending, String> {
+        let w = window().ok_or(UNREACHABLE)?;
+        let send: js_sys::Function = js_sys::Reflect::get(&w, &JsValue::from_str("fileflopSend")).ok().and_then(|f| f.dyn_into().ok()).ok_or(UNREACHABLE)?;
+        let body: JsValue = match body {
+            Body::Empty => JsValue::NULL,
+            Body::Json(text) => JsValue::from_str(&text),
+            Body::File(file) => file.into(),
+        };
+        let mut done = Some(done);
+        // (Status 0: the server couldn't be reached.)
+        let done = Closure::<dyn FnMut(f64, JsValue)>::new(move |status: f64, text: JsValue| {
+            if let Some(d) = done.take() {
+                d(if status < 1.0 { Err(UNREACHABLE.to_string()) } else { Ok((status as u16, text.as_string().unwrap_or_default().into_bytes())) });
+            }
+        });
+        let progress = Closure::<dyn FnMut(f64)>::new(progress);
+        let args = js_sys::Array::of5(&JsValue::from_str(url), &JsValue::from_str(CHANGE_HEADER), &JsValue::from_str(&page_name()), &body, progress.as_ref());
+        args.push(done.as_ref());
+        let request = send.apply(&w, &args).map_err(|_| UNREACHABLE.to_string())?;
+        Ok(Sending { request, _progress: progress, _done: done })
+    }
+
+    /// While something is being uploaded, leaving or reloading the page asks first (start.js listens).
+    pub fn leaving_asks(on: bool) {
+        if let Some(w) = window() {
+            let _ = js_sys::Reflect::set(&w.into(), &JsValue::from_str("fileflopUploading"), &JsValue::from_bool(on));
+        }
+    }
+
     /// What a file chosen on the computer holds.
     pub async fn read_file(file: &web_sys::File) -> Result<Vec<u8>, String> {
         let buffer = JsFuture::from(file.array_buffer()).await.map_err(|_| "That file can't be read.".to_string())?;
@@ -384,7 +432,20 @@ mod local {
         "picture".into()
     }
 
+    /// (Uploads come only from the browser; here the request is sent at once, without news of progress.)
+    pub struct Sending;
+
+    impl Sending {
+        pub fn stop(&self) {}
+    }
+
+    pub fn send_with_progress(url: &str, body: Body, _progress: impl FnMut(f64) + 'static, done: impl FnOnce(Result<(u16, Vec<u8>), String>) + 'static) -> Result<Sending, String> {
+        done(fetch_now("POST", url, body));
+        Ok(Sending)
+    }
+
     // What only a browser can do does nothing here.
+    pub fn leaving_asks(_on: bool) {}
     pub fn listen(_on: impl Fn(super::Signal) + 'static) {}
     pub fn file_drag_at() -> Option<(f32, f32)> {
         None

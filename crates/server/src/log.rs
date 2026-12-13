@@ -328,6 +328,7 @@ pub fn of_op(app: &App, user: &User, root: &str, op: &Op) -> Option<LogEvent> {
             let from = meta().trash.into_iter().find(|t| t.id == *id).map(|t| clean(&t.from)).unwrap_or_default();
             with_paths(LogEvent { kind: LogKind::Purge, ..e }, [from])
         }
+        Op::Delete { paths } => with_paths(LogEvent { kind: LogKind::Purge, detail: "at once, without the trash".into(), ..e }, all(paths)),
         Op::EmptyTrash => {
             let m = meta();
             with_paths(LogEvent { kind: LogKind::Purge, detail: "emptied the trash".into(), ..e }, m.trash.into_iter().map(|t| clean(&t.from)))

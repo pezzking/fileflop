@@ -8,7 +8,7 @@ use crate::model::Entry;
 use crate::net;
 use crate::theme::{display, font};
 use crate::widgets::*;
-use eframe::egui::{self, Align, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea, Stroke, Ui};
+use eframe::egui::{self, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, Ui};
 use fileflop_shared::collections::*;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -161,7 +161,7 @@ impl FileflopApp {
                 true
             }
             // Changing files is done where they are (the server would refuse it here anyway).
-            Action::AskRename(_) | Action::AskDelete(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Star(_) | Action::AskShare(_) | Action::AskShareWith(_) | Action::SendTo(..) => {
+            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Star(_) | Action::AskShare(_) | Action::AskShareWith(_) | Action::SendTo(..) => {
                 self.oops("Open its folder to change it: right-click it and choose \"Go to its folder\".");
                 true
             }
@@ -360,7 +360,7 @@ impl FileflopApp {
         let buttons = |ui: &mut Ui, main: &str, danger: bool| -> (bool, bool) {
             let mut out = (false, false);
             ui.add_space(12.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            button_row(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 out.0 = if danger { soft_button(ui, main, None, &pal, true).clicked() } else { primary_button(ui, main, None, None).clicked() };
                 out.1 = soft_button(ui, "Cancel", None, &pal, false).clicked();

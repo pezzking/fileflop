@@ -51,6 +51,30 @@ window.addEventListener("keydown", (e) => {
   if (window.fileflopOwnFind && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") e.preventDefault();
 }, true);
 
+// Uploads go with XMLHttpRequest, which (unlike fetch) tells how much has been sent. Called by the page
+// (net.rs, send_with_progress): progress(bytes sent), done(status, answer); status 0: the server couldn't be
+// reached. The request's stop() ends it, and nothing is called after.
+window.fileflopSend = (url, header, value, body, progress, done) => {
+  const x = new XMLHttpRequest();
+  let over = false;
+  const end = (status, text) => { if (!over) { over = true; done(status, text); } };
+  x.open("POST", url);
+  x.setRequestHeader(header, value);
+  x.responseType = "text";
+  x.upload.onprogress = (e) => { if (!over) progress(e.loaded); };
+  x.onload = () => end(x.status, x.responseText);
+  x.onerror = () => end(0, "");
+  x.onabort = () => end(0, "");
+  x.stop = () => { over = true; x.abort(); };
+  x.send(body);
+  return x;
+};
+
+// While an upload is on its way (the page sets the flag), leaving or reloading the page asks first.
+window.addEventListener("beforeunload", (e) => {
+  if (window.fileflopUploading) { e.preventDefault(); e.returnValue = ""; }
+});
+
 try {
   await init();
   const handle = new WebHandle();

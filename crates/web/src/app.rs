@@ -59,6 +59,8 @@ pub enum Dialog {
     PadRemove { pad: String, title: String },
     Rename { path: PathBuf, name: String },
     Delete { paths: Vec<PathBuf> },
+    /// The second question before deleting for good at once, without the trash.
+    DeleteForGood { paths: Vec<PathBuf> },
     EmptyTrash,
     Purge { id: String, name: String },
     /// Choose a folder inside the folder being shown to move or copy things into.
@@ -97,6 +99,8 @@ pub enum Action {
     Star(Vec<PathBuf>),
     AskRename(PathBuf),
     AskDelete(Vec<PathBuf>),
+    /// Shift+Delete, or "Delete for good…" in the delete dialog: asks once more, then deletes without the trash.
+    AskDeleteForGood(Vec<PathBuf>),
     AskTarget(Vec<PathBuf>, bool),
     AskZip(Vec<PathBuf>),
     AskShare(PathBuf),
@@ -639,6 +643,8 @@ pub struct FileflopApp {
     pub toasts: Vec<Toast>,
     pub actions: Vec<Action>,
     pub busy: usize,
+    /// Uploads on their way, and the card that shows them (uploads.rs).
+    pub uploads: crate::uploads::Uploads,
     pub detail: Option<Detail>,
     pub tag_input: String,
     pub scroll_top: bool,
@@ -732,6 +738,7 @@ impl FileflopApp {
             toasts: Vec::new(),
             actions: Vec::new(),
             busy: 0,
+            uploads: Default::default(),
             detail: None,
             tag_input: String::new(),
             scroll_top: false,
@@ -761,19 +768,23 @@ impl FileflopApp {
 
     // ───────────────────────── asking the server ─────────────────────────
 
+    /// Hands work from a callback to the next frame, and asks for that frame.
+    pub(crate) fn later(&self) -> impl Fn(Job) + Clone + 'static {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        move |job: Job| {
+            inbox.borrow_mut().push(job);
+            ctx.request_repaint();
+        }
+    }
+
+    pub(crate) fn repaint_after(&self, wait: Duration) {
+        self.ctx.request_repaint_after(wait);
+    }
+
     fn send_raw(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<Vec<u8>, String>) + 'static) {
         let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
         net::spawn(async move {
-            let answer = net::fetch(method, &url, body).await;
-            let (signed_out, result) = match answer {
-                Ok((status, bytes)) if (200..300).contains(&status) => (false, Ok(bytes)),
-                Ok((status, bytes)) => {
-                    let text = String::from_utf8_lossy(&bytes).trim().to_string();
-                    let text = if text.is_empty() || text.len() > 400 || text.starts_with('<') { format!("The server answered with an error ({status}).") } else { text };
-                    (status == 401, Err(text))
-                }
-                Err(e) => (false, Err(e)),
-            };
+            let (signed_out, result) = answer_of(net::fetch(method, &url, body).await);
             inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
                 if signed_out && app.user.is_some() {
                     app.signed_out();
@@ -1042,7 +1053,9 @@ impl FileflopApp {
     }
 
     /// Forgets everything about the person who was signed in.
-    fn signed_out(&mut self) {
+    pub(crate) fn signed_out(&mut self) {
+        let uploading = self.uploads.stop_all();
+        self.busy = self.busy.saturating_sub(uploading);
         self.pads = Default::default();
         net::stop_listening();
         self.listening = false;
@@ -1294,36 +1307,18 @@ impl FileflopApp {
             self.go(Place::Files(self.home.clone()));
         }
         let (root, dir) = (self.root_id(), self.current_dir().to_string_lossy().to_string());
-        let total = files.len();
         let top = files.first().and_then(|(p, _)| p.split('/').next()).unwrap_or_default().to_string();
-        let left = Rc::new(RefCell::new(total));
-        let failed = Rc::new(RefCell::new(0usize));
-        for (path, body) in files {
-            let (sub, name) = match path.rsplit_once('/') {
-                Some((sub, name)) => (sub.to_string(), name.to_string()),
-                None => (String::new(), path.clone()),
-            };
-            self.busy += 1;
-            let (left, failed, top) = (left.clone(), failed.clone(), top.clone());
-            let url = net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", &name), ("sub", &sub)]);
-            self.send("POST", url, body, move |app, r: Result<OpResult, String>| {
-                app.busy = app.busy.saturating_sub(1);
-                if let Err(e) = r {
-                    *failed.borrow_mut() += 1;
-                    if *failed.borrow() == 1 {
-                        app.oops(format!("\"{path}\": {e}"));
-                    }
-                }
-                *left.borrow_mut() -= 1;
-                if *left.borrow() == 0 {
-                    let failed = *failed.borrow();
-                    if failed == 0 {
-                        app.toast(format!("Added \"{top}\" ({})", count_words(total)));
-                    }
-                    app.reload();
-                }
-            });
-        }
+        let items = files
+            .into_iter()
+            .map(|(path, body)| {
+                let (sub, name) = match path.rsplit_once('/') {
+                    Some((sub, name)) => (sub.to_string(), name.to_string()),
+                    None => (String::new(), path.clone()),
+                };
+                (path, net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", &name), ("sub", &sub)]), body)
+            })
+            .collect();
+        self.start_upload(crate::uploads::After::Tree(top), items);
     }
 
     // ───────────────────────── people and their folders ─────────────────────────
@@ -2198,32 +2193,9 @@ impl FileflopApp {
             let (root, dir) = (self.root_id(), folder.unwrap_or_else(|| self.current_dir()).to_string_lossy().to_string());
             Box::new(move |name| net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", name)]))
         };
-        let remote = self.place == Place::Remote;
-        let total = files.len();
-        let left = Rc::new(RefCell::new(total));
-        for (name, body) in files {
-            self.busy += 1;
-            let left = left.clone();
-            self.send("POST", url_of(&name), body, move |app, r: Result<OpResult, String>| {
-                app.busy = app.busy.saturating_sub(1);
-                match r {
-                    Ok(done) if total == 1 => app.toast(done.text),
-                    Ok(_) => {}
-                    Err(e) => app.oops(format!("\"{name}\": {e}")),
-                }
-                *left.borrow_mut() -= 1;
-                if *left.borrow() == 0 {
-                    if total > 1 {
-                        app.toast(format!("Added {}", count_words(total)));
-                    }
-                    if remote {
-                        app.remote_list();
-                    } else {
-                        app.reload();
-                    }
-                }
-            });
-        }
+        let after = if self.place == Place::Remote { crate::uploads::After::Remote } else { crate::uploads::After::Folder };
+        let items = files.into_iter().map(|(name, body)| (name.clone(), url_of(&name), body)).collect();
+        self.start_upload(after, items);
     }
 
     pub fn apply_actions(&mut self) {
@@ -2235,7 +2207,7 @@ impl FileflopApp {
     fn apply(&mut self, action: Action) {
         let changes = matches!(
             action,
-            Action::AskRename(_) | Action::AskDelete(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::StopLink(_)
+            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::StopLink(_)
         ) || (matches!(action, Action::AddFiles) && self.place != Place::Remote);
         if changes && !self.writable() {
             self.oops("You can look here, but not change anything.");
@@ -2245,10 +2217,15 @@ impl FileflopApp {
             self.oops("Only the person who shared this folder can do that.");
             return;
         }
+        if let (Action::AskDeleteForGood(_), Some(owner)) = (&action, self.shared_by()) {
+            self.oops(format!("Only {owner} can delete things here for good. Move them to the trash instead."));
+            return;
+        }
         // What is switched off for the person (the server refuses it too).
         let may = self.may();
         let off = match &action {
             Action::AddFiles if !may.upload => Some("You may not upload. Ask an admin."),
+            Action::AskDeleteForGood(_) if !may.empty_trash => Some("You may not delete things for good. Ask an admin."),
             Action::SaveCopy(_) | Action::SaveEncrypted(_) if !may.download => Some("You may not download files. Ask an admin."),
             Action::AskShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
             Action::AskShareWith(_) if !may.share => Some("You may not share folders with people. Ask an admin."),
@@ -2334,6 +2311,11 @@ impl FileflopApp {
             Action::AskDelete(paths) => {
                 if !paths.is_empty() {
                     self.dialog = Some(Dialog::Delete { paths });
+                }
+            }
+            Action::AskDeleteForGood(paths) => {
+                if !paths.is_empty() {
+                    self.dialog = Some(Dialog::DeleteForGood { paths });
                 }
             }
             Action::AskTarget(paths, copy) => {
@@ -2433,6 +2415,21 @@ impl FileflopApp {
         }
         self.viewer = None;
         self.op(Op::Trash { paths }, |_, _| {});
+    }
+
+    /// Deletes for good at once, without the trash (after the second question).
+    pub fn do_delete_for_good(&mut self, paths: Vec<PathBuf>) {
+        if let Err(e) = self.check_writable() {
+            self.oops(e);
+            return;
+        }
+        self.viewer = None;
+        self.op(Op::Delete { paths }, |_, _| {});
+    }
+
+    /// May "Delete for good" be offered here? (Not in someone else's folder, nor without the right.)
+    pub fn may_delete_for_good(&self) -> bool {
+        self.may().empty_trash && self.shared_by().is_none()
     }
 
     pub fn do_rename(&mut self, path: &Path, name: &str) -> Result<(), String> {
@@ -2877,7 +2874,10 @@ impl FileflopApp {
             self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
         }
         let selected = self.selected();
-        if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
+        // Delete asks to move to the trash; Shift+Delete asks to delete for good at once.
+        if shift && pressed(Key::Delete) && !selected.is_empty() {
+            self.actions.push(Action::AskDeleteForGood(selected.clone()));
+        } else if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
             self.actions.push(Action::AskDelete(selected.clone()));
         }
         if let Some(e) = self.single().cloned() {
@@ -2931,6 +2931,20 @@ pub fn valid_name(name: &str) -> Result<(), String> {
         return Err("That name is reserved.".into());
     }
     Ok(())
+}
+
+/// What an answer of the server comes to: whether it says the person is signed out (401), and its body, or
+/// the words of the error (the server's own when they are short and plain).
+pub(crate) fn answer_of(answer: Result<(u16, Vec<u8>), String>) -> (bool, Result<Vec<u8>, String>) {
+    match answer {
+        Ok((status, bytes)) if (200..300).contains(&status) => (false, Ok(bytes)),
+        Ok((status, bytes)) => {
+            let text = String::from_utf8_lossy(&bytes).trim().to_string();
+            let text = if text.is_empty() || text.len() > 400 || text.starts_with('<') { format!("The server answered with an error ({status}).") } else { text };
+            (status == 401, Err(text))
+        }
+        Err(e) => (false, Err(e)),
+    }
 }
 
 pub fn count_words(n: usize) -> String {

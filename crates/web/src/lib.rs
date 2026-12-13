@@ -26,6 +26,7 @@ mod textedit;
 pub mod picture;
 mod theme;
 mod themes;
+mod uploads;
 mod views;
 mod widgets;
 

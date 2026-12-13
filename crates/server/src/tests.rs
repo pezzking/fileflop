@@ -1889,6 +1889,23 @@ fn the_log_holds_what_happened_and_no_secret(port: u16, root: &std::path::Path, 
     assert_eq!(get(port, &format!("/s/{link}/download")), (200, content.to_vec()));
     assert_eq!(op(&format!(r#"{{"StopLink":{{"token":"{link}"}}}}"#)), 200);
     assert_eq!(op(r#"{"Trash":{"paths":["/summary.txt"]}}"#), 200);
+    // Deleting for good at once: a change like any other, so refused without the header; written down.
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=gone.txt"), &admin, b"GONE").0, 200);
+    let delete = format!(r#"{{"root":"{home}","op":{{"Delete":{{"paths":["/gone.txt"]}}}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/op", &[("Cookie", session), ("Content-Type", "application/json")], delete.as_bytes()).0, 403, "a change needs the header");
+    assert_eq!(ask(port, "GET", &format!("/api/file?root={home}&path=/gone.txt"), &[("Cookie", session)], b"").0, 200, "still there");
+    assert_eq!(ask(port, "POST", "/api/op", &admin, delete.as_bytes()).0, 200);
+    assert_eq!(ask(port, "GET", &format!("/api/file?root={home}&path=/gone.txt"), &[("Cookie", session)], b"").0, 404, "gone");
+    // An upload cut off on its way (cancelled in the page) keeps nothing, not even what had arrived.
+    let mut cut = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    cut.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+    cut.write_all(format!("POST /api/upload?root={home}&dir=/&name=cut.bin HTTP/1.1\r\nHost: localhost\r\nCookie: {session}\r\n{CHANGE_HEADER}: 1\r\nContent-Length: 100000\r\n\r\n").as_bytes()).unwrap();
+    cut.write_all(&[7u8; 30000]).unwrap();
+    cut.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut answer = String::new();
+    let _ = cut.read_to_string(&mut answer);
+    assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+    assert_eq!(ask(port, "GET", &format!("/api/file?root={home}&path=/cut.bin"), &[("Cookie", session)], b"").0, 404, "nothing half is kept");
     let jo = br#"{"AddPerson":{"name":"jo","display":"Jo","password":"a third long password","admin":false}}"#;
     assert_eq!(ask(port, "POST", "/api/admin", &admin, jo).0, 200);
     let (status, _, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], br#"{"name":"a long test password","password":"x"}"#);
@@ -1903,6 +1920,7 @@ fn the_log_holds_what_happened_and_no_secret(port: u16, root: &std::path::Path, 
         assert!(text.contains(&format!(r#""kind":"{kind}""#)), "{kind} is in the log: {text}");
     }
     assert!(text.contains(r#""to":"summary.txt""#) && text.contains(r#""paths":["/report.txt"]"#) && text.contains(r#""to":"jo""#));
+    assert!(text.lines().any(|l| l.contains(r#""kind":"Purge""#) && l.contains("without the trash") && l.contains("/gone.txt")), "deleting for good at once is written down as such");
     assert!(text.contains(r#""from":"127.0.0.1""#), "where a sign-in came from");
     for secret in ["a long test password", "wrong password", "a long member password", "a third long password", session.trim_start_matches("ff_session="), member.trim_start_matches("ff_session="), &link, "WHAT-IS-IN-THE-REPORT"] {
         assert!(!secret.is_empty() && !text.contains(secret), "{secret:?} is not in the log");

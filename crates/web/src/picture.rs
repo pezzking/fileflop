@@ -38,7 +38,13 @@
 //! "Edit in Samplecraft" and panel:editors has one found.
 //! FILEFLOP_SHOT_ENCRYPT=never|ask|zips|all (when downloads are encrypted), with ",password" a made-up default
 //! password too. FILEFLOP_SHOT_DIALOG=encrypt|ask|made: the dialog of "Download encrypted…" (for "Photos"), the
-//! one "Ask me every time" shows, or a made-up password made for a download.
+//! one "Ask me every time" shows, or a made-up password made for a download; =delete|delete-many (move to the
+//! trash, for one or three things), for-good|for-good-many (the second question before deleting for good),
+//! rename, new-folder, zip, empty-trash, move ("Move to…"). FILEFLOP_SHOT_DIALOG_FIRST=<one of those>: that
+//! dialog is shown first and FILEFLOP_SHOT_DIALOG takes its place a few frames later (a short dialog after a tall one).
+//! FILEFLOP_SHOT_UPLOAD=start|one|finishing|many|failed|stopped|two: made-up uploads on the uploads card (nothing
+//! is sent): just begun, one big file under way, all of it sent, a folder of 12 files, one of them refused,
+//! stopped by Cancel, and two batches at once.
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
@@ -174,7 +180,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
         Box::new(move |cc| {
             // Nothing may still be fading in when the picture is taken.
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
-            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false }))
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None }))
         }),
     )
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
@@ -520,6 +526,30 @@ struct Taker {
     place_set: bool,
     /// FILEFLOP_SHOT_STALE: the file was changed behind the editor.
     staled: bool,
+    /// FILEFLOP_SHOT_DIALOG_FIRST: the frame at which FILEFLOP_SHOT_DIALOG takes the first dialog's place.
+    dialog_at: Option<u32>,
+}
+
+/// A dialog for FILEFLOP_SHOT_DIALOG, by its name.
+fn shot_dialog(app: &FileflopApp, name: &str) -> Option<crate::app::Dialog> {
+    use crate::app::Dialog;
+    let one = || vec![PathBuf::from("/Photos/Dunes.jpg")];
+    let three = || vec![PathBuf::from("/Photos/Dunes.jpg"), PathBuf::from("/Photos"), PathBuf::from("/Projects")];
+    Some(match name {
+        "encrypt" => app.encrypt_dialog(vec![PathBuf::from("/Photos")], false),
+        "ask" => app.encrypt_dialog(vec![PathBuf::from("/Photos")], true),
+        "made" => Dialog::MadePassword { password: "Tq7mWzKe4hRbXa9sVnPd3cLf".into(), name: "Photos.zip".into() },
+        "delete" => Dialog::Delete { paths: one() },
+        "delete-many" => Dialog::Delete { paths: three() },
+        "for-good" => Dialog::DeleteForGood { paths: one() },
+        "for-good-many" => Dialog::DeleteForGood { paths: three() },
+        "rename" => Dialog::Rename { path: one()[0].clone(), name: "Dunes.jpg".into() },
+        "new-folder" => Dialog::NewFolder { name: "New folder".into() },
+        "zip" => Dialog::ZipName { paths: three(), name: "Archive".into() },
+        "empty-trash" => Dialog::EmptyTrash,
+        "move" => Dialog::Target { paths: one(), copy: false, target: app.home.clone() },
+        _ => return None,
+    })
 }
 
 impl Taker {
@@ -616,12 +646,21 @@ impl eframe::App for Taker {
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
                 _ => {}
             }
-            match std::env::var("FILEFLOP_SHOT_DIALOG").as_deref() {
-                Ok("encrypt") => self.app.dialog = Some(self.app.encrypt_dialog(vec![PathBuf::from("/Photos")], false)),
-                Ok("ask") => self.app.dialog = Some(self.app.encrypt_dialog(vec![PathBuf::from("/Photos")], true)),
-                Ok("made") => self.app.dialog = Some(crate::app::Dialog::MadePassword { password: "Tq7mWzKe4hRbXa9sVnPd3cLf".into(), name: "Photos.zip".into() }),
-                _ => {}
+            match std::env::var("FILEFLOP_SHOT_DIALOG_FIRST") {
+                Ok(first) => {
+                    self.app.dialog = shot_dialog(&self.app, &first);
+                    self.dialog_at = Some(self.frames + 20);
+                }
+                Err(_) => self.app.dialog = std::env::var("FILEFLOP_SHOT_DIALOG").ok().and_then(|d| shot_dialog(&self.app, &d)),
             }
+        }
+        if self.place_set && self.app.uploads.batches.is_empty() {
+            if let Ok(kind) = std::env::var("FILEFLOP_SHOT_UPLOAD") {
+                crate::uploads::made_up(&mut self.app.uploads, &kind);
+            }
+        }
+        if self.dialog_at == Some(self.frames) {
+            self.app.dialog = std::env::var("FILEFLOP_SHOT_DIALOG").ok().and_then(|d| shot_dialog(&self.app, &d));
         }
         if !self.staled && std::env::var("FILEFLOP_SHOT_STALE").is_ok() {
             if let Some(ed) = self.app.text_editor.as_ref().filter(|e| !e.loading && e.failed.is_none()) {
