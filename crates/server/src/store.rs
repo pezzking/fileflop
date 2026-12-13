@@ -61,6 +61,11 @@ pub fn homes_dir() -> PathBuf {
     data_dir().join("homes")
 }
 
+/// Where shared sections without a folder of their own choosing are kept: each in a folder with its name.
+pub fn sections_dir() -> PathBuf {
+    data_dir().join("sections")
+}
+
 /// Where the pads of the Scratchpad are kept, per person.
 pub fn pads_dir() -> PathBuf {
     data_dir().join("pads")

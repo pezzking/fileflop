@@ -1343,6 +1343,24 @@ pub(crate) fn free_folder(a: &accounts::Accounts, folder: &str) -> Result<PathBu
     Ok(f)
 }
 
+/// The folder of a shared section that was given none: `<data>/sections/<its name>`, made when it isn't
+/// there, taken up again when it is (a section taken away keeps its files). Not one another section,
+/// mount or home has.
+pub(crate) fn folder_of_its_own(a: &accounts::Accounts, name: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    ops::valid_name(name)?;
+    let f = store::sections_dir().join(name);
+    std::fs::create_dir_all(&f).map_err(|e| format!("The folder for it couldn't be made in Fileflop's storage: {e}"))?;
+    let f = f.canonicalize().map_err(|_| "The folder for it couldn't be made in Fileflop's storage.".to_string())?;
+    // (A name is one step, never a way out of the folder of sections.)
+    let top = store::sections_dir().canonicalize().map_err(|_| "The folder for it couldn't be made in Fileflop's storage.".to_string())?;
+    if f.parent() != Some(top.as_path()) || !f.is_dir() {
+        return Err("That name can't be a folder in Fileflop's storage. Choose a folder for it.".into());
+    }
+    a.folder_is_free(&f)?;
+    Ok(f)
+}
+
 /// The groups a section is given to: groups there are, each once.
 fn section_groups(a: &accounts::Accounts, groups: Vec<SectionGroup>) -> Result<Vec<SectionGroup>, Answer> {
     let mut kept: Vec<SectionGroup> = Vec::new();
@@ -1466,8 +1484,12 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     return Err(bad("Give the section a name."));
                 }
                 crate::env::name_free(&a, &name).map_err(bad)?;
-                let folder = free_folder(&a, &folder).map_err(bad)?;
+                if a.sections.iter().any(|s| s.name.to_lowercase() == name.to_lowercase()) {
+                    return Err(bad("A shared section with that name is there already."));
+                }
                 let groups = section_groups(&a, groups)?;
+                // No folder given: one of its own, in Fileflop's storage.
+                let folder = if folder.trim().is_empty() { folder_of_its_own(&a, &name) } else { free_folder(&a, &folder) }.map_err(bad)?;
                 a.sections.push(Section { id: accounts::new_id("s"), name, folder, writable, everyone, groups });
             }
             AdminOp::AddMount(n) => {

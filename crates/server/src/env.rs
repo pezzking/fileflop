@@ -502,9 +502,6 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
             continue;
         };
         tried.push(name.to_lowercase());
-        if folder.is_none() {
-            wrong.push(format!("{p}_FOLDER is missing: every section needs a folder of the server."));
-        }
         let derived = id_from_name("s", &name);
         if state.places.iter().any(|x| x.section && x.name.to_lowercase() == name.to_lowercase()) {
             wrong.push(format!("{p}_NAME: another section of the environment has the same name."));
@@ -528,7 +525,12 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
         // A section of the control panel with the same name is set aside while this one is there.
         let at = a.sections.iter().position(|s| s.name.to_lowercase() == name.to_lowercase() && state.place(&s.id).is_none());
         let covered = at.map(|i| (i, a.sections.remove(i)));
-        match crate::api::free_folder(a, folder.as_deref().unwrap_or_default()) {
+        // No folder given: one of its own, in Fileflop's storage.
+        let its_folder = match folder.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
+            Some(f) => crate::api::free_folder(a, f),
+            None => crate::api::folder_of_its_own(a, &name),
+        };
+        match its_folder {
             Err(e) => {
                 if let Some((i, s)) = covered {
                     a.sections.insert(i, s);
@@ -904,6 +906,28 @@ mod tests {
         assert!(guard(&b, MAIL, &mut next, true).is_ok());
         b.mail = next.mail;
         assert_eq!(b.mail.host, "x.example.com");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_section_without_a_folder_gets_one_in_the_storage_and_keeps_it() {
+        let (_d, mut a) = start("env-own-folder");
+        let env = Env::of(&[("FILEFLOP_SECTION_1_NAME", "Team"), ("FILEFLOP_SECTION_1_WRITABLE", "1")]);
+        apply(&mut a, &env);
+        let its = store::sections_dir().join("Team").canonicalize().unwrap();
+        assert_eq!(a.sections.iter().find(|s| s.name == "Team").map(|s| s.folder.clone()), Some(its.clone()));
+        std::fs::write(its.join("kept.txt"), "x").unwrap();
+        // From the control panel the same, by the name; a name that is a way out of the storage is refused.
+        let made = crate::api::folder_of_its_own(&a, "Handbook").unwrap();
+        assert_eq!(made, store::sections_dir().join("Handbook").canonicalize().unwrap());
+        assert!(crate::api::folder_of_its_own(&a, "..").is_err() && crate::api::folder_of_its_own(&a, "a/b").is_err());
+        // The folder of a section there is isn't given to a second one.
+        assert!(crate::api::folder_of_its_own(&a, "Team").is_err());
+        // Started again: the same folder, with what was in it.
+        let mut again = Accounts::default();
+        apply(&mut again, &env);
+        assert_eq!(again.sections.iter().find(|s| s.name == "Team").map(|s| s.folder.clone()), Some(its.clone()));
+        assert!(its.join("kept.txt").exists());
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 

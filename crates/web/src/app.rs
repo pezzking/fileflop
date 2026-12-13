@@ -227,6 +227,8 @@ pub struct Forms {
     pub provider_note: Option<(String, bool)>,
     pub section_name: String,
     pub section_folder: Option<String>,
+    /// The new shared section gets a folder of the server chosen for it (else one in Fileflop's storage).
+    pub section_pick: bool,
     pub section_writable: bool,
     pub mount_kind: MountKind,
     pub mount_name: String,
@@ -270,6 +272,7 @@ impl Default for Forms {
             provider_note: None,
             section_name: String::new(),
             section_folder: None,
+            section_pick: false,
             section_writable: true,
             mount_kind: MountKind::Ftp,
             mount_name: String::new(),

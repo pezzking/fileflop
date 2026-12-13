@@ -61,13 +61,22 @@ impl FileflopApp {
                 ui.add_space(6.0);
                 ui.label(RichText::new("Add a shared section").font(font(13.5)).color(pal.text));
                 field(ui, "", &mut self.forms.section_name, false, "Its name, for example Team", &pal);
-                ui.horizontal(|ui| {
-                    if soft_button(ui, "Choose its folder…", Some(Icon::Folder), &pal, false).clicked() {
-                        self.open_folder_chooser(true);
-                    }
-                    folder_line(ui, &self.forms.section_folder, &pal);
-                });
-                small(ui, "A folder of the server, for example a volume given to the container.", &pal);
+                ui.label(RichText::new("Where its files are kept").font(font(12.5)).color(pal.subtle));
+                if let Some(pick) = segmented(ui, &[("own", "In Fileflop's storage"), ("pick", "In a folder you choose")], if self.forms.section_pick { "pick" } else { "own" }, &pal) {
+                    self.forms.section_pick = pick == "pick";
+                    self.forms.place_error = None;
+                }
+                if self.forms.section_pick {
+                    ui.horizontal(|ui| {
+                        if soft_button(ui, "Choose its folder…", Some(Icon::Folder), &pal, false).clicked() {
+                            self.open_folder_chooser(true);
+                        }
+                        folder_line(ui, &self.forms.section_folder, &pal);
+                    });
+                    small(ui, "A folder of the server, for example another volume given to the container.", &pal);
+                } else {
+                    small(ui, "Fileflop makes a folder with this name in its own storage (the data volume). Nothing else to set up.", &pal);
+                }
                 ui.label(RichText::new("Who sees it").font(font(12.5)).color(pal.subtle));
                 let all = self.admin.groups.clone();
                 Self::access_editor(ui, &pal, &all, &mut self.forms.groups.new_section_groups_only, &mut self.forms.groups.new_section_groups);
@@ -80,9 +89,11 @@ impl FileflopApp {
                 ui.add_space(4.0);
                 if soft_button(ui, "Add shared section", Some(Icon::Plus), &pal, false).clicked() {
                     let name = self.forms.section_name.trim().to_string();
-                    match (&self.forms.section_folder, name.is_empty()) {
+                    // (No folder sent: the server makes one in its own storage.)
+                    let folder = if self.forms.section_pick { self.forms.section_folder.clone() } else { Some(String::new()) };
+                    match (&folder, name.is_empty()) {
                         (_, true) => self.forms.place_error = Some("Give the shared section a name.".into()),
-                        (None, _) => self.forms.place_error = Some("Choose the shared section's folder.".into()),
+                        (None, _) => self.forms.place_error = Some("Choose the shared section's folder, or keep it in Fileflop's storage.".into()),
                         (Some(f), _) => {
                             let g = &self.forms.groups;
                             let op = AdminOp::AddSection { name, folder: f.clone(), writable: self.forms.section_writable, everyone: !g.new_section_groups_only, groups: if g.new_section_groups_only { g.new_section_groups.clone() } else { Vec::new() } };
@@ -90,6 +101,7 @@ impl FileflopApp {
                                 Ok(()) => {
                                     app.forms.section_name.clear();
                                     app.forms.section_folder = None;
+                                    app.forms.section_pick = false;
                                     app.forms.place_error = None;
                                     app.forms.groups.new_section_groups_only = false;
                                     app.forms.groups.new_section_groups.clear();
