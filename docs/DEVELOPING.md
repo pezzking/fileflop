@@ -220,3 +220,10 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/static/` | `index.html` and `start.js`, which load the page (and send uploads, and ask before leaving during one) |
 | `Dockerfile`, `scripts/release.sh`, `scripts/web.sh` | The image, its release, the page for local runs |
 | `deploy/` | Examples: Docker Compose and Kubernetes |
+
+## The page on GitHub Pages
+
+`docs/index.html` is the tour at pezzking.github.io/fileflop (GitHub Pages, from `main`, folder `/docs`), with its
+pictures in `docs/images/`. The pictures are made with `fileflop --screenshot` from the made-up sample files, at
+`FILEFLOP_SHOT_SIZE=1440x820` (the top one 1440x560), and scaled to 1800 wide with `sips -Z 1800`. Take them again
+when a screen they show changes.

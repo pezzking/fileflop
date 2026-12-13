@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fileflop: a file manager you run yourself</title>
+<meta name="description" content="A file manager you run as one Docker image and open in the browser: thumbnails, previews, search, sharing, editors for office files and a scratchpad. Your files stay on your own server.">
+<link rel="icon" type="image/png" href="images/icon.png">
+<style>
+  :root {
+    --bg: #0f1117; --panel: #181b24; --line: #2a2e3b; --text: #e9eaf0; --muted: #9aa0b2;
+    --accent: #7d6bff; --accent-text: #ffffff; --code: #0b0c11;
+    --glow: linear-gradient(90deg, #6e40fa, #3375ff 55%, #1ad6cc);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f7f8fc; --panel: #ffffff; --line: #dcdfea; --text: #1a1c24; --muted: #5d6275;
+      --accent: #5a3df0; --accent-text: #ffffff; --code: #eef0f7;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  img { max-width: 100%; height: auto; display: block; }
+  code, kbd {
+    font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--code); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 19px; color: var(--text); }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  nav { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; }
+  nav a { color: var(--muted); }
+
+  .hero { text-align: center; padding: 56px 0 28px; }
+  h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.12; margin: 0 0 14px; letter-spacing: -0.02em; }
+  .hero p { color: var(--muted); max-width: 680px; margin: 0 auto 24px; font-size: 19px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 11px 20px; border-radius: 9px; font-weight: 600;
+    border: 1px solid var(--line); color: var(--text); background: var(--panel);
+  }
+  .btn.main { background: var(--glow); border-color: transparent; color: var(--accent-text); }
+  .btn:hover { text-decoration: none; filter: brightness(1.08); }
+  .small { font-size: 14px; color: var(--muted); }
+  .shot { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+  .hero .shot { margin-top: 36px; box-shadow: 0 18px 50px rgba(0,0,0,.28); }
+
+  section { padding: 44px 0; }
+  h2 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); margin: 0 0 24px; max-width: 720px; }
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .card .body { padding: 14px 16px 16px; }
+  .card h3, .point h3 { margin: 0 0 4px; font-size: 18px; }
+  .card p, .point p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  .card a.pic { display: block; border-bottom: 1px solid var(--line); }
+
+  .points { display: grid; gap: 18px 28px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .point { border-left: 3px solid var(--accent); padding-left: 14px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .chips span { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 12px; font-size: 14.5px; }
+
+  .tips { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px 28px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .tips li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 15.5px; color: var(--muted); }
+  .tips b { color: var(--text); }
+
+  .install pre {
+    margin: 8px 0 0; padding: 10px 12px; background: var(--code); border: 1px solid var(--line);
+    border-radius: 8px; overflow-x: auto; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--muted); font-size: 14.5px; }
+  footer .wrap { display: flex; gap: 8px 22px; flex-wrap: wrap; }
+  @media (max-width: 560px) { nav a.hide { display: none; } .hero { padding-top: 36px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="images/icon.png" alt="" width="32" height="32">Fileflop</a>
+    <nav>
+      <a class="hide" href="#look">A look around</a>
+      <a class="hide" href="#tips">Tips</a>
+      <a href="#run">Run it</a>
+      <a href="https://github.com/pezzking/fileflop">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="hero">
+    <h1>Your files, on your own server</h1>
+    <p>A file manager you run as one Docker image and open in the browser. Thumbnails, previews, search, sharing,
+      editors and a scratchpad, with your files kept as plain files in a folder you choose.</p>
+    <div class="buttons">
+      <a class="btn main" href="#run">Run it</a>
+      <a class="btn" href="https://github.com/pezzking/fileflop">Source on GitHub</a>
+    </div>
+    <p class="small" style="margin-top:14px">Open source, no account elsewhere, no statistics.</p>
+    <div class="shot">
+      <a href="images/files.png"><img src="images/files.png" width="1800" height="700" alt="A folder of pictures shown as tiles, one selected, with its details"></a>
+    </div>
+    <p class="small" style="margin-top:10px">The pictures on this page show made-up sample files.</p>
+  </div>
+
+  <section>
+    <div class="points">
+      <div class="point"><h3>One image, one volume</h3><p>Start it with one <code>docker run</code>. Files and settings live in <code>/data</code>; nothing else to install.</p></div>
+      <div class="point"><h3>Files stay files</h3><p>What you upload is on disk as it is, in folders you can read without Fileflop.</p></div>
+      <div class="point"><h3>Deleting goes to the trash</h3><p>Emptying the trash and overwriting ask first. Admins have an activity log of what was changed.</p></div>
+      <div class="point"><h3>Sign-in is always on</h3><p>Its own accounts, an LDAP directory or OpenID Connect, with groups, rights and a quota per group.</p></div>
+    </div>
+  </section>
+
+  <section id="look">
+    <h2>A look around</h2>
+    <p class="lead">Folders as a list, tiles or columns, and a few places that do more than list files. Click a picture to see it full size.</p>
+    <div class="grid">
+      <div class="card">
+        <a class="pic" href="images/markdown.png"><img loading="lazy" src="images/markdown.png" width="1800" height="1025" alt="The Markdown editor with its preview"></a>
+        <div class="body"><h3>Text and Markdown editor</h3><p>Write on the left, see it formatted on the right, scrolling together. Code is coloured by its language.</p></div>
+      </div>
+      <div class="card">
+        <a class="pic" href="images/pads.png"><img loading="lazy" src="images/pads.png" width="1800" height="1025" alt="The Scratchpad"></a>
+        <div class="body"><h3>Scratchpad</h3><p>Pads that keep themselves, with history, check lines and a Markdown preview. Share one and see the others type.</p></div>
+      </div>
+      <div class="card">
+        <a class="pic" href="images/columns.png"><img loading="lazy" src="images/columns.png" width="1800" height="1025" alt="Folders as columns"></a>
+        <div class="body"><h3>Columns</h3><p>A tree of folders side by side: click a folder and what is in it opens beside it.</p></div>
+      </div>
+      <div class="card">
+        <a class="pic" href="images/starred.png"><img loading="lazy" src="images/starred.png" width="1800" height="1025" alt="Starred files from every place"></a>
+        <div class="body"><h3>Starred, from every place</h3><p>What you starred in your files, shared sections and mounts on one page, each row saying where it is.</p></div>
+      </div>
+      <div class="card">
+        <a class="pic" href="images/people.png"><img loading="lazy" src="images/people.png" width="1800" height="1025" alt="The control panel's page of users"></a>
+        <div class="body"><h3>Control panel</h3><p>People and groups, shared sections, external storage, sharing links, previews and the activity log.</p></div>
+      </div>
+      <div class="card">
+        <a class="pic" href="images/look.png"><img loading="lazy" src="images/look.png" width="1800" height="1025" alt="A Markdown file shown formatted"></a>
+        <div class="body"><h3>Look before you open</h3><p>Pictures, 3D models, text, code and Markdown are shown in the page; videos, sound and PDFs open in a tab.</p></div>
+      </div>
+    </div>
+
+    <h3 style="margin:34px 0 0">Also in the box</h3>
+    <div class="chips">
+      <span>Search by name, tag and the words inside files</span><span>Tags, notes, ratings, fields of your own</span>
+      <span>Collections</span><span>Comments</span><span>Sharing links</span><span>Sharing a folder with people and groups</span>
+      <span>Zip and unzip</span><span>Encrypted downloads</span><span>Folder uploads with progress</span>
+      <span>Editors for Word, Excel, PowerPoint and PDF files</span><span>NFS, SMB, S3 and FTP storage</span>
+      <span>17 themes</span><span>API keys for other programs</span>
+    </div>
+    <p class="small" style="margin-top:14px">
+      <a href="https://github.com/pezzking/fileflop#readme">Everything Fileflop does</a></p>
+  </section>
+
+  <section id="tips">
+    <h2>Tips and tricks</h2>
+    <p class="lead">Small things that are easy to miss.</p>
+    <ul class="tips">
+      <li><b>Find words in a file.</b> A text file, a pad and the editor have a find field in the top line. <kbd>Ctrl+F</kbd> (<kbd>⌘F</kbd> on a Mac) puts the cursor in it.</li>
+      <li><b>Copy with one click.</b> Pads, text files and every code block of a Markdown file have a copy button.</li>
+      <li><b>Paste a picture into a pad.</b> It is kept in the folder "Scratchpad" of My files, and its place goes into the pad.</li>
+      <li><b>Share without a link.</b> Right-click a folder and choose "Share with people…": they find it in their sidebar, and see nothing above or beside it.</li>
+      <li><b>Collections gather, they don't move.</b> Put files from anywhere into a collection; the files stay where they are.</li>
+      <li><b>Details only when you need them.</b> The (i) button shows the details panel always, never, or only when something is selected.</li>
+      <li><b>Set it up by manifest.</b> Sign-in, sections, storage and mail can all come from environment variables, and are then locked in the control panel.</li>
+      <li><b>New pad from the keyboard.</b> <kbd>Alt+Enter</kbd> makes one; <kbd>Alt+↑</kbd> and <kbd>Alt+↓</kbd> go through the list.</li>
+    </ul>
+  </section>
+
+  <section id="run" class="install">
+    <h2>Run it</h2>
+    <p class="lead">One image for amd64 and arm64. It runs as a user without rights (uid 10001), never as root, and <code>/data</code> is its one volume.</p>
+    <div class="grid">
+      <div class="card"><div class="body">
+        <h3>Docker</h3>
+        <p>Then open <code>http://localhost:8080</code> and make the first admin account.</p>
+        <pre>docker run -d --name fileflop -p 8080:8080 \
+  -v fileflop-data:/data ghcr.io/pezzking/fileflop</pre>
+      </div></div>
+      <div class="card"><div class="body">
+        <h3>Docker Compose</h3>
+        <p>An example with the settings most people change, in the repository:</p>
+        <pre>docker compose -f deploy/docker-compose.yaml up -d</pre>
+      </div></div>
+      <div class="card"><div class="body">
+        <h3>Kubernetes</h3>
+        <p>Manifests with a volume claim, a network policy and an ingress to adapt:</p>
+        <pre>kubectl apply -k deploy/kubernetes</pre>
+      </div></div>
+    </div>
+    <p style="margin-top:22px"><a class="btn main" href="https://github.com/pezzking/fileflop#readme">Read how to set it up</a></p>
+    <p class="small">Put HTTPS in front of it before others reach it, and set <code>FILEFLOP_PUBLIC_URL</code> to the address people use.
+      <a href="https://github.com/pezzking/fileflop/releases">Release notes</a></p>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Fileflop, Apache License 2.0</span>
+    <a href="https://github.com/pezzking/fileflop">GitHub</a>
+    <a href="https://github.com/pezzking/fileflop/releases">Releases</a>
+    <a href="https://github.com/pezzking/fileflop/pkgs/container/fileflop">The image</a>
+  </div>
+</footer>
+
+</body>
+</html>

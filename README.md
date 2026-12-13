@@ -1,5 +1,11 @@
 # Fileflop
 
+<img src="docs/images/icon.png" alt="" width="96" align="right">
+
+A short tour with pictures and tips: [pezzking.github.io/fileflop](https://pezzking.github.io/fileflop/).
+
+![A folder of pictures shown as tiles, one selected, with its details](docs/images/files.png)
+
 A file manager you run as a Docker image and open in the browser: folders shown as a list, tiles or columns, with
 thumbnails (pictures, 3D models, and with the helper programs in the image also videos, PDFs and office
 documents), previews, search by name, tag and the words inside files, stars, tags and notes, a rating of one to five, fields of your own, a trash, zip and
