@@ -60,6 +60,10 @@
 //! no place at all. FILEFLOP_SHOT_ORDER=1: the side list in a made-up order of the person's own (the places,
 //! the fixed rows and the collections each turned around). A row being moved: FILEFLOP_SHOT_DRAG on a side
 //! row with FILEFLOP_SHOT_DRAG_HOLD=1.
+//! FILEFLOP_SHOT_STORAGE=on: members may add external storage of their own (with FILEFLOP_SHOT_ENV=1 the
+//! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
+//! FTP", made up) while that was allowed, and it was switched off again. A member's External storage tab in My
+//! settings: FILEFLOP_SHOT_AS=member, FILEFLOP_SHOT_PLACE=settings and a click on the tab.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -123,6 +127,13 @@ pub fn take(picture: Picture) -> Result<(), String> {
     }
     if member && homes == "nowhere" {
         sample_nowhere()?;
+    }
+    let storage = std::env::var("FILEFLOP_SHOT_STORAGE").unwrap_or_default();
+    if (storage == "on" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || storage == "earlier" {
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SetMembersAddStorage { on: true })?;
+    }
+    if member && storage == "earlier" {
+        sample_own_storage(&picture, &password)?;
     }
     if member && std::env::var("FILEFLOP_SHOT_RIGHTS").as_deref() == Ok("off") {
         use fileflop_shared::api::{AdminOp, Rights};
@@ -290,6 +301,17 @@ fn sample_comments(picture: &Picture, password: &str, add_riley: bool) -> Result
     ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
     say(&home, "/Documents/Meeting notes.md", "Thanks, that helps. The sea can wait for the summer page.")?;
     Ok(())
+}
+
+/// FILEFLOP_SHOT_STORAGE=earlier: riley adds an FTP server of their own (at a made-up address) while members
+/// may, and the admin then switches that off.
+fn sample_own_storage(picture: &Picture, password: &str) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, MountKind, NewMount};
+    ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+    let ftp = NewMount { name: "Riley's FTP".into(), kind: MountKind::Ftp, folder: String::new(), nfs_source: String::new(), ftp_host: "192.0.2.10".into(), ftp_port: String::new(), ftp_user: "riley".into(), ftp_password: "made-up".into(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, for_groups: false, groups: Vec::new() };
+    ask("/api/admin", &AdminOp::AddMount(ftp))?;
+    ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    ask("/api/admin", &AdminOp::SetMembersAddStorage { on: false })
 }
 
 /// Made-up keys for other programs: two of the admin's, and on a page of the control panel one each of
