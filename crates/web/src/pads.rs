@@ -105,6 +105,53 @@ fn lines_not_in(old: &str, now: &str) -> Vec<bool> {
     old.split_inclusive('\n').map(|l| !have.contains(l.trim_end_matches(['\n', '\r']))).collect()
 }
 
+/// The boxes of the check lines of a text ("- [ ] milk", "  * [x] eggs"): where each "[" is, in characters,
+/// and whether it is ticked. Not in a fenced block of code, where Markdown doesn't see them either.
+fn check_boxes(text: &str) -> Vec<(usize, bool)> {
+    let mut boxes = Vec::new();
+    let (mut at, mut fence): (usize, Option<&str>) = (0, None);
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let lead = body.len() - body.trim_start_matches([' ', '\t']).len();
+        let rest = &body[lead..];
+        // A fence opens with three ` or ~ (indented less than four) and closes with the same.
+        let fence_mark = ["```", "~~~"].into_iter().find(|m| rest.starts_with(m) && lead < 4);
+        match (fence, fence_mark) {
+            (None, Some(m)) => fence = Some(m),
+            (Some(open), Some(m)) if open == m && rest.trim_end().chars().all(|c| c == m.chars().next().unwrap_or('`')) => fence = None,
+            (None, None) => {
+                let b = rest.as_bytes();
+                let boxed = b.len() >= 5 && matches!(b[0], b'-' | b'*' | b'+') && b[1] == b' ' && b[2] == b'[' && matches!(b[3], b' ' | b'x' | b'X') && b[4] == b']' && (b.len() == 5 || matches!(b[5], b' ' | b'\t'));
+                if boxed {
+                    boxes.push((at + body[..lead].chars().count() + 2, b[3] != b' '));
+                }
+            }
+            _ => {}
+        }
+        at += line.chars().count();
+    }
+    boxes
+}
+
+/// `text` with the box whose "[" is at character `at` ticked, or unticked when it was: exactly the one
+/// character inside it changes. None when there is no box there (the text changed meanwhile).
+fn toggle_box(text: &str, at: usize) -> Option<String> {
+    let mut chars = text.char_indices().skip(at);
+    let (_, open) = chars.next()?;
+    let (inside, mark) = chars.next()?;
+    let (_, close) = chars.next()?;
+    let new = match (open, mark, close) {
+        ('[', ' ', ']') => 'x',
+        ('[', 'x' | 'X', ']') => ' ',
+        _ => return None,
+    };
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..inside]);
+    out.push(new);
+    out.push_str(&text[inside + 1..]);
+    Some(out)
+}
+
 fn mark_of(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -138,6 +185,8 @@ pub struct OpenPad {
     focus_title: bool,
     /// The text read as Markdown for the preview, and the mark of the text it was read from.
     preview: Option<(u64, Vec<crate::markdown::Block>)>,
+    /// The boxes of the check lines (`check_boxes`), and the mark of the text they were found in.
+    boxes: Option<(u64, Vec<(usize, bool)>)>,
 }
 
 impl OpenPad {
@@ -159,6 +208,7 @@ impl OpenPad {
             focus: false,
             focus_title: true,
             preview: None,
+            boxes: None,
         }
     }
 
@@ -884,20 +934,27 @@ impl FileflopApp {
         } else {
             (text_rect, None)
         };
+        // A box of a check line that was clicked (in the text or in the preview): where its "[" is, in characters.
+        let mut tick: Option<usize> = None;
         if let Some(rect) = preview_rect {
             let mark = mark_of(&pad.editor);
             if pad.preview.as_ref().map(|(m, _)| *m) != Some(mark) {
                 pad.preview = Some((mark, crate::markdown::parse(&pad.editor)));
             }
             let blocks = pad.preview.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default();
+            let mut ticked = None;
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                 ScrollArea::vertical().id_salt("pad-preview").auto_shrink([false, false]).show(ui, |ui| {
                     if blocks.is_empty() {
                         ui.label(RichText::new("Nothing to show yet: the pad is empty.").font(font(13.5)).color(pal.faint));
                     }
-                    crate::markdown::show(ui, blocks, &mut crate::markdown::Look { pal, pictures: &mut |_: &str| crate::markdown::Pic::No });
+                    crate::markdown::show(ui, blocks, &mut crate::markdown::Look { pal, pictures: &mut |_: &str| crate::markdown::Pic::No, ticked: Some(&mut ticked) });
                 });
             });
+            // (The preview says where in bytes; the text is counted in characters.)
+            if let Some(byte) = ticked.filter(|b| pad.editor.is_char_boundary(*b)) {
+                tick = Some(pad.editor[..byte].chars().count());
+            }
             if both {
                 ui.painter().vline(text_rect.center().x, text_rect.y_range(), Stroke::new(1.0, pal.border));
             }
@@ -1059,6 +1116,31 @@ impl FileflopApp {
                         }
                         starts = row.ends_with_newline;
                     }
+                    // The box of each check line, over its "[ ]" or "[x]": a click ticks or unticks it.
+                    let mark = mark_of(&pad.editor);
+                    if pad.boxes.as_ref().map(|(m, _)| *m) != Some(mark) {
+                        pad.boxes = Some((mark, check_boxes(&pad.editor)));
+                    }
+                    let laid_out = out.galley.text().len() == pad.editor.len();
+                    for (at, done) in pad.boxes.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default().iter().copied().filter(|_| laid_out) {
+                        let a = out.galley.pos_from_cursor(egui::text::CCursor::new(at));
+                        let b = out.galley.pos_from_cursor(egui::text::CCursor::new(at + 3));
+                        if (a.min.y - b.min.y).abs() > 1.0 {
+                            continue;
+                        }
+                        let rect = Rect::from_min_max(a.min, Pos2::new(b.min.x, a.max.y)).translate(out.galley_pos.to_vec2());
+                        if rect.bottom() < clip.top() || rect.top() > clip.bottom() || rect.left() < left + gutter - 2.0 {
+                            continue;
+                        }
+                        let hit = ui.interact(rect, egui::Id::unique(("pad-box", pad.client.pad.as_str(), at)), Sense::click());
+                        let p = ui.painter();
+                        p.rect_filled(rect.expand2(egui::vec2(1.0, 0.0)), 0.0, pal.card);
+                        let side = (size + 0.5).min(rect.height() - 2.0);
+                        crate::markdown::check_box(p, Rect::from_center_size(rect.center(), egui::vec2(side, side)), done, hit.hovered(), &pal);
+                        if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Untick" } else { "Tick" }).clicked() {
+                            tick = Some(at);
+                        }
+                    }
                     // Going to the find that is shown.
                     if find.go {
                         find.go = false;
@@ -1069,6 +1151,11 @@ impl FileflopApp {
                     }
                 });
             });
+        }
+        // A box ticked or unticked: an edit like typing, so it reaches the server, the history and other browsers.
+        if let Some(new) = tick.and_then(|at| toggle_box(&pad.editor, at)) {
+            pad.editor = new;
+            pad.client.typed(&pad.editor);
         }
         if history_width > 0.0 {
             let rect = Rect::from_min_max(Pos2::new(body.max.x - history_width, body.min.y), body.max);
@@ -1180,6 +1267,45 @@ mod tests {
         assert_eq!(find_all("aaaa", "aa"), vec![0, 2]);
         assert_eq!(find_all("café\nCAFÉ au lait", "fé"), vec![2, 7]);
         assert!(find_all("abc", "").is_empty() && find_all("abc", "abcd").is_empty() && find_all("", "a").is_empty());
+    }
+
+    #[test]
+    fn check_lines_have_boxes() {
+        let text = "- [ ] milk\n- [x] eggs\n  * [X] nested é\n+ [ ]\n-[ ] no space\n- [ ]no space after\n- [y] not a box\ntext - [ ] not at the start\n\t- [ ] tab\n";
+        let boxes = check_boxes(text);
+        let chars: Vec<char> = text.chars().collect();
+        let at: Vec<String> = boxes.iter().map(|(a, _)| chars[*a..*a + 3].iter().collect()).collect();
+        assert_eq!(at, ["[ ]", "[x]", "[X]", "[ ]", "[ ]"]);
+        assert_eq!(boxes.iter().map(|b| b.1).collect::<Vec<_>>(), [false, true, true, false, false]);
+        // Counted in characters: what comes after "é" is where it is.
+        let text = "é - x\n- [ ] après\n- [ ] b";
+        assert_eq!(check_boxes(text), vec![(8, false), (20, false)]);
+        // Not inside a fenced block of code; after it again. A fence of the other kind doesn't close it.
+        let text = "```\n- [ ] code\n~~~\n- [ ] still code\n```\n- [x] after\r\n~~~md\n- [ ] x\n~~~\n";
+        assert_eq!(check_boxes(text).len(), 1);
+        assert_eq!(check_boxes(""), vec![]);
+    }
+
+    #[test]
+    fn a_box_toggles_exactly_its_one_character() {
+        let text = "- [ ] milk\n- [x] eggs é\n- [X] tea";
+        assert_eq!(toggle_box(text, 2).unwrap(), "- [x] milk\n- [x] eggs é\n- [X] tea");
+        assert_eq!(toggle_box(text, 13).unwrap(), "- [ ] milk\n- [ ] eggs é\n- [X] tea");
+        assert_eq!(toggle_box(text, 26).unwrap(), "- [ ] milk\n- [x] eggs é\n- [ ] tea");
+        // Twice is as before.
+        assert_eq!(toggle_box(&toggle_box(text, 2).unwrap(), 2).unwrap(), text);
+        // Not a box there (the text moved on meanwhile), or past the end: nothing changes.
+        for at in [0, 1, 3, 9, 25, 27, 100] {
+            assert_eq!(toggle_box(text, at), None, "{at}");
+        }
+        // Each box found can be toggled, and only that one changes.
+        for (at, done) in check_boxes(text) {
+            let new = toggle_box(text, at).unwrap();
+            assert_eq!(new.chars().count(), text.chars().count());
+            let changed: Vec<usize> = text.chars().zip(new.chars()).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
+            assert_eq!(changed, vec![at + 1]);
+            assert_eq!(check_boxes(&new).iter().find(|b| b.0 == at).map(|b| b.1), Some(!done));
+        }
     }
 
     #[test]

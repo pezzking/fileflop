@@ -675,7 +675,7 @@ impl FileflopApp {
                             ui.label(RichText::new("This file is empty.").color(pal.faint));
                         }
                         let mut pictures = |src: &str| self.md_picture(&dir, src);
-                        crate::markdown::show(ui, &blocks, &mut crate::markdown::Look { pal, pictures: &mut pictures });
+                        crate::markdown::show(ui, &blocks, &mut crate::markdown::Look { pal, pictures: &mut pictures, ticked: None });
                         if cut {
                             ui.add_space(14.0);
                             ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));
