@@ -408,7 +408,7 @@ impl FileflopApp {
             }
             Ask::Remove { id, name } => {
                 title(ui, "Remove this collection?");
-                body(ui, &format!("\"{name}\" leaves your side list. The files in it stay where they are."));
+                body(ui, &format!("\"{name}\" leaves your sidebar. The files in it stay where they are."));
                 let (ok, cancel) = buttons(ui, "Remove", true);
                 if ok {
                     self.collection_op(CollectionOp::Remove { id: id.clone() }, false);

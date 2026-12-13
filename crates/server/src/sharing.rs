@@ -148,7 +148,7 @@ pub(crate) fn give(app: &App, user: &User, path: &str, to: &[String], groups: &[
         (names, touched)
     };
     for name in &given {
-        crate::log::shared(user, "My files", &rel, name, false, if writable { "may change" } else { "look only" });
+        crate::log::shared(user, "My files", &rel, name, false, if writable { "can edit" } else { "can view" });
     }
     // Someone reached twice (by name and through a group) gets one mail.
     let mut mailed: Vec<String> = Vec::new();

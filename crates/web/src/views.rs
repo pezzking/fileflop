@@ -318,7 +318,7 @@ impl FileflopApp {
                 RootKind::Shared => Icon::Folder,
             };
             let active = i == self.root && at_home;
-            let note = if root.writable { None } else { Some("look only".to_string()) };
+            let note = if root.writable { None } else { Some("view only".to_string()) };
             let row = nav_row(ui, icon, &root.name, note, active, &pal);
             if row.clicked() {
                 self.actions.push(Action::OpenRoot(i));
@@ -341,7 +341,7 @@ impl FileflopApp {
             ui.add_space(2.0);
             for (i, root) in roots.iter().enumerate().filter(|(_, r)| r.kind == RootKind::Shared) {
                 let active = i == self.root && at_home;
-                let row = nav_row(ui, Icon::Folder, &root.name, Some(root.owner.clone()), active, &pal).on_hover_text(if root.writable { format!("{}'s folder: you may look and change", root.owner) } else { format!("{}'s folder: you may look", root.owner) });
+                let row = nav_row(ui, Icon::Folder, &root.name, Some(root.owner.clone()), active, &pal).on_hover_text(if root.writable { format!("{}'s folder: you can view and edit", root.owner) } else { format!("{}'s folder: you can view", root.owner) });
                 if row.clicked() {
                     self.actions.push(Action::OpenRoot(i));
                 }
@@ -420,7 +420,7 @@ impl FileflopApp {
             gradient_rect(ui.painter(), Rect::from_min_size(bar.min, egui::vec2((bar.width() * share).max(6.0), 4.0)), 2.0, 1.0);
         }
         ui.add_space(6.0);
-        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("People, sign-in, shared sections and mounts, thumbnails").clicked() {
+        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("People, authentication, shared sections, external storage, previews").clicked() {
             // In a small window its list comes first.
             self.panel.show_list = true;
             self.actions.push(Action::Go(Place::Panel));
@@ -511,7 +511,7 @@ impl FileflopApp {
             // The side list folds away at any width: in a small window it lies over the page until something
             // is chosen; in a wide one it stays as the person left it.
             let side_shown = if self.tiny { self.side_open } else { self.settings.side };
-            if icon_button(ui, Icon::Menu, if side_shown { "Hide the side list" } else { "Show the side list" }, &pal, self.tiny && self.side_open, true).clicked() {
+            if icon_button(ui, Icon::Menu, if side_shown { "Hide the sidebar" } else { "Show the sidebar" }, &pal, self.tiny && self.side_open, true).clicked() {
                 if self.tiny {
                     self.side_open = !self.side_open;
                 } else {
@@ -1106,7 +1106,7 @@ impl FileflopApp {
             Place::Starred => ("No stars yet", "Star the things you want to keep close at hand.", Icon::Star),
             Place::Search if !self.index_ready => ("Searching…", "", Icon::Search),
             Place::Search => ("Nothing found", "Try other words, or part of a name.", Icon::Search),
-            Place::Collection(_) => ("Nothing in this collection yet", "Drag things onto it in the side list, or right-click them.", Icon::Stack),
+            Place::Collection(_) => ("Nothing in this collection yet", "Drag things onto it in the sidebar, or right-click them.", Icon::Stack),
             _ => ("Nothing here", "", Icon::File),
         };
         let rect = ui.available_rect_before_wrap();
@@ -1875,8 +1875,8 @@ impl FileflopApp {
                 match self.roots.get(self.root) {
                     Some(r) if r.kind == RootKind::Section => "A shared section: everyone sees it".to_string(),
                     Some(r) if r.kind == RootKind::Mount => "A mounted folder".to_string(),
-                    Some(r) if r.kind == RootKind::Shared && r.writable => format!("{}'s folder, shared with you: you may look and change", r.owner),
-                    Some(r) if r.kind == RootKind::Shared => format!("{}'s folder, shared with you: you may look", r.owner),
+                    Some(r) if r.kind == RootKind::Shared && r.writable => format!("{}'s folder, shared with you: you can view and edit", r.owner),
+                    Some(r) if r.kind == RootKind::Shared => format!("{}'s folder, shared with you: you can view", r.owner),
                     _ => "Your own files".to_string(),
                 },
             ),
@@ -1912,7 +1912,7 @@ impl FileflopApp {
         caption(ui, "Good to know", &pal);
         ui.add_space(2.0);
         let drop_tip = if self.shown_collection().is_some() {
-            "Drag things onto another collection in the side list to add them there too."
+            "Drag things onto another collection in the sidebar to add them there too."
         } else if self.writable() { "Drag things onto a folder to move them; drop files from your computer to add them." } else { "You can look here, but not change anything." };
         for tip in ["Click something to see its details here.", "Double-click to open it; Space to look at it.", drop_tip, "Right-click for everything else."] {
             ui.horizontal_top(|ui| {

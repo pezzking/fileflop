@@ -302,12 +302,12 @@ pub fn env_check(ui: &mut Ui, env: &fileflop_shared::env::EnvView, name: &str, o
 }
 
 /// The one line on a card that has settings from the environment ("Settings", "Sections", …).
-pub fn env_line(ui: &mut Ui, what: &str, pal: &Pal) {
+pub fn env_line(ui: &mut Ui, pal: &Pal) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 16.0), Sense::hover());
         icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
-        ui.add(egui::Label::new(RichText::new(format!("{what} with a lock are set by the environment Fileflop runs in, and are changed there.")).font(font(12.5)).color(pal.subtle)).wrap());
+        ui.add(egui::Label::new(RichText::new("Locked settings come from environment variables and can only be changed there.").font(font(12.5)).color(pal.subtle)).wrap());
     });
 }
 
@@ -484,7 +484,7 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
                     picked = Some(today.checked_add_months(Months::new(months)));
                 }
             }
-            if soft_button(ui, "No end", None, pal, false).clicked() {
+            if soft_button(ui, "Never", None, pal, false).clicked() {
                 picked = Some(None);
             }
         });

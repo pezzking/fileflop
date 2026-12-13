@@ -11,7 +11,7 @@ use fileflop_shared::api::{KeyAnswer, KeyInfo, KeyOp};
 use fileflop_shared::model::human_time;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "keys", title: "Keys and the API", line: "Keys let other programs use Fileflop through its API. End one to shut its program out.", icon: Icon::Key, draw: FileflopApp::keys_page };
+pub const PAGE: super::Page = super::Page { id: "keys", title: "API keys", line: "Keys people made for scripts and other programs. Revoke one to shut its program out.", icon: Icon::Key, draw: FileflopApp::keys_page };
 
 /// The most keys a person may have (the server says so too).
 const MOST_KEYS: usize = 20;
@@ -34,7 +34,7 @@ struct KeysView {
     shown: Option<String>,
     /// "How to use a key" is unfolded.
     help: bool,
-    /// "End it" was pressed once for this key: asks again.
+    /// "Revoke" was pressed once for this key: asks again.
     ending: Option<String>,
 }
 
@@ -54,19 +54,19 @@ fn kept(ui: &Ui, key: &str, who: &str) -> Arc<Mutex<KeysView>> {
 /// "Made 3 days ago  ·  last used 2 hours ago  ·  works until 2027-03-31  ·  ffk_3fa9…"
 fn line_of(k: &KeyInfo) -> String {
     let used = if k.last_used == 0 { "never used".to_string() } else { format!("last used {}", human_time(k.last_used)) };
-    let until = if k.last_day.is_empty() { "no last day".to_string() } else { format!("last day {}", k.last_day) };
+    let until = if k.last_day.is_empty() { "never expires".to_string() } else { format!("expires {}", k.last_day) };
     format!("Made {}  ·  {used}  ·  {until}  ·  {}…", human_time(k.made), k.start)
 }
 
 fn kind_of(k: &KeyInfo) -> &'static str {
     if k.change {
-        "look and change"
+        "read and write"
     } else {
-        "look only"
+        "read only"
     }
 }
 
-/// A key's row: its name and kind, the line under it, and "End it", which asks again.
+/// A key's row: its name and kind, the line under it, and "Revoke", which asks again.
 fn key_row(ui: &mut Ui, k: &KeyInfo, owner: bool, view: &mut KeysView, pal: &Pal) -> bool {
     let mut end = false;
     ui.add_space(6.0);
@@ -82,14 +82,14 @@ fn key_row(ui: &mut Ui, k: &KeyInfo, owner: bool, view: &mut KeysView, pal: &Pal
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         if view.ending.as_deref() == Some(k.id.as_str()) {
-            if soft_button(ui, "End the key", Some(Icon::Trash), pal, true).clicked() {
+            if soft_button(ui, "Revoke the key", Some(Icon::Trash), pal, true).clicked() {
                 end = true;
             }
             if soft_button(ui, "Cancel", None, pal, false).clicked() {
                 view.ending = None;
             }
             small(ui, "A program using it is refused from then on. This can't be undone.", pal);
-        } else if soft_button(ui, "End it", None, pal, true).clicked() {
+        } else if soft_button(ui, "Revoke", None, pal, true).clicked() {
             view.ending = Some(k.id.clone());
         }
     });
@@ -148,7 +148,7 @@ impl FileflopApp {
                 }
             };
             if ended {
-                app.toast("The key is ended");
+                app.toast("Key revoked");
             }
             if all {
                 app.ask_keys(&v, true, now);
@@ -206,7 +206,7 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             if v.keys.is_empty() {
-                small(ui, "You have no keys.", &pal);
+                small(ui, "No keys yet.", &pal);
             }
             let keys = v.keys.clone();
             for k in &keys {
@@ -221,11 +221,11 @@ impl FileflopApp {
                 ui.add_space(6.0);
                 ui.label(RichText::new("What it may do").font(font(12.5)).color(pal.subtle));
                 let current = if v.change { "change" } else { "look" };
-                if let Some(pick) = segmented(ui, &[("look", "Look only"), ("change", "Look and change")], current, &pal) {
+                if let Some(pick) = segmented(ui, &[("look", "Read only"), ("change", "Read and write")], current, &pal) {
                     v.change = pick == "change";
                 }
                 ui.add_space(6.0);
-                date_field(ui, "Last day", &mut v.last_day, "No end", &pal);
+                date_field(ui, "Expires", &mut v.last_day, "Never", &pal);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -245,7 +245,7 @@ impl FileflopApp {
                     v.shown = None;
                 }
             } else {
-                small(ui, "You have 20 keys, the most there may be. End one to make another.", &pal);
+                small(ui, "You have 20 keys, the most there may be. Revoke one to make another.", &pal);
             }
 
             // How a program uses a key: the address, the header, and one request to start from.
@@ -298,7 +298,7 @@ impl FileflopApp {
         }
     }
 
-    /// The control panel's page: everyone's keys (never the keys themselves), each with "End it".
+    /// The control panel's page: everyone's keys (never the keys themselves), each with "Revoke".
     fn keys_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
@@ -312,15 +312,13 @@ impl FileflopApp {
         let mut end = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Everyone's keys", &pal);
-            ui.add_space(4.0);
-            small(ui, "Each person makes their own keys in My settings; a key can do what its person may, and no more. When a person is switched off, their keys stop working too. \"How to use a key\" in Settings shows this Fileflop's address for programs (its API) with examples.", &pal);
+            small(ui, "Each person makes their own keys in My settings. A key can do what its person may, and no more; when a person is disabled, their keys stop working too. \"How to use a key\" in My settings shows this Fileflop's API address with examples.", &pal);
             ui.add_space(4.0);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);
             }
             if v.keys.is_empty() {
-                small(ui, "Nobody has made a key.", &pal);
+                small(ui, "No API keys yet.", &pal);
             }
             let keys = v.keys.clone();
             for (i, k) in keys.iter().enumerate() {

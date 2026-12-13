@@ -1,5 +1,5 @@
 //! The control panel's page about searching inside files: on or off, how much the index holds, the limits
-//! it met, and "Build it again".
+//! it met, and "Rebuild index".
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
@@ -11,7 +11,7 @@ use fileflop_shared::model::human_size;
 use fileflop_shared::search::SearchInfo;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "search", title: "Searching", line: "Finding words inside files, not only in their names.", icon: Icon::Search, draw: FileflopApp::search_page };
+pub const PAGE: super::Page = super::Page { id: "search", title: "Full-text search", line: "Find words inside files, not only in their names.", icon: Icon::Search, draw: FileflopApp::search_page };
 
 /// Asked again after this long; more often while the index is being built.
 const AGAIN: f64 = 20.0;
@@ -75,9 +75,7 @@ impl FileflopApp {
         let mut again = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Searching inside files", &pal);
-            ui.add_space(4.0);
-            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps it in an index in its data folder, so the search box finds words inside them. Each person finds only what they may see. Hidden files and the trash are never read.", &pal);
+            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.", &pal);
             ui.add_space(6.0);
             if let Some(e) = &error {
                 note(ui, e, true, &pal);
@@ -97,10 +95,10 @@ impl FileflopApp {
                 small(ui, "Off: only names and tags are searched. Nothing of the files' text is kept.", &pal);
                 return;
             }
-            let state = if i.ready { "Up to date." } else { "Reading files… This can take a while the first time." };
+            let state = if i.ready { "Index up to date." } else { "Indexing files… The first time can take a while." };
             ui.label(RichText::new(state).font(font(13.5)).color(pal.text));
             ui.add_space(2.0);
-            small(ui, &format!("{} searched inside, with {} of text (it takes at most {}). The index takes {} on the server's disk.", count(i.files, "file", "files"), human_size(i.text_bytes), human_size(i.most_bytes), human_size(i.disk_bytes)), &pal);
+            small(ui, &format!("{} indexed, with {} of text (limit {}). The index takes {} on the server's disk.", count(i.files, "file", "files"), human_size(i.text_bytes), human_size(i.most_bytes), human_size(i.disk_bytes)), &pal);
             for n in &i.notes {
                 ui.add_space(4.0);
                 small(ui, n, &pal);
@@ -108,10 +106,10 @@ impl FileflopApp {
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if soft_button(ui, "Build it again", Some(Icon::Restore), &pal, false).clicked() {
+                if soft_button(ui, "Rebuild index", Some(Icon::Restore), &pal, false).clicked() {
                     again = true;
                 }
-                small(ui, "Reads every file again. Searching finds less until it is done.", &pal);
+                small(ui, "Reads every file again. Results are incomplete until it is done.", &pal);
             });
         });
         if let Some(on) = switch {
@@ -119,7 +117,7 @@ impl FileflopApp {
             self.admin_op(AdminOp::SetSearch { on }, move |app, r| match r {
                 Ok(()) => {
                     v.lock().unwrap().at = None;
-                    app.toast(if on { "Searching inside files is on" } else { "Searching inside files is off" });
+                    app.toast(if on { "Full-text search is on" } else { "Full-text search is off" });
                 }
                 Err(e) => app.oops(e),
             });
@@ -129,7 +127,7 @@ impl FileflopApp {
             self.admin_op(AdminOp::RebuildSearch, move |app, r| match r {
                 Ok(()) => {
                     v.lock().unwrap().at = None;
-                    app.toast("The index is being built again");
+                    app.toast("Rebuilding the index");
                 }
                 Err(e) => app.oops(e),
             });

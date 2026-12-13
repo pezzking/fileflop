@@ -342,8 +342,8 @@ fn keys_let_a_program_in_as_its_person_and_no_further() {
     // with a key.
     let log: String = files.iter().filter(|(p, _)| p.extension().map(|e| e == "jsonl").unwrap_or(false)).map(|(_, b)| String::from_utf8_lossy(b).to_string()).collect();
     assert!(log.contains("\"KeyRefused\"") && log.contains("192.0.2.11") && log.contains("192.0.2.77"));
-    assert!(log.contains("Made a key for other programs (look only)") && log.contains("\\\"Photo frame\\\""));
-    assert!(log.contains("Ended a key for other programs") && log.contains("Ended riley's key for other programs"));
+    assert!(log.contains("Made a key for other programs (read only)") && log.contains("\\\"Photo frame\\\""));
+    assert!(log.contains("Revoked a key for other programs") && log.contains("Revoked riley's key for other programs"));
     assert!(log.contains("with the key \\\"Backup\\\""), "an upload with a key says so");
     let _ = std::fs::remove_dir_all(&dir);
 }

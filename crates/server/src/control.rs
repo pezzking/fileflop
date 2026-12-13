@@ -359,7 +359,7 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
     match op {
         AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing, updates }) => {
             e.detail = format!(
-                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder uploads {}, editing in the browser {}, looking for a newer version {}",
+                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder upload {}, editing in the browser {}, update check {}",
                 on_off(*sharing),
                 on_off(*pads),
                 on_off(*comments),
@@ -370,11 +370,11 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
         }
         AdminOp::SetLooks { name, theme } => {
             let name = if name.trim().is_empty() { fileflop_shared::meta::DEFAULT_NAME.to_string() } else { name.trim().chars().take(fileflop_shared::meta::MOST_NAME).collect() };
-            let theme = if theme.trim().is_empty() || theme == "auto" { "like the system" } else { theme.trim() };
+            let theme = if theme.trim().is_empty() || theme == "auto" { "match system" } else { theme.trim() };
             e.detail = format!("Set the name to \"{name}\" and the theme to {theme}");
         }
-        AdminOp::SetPicture { bytes } => e.detail = format!("Gave this Fileflop a picture ({} KB as given)", bytes.len().div_ceil(1024)),
-        AdminOp::RemovePicture => e.detail = "Went back to Fileflop's own picture".into(),
+        AdminOp::SetPicture { bytes } => e.detail = format!("Set a logo ({} KB as given)", bytes.len().div_ceil(1024)),
+        AdminOp::RemovePicture => e.detail = "Reset the logo to default".into(),
         AdminOp::EndLink { id } => {
             e.kind = LogKind::LinkEnded;
             e.detail = "in the control panel".into();

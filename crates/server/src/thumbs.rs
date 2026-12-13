@@ -64,8 +64,8 @@ impl Helpers {
     /// (key, what it's called, what it draws, where it was found)
     pub fn list(&self) -> Vec<(&'static str, &'static str, &'static str, Option<&PathBuf>)> {
         let mut v = vec![
-            ("vips", "vips", "Unusual picture formats", self.vips.as_ref()),
-            ("magick", "ImageMagick", "Unusual picture formats and PDFs", self.magick.as_ref()),
+            ("vips", "vips", "Rare image formats", self.vips.as_ref()),
+            ("magick", "ImageMagick", "Rare image formats and PDFs", self.magick.as_ref()),
             ("ffmpeg", "FFmpeg", "Videos", self.ffmpeg.as_ref()),
             ("soffice", "LibreOffice", "Office documents", self.soffice.as_ref()),
             ("gs", "Ghostscript", "PDFs", self.gs.as_ref()),

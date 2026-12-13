@@ -259,7 +259,7 @@ pub fn change(mut req: Request, app: &App, user: &User) {
                 a.keys.retain(|k| k.id != key.id);
                 return Err(e);
             }
-            crate::log::key_changed(user, None, &key.name, if key.change { "Made a key for other programs (look and change)" } else { "Made a key for other programs (look only)" });
+            crate::log::key_changed(user, None, &key.name, if key.change { "Made a key for other programs (read and write)" } else { "Made a key for other programs (read only)" });
             Ok(KeyAnswer { made: Some(secret), keys: of(&a, &user.id) })
         }
         KeyOp::End { id } => {
@@ -269,8 +269,8 @@ pub fn change(mut req: Request, app: &App, user: &User) {
             saved(&a)?;
             let owner = (key.owner != user.id).then(|| a.user(&key.owner).map(|u| u.name.clone()).unwrap_or_default());
             let words = match &owner {
-                Some(o) => format!("Ended {o}'s key for other programs"),
-                None => "Ended a key for other programs".to_string(),
+                Some(o) => format!("Revoked {o}'s key for other programs"),
+                None => "Revoked a key for other programs".to_string(),
             };
             crate::log::key_changed(user, owner.as_deref(), &key.name, &words);
             let keys = of(&a, &user.id);

@@ -10,7 +10,7 @@ use fileflop_shared::api::{AdminOp, MOST_PICTURE};
 use fileflop_shared::meta::{valid_name, DEFAULT_NAME, MOST_NAME};
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "looks", title: "Name and looks", line: "What people see of this Fileflop, also before they sign in.", icon: Icon::Palette, draw: FileflopApp::looks_page };
+pub const PAGE: super::Page = super::Page { id: "looks", title: "Branding", line: "The name, logo and default theme people see, also on the sign-in page.", icon: Icon::Palette, draw: FileflopApp::looks_page };
 
 /// The name as typed, for the looks it was typed from.
 #[derive(Default)]
@@ -36,7 +36,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "Name", &pal);
             ui.add_space(4.0);
-            small(ui, &format!("Shown on the sign-in page and at the top of the side list. Plain text, 1 to {MOST_NAME} characters."), &pal);
+            small(ui, &format!("Shown on the sign-in page and at the top of the sidebar. Plain text, 1 to {MOST_NAME} characters."), &pal);
             ui.add_space(6.0);
             field(ui, "", &mut t.name, false, DEFAULT_NAME, &pal);
             if let Some(e) = &t.error {
@@ -47,17 +47,17 @@ impl FileflopApp {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let unchanged = t.name.trim() == looks.name;
-                if ui.add_enabled_ui(!unchanged, |ui| primary_button(ui, "Save the name", None, None)).inner.clicked() {
+                if ui.add_enabled_ui(!unchanged, |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
                     match valid_name(&t.name) {
                         Ok(name) => {
                             t.error = None;
-                            op = Some((AdminOp::SetLooks { name, theme: looks.theme.clone() }, "The name is saved"));
+                            op = Some((AdminOp::SetLooks { name, theme: looks.theme.clone() }, "Name saved"));
                         }
                         Err(e) => t.error = Some(e),
                     }
                 }
-                if looks.name != DEFAULT_NAME && soft_button(ui, "Back to Fileflop's own", None, &pal, false).clicked() {
-                    op = Some((AdminOp::SetLooks { name: String::new(), theme: looks.theme.clone() }, "The name is Fileflop again"));
+                if looks.name != DEFAULT_NAME && soft_button(ui, "Reset to default", None, &pal, false).clicked() {
+                    op = Some((AdminOp::SetLooks { name: String::new(), theme: looks.theme.clone() }, "Name reset"));
                 }
             });
         });
@@ -66,9 +66,9 @@ impl FileflopApp {
 
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Picture", &pal);
+            caption(ui, "Logo", &pal);
             ui.add_space(4.0);
-            small(ui, &format!("Shown beside the name. A PNG or JPEG file of at most {} KB; Fileflop keeps it at most 256 pixels wide and high.", MOST_PICTURE / 1024), &pal);
+            small(ui, &format!("Shown beside the name. PNG or JPEG, at most {} KB; scaled to at most 256 pixels wide and high.", MOST_PICTURE / 1024), &pal);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), Sense::hover());
@@ -76,17 +76,17 @@ impl FileflopApp {
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&looks.name).font(display(18.0)).color(pal.text));
-                    small(ui, if looks.picture > 0 { "Its own picture" } else { "Fileflop's own picture" }, &pal);
+                    small(ui, if looks.picture > 0 { "Custom logo" } else { "Default logo" }, &pal);
                 });
             });
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if soft_button(ui, "Choose a picture…", Some(Icon::Upload), &pal, false).clicked() {
+                if soft_button(ui, "Upload logo…", Some(Icon::Upload), &pal, false).clicked() {
                     self.choose_picture();
                 }
-                if looks.picture > 0 && soft_button(ui, "Back to Fileflop's own", None, &pal, false).clicked() {
-                    op = Some((AdminOp::RemovePicture, "Fileflop's own picture is back"));
+                if looks.picture > 0 && soft_button(ui, "Reset to default", None, &pal, false).clicked() {
+                    op = Some((AdminOp::RemovePicture, "Logo reset"));
                 }
             });
         });
@@ -96,14 +96,14 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "Default theme", &pal);
             ui.add_space(4.0);
-            small(ui, "The colours of people who haven't chosen a theme in their Settings, and of the sign-in page. Anyone can still choose their own.", &pal);
+            small(ui, "Used on the sign-in page and by people who haven't chosen a theme in My settings. Anyone can still choose their own.", &pal);
             ui.add_space(8.0);
             let current = if looks.theme.is_empty() { "auto".to_string() } else { looks.theme.clone() };
             if let Some(pick) = crate::pages::theme_chooser(ui, &current, crate::theme::theme_name("auto"), &pal) {
                 if pick != current {
                     let theme = if pick == "auto" { String::new() } else { pick };
                     let name = if looks.name == DEFAULT_NAME { String::new() } else { looks.name.clone() };
-                    op = Some((AdminOp::SetLooks { name, theme }, "The theme is saved"));
+                    op = Some((AdminOp::SetLooks { name, theme }, "Theme saved"));
                 }
             }
         });

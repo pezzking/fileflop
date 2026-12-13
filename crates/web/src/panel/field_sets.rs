@@ -10,7 +10,7 @@ use eframe::egui::{self, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::AdminOp;
 use fileflop_shared::fields::{Field, FieldKind, FieldSet};
 
-pub const PAGE: super::Page = super::Page { id: "fields", title: "Fields on files", line: "Sets of fields people fill in on files, like the number, date and amount of an invoice.", icon: Icon::List, draw: FileflopApp::field_sets_page };
+pub const PAGE: super::Page = super::Page { id: "fields", title: "Metadata fields", line: "Fields people fill in on files, such as an invoice's number, date and amount.", icon: Icon::List, draw: FileflopApp::field_sets_page };
 
 /// The page's own state.
 #[derive(Default)]
@@ -18,7 +18,7 @@ pub struct FieldSetsForm {
     /// The set being made or changed.
     pub open: Option<Draft>,
     pub error: Option<String>,
-    /// "Remove set" was pressed once: asks again.
+    /// "Delete field set" was pressed once: asks again.
     pub removing: bool,
 }
 
@@ -67,7 +67,7 @@ fn set_words(s: &FieldSet) -> String {
     }
     let out = s.fields.len() - n;
     if out > 0 {
-        w.push_str(&format!(" · {out} taken out"));
+        w.push_str(&format!(" · {out} hidden"));
     }
     w
 }
@@ -81,9 +81,8 @@ impl FileflopApp {
         let sets = self.field_sets().to_vec();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Sets of fields", &pal);
             if sets.is_empty() {
-                small(ui, "There are none yet. A set is filled in from the details of a file, can be searched (number:2026-014) and shown as columns of the list.", &pal);
+                small(ui, "No field sets yet. A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.", &pal);
             }
             ui.spacing_mut().item_spacing.y = 2.0;
             for s in &sets {
@@ -106,7 +105,7 @@ impl FileflopApp {
                 }
             }
             ui.add_space(8.0);
-            if primary_button(ui, "Add a set", Some(Icon::Plus), None).clicked() {
+            if primary_button(ui, "New field set", Some(Icon::Plus), None).clicked() {
                 self.forms.field_sets = FieldSetsForm { open: Some(Draft::new_set()), error: None, removing: false };
             }
         });
@@ -114,7 +113,7 @@ impl FileflopApp {
 
     fn field_set_form(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        if soft_button(ui, "All sets", Some(Icon::Left), &pal, false).clicked() {
+        if soft_button(ui, "All field sets", Some(Icon::Left), &pal, false).clicked() {
             self.forms.field_sets = FieldSetsForm::default();
             return;
         }
@@ -126,12 +125,12 @@ impl FileflopApp {
         let mut remove = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, if is_new { "A new set" } else { "The set" }, &pal);
+            caption(ui, if is_new { "New field set" } else { "Field set" }, &pal);
             ui.add_space(4.0);
             field(ui, "Name", &mut d.set.name, false, "For example Invoice", &pal);
             ui.add_space(6.0);
-            field(ui, "File endings", &mut d.endings, false, "For example pdf, jpg", &pal);
-            small(ui, "On files with these endings the set is offered by itself. Left empty, it is given to a file by hand, with Add details.", &pal);
+            field(ui, "File types", &mut d.endings, false, "For example pdf, jpg", &pal);
+            small(ui, "Offered by itself on files of these types. Left empty, it is added to a file by hand, with Add details.", &pal);
             ui.add_space(10.0);
             caption(ui, "Fields", &pal);
             let mut drop = None;
@@ -161,7 +160,7 @@ impl FileflopApp {
                     } else {
                         tag(ui, f.kind.label(), &pal);
                     }
-                    if icon_button(ui, Icon::Close, "Take this field out", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Close, "Hide this field", &pal, false, true).clicked() {
                         drop = Some(i);
                     }
                 });
@@ -185,21 +184,21 @@ impl FileflopApp {
             let out: Vec<usize> = (0..d.set.fields.len()).filter(|i| d.set.fields[*i].removed).collect();
             if !out.is_empty() {
                 ui.add_space(10.0);
-                caption(ui, "Taken out", &pal);
-                small(ui, "Files keep their values of these, unseen, until the set itself is removed. Bring one back to see them again.", &pal);
+                caption(ui, "Hidden fields", &pal);
+                small(ui, "Files keep their values, unseen, until the field set is deleted. Show one again to see them.", &pal);
                 for i in out {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                         let f = &d.set.fields[i];
                         ui.label(RichText::new(format!("{} ({})", f.name, f.kind.label().to_lowercase())).font(font(13.5)).color(pal.subtle));
-                        if soft_button(ui, "Bring back", Some(Icon::Restore), &pal, false).clicked() {
+                        if soft_button(ui, "Show again", Some(Icon::Restore), &pal, false).clicked() {
                             d.set.fields[i].removed = false;
                         }
                     });
                 }
             }
             if !is_new {
-                small(ui, "Saved changes count from now on. A field taken out is hidden; its values stay.", &pal);
+                small(ui, "Saved changes count from now on. A hidden field's values stay.", &pal);
             }
             if let Some(e) = &form.error {
                 note(ui, e, true, &pal);
@@ -207,19 +206,19 @@ impl FileflopApp {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                if primary_button(ui, if is_new { "Add set" } else { "Save" }, None, None).clicked() {
+                if primary_button(ui, if is_new { "Create field set" } else { "Save" }, None, None).clicked() {
                     save = true;
                 }
-                if !is_new && !form.removing && soft_button(ui, "Remove set", Some(Icon::Trash), &pal, true).clicked() {
+                if !is_new && !form.removing && soft_button(ui, "Delete field set", Some(Icon::Trash), &pal, true).clicked() {
                     form.removing = true;
                 }
             });
             if form.removing {
                 ui.add_space(6.0);
-                note(ui, "Removing the set takes its values off every file, those taken out too. This can't be undone.", true, &pal);
+                note(ui, "Deleting the field set takes its values off every file, hidden fields too. This can't be undone.", true, &pal);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    if soft_button(ui, "Remove it and its values", Some(Icon::Trash), &pal, true).clicked() {
+                    if soft_button(ui, "Delete it and its values", Some(Icon::Trash), &pal, true).clicked() {
                         remove = true;
                     }
                     if soft_button(ui, "Keep it", None, &pal, false).clicked() {

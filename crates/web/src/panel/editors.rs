@@ -8,7 +8,7 @@ use crate::widgets::*;
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{EditorFrom, State};
 
-pub const PAGE: super::Page = super::Page { id: "editors", title: "Editors", line: "Office files and PDFs opened and saved in a web editor, from their menu.", icon: Icon::Pencil, draw: FileflopApp::editors_page };
+pub const PAGE: super::Page = super::Page { id: "editors", title: "Office editors", line: "Web editors that open and save office files and PDFs.", icon: Icon::Pencil, draw: FileflopApp::editors_page };
 
 impl FileflopApp {
     fn editors_page(&mut self, ui: &mut Ui) {
@@ -19,12 +19,10 @@ impl FileflopApp {
         let mut again = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Editors", &pal);
-            ui.add_space(4.0);
-            small(ui, "A file an editor opens gets \"Edit in\" in its menu. It opens in a tab of its own, and saving goes back to its folder here.", &pal);
+            small(ui, "Supported files get \"Edit in\" in their menu. The editor opens in a new tab and saves back here.", &pal);
             if !editing {
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new("Editing in the browser is off, so no file shows \"Edit in\". It is switched on under Features.").font(font(12.5)).color(pal.danger)).wrap());
+                ui.add(egui::Label::new(RichText::new("Editing in the browser is off, so no file shows \"Edit in\". Switch it on under Features.").font(font(12.5)).color(pal.danger)).wrap());
             }
             ui.add_space(6.0);
             for e in &editors {
@@ -38,11 +36,11 @@ impl FileflopApp {
                     let endings = e.endings.iter().map(|x| format!(".{x}")).collect::<Vec<_>>().join(" ");
                     // (The endings first, so they stand under each other; where it comes from after them.)
                     let line = match e.from {
-                        EditorFrom::Image => format!("{endings}  ·  comes with Fileflop"),
+                        EditorFrom::Image => format!("{endings}  ·  built in"),
                         EditorFrom::Own => format!("{endings}  ·  your own build in {data}/editors/{}", e.folder),
                         // (A server older than plan 026 says only whether it was found.)
-                        EditorFrom::Missing if e.found => format!("{endings}  ·  found"),
-                        EditorFrom::Missing => format!("{endings}  ·  not found"),
+                        EditorFrom::Missing if e.found => format!("{endings}  ·  installed"),
+                        EditorFrom::Missing => format!("{endings}  ·  not installed"),
                     };
                     // (Two points down, so its first line stands on the name's line.)
                     ui.vertical(|ui| {
@@ -52,14 +50,14 @@ impl FileflopApp {
                 });
             }
             ui.add_space(10.0);
-            if soft_button(ui, "Look again", None, &pal, false).on_hover_text("After putting an editor's files in place").clicked() {
+            if soft_button(ui, "Check again", None, &pal, false).on_hover_text("After putting an editor's files in place").clicked() {
                 again = true;
             }
         });
         ui.add_space(10.0);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Another build", &pal);
+            caption(ui, "Custom builds", &pal);
             ui.add_space(4.0);
             // (The folders by their names, as the server looks for them: lower case.)
             let folders = editors.iter().map(|e| e.folder.as_str()).collect::<Vec<_>>();
@@ -67,7 +65,7 @@ impl FileflopApp {
                 Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
                 _ => folders.join(""),
             };
-            small(ui, &format!("To use another build of an editor, unpack its web zip into its folder in {data}/editors ({folders}), so that its index.html is right there. Look again, and it is used instead of the one that comes with Fileflop."), &pal);
+            small(ui, &format!("To use another build of an editor, unpack its web zip into its folder in {data}/editors ({folders}), so that its index.html is right there. Check again, and it is used instead of the one that comes with Fileflop."), &pal);
             ui.add_space(8.0);
             ui.horizontal_top(|ui| {
                 let (cell, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), Sense::hover());

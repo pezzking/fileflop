@@ -53,7 +53,7 @@ pub fn theme_name(id: &str) -> &'static str {
     match id {
         OWN_NIGHT => "Fileflop Night",
         OWN_DAY => "Fileflop Day",
-        "auto" => "Like the system",
+        "auto" => "Match system",
         _ => theme_def(id).map(|t| t.name).unwrap_or("Like the system"),
     }
 }

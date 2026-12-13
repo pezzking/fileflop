@@ -1125,10 +1125,10 @@ pub(crate) fn info(app: &App) -> SearchInfo {
     }
     let h = app.helpers();
     if h.gs.is_none() {
-        i.notes.push("Ghostscript isn't on the server or isn't allowed (Thumbnails page): PDFs aren't searched inside.".into());
+        i.notes.push("Ghostscript isn't installed or isn't allowed (Previews page): PDFs aren't searched inside.".into());
     }
     if h.soffice.is_none() {
-        i.notes.push("LibreOffice isn't on the server or isn't allowed (Thumbnails page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
+        i.notes.push("LibreOffice isn't installed or isn't allowed (Previews page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
     }
     if let Some(d) = &s.dir {
         i.disk_bytes = crate::ops::folder_size(d, Duration::from_secs(2), 1_000_000).bytes;

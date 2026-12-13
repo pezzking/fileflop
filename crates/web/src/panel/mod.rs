@@ -65,7 +65,7 @@ pub const PAGES: &[Page] = &[
 ];
 
 /// The list's headings: each stands above the page named, and holds until the next one.
-const HEADS: &[(&str, &str)] = &[(people::PAGE.id, "People and access"), (sections::PAGE.id, "Files"), (looks::PAGE.id, "This Fileflop")];
+const HEADS: &[(&str, &str)] = &[(people::PAGE.id, "Access"), (sections::PAGE.id, "Files"), (looks::PAGE.id, "System")];
 
 /// Where the control panel is.
 pub struct PanelState {

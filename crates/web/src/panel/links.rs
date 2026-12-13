@@ -1,5 +1,5 @@
 //! The control panel's page of every sharing link of everyone: who made it, what it shares, when, its last
-//! day, how often it was used, and "End it". The server gives only a link's first characters, never the
+//! day, how often it was used, and "Revoke". The server gives only a link's first characters, never the
 //! whole of it, and a link is ended by an id.
 
 use crate::app::FileflopApp;
@@ -11,7 +11,7 @@ use fileflop_shared::api::{AdminOp, LinkInfo};
 use fileflop_shared::model::human_time;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "links", title: "Sharing links", line: "Every link anyone made. End one to shut it for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page };
+pub const PAGE: super::Page = super::Page { id: "links", title: "Sharing links", line: "Public links people made. Revoke one to stop it working for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page };
 
 /// The list is asked again after this long while the page is shown.
 const AGAIN: f64 = 30.0;
@@ -23,7 +23,7 @@ struct LinksView {
     links: Vec<LinkInfo>,
     at: Option<f64>,
     error: Option<String>,
-    /// "End it" was pressed once for this link: asks again.
+    /// "Revoke" was pressed once for this link: asks again.
     ending: Option<String>,
 }
 
@@ -35,13 +35,13 @@ fn downloads(n: u64) -> String {
     }
 }
 
-/// "In alice's files  ·  by alice  ·  made 3 Dec  ·  ends 19 Dec  ·  2 downloads  ·  Ab3x…"
+/// "In alice's files  ·  by alice  ·  made 3 Dec  ·  expires 19 Dec  ·  2 downloads  ·  Ab3x…"
 fn line_of(l: &LinkInfo) -> String {
     let by = if l.by.is_empty() { "by: not known".to_string() } else { format!("by {}", l.by) };
     let ends = match l.ends {
-        _ if l.ended => "ended".to_string(),
-        Some(t) => format!("ends {}", human_time(t)),
-        None => "never ends".to_string(),
+        _ if l.ended => "expired".to_string(),
+        Some(t) => format!("expires {}", human_time(t)),
+        None => "never expires".to_string(),
     };
     format!("In {}  ·  {by}  ·  made {}  ·  {ends}  ·  {}  ·  {}…", l.place, human_time(l.made), downloads(l.downloads), l.start)
 }
@@ -81,19 +81,17 @@ impl FileflopApp {
         let mut end = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Everyone's sharing links", &pal);
-            ui.add_space(4.0);
-            small(ui, "Whoever has a link can download what it shares, without signing in. Links have no passwords. Only the first characters of each link are shown here.", &pal);
+            small(ui, "Anyone with a link can download what it shares, without signing in. Links have no passwords. Only the first characters of each link are shown.", &pal);
             if !sharing {
                 ui.add_space(4.0);
-                note(ui, "Sharing links are switched off (see Features): none of these works right now.", true, &pal);
+                note(ui, "Sharing links are off (see Features): none of these work right now.", true, &pal);
             }
             ui.add_space(4.0);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);
             }
             if v.links.is_empty() && v.error.is_none() {
-                small(ui, if v.at.is_some() { "Nobody has made a sharing link." } else { "Asking the server…" }, &pal);
+                small(ui, if v.at.is_some() { "No sharing links yet." } else { "Asking the server…" }, &pal);
             }
             let links = v.links.clone();
             for (i, l) in links.iter().enumerate() {
@@ -106,14 +104,14 @@ impl FileflopApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     if v.ending.as_deref() == Some(l.id.as_str()) {
-                        if soft_button(ui, "End the link", Some(Icon::Trash), &pal, true).clicked() {
+                        if soft_button(ui, "Revoke the link", Some(Icon::Trash), &pal, true).clicked() {
                             end = Some(l.id.clone());
                         }
                         if soft_button(ui, "Cancel", None, &pal, false).clicked() {
                             v.ending = None;
                         }
-                        small(ui, "Whoever has it can't use it any more. This can't be undone.", &pal);
-                    } else if soft_button(ui, "End it", None, &pal, true).clicked() {
+                        small(ui, "It stops working at once. This can't be undone.", &pal);
+                    } else if soft_button(ui, "Revoke", None, &pal, true).clicked() {
                         v.ending = Some(l.id.clone());
                     }
                 });
@@ -126,7 +124,7 @@ impl FileflopApp {
             let view = view.clone();
             self.admin_op(AdminOp::EndLink { id }, move |app, r| {
                 match r {
-                    Ok(()) => app.toast("The link is ended"),
+                    Ok(()) => app.toast("Link revoked"),
                     Err(e) => view.lock().unwrap().error = Some(e),
                 }
                 // (Also the person's own list of links, should it be theirs.)

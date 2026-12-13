@@ -8,7 +8,7 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use fileflop_shared::api::{AdminOp, MailLogEntry, MailSecurity, MailSettings, MailView};
 use fileflop_shared::env::*;
 
-pub const PAGE: super::Page = super::Page { id: "mail", title: "E-mail", line: "Mails to people when something happens, and a log of them.", icon: Icon::Mail, draw: FileflopApp::mail_page };
+pub const PAGE: super::Page = super::Page { id: "mail", title: "E-mail", line: "Mail server, notification mails, and a log of what was sent.", icon: Icon::Mail, draw: FileflopApp::mail_page };
 
 /// The mail log is asked again after this long while the page is shown.
 const LOG_AGAIN: f64 = 30.0;
@@ -65,14 +65,14 @@ impl FileflopApp {
         let env = self.admin.env.clone();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Sending mail", &pal);
-            small(ui, "Fileflop mails people when a folder is shared with them, when someone comments on their files, and a week before their account ends. Only people with an e-mail address get mails, and each of them can switch these off in their Settings.", &pal);
+            caption(ui, "Mail server (SMTP)", &pal);
+            small(ui, "Fileflop mails people when a folder is shared with them, when someone comments on their files, and a week before their account expires. Only people with an e-mail address get mails, and each of them can switch these off in My settings.", &pal);
             if env.any(MAIL) {
-                env_line(ui, "Settings", &pal);
+                env_line(ui, &pal);
             }
             ui.add_space(4.0);
             let f = &mut self.forms.mail;
-            env_check(ui, &env, MAIL_ENABLED, &mut f.settings.enabled, "Send mail", &pal);
+            env_check(ui, &env, MAIL_ENABLED, &mut f.settings.enabled, "Send notification mails", &pal);
             ui.add_space(2.0);
             ui.columns(2, |cols| {
                 env_field(&mut cols[0], &env, MAIL_HOST, "Mail server", &mut f.settings.host, false, "mail.example.com", &pal);
@@ -81,10 +81,10 @@ impl FileflopApp {
                     MailSecurity::StartTls => "587",
                     MailSecurity::None => "25",
                 };
-                env_field(&mut cols[1], &env, MAIL_PORT, "Port (empty: the usual one)", &mut f.port, false, usual, &pal);
+                env_field(&mut cols[1], &env, MAIL_PORT, "Port (empty: the default)", &mut f.port, false, usual, &pal);
             });
             ui.add_space(4.0);
-            let choices = [("tls", "TLS from the start"), ("starttls", "STARTTLS"), ("none", "None")];
+            let choices = [("tls", "TLS"), ("starttls", "STARTTLS"), ("none", "None")];
             match env.lock(MAIL_SECURITY) {
                 Some(tip) => {
                     let shown = choices.iter().find(|(k, _)| *k == security_key(f.settings.security)).map(|(_, l)| *l).unwrap_or_default();
@@ -104,14 +104,14 @@ impl FileflopApp {
             }
             ui.add_space(2.0);
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, MAIL_USER, "Name at the mail server (empty: none)", &mut f.settings.user, false, "fileflop@example.com", &pal);
-                env_field(&mut cols[1], &env, MAIL_PASSWORD, "Its password", &mut f.password, true, if has_password { "Kept; type to replace it" } else { "" }, &pal);
+                env_field(&mut cols[0], &env, MAIL_USER, "Username (empty: none)", &mut f.settings.user, false, "fileflop@example.com", &pal);
+                env_field(&mut cols[1], &env, MAIL_PASSWORD, "Password", &mut f.password, true, if has_password { "Saved. Type to replace it." } else { "" }, &pal);
             });
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, MAIL_FROM_ADDRESS, "Mails come from (address)", &mut f.settings.from_address, false, "fileflop@example.com", &pal);
-                env_field(&mut cols[1], &env, MAIL_FROM_NAME, "Name shown with it", &mut f.settings.from_name, false, "Fileflop", &pal);
+                env_field(&mut cols[0], &env, MAIL_FROM_ADDRESS, "From address", &mut f.settings.from_address, false, "fileflop@example.com", &pal);
+                env_field(&mut cols[1], &env, MAIL_FROM_NAME, "From name", &mut f.settings.from_name, false, "Fileflop", &pal);
             });
-            env_field(ui, &env, MAIL_PUBLIC_URL, "Address for links in mails (empty: the one Fileflop was started with)", &mut f.settings.public_url, false, &default_url, &pal);
+            env_field(ui, &env, MAIL_PUBLIC_URL, "Address for links (empty: the one Fileflop was started with)", &mut f.settings.public_url, false, &default_url, &pal);
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
             }
@@ -124,7 +124,7 @@ impl FileflopApp {
                     Ok(s) => self.admin_op(AdminOp::SaveMail(s), |app, r| match r {
                         Ok(()) => {
                             app.forms.mail.password.clear();
-                            app.forms.mail.note = Some(("Saved.".into(), false));
+                            app.forms.mail.note = Some(("Saved".into(), false));
                         }
                         Err(e) => app.forms.mail.note = Some((e, true)),
                     }),
@@ -134,7 +134,7 @@ impl FileflopApp {
             ui.add_space(8.0);
             caption(ui, "Send a test mail", &pal);
             if my_address.is_empty() {
-                small(ui, "With the settings above, saved or not, to your own address. You have none yet: add it to yourself on the People page.", &pal);
+                small(ui, "With the settings above, saved or not, to your own address. You have none yet: add yours under People.", &pal);
             } else {
                 small(ui, &format!("With the settings above, saved or not, to your own address ({my_address}). It takes at most 10 seconds."), &pal);
             }
@@ -253,6 +253,6 @@ impl FileflopApp {
             }
         });
         ui.add_space(8.0);
-        small(ui, &format!("The last {} mails, newest first. Kept on the server in the log folder of the data folder: who, which kind, and whether it went. Never the address or the text.", fileflop_shared::api::MAIL_LOG_SHOWN), &pal);
+        small(ui, &format!("The last {} mails, newest first. Only who, which kind and whether it went are kept, never the address or the text.", fileflop_shared::api::MAIL_LOG_SHOWN), &pal);
     }
 }

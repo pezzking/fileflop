@@ -112,7 +112,7 @@ impl FileflopApp {
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            if soft_button(ui, "End it", Some(Icon::Close), &pal, true).on_hover_text("The link stops working").clicked() {
+                            if soft_button(ui, "Revoke", Some(Icon::Close), &pal, true).on_hover_text("The link stops working").clicked() {
                                 self.actions.push(Action::StopLink(link.token.clone()));
                             }
                             if soft_button(ui, "Copy link", Some(Icon::Copy), &pal, false).clicked() {
@@ -163,7 +163,7 @@ impl FileflopApp {
                         ui.spacing_mut().item_spacing.y = 3.0;
                         let name = s.path.rsplit('/').next().unwrap_or(&s.path).to_string();
                         ui.add(egui::Label::new(RichText::new(name).font(font(15.0)).color(pal.text)).truncate());
-                        let how = if s.writable { "may look and change" } else { "may look" };
+                        let how = if s.writable { "can edit" } else { "can view" };
                         let line = format!("{} {how}  ·  shared {}", s.receiver(), model::human_time(s.made));
                         ui.add(egui::Label::new(RichText::new(line).font(font(12.5)).color(pal.subtle)).truncate());
                         if !s.there {
@@ -265,7 +265,7 @@ impl FileflopApp {
             if admin {
                 self.forms.tab = 0;
             } else {
-                if let Some(pick) = segmented(ui, &[("0", "General"), ("1", "Mounts")], &self.forms.tab.to_string(), &pal) {
+                if let Some(pick) = segmented(ui, &[("0", "General"), ("1", "External storage")], &self.forms.tab.to_string(), &pal) {
                     self.forms.tab = pick.parse().unwrap_or(0);
                     self.load_admin();
                 }
@@ -875,9 +875,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemoveUser { id, name } => {
-                    title(ui, "Remove this person?");
+                    title(ui, "Delete this account?");
                     body(ui, &format!("{name} can't sign in any more. Their files stay in their folder on the server; nothing is deleted."));
-                    let (ok, cancel) = buttons(ui, "Remove", true);
+                    let (ok, cancel) = buttons(ui, "Delete", true);
                     if ok {
                         self.admin_op(fileflop_shared::api::AdminOp::RemoveUser { id: id.clone() }, |app, r| {
                             if let Err(e) = r {
@@ -889,9 +889,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemovePlace { id, name, section } => {
-                    title(ui, if *section { "Remove this shared section?" } else { "Take this mount away?" });
-                    body(ui, &format!("\"{name}\" leaves the side list for everyone who saw it. The files themselves stay where they are."));
-                    let (ok, cancel) = buttons(ui, "Take away", true);
+                    title(ui, if *section { "Remove this shared section?" } else { "Remove external storage?" });
+                    body(ui, &format!("\"{name}\" leaves the sidebar for everyone who saw it. Its files are kept."));
+                    let (ok, cancel) = buttons(ui, "Remove", true);
                     if ok {
                         let (id, section) = (id.clone(), *section);
                         self.remove_place(&id, section);
@@ -1006,8 +1006,8 @@ impl FileflopApp {
                         }
                     }
                     ui.add_space(6.0);
-                    ui.label(RichText::new("They may").font(font(12.5)).color(pal.faint));
-                    if let Some(pick) = segmented(ui, &[("look", "Look only"), ("change", "Look and change")], if *writable { "change" } else { "look" }, &pal) {
+                    ui.label(RichText::new("Access").font(font(12.5)).color(pal.faint));
+                    if let Some(pick) = segmented(ui, &[("look", "Can view"), ("change", "Can edit")], if *writable { "change" } else { "look" }, &pal) {
                         *writable = pick == "change";
                     }
                     ui.label(RichText::new(if *writable { "They can add, rename and remove things in it. What they remove goes to your trash." } else { "They can open and download what is in it, nothing more." }).font(font(12.5)).color(pal.subtle));
@@ -1023,7 +1023,7 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::PickFolder { section, list, error } => {
-                    title(ui, if *section { "The folder of the shared section" } else { "The folder of the mount" });
+                    title(ui, if *section { "The folder of the shared section" } else { "The folder for external storage" });
                     body(ui, "The volumes given to the container (under /mnt, unless set otherwise).");
                     ui.add_space(2.0);
                     let mut open: Option<String> = None;
@@ -1277,7 +1277,7 @@ pub fn theme_chooser(ui: &mut egui::Ui, current: &str, auto_label: &str, pal: &t
         });
         ui.add_space(8.0);
     };
-    group(ui, "Fileflop", own.to_vec());
+    group(ui, "Default", own.to_vec());
     group(ui, "Light", crate::themes::THEMES.iter().filter(|t| !t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
     group(ui, "Dark", crate::themes::THEMES.iter().filter(|t| t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
     pick

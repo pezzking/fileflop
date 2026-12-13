@@ -8,16 +8,16 @@ use crate::widgets::*;
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use fileflop_shared::api::{AdminOp, Features};
 
-pub const PAGE: super::Page = super::Page { id: "features", title: "Features", line: "Switch whole features on or off, for everyone here.", icon: Icon::Gear, draw: FileflopApp::features_page };
+pub const PAGE: super::Page = super::Page { id: "features", title: "Features", line: "Turn features on or off for everyone.", icon: Icon::Gear, draw: FileflopApp::features_page };
 
 /// Each switch: its name, what it is, and what happens while it is off.
 const SWITCHES: [(&str, &str, &str); 6] = [
     ("Sharing links", "Links anyone can use to download a file or folder, without signing in.", "Off: no new links are made, and the links there are stop working. None is deleted: they work again when it is on."),
     ("Scratchpad", "Notes people keep and edit in Fileflop, with their history.", "Off: nobody can open or make pads. The pads are kept."),
     ("Comments", "What people write about files and folders.", "Off: comments are neither shown nor written. They are kept."),
-    ("Uploading folders", "Choosing a whole folder on the computer and uploading it with what is inside.", "Off: files can still be uploaded, one or many at a time."),
+    ("Folder upload", "Choosing a whole folder on the computer and uploading it with what is inside.", "Off: files can still be uploaded, one or many at a time."),
     ("Editing in the browser", "\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop.", "Off: files can't be opened in an editor here. Downloading them still works."),
-    ("Looking for a newer version", "Once a day Fileflop asks the registry its image comes from (ghcr.io) which versions there are. Nothing about this Fileflop is sent. Admins see the answer in My settings.", "Off: nothing is asked, and the newest version is not known."),
+    ("Update check", "Once a day Fileflop asks the registry its image comes from (ghcr.io) for the newest version. Nothing about this Fileflop is sent. Admins see the answer in My settings.", "Off: nothing is asked, and the newest version is not known."),
 ];
 
 /// What is said after a switch: which feature, and how it stands now.
@@ -25,9 +25,9 @@ const SAID: [(&str, &str); 6] = [
     ("Sharing links are on", "Sharing links are off"),
     ("The Scratchpad is on", "The Scratchpad is off"),
     ("Comments are on", "Comments are off"),
-    ("Uploading folders is on", "Uploading folders is off"),
+    ("Folder upload is on", "Folder upload is off"),
     ("Editing in the browser is on", "Editing in the browser is off"),
-    ("Looking for a newer version is on", "Looking for a newer version is off"),
+    ("Update check is on", "Update check is off"),
 ];
 
 fn get(f: &Features, i: usize) -> bool {
@@ -45,9 +45,7 @@ impl FileflopApp {
         let mut changed = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Features", &pal);
-            ui.add_space(4.0);
-            small(ui, "A feature that is off is off for everyone, admins too: Fileflop refuses it and hides its buttons. What people made with it is kept.", &pal);
+            small(ui, "Off means off for everyone, admins too: Fileflop refuses it and hides its buttons. Nothing people made with it is deleted.", &pal);
             for (i, (name, what, off)) in SWITCHES.iter().enumerate() {
                 let on = get(&now, i);
                 ui.add_space(8.0);

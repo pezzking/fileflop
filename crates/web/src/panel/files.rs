@@ -7,7 +7,7 @@ use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, RichText, Sense, Ui};
 
-pub const PAGE: super::Page = super::Page { id: "files", title: "Thumbnails", line: "How Fileflop draws thumbnails and previews.", icon: Icon::Picture, draw: FileflopApp::files_page };
+pub const PAGE: super::Page = super::Page { id: "files", title: "Previews", line: "Programs the server uses for thumbnails and previews.", icon: Icon::Picture, draw: FileflopApp::files_page };
 
 impl FileflopApp {
     fn files_page(&mut self, ui: &mut Ui) {
@@ -22,9 +22,7 @@ impl FileflopApp {
         let helpers = self.state.as_ref().map(|s| s.helpers.clone()).unwrap_or_default();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Thumbnails", &pal);
-            ui.add_space(4.0);
-            ui.label(RichText::new("Pictures and 3D models are drawn by Fileflop itself. For videos, PDFs and office documents the server asks these programs, when it has them:").font(font(12.5)).color(pal.subtle));
+            ui.label(RichText::new("Fileflop draws pictures and 3D models itself. For videos, PDFs and office documents the server uses these programs, when installed:").font(font(12.5)).color(pal.subtle));
             ui.add_space(6.0);
             let mut changed = None;
             for h in &helpers {
@@ -40,7 +38,7 @@ impl FileflopApp {
                     if h.found {
                         ui.label(RichText::new(&h.what).font(font(12.5)).color(pal.subtle));
                     } else {
-                        ui.label(RichText::new(format!("Not on the server  ·  {}", h.what.to_lowercase())).font(font(12.5)).color(pal.faint));
+                        ui.label(RichText::new(format!("Not installed  ·  {}", h.what.to_lowercase())).font(font(12.5)).color(pal.faint));
                     }
                 });
             }

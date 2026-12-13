@@ -677,7 +677,7 @@ impl MailKind {
         match self {
             MailKind::Shared => "A shared folder",
             MailKind::Comment => "A comment",
-            MailKind::Ending => "Account ends soon",
+            MailKind::Ending => "Account expires soon",
             MailKind::Test => "Test mail",
         }
     }
@@ -804,10 +804,10 @@ impl LogGroup {
     pub fn label(self) -> &'static str {
         match self {
             LogGroup::SignIns => "Sign-ins",
-            LogGroup::Files => "Changes to files",
+            LogGroup::Files => "File changes",
             LogGroup::Downloads => "Downloads",
             LogGroup::Links => "Sharing",
-            LogGroup::Admin => "People and settings",
+            LogGroup::Admin => "Admin changes",
         }
     }
 }
@@ -842,7 +842,7 @@ impl LogKind {
             Purge => "Deleted for good",
             Made => "Made",
             LinkMade => "Made a sharing link",
-            LinkEnded => "Ended a sharing link",
+            LinkEnded => "Revoked a sharing link",
             LinkUsed => "Downloaded through a sharing link",
             Shared => "Shared a folder",
             ShareEnded => "Ended sharing a folder",

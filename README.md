@@ -6,12 +6,12 @@ documents), previews, search by name, tag and the words inside files, stars, tag
 unzip, uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
 
 **Sharing a folder with people.** Right-click a folder in My files (or use the details panel) and choose "Share with
-people…": pick who (people, or groups, listed first), and whether they may only look or also change things. They find it in their side list under
+people…": pick who (people, or groups, listed first), and whether they can view or also edit. They find it in their sidebar under
 "Shared with me", with your name beside it; they see only that folder, never what is above or beside it, and links
 inside it that lead out of it are not followed. What they remove goes to your trash, and only you can put it back
-or empty it. They can't share it on or make sharing links from it. "Shared by me" in the side list shows the
-folders you share and your sharing links, each with "End it"; ending works at once. Renaming or moving the folder
-keeps it shared; putting it in the trash ends the sharing. When an account is switched off its shares sleep;
+or empty it. They can't share it on or make sharing links from it. "Shared by me" in the sidebar shows the
+folders you share (each with "End it") and your sharing links (each with "Revoke"); both work at once. Renaming or moving the folder
+keeps it shared; putting it in the trash ends the sharing. When an account is disabled its shares sleep;
 when it is removed they end.
 
 **Comments.** The details panel has two tabs, Details and Comments. Comments are on one file or folder (or, with
@@ -33,8 +33,8 @@ Things elsewhere are looked at when you open the collection: what is gone, or no
 ended), is left out and taken out. Nobody else sees your collections. At most 200 collections, 5000 things in one,
 names up to 80 characters; they are kept in your home's `.fileflop` folder.
 
-**Fields on files.** An admin makes sets of fields in the control panel ("Fields on files"), say "Invoice" with a
-number, a date, an amount, paid yes or no and a state from a list. A set can be tied to file endings (pdf): on those
+**Metadata fields.** An admin makes field sets in the control panel ("Metadata fields"), say "Invoice" with a
+number, a date, an amount, paid yes or no and a state from a list. A field set can be tied to file types (pdf): on those
 files its fields show in the details panel by themselves; any other set is given to a file with "Add details", and
 "Take off" takes it off again. A number must be a number, a date is written 2027-03-31, and a list value one of the
 list; the server checks every value, and only who may change the file can fill them in. Values follow a rename or a
@@ -42,7 +42,7 @@ move, wait in the trash, and go when the file is deleted for good. In the search
 by a field (the field's name without spaces); the list can show up to three fields as columns. A field taken out of
 a set is hidden, but files keep its values until the set itself is removed, which takes them off every file.
 
-**Searching inside files.** The search box also finds words inside files of the folder you are in (your files, a
+**Full-text search.** The search box also finds words inside files of the folder you are in (your files, a
 shared section, a mount, a folder shared with you), with the line it found under the name. All the words must be in
 the file; a word may be the start of a longer one. Plain text and code, PDFs, Word, Excel and PowerPoint files (and
 OpenDocument) are read; the old `.doc`, `.xls`, `.ppt` and `.rtf` only with LibreOffice (in the full image). Hidden
@@ -50,7 +50,7 @@ files, the trash, FTP and NFS mounts are not read. Each person finds only what t
 text in `/data/index` (only its own user can read it): at most 5 MB of text of one file, 500 MB in all, and a PDF or
 office file that takes longer than a minute is left out. Changes made through Fileflop are found at once; changes made
 by other programs when the folder is open in a page, or within ten minutes. An admin switches it off (which removes
-the index) or has it built again in the control panel, Searching.
+the index) or rebuilds it in the control panel, Full-text search.
 
 **Editing office files and PDFs in the browser.** The image comes with four web editors: WordCraft 0.21.0 (`.docx`,
 `.odt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.ods`, `.csv`, …), DeckCraft 0.20.0 (`.pptx`, …) and PdfCraft 0.23.2
@@ -58,7 +58,7 @@ the index) or has it built again in the control panel, Searching.
 what they hold, in `/usr/share/doc/fileflop/editors/`). Files with their endings have "Edit in …" in their menu and in
 the details panel, with nothing to set up; an admin switches it off on the control panel's Features page. To use
 another build of an editor, an admin unpacks its web zip into `/data/editors/<its name>/`, so that its `index.html` is
-right there; it is used instead of the one in the image, and the control panel's Editors page says which is used. It opens in a tab of its
+right there; it is used instead of the one in the image, and the control panel's Office editors page says which is used. It opens in a tab of its
 own, with a slim bar above it (the file, saved or not, "Back to Fileflop"). Saving there writes the file back in its
 folder; when it was changed by someone else since it was opened, or a new name is taken, the page asks. The old
 version goes to the trash. Saving needs the same right as uploading and counts towards the space limit; a file in a
@@ -81,9 +81,9 @@ type column, names get a small badge with the ending (MD, PNG). Text files show 
 and a small dot marks files changed in the last day. The last part of the path at the top opens the folder's menu.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
-directory), groups, shared sections for everyone or for chosen groups, mounts (another folder on the server, an NFS folder, an FTP server), and 15 themes besides
-Fileflop's own two. Admins set up people, sign-in, sections, mounts and thumbnails in the control panel, at the foot
-of the side list; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
+directory), groups, shared sections for everyone or for chosen groups, external storage (another folder on the server, an NFS share, an FTP server), and 15 themes besides
+Fileflop's own two. Admins set up people, authentication, shared sections, external storage and previews in the control panel, at the foot
+of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
 One image for linux/amd64 and linux/arm64: a server (Rust) that holds the files, and the page it serves, drawn with
 egui in WebAssembly. No image has been published yet.
@@ -100,8 +100,8 @@ Then open http://localhost:8080 and make the first admin account (or set `FILEFL
 start: that makes an admin called `admin`). Your files and Fileflop's settings live in the `/data` volume. To reach Fileflop from other computers (for sharing links and OpenID Connect sign-in), set
 `FILEFLOP_PUBLIC_URL` to the address people use, such as `https://files.example.com`.
 
-**Signing in through an LDAP directory** (OpenLDAP, Active Directory): in the control panel (at the foot of the side
-list, for admins), Sign-in, fill in the "Sign in through a directory" card: the address (`ldaps://ldap.example.com`, or `ldap://` with StartTLS), a service
+**Signing in through an LDAP directory** (OpenLDAP, Active Directory): in the control panel (at the foot of the
+sidebar, for admins), Authentication, fill in the "LDAP / Active Directory" card: the address (`ldaps://ldap.example.com`, or `ldap://` with StartTLS), a service
 account that may look people up, where people are (`ou=people,dc=example,dc=com`) and the filter (`(uid={name})`;
 `(sAMAccountName={name})` and the id `objectGUID` for Active Directory). Optionally the groups whose members may sign
 in (their DNs, separated by `;`; being in one is enough), and one whose members are admins. A CA certificate of your own goes as a file into `/data`. "Try it" checks a
@@ -115,7 +115,7 @@ directory name gets two accounts, unless you switch on "One account for the dire
 on the directory's card (off by default). Fileflop then looks the provider's claim (`preferred_username`) up in the
 directory's attribute (`uid`; `userPrincipalName` in Active Directory), and both ways in lead to that entry's
 account, whichever comes first. Only switch it on when the provider signs people in from this same directory. It
-never joins an account that has a Fileflop password, is switched off, or already has that way in. Two accounts one
+never joins an account that has a Fileflop password, is disabled, or already has that way in. Two accounts one
 person already has (one from each way in) become one at their next sign-in: the older is kept, with both ways in,
 the groups of both, and the other's files in a folder "From <its name>"; sharing links and API keys of the other end.
 
@@ -128,37 +128,37 @@ scope. Signing in with a Fileflop password (accounts made by an admin, and the f
 this nor the directory's groups. A refused sign-in is noted in the activity log, without the person's groups.
 
 **People** (control panel, People) is a table with a quick search; a click on a column sorts by it, a click on a
-person opens their form: full name, e-mail, company, a note and a last day, besides the password, the role and
-the ways in. After the last day (by the server's clock) the person can't sign in and pages they have open stop
+person opens their form: full name, e-mail, company, a note and an expiry date, besides the password, the role and
+the linked sign-in. After the expiry date (by the server's clock) the person can't sign in and pages they have open stop
 working. The time of their last sign-in is kept, whichever way they came in. The OpenID Connect provider and the directory
 (its `mail`) fill in a name and an e-mail address that are still empty, never over what an admin typed. E-mail
 addresses are shown only to admins and never written to the server's output.
 
 **Groups and what people may do** (control panel, Groups): a group has a name and people, ticked by hand, or filled
 at every sign-in when the directory or the OpenID Connect provider (its `groups` claim) names a group of the same
-name. A shared section, and a mount an admin adds, is for everyone or only for chosen groups, each to look or to
-change (Shared sections and Mounts, "Who sees it…"); a folder can be shared with a group. On a person's form and a group's form, rights can be switched off:
+name. A shared section, and external storage an admin adds, is for everyone or only for chosen groups, each to view or to
+edit (Shared sections and External storage, "Access…"); a folder can be shared with a group. On a person's form and a group's form, permissions can be switched off:
 uploading (and new folders, and saving pads as files), downloading (looking stays), making sharing links (which
 needs downloading too), sharing with people, the Scratchpad, and emptying the trash; and a space limit in MB for
-the person's own files, the trash included. A right is off when it is off for the person or for any group they are
-in; the smallest limit counts. Admins always have every right. The server checks every request; the page only hides
-what is off. Removing a group takes it out of sections and mounts and ends what was shared with it; a section or
+the person's own files, the trash included. The strictest setting wins: a permission is off when it is off for the person or for any group they are
+in; the smallest limit counts. Admins always have every permission. The server checks every request; the page only hides
+what is off. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
 mount that was only for groups then stays closed to everyone but admins.
 
-**Features** (control panel, Features) switches sharing links, the Scratchpad, comments and uploading folders on
+**Features** (control panel, Features) switches sharing links, the Scratchpad, comments and folder upload on
 or off for everyone, admins too. Off is refused by the server and hidden in the page; nothing is deleted: links
 stop answering, comments and pads are kept, and all of it is back when switched on again. ("Add a folder…" in the
 New menu uploads a folder with what is inside it.)
 
-**Name and looks** (control panel): this Fileflop's name (1 to 40 characters) and a picture of its own (PNG or
-JPEG, at most 512 KB; kept as a small PNG), shown on the sign-in page and at the top of the side list, and the theme
-of people who haven't chosen one ("Like the system" in their My settings then means this theme).
+**Branding** (control panel): this Fileflop's name (1 to 40 characters) and a logo of its own (PNG or
+JPEG, at most 512 KB; kept as a small PNG), shown on the sign-in page and at the top of the sidebar, and the theme
+of people who haven't chosen one ("Match system" in their My settings then means this theme).
 
 **Sharing links** (control panel) lists everyone's links: who made it (not known for old links in sections and
-mounts), what it shares, when, its last day and its downloads, with "End it". Only a link's first characters are
+mounts), what it shares, when, when it expires and its downloads, with "Revoke". Only a link's first characters are
 shown. Links have no passwords.
 
-**E-mail** (control panel, E-mail): the mail server's name and port, its security (TLS from the start, usually
+**E-mail** (control panel, E-mail): the mail server's name and port, its security (TLS, usually
 port 465, or STARTTLS, usually 587; no TLS only to a mail server on the same computer), the name and password
 Fileflop signs in with there, and the address and name mails come from. Links in mails start with
 `FILEFLOP_PUBLIC_URL` unless you type another address. "Send a test mail" sends one to your own address (set it on
@@ -174,7 +174,7 @@ lists the last 200 (who, which kind, sent or why not), never the address or the 
 ### Settings from the environment
 
 Sign-in, e-mail, shared sections and mounts can also be given as environment variables, for Docker and Kubernetes.
-They win at every start: the control panel shows them with a lock ("set by the environment") and the server
+They win at every start: the control panel shows them with a lock ("Locked settings come from environment variables") and the server
 refuses a change to them; what they don't set stays changeable there. Each value passes the same checks as in the
 control panel. A wrong one is said in the server's output by the variable's name (never its value), and that part
 stays as it was. Giving any variable of a part switches it on, unless its `…_ENABLED` is `0`. Switches are `1` or
@@ -246,7 +246,7 @@ list (hold one over a folder for a moment and it opens), onto the trash, or onto
 Holding Alt copies instead of moving; a move can be taken back for a few seconds. A name that is already taken is
 never overwritten: both are kept. Files dragged in from your computer land in the folder they are dropped on.
 
-The **Scratchpad** (the big button in the side list) holds pads of plain text. What you type is kept by itself and
+The **Scratchpad** (the big button in the sidebar) holds pads of plain text. What you type is kept by itself and
 shows at once in every browser you have a pad open in; two browsers can type at the same time. A pad keeps its
 history (a version a few minutes after you stop typing; all of the last day, then one an hour for a month, then one
 a day) and any version can be looked at, brought back or copied to a new pad. A pad's text can be saved as a file in
@@ -261,9 +261,9 @@ this each page keeps one connection to the server open (`/api/events`). A proxy 
 that answer on as it comes (no buffering) and not cut it within half a minute; if it can't, the page looks again
 by itself every half minute. Fileflop runs as one server: two copies behind one address wouldn't tell each other.
 
-**The activity log** (control panel, Activity) lists who signed in and from which address, refused sign-ins,
+**The audit log** (control panel, Audit log) lists who signed in and from which address, refused sign-ins,
 uploads, downloads (from Fileflop and through sharing links), renames, moves, copies, the trash, new folders and
-files, sharing links made and ended, folders shared with people and ended, and changes to people and settings, newest first, by person, kind and day.
+files, sharing links made and revoked, folders shared with people and ended, and changes to people and settings, newest first, by person, kind and day.
 Everyone sees their own last sign-ins in My settings. It is kept in `/data/log`, one file a day (days in UTC), for 90
 days (`FILEFLOP_LOG_DAYS` changes that). Passwords, sign-in and link tokens, secrets and what is in files or pads
 are never written there; a name typed at a refused sign-in only when it is someone's. Five wrong passwords from
@@ -273,14 +273,14 @@ proxy, and one person's wrong tries make everyone wait. Set it only when nobody 
 
 **A newer version.** Once a day Fileflop asks the registry its image comes from (ghcr.io) which versions there
 are, and admins see in My settings whether a newer one is out, with a link to what is new. Only that question leaves
-the server; nothing about your Fileflop is sent. Switch it off on the Features page of the control panel ("Looking
-for a newer version"); on a server without a way out the newest version is simply "not known".
+the server; nothing about your Fileflop is sent. Switch it off on the Features page of the control panel ("Update
+check"); on a server without a way out the newest version is simply "not known".
 
 **Keys for other programs.** A script can use Fileflop as you with a key, made in My settings ("Keys for other
-programs": a name, look only or look and change, an optional last day). The key is shown once and kept only
+programs": a name, read only or read and write, an optional expiry date). The key is shown once and kept only
 scrambled; it is sent as `Authorization: Bearer ffk_…`. It can do what you may, never more, and only with files,
-notes, comments and sharing: no keys, passwords or control panel. Admins see and end everyone's keys (control
-panel, Keys). How to use one, with examples: [docs/API.md](docs/API.md).
+notes, comments and sharing: no keys, passwords or control panel. Admins see and revoke everyone's keys (control
+panel, API keys). How to use one, with examples: [docs/API.md](docs/API.md).
 
 ## Building it yourself
 

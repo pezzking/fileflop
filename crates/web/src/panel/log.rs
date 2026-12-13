@@ -12,9 +12,9 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use fileflop_shared::api::{log_day, LogEvent, LogGroup, LogKind, LogPage};
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "log", title: "Activity", line: "Who signed in, and what happened to files, links, people and settings.", icon: Icon::Clock, draw: FileflopApp::log_page };
+pub const PAGE: super::Page = super::Page { id: "log", title: "Audit log", line: "Sign-ins and changes to files, links, people and settings.", icon: Icon::Clock, draw: FileflopApp::log_page };
 
-/// Days offered in the filter (the log keeps 90 by default; older ones with "Any day").
+/// Days offered in the filter (the log keeps 90 by default; older ones with "All dates").
 const DAYS_OFFERED: u32 = 31;
 /// A person's own sign-ins are asked again after this long.
 const MINE_AGAIN: f64 = 60.0;
@@ -125,12 +125,12 @@ impl FileflopApp {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             let mut v = view.lock().unwrap();
             let people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), u.name.clone())).collect();
-            let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| "Anyone".into());
+            let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| "All people".into());
             let b = soft_button(ui, &who, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width(230.0);
-                if menu_check(ui, v.who.is_empty(), "Anyone", &pal) {
+                if menu_check(ui, v.who.is_empty(), "All people", &pal) {
                     v.who.clear();
                 }
                 for (id, name) in &people {
@@ -139,12 +139,12 @@ impl FileflopApp {
                     }
                 }
             });
-            let kind = LogGroup::from_key(&v.kind).map(|g| g.label()).unwrap_or("Everything");
+            let kind = LogGroup::from_key(&v.kind).map(|g| g.label()).unwrap_or("All events");
             let b = soft_button(ui, kind, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width(230.0);
-                if menu_check(ui, v.kind.is_empty(), "Everything", &pal) {
+                if menu_check(ui, v.kind.is_empty(), "All events", &pal) {
                     v.kind.clear();
                 }
                 for g in LogGroup::ALL {
@@ -153,13 +153,13 @@ impl FileflopApp {
                     }
                 }
             });
-            let day = v.day.map(|d| log_day(d).0).unwrap_or_else(|| "Any day".into());
+            let day = v.day.map(|d| log_day(d).0).unwrap_or_else(|| "All dates".into());
             let b = soft_button(ui, &day, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width(230.0);
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    if menu_check(ui, v.day.is_none(), "Any day", &pal) {
+                    if menu_check(ui, v.day.is_none(), "All dates", &pal) {
                         v.day = None;
                     }
                     for d in 0..DAYS_OFFERED {
@@ -185,9 +185,9 @@ impl FileflopApp {
             if let Some(e) = &error {
                 note(ui, e, true, &pal);
             } else if events.is_empty() && loading {
-                small(ui, "Reading the log...", &pal);
+                small(ui, "Loading…", &pal);
             } else if events.is_empty() {
-                small(ui, "Nothing happened that fits. Choose another person, kind or day.", &pal);
+                small(ui, "No matching events. Choose another person, kind or date.", &pal);
             }
             // In a wide page: one line an event, in columns, so the eye runs down "when", "who" or "what".
             let columns = ui.available_width() >= 560.0;
@@ -207,12 +207,12 @@ impl FileflopApp {
         });
         if more {
             ui.add_space(10.0);
-            if soft_button(ui, if loading { "Reading..." } else { "Older" }, None, &pal, false).clicked() && !loading {
+            if soft_button(ui, if loading { "Loading…" } else { "Load older" }, None, &pal, false).clicked() && !loading {
                 self.ask_log(&view, true);
             }
         }
         ui.add_space(8.0);
-        small(ui, "Kept on the server in the log folder of the data folder, one file a day. Passwords, tokens and what is in files are never written there.", &pal);
+        small(ui, "Kept on the server in the data folder, one file a day. Passwords, tokens and what is in files are never written there.", &pal);
     }
 
     /// Settings: the person's own last sign-ins, and refused ones with their name.

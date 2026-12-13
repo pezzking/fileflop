@@ -2710,5 +2710,5 @@ fn searching_inside_files(port: u16, root: &std::path::Path, home: &str, session
     assert_eq!(ask(port, "POST", "/api/admin", &admin, br#"{"SetSearch":{"on":true}}"#).0, 200);
     assert!(found(&[("Cookie", session)], home, "heliotrope", "/sun.txt"), "on again");
     let log = String::from_utf8_lossy(&ask(port, "GET", "/api/log", &[("Cookie", session)], b"").2).to_string();
-    assert!(log.contains("Switched searching inside files off") && !log.contains("heliotrope"), "{log}");
+    assert!(log.contains("Switched full-text search off") && !log.contains("heliotrope"), "{log}");
 }

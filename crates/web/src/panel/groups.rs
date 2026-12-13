@@ -9,10 +9,10 @@ use crate::widgets::*;
 use eframe::egui::{self, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, GroupView, Rights, SectionGroup};
 
-pub const PAGE: super::Page = super::Page { id: "groups", title: "Groups", line: "People put together, to give them shared sections and folders, and to say what they may do.", icon: Icon::People, draw: FileflopApp::groups_page };
+pub const PAGE: super::Page = super::Page { id: "groups", title: "Groups", line: "Groups of people, for giving access to shared sections and folders, and setting permissions.", icon: Icon::People, draw: FileflopApp::groups_page };
 
 /// The rule, said where rights are changed.
-pub const RULE: &str = "A right is off when it is switched off for the person or for any group they are in. The smallest space limit counts. Admins always have every right.";
+pub const RULE: &str = "The strictest setting wins: a permission switched off for the person or for any of their groups is off. The smallest storage quota counts. Admins have every permission.";
 
 /// The Groups page's own state, and what is being typed about rights and sections elsewhere.
 #[derive(Default)]
@@ -53,11 +53,11 @@ impl RightsDraft {
 /// What a right is called on the page.
 const RIGHTS: [(&str, &str); 6] = [
     ("upload", "Upload files, make new folders, save pads as files"),
-    ("download", "Download files and folders (looking at them stays)"),
-    ("links", "Make sharing links (needs downloading too)"),
+    ("download", "Download files and folders (viewing them still works)"),
+    ("links", "Create sharing links (needs Download)"),
     ("share", "Share folders with people and groups"),
     ("pad", "Use the Scratchpad"),
-    ("empty_trash", "Empty the trash and delete things for good"),
+    ("empty_trash", "Delete permanently and empty the trash"),
 ];
 
 fn right_mut<'a>(r: &'a mut Rights, key: &str) -> &'a mut bool {
@@ -89,17 +89,16 @@ pub fn rights_words(r: &Rights) -> String {
 pub fn access_words(everyone: bool, writable: bool, groups: &[SectionGroup], all: &[GroupView], mount: bool) -> String {
     if everyone {
         return (match (writable, mount) {
-            (true, _) => "everyone may change",
-            (false, false) => "members look only",
-            (false, true) => "everyone looks only",
+            (true, _) => "everyone can edit",
+            (false, _) => "everyone can view",
         })
         .into();
     }
     if groups.is_empty() {
-        return "only admins".into();
+        return "admins only".into();
     }
-    let names: Vec<String> = groups.iter().filter_map(|sg| all.iter().find(|g| g.id == sg.id).map(|g| format!("{} ({})", g.name, if sg.writable { "change" } else { "look" }))).collect();
-    format!("for {}", names.join(", "))
+    let names: Vec<String> = groups.iter().filter_map(|sg| all.iter().find(|g| g.id == sg.id).map(|g| format!("{} can {}", g.name, if sg.writable { "edit" } else { "view" }))).collect();
+    names.join(", ")
 }
 
 impl FileflopApp {
@@ -118,9 +117,8 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Groups", &pal);
             if self.admin.groups.is_empty() {
-                small(ui, "There are none yet. A group gets shared sections and folders together, and can have rights switched off for all its people.", &pal);
+                small(ui, "No groups yet. Give a group shared sections and folders, or switch permissions off for all its people.", &pal);
             }
             let mut groups = self.admin.groups.clone();
             groups.sort_by_key(|g| g.name.to_lowercase());
@@ -141,7 +139,7 @@ impl FileflopApp {
                 let n = g.members.len();
                 let mut second = if n == 1 { "1 person".to_string() } else { format!("{n} people") };
                 if g.directory {
-                    second.push_str(" · filled at sign-in");
+                    second.push_str(" · synced at sign-in");
                 }
                 let off = rights_words(&g.rights);
                 if !off.is_empty() {
@@ -162,15 +160,15 @@ impl FileflopApp {
         ui.add_space(10.0);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Add a group", &pal);
+            caption(ui, "New group", &pal);
             ui.add_space(4.0);
-            field(ui, "", &mut self.forms.groups.new_name, false, "Its name, for example Designers", &pal);
-            small(ui, "To have the directory or the sign-in provider fill it, give it the same name as the group there.", &pal);
+            field(ui, "", &mut self.forms.groups.new_name, false, "Name, for example Designers", &pal);
+            small(ui, "To sync it from LDAP or OIDC, give it the same name as the group there.", &pal);
             if let Some(e) = &self.forms.groups.error {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if primary_button(ui, "Add group", Some(Icon::Plus), None).clicked() {
+            if primary_button(ui, "Create group", Some(Icon::Plus), None).clicked() {
                 let name = self.forms.groups.new_name.clone();
                 self.admin_op(AdminOp::AddGroup { name }, |app, r| match r {
                     Ok(()) => {
@@ -217,7 +215,7 @@ impl FileflopApp {
                         self.forms.groups.removing = true;
                     }
                 } else {
-                    if soft_button(ui, "Remove the group", Some(Icon::Trash), &pal, true).clicked() {
+                    if soft_button(ui, "Delete group", Some(Icon::Trash), &pal, true).clicked() {
                         ops.push(AdminOp::RemoveGroup { id: g.id.clone() });
                         self.forms.groups.open = None;
                     }
@@ -227,20 +225,20 @@ impl FileflopApp {
                 }
             });
             if self.forms.groups.removing {
-                small(ui, "Its people lose the shared sections and folders given to the group. A shared section only for groups stays closed to the others. Nobody's files are deleted.", &pal);
+                small(ui, "Its people lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted.", &pal);
             }
         });
         ui.add_space(10.0);
 
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Who is in it", &pal);
+            caption(ui, "People in this group", &pal);
             ui.add_space(4.0);
             let mut directory = g.directory;
-            if ui.checkbox(&mut directory, "Filled at every sign-in by the directory or the sign-in provider").changed() {
+            if ui.checkbox(&mut directory, "Sync from LDAP or OIDC at every sign-in").changed() {
                 ops.push(AdminOp::SetGroupDirectory { id: g.id.clone(), directory });
             }
-            small(ui, if g.directory { "Someone who signs in there and is in a group of the same name joins it; someone who isn't leaves it. Ticks made here last until their next sign-in." } else { "Only the people ticked here are in it." }, &pal);
+            small(ui, if g.directory { "Membership follows the group of the same name there. Changes made here last until the person's next sign-in." } else { "Only the people ticked here are in it." }, &pal);
             ui.add_space(4.0);
             let mut people = self.admin.users.clone();
             people.sort_by_key(|u| u.shown_name().to_lowercase());
@@ -264,12 +262,12 @@ impl FileflopApp {
                 b.sort();
                 a != b
             };
-            if changed && primary_button(ui, "Save who is in it", None, None).clicked() {
+            if changed && primary_button(ui, "Save people", None, None).clicked() {
                 ops.push(AdminOp::SetMembers { id: g.id.clone(), members: self.forms.groups.members.clone() });
             }
         });
         ui.add_space(10.0);
-        self.rights_card(ui, &g.id, true, &g.rights, "What its people may do", "");
+        self.rights_card(ui, &g.id, true, &g.rights, "Permissions", "");
 
         for op in ops {
             self.admin_op(op, |app, r| {
@@ -302,11 +300,11 @@ impl FileflopApp {
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Space for their own files").font(font(13.0)).color(pal.text));
+                ui.label(RichText::new("Storage quota (MB)").font(font(13.0)).color(pal.text));
                 ui.add(egui::TextEdit::singleline(&mut d.space).hint_text("no limit").desired_width(90.0).font(font(13.5)).margin(egui::Margin::symmetric(8, 5)));
                 ui.label(RichText::new("MB").font(font(13.0)).color(pal.subtle));
             });
-            small(ui, "Empty: no limit. Uploads, copies and unzips past it are refused. The trash counts too.", &pal);
+            small(ui, "Empty means no limit. Uploads, copies and unzips past it are refused. The trash counts too.", &pal);
             if let Some(e) = &d.error {
                 note(ui, e, true, &pal);
             }
@@ -319,7 +317,7 @@ impl FileflopApp {
                         r.space_mb = mb;
                         save = Some(r);
                     }
-                    Err(_) => d.error = Some("Write the space as a whole number of MB, or leave it empty.".into()),
+                    Err(_) => d.error = Some("Enter a whole number of MB, or leave it empty.".into()),
                 }
             }
         });
@@ -352,7 +350,7 @@ impl FileflopApp {
     /// The groups to choose, each "No", "Look" or "Change" (a section's or a mount's).
     pub fn group_rows(ui: &mut Ui, pal: &Pal, groups: &[GroupView], chosen: &mut Vec<SectionGroup>) {
         if groups.is_empty() {
-            small(ui, "There are no groups yet: make them on the Groups page. Until then only admins see it.", pal);
+            small(ui, "No groups yet: create them under Groups. Until then only admins see it.", pal);
             return;
         }
         let mut list = groups.to_vec();
@@ -361,7 +359,7 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let now = chosen.iter().find(|c| c.id == g.id).map(|c| if c.writable { "change" } else { "look" }).unwrap_or("none");
-                if let Some(pick) = segmented(ui, &[("none", "No"), ("look", "Look"), ("change", "Change")], now, pal) {
+                if let Some(pick) = segmented(ui, &[("none", "No access"), ("look", "Can view"), ("change", "Can edit")], now, pal) {
                     chosen.retain(|c| c.id != g.id);
                     if pick != "none" {
                         chosen.push(SectionGroup { id: g.id.clone(), writable: pick == "change" });
@@ -370,7 +368,7 @@ impl FileflopApp {
                 ui.add(egui::Label::new(RichText::new(&g.name).font(font(13.5)).color(pal.text)).truncate());
             });
         }
-        small(ui, "Only people in the groups chosen see it; admins always do.", pal);
+        small(ui, "Only these groups see it. Admins always do.", pal);
     }
 
     /// The line under a section (or, `mount`, a mount for everyone or groups) on the Sections page: who sees
@@ -384,7 +382,7 @@ impl FileflopApp {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(30.0);
                 ui.label(RichText::new(access_words(everyone, writable, groups, &self.admin.groups, mount)).font(font(12.5)).color(pal.subtle));
-                if !from_env && soft_button(ui, "Who sees it…", None, &pal, false).clicked() {
+                if !from_env && soft_button(ui, "Access…", None, &pal, false).clicked() {
                     self.forms.groups.section = Some((id.to_string(), !everyone, groups.to_vec()));
                 }
             });
@@ -425,8 +423,8 @@ impl FileflopApp {
             let pal = self.pal;
             card(ui, &pal, |ui| {
                 ui.set_min_width(ui.available_width());
-                caption(ui, "What they may do", &pal);
-                small(ui, "An admin may do everything: rights and space limits don't apply to admins.", &pal);
+                caption(ui, "Permissions", &pal);
+                small(ui, "Admins have every permission; storage quotas don't apply to them.", &pal);
             });
             return;
         }
@@ -445,7 +443,7 @@ impl FileflopApp {
             })
             .collect();
         let more = if groups.is_empty() { "In no group.".to_string() } else { format!("In: {}.", groups.join("; ")) };
-        self.rights_card(ui, id, false, current, "What they may do", &more);
+        self.rights_card(ui, id, false, current, "Permissions", &more);
     }
 }
 

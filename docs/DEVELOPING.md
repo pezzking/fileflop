@@ -152,9 +152,9 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/store.rs` | Where things are kept under `FILEFLOP_DATA` |
 | `crates/server/src/accounts.rs` | People, groups, shared sections, mounts; who sees which section, what each person may do (`rights_of`); passwords (argon2); finding the account of someone the provider or the directory vouches for, and joining the two into one account when that is on (`user_for_identity_joined`, `user_for_ldap_joined`) |
 | `crates/server/src/oidc.rs` | Sign-in through an OpenID Connect provider |
-| `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Try it" button; the join with the provider's sign-in (`find_for_join`, asked without holding the accounts; tests give it a made-up directory) |
+| `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Test sign-in" button; the join with the provider's sign-in (`find_for_join`, asked without holding the accounts; tests give it a made-up directory) |
 | `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip |
-| `crates/server/src/thumbs.rs` | Thumbnails and previews, with the helper programs |
+| `crates/server/src/thumbs.rs` | Thumbnails and previews (the Previews page), with the helper programs |
 | `crates/server/src/share.rs` | Sharing links (`/s/...`) |
 | `crates/server/src/comments.rs`, `crates/shared/src/comments.rs`, `crates/web/src/comments.rs` | Comments on files and folders: kept beside the notes, who may read and write them, following moves and the trash; the Comments tab and the count marks |
 | `crates/server/src/mail.rs`, `crates/web/src/panel/mail.rs` | E-mail: the mail server's settings, the queue and its one sending thread, who gets which mail, the test mail, the mail log (`log/mail.jsonl`); the control panel's E-mail page. The picture program's server never sends mail |
