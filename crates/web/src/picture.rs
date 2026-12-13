@@ -23,7 +23,9 @@
 //! FILEFLOP_SHOT_KEYS=shown: also the box of a new key, with a made-up key.
 //! FILEFLOP_SHOT_PLACE=sign-in-screen: signed out again, to see the sign-in screen (with FILEFLOP_SHOT_ENV=1 both
 //! ways in; FILEFLOP_SIGN_IN_BACKGROUND=scenic for the painted background).
-//! FILEFLOP_SHOT_PLACE=collection: the first of the sample collections, open.
+//! FILEFLOP_SHOT_PLACE=collection: the first of the sample collections, open. FILEFLOP_SHOT_PLACE=folder:<path>: that
+//! folder ("/Projects/Website"; "/Music" is empty). FILEFLOP_SHOT_TILES=1: the files as tiles; FILEFLOP_SHOT_COLUMNS=1:
+//! as columns.
 //! FILEFLOP_SHOT_LINKS=1: the admin makes two sharing links first (for panel:links).
 //! FILEFLOP_SHOT_LOOKS=1: this Fileflop is called "Team files" and has a made-up picture of its own.
 //! FILEFLOP_SHOT_FEATURES=off: sharing links, the Scratchpad, comments and folder uploads are switched off.
@@ -123,8 +125,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
         // The page is drawn signed in as the member.
         ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
     }
-    // The files as a list, as a new person sees them; FILEFLOP_SHOT_TILES=1: as tiles.
+    // The files as a list, as a new person sees them; FILEFLOP_SHOT_TILES=1: as tiles; FILEFLOP_SHOT_COLUMNS=1: as columns.
     let grid = std::env::var("FILEFLOP_SHOT_TILES").is_ok();
+    let columns = std::env::var("FILEFLOP_SHOT_COLUMNS").is_ok();
     let encrypt = std::env::var("FILEFLOP_SHOT_ENCRYPT").unwrap_or_default();
     let encrypt_mode = {
         use fileflop_shared::meta::EncryptDownloads as E;
@@ -138,7 +141,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if encrypt.contains("password") {
         ask("/api/prefs/zip-password", &fileflop_shared::api::ZipPasswordSet { password: Some(format!("{password}-zip")) })?;
     }
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, col_fields, encrypt: encrypt_mode, ..Prefs::default() })?;
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
@@ -601,6 +604,7 @@ impl eframe::App for Taker {
                         self.app.open_text_editor(&e);
                     }
                 }
+                Ok(p) if p.starts_with("folder:") => self.app.go(crate::app::Place::Files(PathBuf::from(&p["folder:".len()..]))),
                 Ok("panel") => self.app.open_panel(None),
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
                 _ => {}

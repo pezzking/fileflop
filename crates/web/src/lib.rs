@@ -7,6 +7,7 @@
 mod admin;
 mod app;
 mod collections;
+mod columns;
 mod comments;
 mod editors;
 mod fields;

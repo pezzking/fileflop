@@ -1,4 +1,5 @@
-//! The main window: the side list, the top bar, the files as tiles or rows, and the details panel.
+//! The main window: the side list, the top bar, the files as tiles or rows (as columns: `columns.rs`), and
+//! the details panel.
 
 use crate::theme::display;
 use fileflop_shared::api::RootKind;
@@ -6,6 +7,7 @@ use crate::app::{Action, Dialog, DropAt, FileflopApp, Place};
 use crate::icons::{self, Icon};
 use crate::model::{self, Entry, Kind, SortKey};
 use crate::theme::{self, font, mono, Pal};
+use fileflop_shared::meta::FilesView;
 use crate::widgets::*;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
 use std::path::Path;
@@ -545,7 +547,7 @@ impl FileflopApp {
             // when there is room; otherwise the zoom goes into the themes' panel and the chip is just the letter.
             let room = ui.available_width();
             let sort_width = text_width(ui.painter(), "Sort", font(13.5)) + 46.0;
-            let views_width = if self.narrow { 36.0 } else { 72.0 };
+            let views_width = if self.narrow { 36.0 } else { 108.0 };
             // (Measured: the search box ends up about 14 narrower than asked.)
             // Sort, tiles or list and the details panel belong to lists of files: not shown where there is none.
             let tools = !matches!(self.place, Place::Pads | Place::Settings);
@@ -589,21 +591,34 @@ impl FileflopApp {
                         self.save_settings();
                     }
                 }
+                // List, tiles or columns. Columns are for folders: elsewhere (search, Recent, a collection…)
+                // the list stands in for them, and the choice is kept for the next folder.
+                let in_folder = matches!(self.place, Place::Files(_));
+                let chosen = self.settings.view();
+                let shown = if chosen == FilesView::Columns && !in_folder { FilesView::List } else { chosen };
+                let views = [(FilesView::Columns, Icon::Columns, "Columns", "Show as columns"), (FilesView::Tiles, Icon::Grid, "Tiles", "Show as tiles"), (FilesView::List, Icon::List, "List", "Show as a list")];
                 if self.narrow {
-                    // (One button for both, so the title keeps its room.)
-                    let grid = self.settings.grid;
-                    if icon_button(ui, if grid { Icon::List } else { Icon::Grid }, if grid { "Show as a list" } else { "Show as tiles" }, &pal, false, true).clicked() {
-                        self.settings.grid = !grid;
-                        self.save_settings();
-                    }
+                    // (One button for the three, so the title keeps its room.)
+                    let icon = views.iter().find(|v| v.0 == shown).map(|v| v.1).unwrap_or(Icon::List);
+                    let b = icon_button(ui, icon, "How the files are shown", &pal, false, true);
+                    egui::Popup::menu(&b).show(|ui| {
+                        ui.set_width(170.0);
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        for (view, _, label, _) in views.iter().rev() {
+                            if menu_check(ui, shown == *view, label, &pal) {
+                                self.settings.set_view(*view);
+                                self.save_settings();
+                            }
+                        }
+                    });
                 } else {
-                    if icon_button(ui, Icon::List, "Show as a list", &pal, !self.settings.grid, true).clicked() {
-                        self.settings.grid = false;
-                        self.save_settings();
-                    }
-                    if icon_button(ui, Icon::Grid, "Show as tiles", &pal, self.settings.grid, true).clicked() {
-                        self.settings.grid = true;
-                        self.save_settings();
+                    for (view, icon, _, tip) in views {
+                        let here = view != FilesView::Columns || in_folder;
+                        let tip = if here { tip } else { "Columns are for folders" };
+                        if icon_button(ui, icon, tip, &pal, shown == view, here).clicked() {
+                            self.settings.set_view(view);
+                            self.save_settings();
+                        }
                     }
                 }
                 ui.add_space(4.0);
@@ -898,7 +913,7 @@ impl FileflopApp {
                 }
                 ui.add_space(4.0);
                 ui.label(RichText::new(line).font(font(13.0)).color(pal.subtle));
-                let list_shown = !(self.settings.grid || self.place == Place::Photos) && !self.items.is_empty();
+                let list_shown = !(self.settings.grid || self.place == Place::Photos || self.columns_shown()) && !self.items.is_empty();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     if icon_button(ui, Icon::Restore, "Read again", &pal, false, true).clicked() {
@@ -985,15 +1000,21 @@ impl FileflopApp {
         }
         // The open folder itself takes a drop on its empty space (after holding over a folder to open it,
         // say). It comes before the things inside, so a folder under the pointer wins.
+        // (In columns, each column takes the drops into its own folder.)
         if let Place::Files(here) = &self.place {
-            let here = here.clone();
-            self.drop_spot(ui, area, DropAt::Folder(here));
+            if !self.columns_shown() {
+                let here = here.clone();
+                self.drop_spot(ui, area, DropAt::Folder(here));
+            }
         }
         if matches!(self.place, Place::Files(_)) {
             bg.context_menu(|ui| self.folder_menu(ui, false));
         }
 
-        if self.items.is_empty() {
+        if self.columns_shown() {
+            // (An empty folder still has the columns before it.)
+            self.columns_view(ui);
+        } else if self.items.is_empty() {
             self.empty_state(ui);
         } else if self.settings.grid || self.place == Place::Photos {
             self.grid(ui);
@@ -1265,7 +1286,7 @@ impl FileflopApp {
     }
 
     /// The right-click menu of a file or folder (or of the whole selection).
-    fn item_menu(&mut self, ui: &mut Ui, e: &Entry) {
+    pub(crate) fn item_menu(&mut self, ui: &mut Ui, e: &Entry) {
         let pal = self.pal;
         ui.spacing_mut().item_spacing.y = 1.0;
         let mut paths = self.selected();
