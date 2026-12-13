@@ -790,7 +790,13 @@ impl FileflopApp {
         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let frame = Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(16)).inner_margin(Margin::same(22));
-        let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(frame).backdrop_color(Color32::from_black_alpha(if pal.dark { 150 } else { 90 })).show(ctx, |ui| {
+        // egui keeps the size a dialog had and lays the next one out within it. A dialog that is new (or
+        // takes another's place) is measured afresh, so it is never as tall as one shown before it.
+        let kind = egui::Id::unique(std::mem::discriminant(&d));
+        let first = fresh || ctx.memory(|m| m.data.get_temp::<egui::Id>(egui::Id::unique("dialog-kind"))) != Some(kind);
+        ctx.memory_mut(|m| m.data.insert_temp(egui::Id::unique("dialog-kind"), kind));
+        let id = egui::Id::unique("dialog");
+        let modal = egui::Modal::new(id).area(egui::Modal::default_area(id).sizing_pass(first)).frame(frame).backdrop_color(Color32::from_black_alpha(if pal.dark { 150 } else { 90 })).show(ctx, |ui| {
             // (In a narrow window the dialog narrows too: 22 of margin on each side, and some room around.)
             ui.set_width(430.0f32.min(ctx.content_rect().width() - 2.0 * 22.0 - 24.0).max(200.0));
             ui.spacing_mut().item_spacing.y = 6.0;
@@ -811,7 +817,7 @@ impl FileflopApp {
             let buttons = |ui: &mut Ui, main: &str, danger: bool| -> (bool, bool) {
                 let mut out = (false, false);
                 ui.add_space(12.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                button_row(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     out.0 = if danger { soft_button(ui, main, None, &pal, true).clicked() } else { primary_button(ui, main, None, None).clicked() };
                     out.1 = soft_button(ui, "Cancel", None, &pal, false).clicked();
@@ -864,7 +870,7 @@ impl FileflopApp {
                         ui.label(RichText::new(e.as_str()).font(font(12.5)).color(pal.danger));
                     }
                     ui.add_space(12.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    button_row(ui, |ui| {
                         if self.busy > 0 {
                             ui.spinner();
                         } else if primary_button(ui, "Start", None, Some(120.0)).clicked() || enter {
@@ -1004,7 +1010,7 @@ impl FileflopApp {
                     ui.add_space(4.0);
                     small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
                     ui.add_space(12.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    button_row(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         if primary_button(ui, "Copy", Some(Icon::Copy), None).clicked() {
                             ui.ctx().copy_text(password.clone());
@@ -1192,7 +1198,7 @@ impl FileflopApp {
                                 ui.label(RichText::new("Sharing is switched off, so this link doesn't work right now.").font(font(12.5)).color(pal.danger));
                             }
                             ui.add_space(12.0);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            button_row(ui, |ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 if primary_button(ui, "Copy link", Some(Icon::Copy), None).clicked() {
                                     ui.ctx().copy_text(address.clone());

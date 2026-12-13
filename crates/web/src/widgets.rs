@@ -83,6 +83,14 @@ pub fn primary_button(ui: &mut Ui, label: &str, icon: Option<Icon>, width: Optio
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A row of buttons laid out from the right, centred on one line as tall as the main button. (A
+/// right-to-left layout centred with no height of its own takes all the height left below it: in a dialog,
+/// that is all the room the dialog had the last time.)
+pub fn button_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = egui::vec2(ui.available_width(), 36.0);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add).inner
+}
+
 /// A quiet button with an optional icon; `danger` turns it red.
 pub fn soft_button(ui: &mut Ui, label: &str, icon: Option<Icon>, pal: &Pal, danger: bool) -> Response {
     let f = font(13.5);
