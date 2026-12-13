@@ -34,6 +34,9 @@
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
 //! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
 //! "Edit in Samplecraft" and panel:editors has one found.
+//! FILEFLOP_SHOT_ENCRYPT=never|ask|zips|all (when downloads are encrypted), with ",password" a made-up default
+//! password too. FILEFLOP_SHOT_DIALOG=encrypt|ask|made: the dialog of "Download encrypted…" (for "Photos"), the
+//! one "Ask me every time" shows, or a made-up password made for a download.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -114,7 +117,20 @@ pub fn take(picture: Picture) -> Result<(), String> {
     }
     // The files as a list, as a new person sees them; FILEFLOP_SHOT_TILES=1: as tiles.
     let grid = std::env::var("FILEFLOP_SHOT_TILES").is_ok();
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, col_fields, ..Prefs::default() })?;
+    let encrypt = std::env::var("FILEFLOP_SHOT_ENCRYPT").unwrap_or_default();
+    let encrypt_mode = {
+        use fileflop_shared::meta::EncryptDownloads as E;
+        match encrypt.split(',').next().unwrap_or_default() {
+            "ask" => E::Ask,
+            "zips" => E::Zips,
+            "all" => E::All,
+            _ => E::Never,
+        }
+    };
+    if encrypt.contains("password") {
+        ask("/api/prefs/zip-password", &fileflop_shared::api::ZipPasswordSet { password: Some(format!("{password}-zip")) })?;
+    }
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, col_fields, encrypt: encrypt_mode, ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
@@ -524,6 +540,12 @@ impl eframe::App for Taker {
                 }
                 Ok("panel") => self.app.open_panel(None),
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
+                _ => {}
+            }
+            match std::env::var("FILEFLOP_SHOT_DIALOG").as_deref() {
+                Ok("encrypt") => self.app.dialog = Some(self.app.encrypt_dialog(vec![PathBuf::from("/Photos")], false)),
+                Ok("ask") => self.app.dialog = Some(self.app.encrypt_dialog(vec![PathBuf::from("/Photos")], true)),
+                Ok("made") => self.app.dialog = Some(crate::app::Dialog::MadePassword { password: "Tq7mWzKe4hRbXa9sVnPd3cLf".into(), name: "Photos.zip".into() }),
                 _ => {}
             }
         }

@@ -1296,6 +1296,9 @@ impl FileflopApp {
             if self.may().download && menu_row(ui, Icon::Download, "Download", &pal, false) {
                 self.actions.push(Action::SaveCopy(paths.clone()));
             }
+            if self.may().download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
+                self.actions.push(Action::SaveEncrypted(paths.clone()));
+            }
             if menu_row(ui, Icon::Stack, "Add to collection…", &pal, false) {
                 self.actions.push(Action::AskCollect(paths.clone()));
             }
@@ -1348,6 +1351,9 @@ impl FileflopApp {
         }
         if may.download && menu_row(ui, Icon::Download, "Download", &pal, false) {
             self.actions.push(Action::SaveCopy(paths.clone()));
+        }
+        if may.download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
+            self.actions.push(Action::SaveEncrypted(paths.clone()));
         }
         menu_line(ui, &pal);
         if one && menu_row(ui, Icon::Pencil, "Rename…", &pal, false) {

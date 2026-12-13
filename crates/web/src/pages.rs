@@ -1,7 +1,7 @@
 //! The other screens: sharing links, the trash, settings, looking at one file, and the dialogs.
 
 use crate::theme::display;
-use crate::app::{Action, Dialog, FileflopApp, ViewContent, TOAST_SECONDS};
+use crate::app::{Action, Dialog, FileflopApp, PasswordPick, ViewContent, TOAST_SECONDS};
 use crate::icons::{self, Icon};
 use crate::model::{self, Entry, Kind};
 use crate::theme::{self, font, mono};
@@ -285,8 +285,10 @@ impl FileflopApp {
                     ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { "admin" } else { "member" })).font(font(13.5)).color(pal.text));
                     ui.label(RichText::new(if me.has_password { "You sign in with a password." } else if me.directory { "You sign in with your directory password." } else if me.linked { "You sign in at your organisation." } else { "You have no password yet." }).font(font(12.5)).color(pal.subtle));
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(260.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                    // (Wrapped, so a narrow window shows it all rather than widen the page.)
+                    ui.horizontal_wrapped(|ui| {
+                        let w = ui.available_width().min(260.0);
+                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                         if soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
                             let pw = std::mem::take(&mut self.forms.my_password);
                             self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw }, |app, r| {
@@ -323,6 +325,9 @@ impl FileflopApp {
             ui.add_space(10.0);
 
             self.mail_me_card(ui);
+            ui.add_space(10.0);
+
+            self.encrypt_card(ui);
             ui.add_space(10.0);
 
             self.my_sign_ins_card(ui);
@@ -399,6 +404,100 @@ impl FileflopApp {
             if changed {
                 self.save_settings();
             }
+        });
+    }
+
+    /// Settings: when downloads are encrypted, and the default password.
+    fn encrypt_card(&mut self, ui: &mut Ui) {
+        use fileflop_shared::meta::EncryptDownloads as E;
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Encrypted downloads", &pal);
+            ui.add_space(4.0);
+            small(ui, "An encrypted download is a zip file whose files are locked with a password (AES-256).", &pal);
+            small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
+            ui.add_space(6.0);
+            ui.label(RichText::new("When I download").font(font(12.5)).color(pal.subtle));
+            let choices = [
+                (E::Never, "Never encrypt", "Choose \"Download encrypted…\" in the menu of a file or folder when you want it."),
+                (E::Ask, "Ask me every time", "Each download first asks: as it is, or encrypted."),
+                (E::Zips, "Always encrypt zip downloads", "Folders, and several files at once, come encrypted. A single file comes as it is."),
+                (E::All, "Always encrypt every download", "Everything comes encrypted. A single file comes in a zip file of its own."),
+            ];
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (mode, label, _) in choices {
+                if tick_row(ui, label, "", self.settings.encrypt == mode, &pal) && self.settings.encrypt != mode {
+                    self.settings.encrypt = mode;
+                    self.save_settings();
+                }
+            }
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.add_space(2.0);
+            if let Some((_, _, what)) = choices.iter().find(|c| c.0 == self.settings.encrypt) {
+                small(ui, what, &pal);
+            }
+
+            ui.add_space(10.0);
+            ui.label(RichText::new("Default password").font(font(12.5)).color(pal.subtle));
+            let set = self.settings.zip_password_set;
+            if set && !self.forms.zip_password_open {
+                small(ui, "A default password is set. Encrypted downloads use it unless you type another.", &pal);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if soft_button(ui, "Change", Some(Icon::Lock), &pal, false).clicked() {
+                        self.forms.zip_password_open = true;
+                        self.forms.zip_note = None;
+                    }
+                    if soft_button(ui, "Remove", None, &pal, true).clicked() {
+                        self.set_zip_password(None);
+                    }
+                });
+            } else {
+                if !set {
+                    small(ui, "None. Then Fileflop makes a password for each encrypted download and shows it once.", &pal);
+                }
+                let shown = self.forms.zip_password_shown;
+                let r = ui.add(egui::TextEdit::singleline(&mut self.forms.zip_password).password(!shown).hint_text("At least 8 characters").desired_width(f32::INFINITY).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if primary_button(ui, if set { "Save new password" } else { "Save password" }, Some(Icon::Lock), None).clicked() || enter {
+                        let pw = self.forms.zip_password.clone();
+                        if pw.chars().count() < fileflop_shared::api::ZIP_PASSWORD_MIN {
+                            self.forms.zip_note = Some(("The password needs at least 8 characters.".into(), true));
+                        } else {
+                            self.set_zip_password(Some(pw));
+                        }
+                    }
+                    if soft_button(ui, if shown { "Hide" } else { "Show" }, Some(Icon::Eye), &pal, false).clicked() {
+                        self.forms.zip_password_shown = !shown;
+                    }
+                    if set && soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                        self.forms.zip_password_open = false;
+                        self.forms.zip_password.clear();
+                        self.forms.zip_note = None;
+                    }
+                });
+            }
+            if let Some((text, bad)) = &self.forms.zip_note {
+                ui.label(RichText::new(text).font(font(12.5)).color(if *bad { pal.danger } else { pal.good }));
+            }
+        });
+    }
+
+    /// Keeps (or with None removes) the default password on the server; the page forgets what was typed.
+    fn set_zip_password(&mut self, password: Option<String>) {
+        let removing = password.is_none();
+        self.post("/api/prefs/zip-password", &fileflop_shared::api::ZipPasswordSet { password }, move |app, r: Result<fileflop_shared::meta::Prefs, String>| match r {
+            Ok(p) => {
+                app.settings.zip_password_set = p.zip_password_set;
+                app.forms.zip_password.clear();
+                app.forms.zip_password_shown = false;
+                app.forms.zip_password_open = false;
+                app.forms.zip_note = Some((if removing { "The default password is removed." } else { "The default password is kept." }.into(), false));
+            }
+            Err(e) => app.forms.zip_note = Some((e, true)),
         });
     }
 
@@ -629,7 +728,8 @@ impl FileflopApp {
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let frame = Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(16)).inner_margin(Margin::same(22));
         let modal = egui::Modal::new(egui::Id::unique("dialog")).frame(frame).backdrop_color(Color32::from_black_alpha(if pal.dark { 150 } else { 90 })).show(ctx, |ui| {
-            ui.set_width(430.0);
+            // (In a narrow window the dialog narrows too: 22 of margin on each side, and some room around.)
+            ui.set_width(430.0f32.min(ctx.content_rect().width() - 2.0 * 22.0 - 24.0).max(200.0));
             ui.spacing_mut().item_spacing.y = 6.0;
             let title = |ui: &mut Ui, text: &str| {
                 ui.label(RichText::new(text).font(display(18.0)).color(pal.text));
@@ -755,6 +855,102 @@ impl FileflopApp {
                         keep = problem(ui, self.do_rename(&path, name));
                     }
                     keep &= !cancel;
+                }
+                Dialog::Encrypt { paths, ask, encrypt, pick, typed, shown } => {
+                    let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
+                    let has_default = self.settings.zip_password_set;
+                    if *ask {
+                        title(ui, "Download");
+                        body(ui, &format!("Download {what} as it is, or encrypted?"));
+                        ui.add_space(2.0);
+                        if let Some(p) = segmented(ui, &[("plain", "As it is"), ("encrypted", "Encrypted")], if *encrypt { "encrypted" } else { "plain" }, &pal) {
+                            *encrypt = p == "encrypted";
+                        }
+                    } else {
+                        title(ui, "Download encrypted");
+                    }
+                    if *encrypt {
+                        if !*ask {
+                            body(ui, &format!("{what} comes as a zip file whose files are locked with a password (AES-256)."));
+                        }
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("Password").font(font(12.5)).color(pal.subtle));
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        if has_default && tick_row(ui, "My default password", "", *pick == PasswordPick::Mine, &pal) {
+                            *pick = PasswordPick::Mine;
+                        }
+                        if tick_row(ui, "Type one for this download", "", *pick == PasswordPick::Typed, &pal) {
+                            *pick = PasswordPick::Typed;
+                        }
+                        if tick_row(ui, "Let Fileflop make one", "", *pick == PasswordPick::Made, &pal) {
+                            *pick = PasswordPick::Made;
+                        }
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        if *pick == PasswordPick::Typed {
+                            ui.horizontal(|ui| {
+                                let w = ui.available_width() - 80.0;
+                                let r = ui.add(egui::TextEdit::singleline(typed).password(!*shown).hint_text("At least 8 characters").desired_width(w).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                                if fresh || ui.memory(|m| m.focused().is_none()) && typed.is_empty() {
+                                    r.request_focus();
+                                }
+                                if soft_button(ui, if *shown { "Hide" } else { "Show" }, None, &pal, false).clicked() {
+                                    *shown = !*shown;
+                                }
+                            });
+                        }
+                        if *pick == PasswordPick::Made {
+                            small(ui, "You see it once, as the download starts.", &pal);
+                        }
+                        ui.add_space(2.0);
+                        small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
+                    }
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Download", false);
+                    if ok || enter {
+                        if !*encrypt {
+                            self.plain_download(paths);
+                            keep = false;
+                        } else {
+                            let password = match pick {
+                                PasswordPick::Mine => Ok(fileflop_shared::api::ZipPassword::Mine),
+                                PasswordPick::Made => Ok(fileflop_shared::api::ZipPassword::Generate),
+                                PasswordPick::Typed if typed.chars().count() < fileflop_shared::api::ZIP_PASSWORD_MIN => Err("The password needs at least 8 characters.".to_string()),
+                                PasswordPick::Typed => Ok(fileflop_shared::api::ZipPassword::Typed(std::mem::take(typed))),
+                            };
+                            match password {
+                                Ok(pw) => {
+                                    self.ticket_download(paths.clone(), Some(true), pw);
+                                    keep = false;
+                                }
+                                Err(e) => {
+                                    problem(ui, Err(e));
+                                }
+                            }
+                        }
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::MadePassword { password, name } => {
+                    title(ui, "The password of your download");
+                    body(ui, &format!("\"{name}\" is locked with this password, made for it alone. Copy it now: it won't be shown again."));
+                    ui.add_space(4.0);
+                    Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.accent)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.add(egui::Label::new(RichText::new(password.as_str()).font(mono(15.0)).color(pal.accent)).wrap());
+                    });
+                    ui.add_space(4.0);
+                    small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
+                    ui.add_space(12.0);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if primary_button(ui, "Copy", Some(Icon::Copy), None).clicked() {
+                            ui.ctx().copy_text(password.clone());
+                            self.toast("Password copied");
+                        }
+                        if soft_button(ui, "Done", None, &pal, false).clicked() {
+                            keep = false;
+                        }
+                    });
                 }
                 Dialog::ZipName { paths, name } => {
                     title(ui, "Make a zip file");
@@ -1088,7 +1284,8 @@ impl FileflopApp {
                 }
             }
         });
-        let welcome = matches!(d, Dialog::Welcome { .. });
+        // (Nor does a password shown once go away by a stray click or key: only by Done.)
+        let welcome = matches!(d, Dialog::Welcome { .. } | Dialog::MadePassword { .. });
         if (escape || modal.should_close()) && !welcome {
             keep = false;
         }
