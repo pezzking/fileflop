@@ -431,9 +431,15 @@ fn refusal(status: u16, response: ureq::Response, client_secret: &str) -> String
 // The answer the browser brings back
 // ---------------------------------------------------------------------------------------------
 
-/// What the callback says: the code, or what went wrong.
-fn read_callback(query: &[(String, String)], state: &str) -> Result<String, String> {
+/// Said when the provider doesn't take the scope `groups` Fileflop asked for.
+pub const GROUPS_SCOPE_REFUSED: &str = "The sign-in provider doesn't know the scope \"groups\" that Fileflop asked for, so nobody can sign in there now. An admin can switch off asking for it in the control panel (Sign-in), or let the provider hand it out.";
+
+/// What the callback says: the code, or what went wrong. `asked_groups`: the scope `groups` was asked for.
+fn read_callback(query: &[(String, String)], state: &str, asked_groups: bool) -> Result<String, String> {
     if let Some(error) = parameter(query, "error") {
+        if asked_groups && error.trim() == "invalid_scope" {
+            return Err(GROUPS_SCOPE_REFUSED.to_owned());
+        }
         let description = clean_text(parameter(query, "error_description").unwrap_or(""));
         let error = clean_text(error);
         return Err(if !description.is_empty() {
@@ -560,15 +566,27 @@ fn identity_from_token(
 // ---------------------------------------------------------------------------------------------
 
 /// A sign-in on its way: where to send the browser, and what to keep until it comes back.
+#[derive(Default)]
 pub struct Started {
     pub address: String,
     pub state: String,
     pub nonce: String,
     pub verifier: String,
+    /// The scope `groups` was asked for.
+    pub groups: bool,
 }
 
-/// Starts a sign-in for a browser that will come back to `redirect`.
-pub fn start(config: &Config, redirect: &str) -> Result<Started, String> {
+/// The scopes asked for: `groups` too when groups are wanted.
+pub fn scopes(groups: bool) -> &'static str {
+    if groups {
+        "openid profile email groups"
+    } else {
+        "openid profile email"
+    }
+}
+
+/// Starts a sign-in for a browser that will come back to `redirect`. `groups`: ask for the scope `groups`.
+pub fn start(config: &Config, redirect: &str, groups: bool) -> Result<Started, String> {
     let issuer = without_slash(config.issuer.trim());
     check_issuer(issuer)?;
     let client_id = config.client_id.trim();
@@ -584,14 +602,14 @@ pub fn start(config: &Config, redirect: &str) -> Result<Started, String> {
             ("response_type", "code"),
             ("client_id", client_id),
             ("redirect_uri", redirect),
-            ("scope", "openid profile email"),
+            ("scope", scopes(groups)),
             ("state", &state),
             ("nonce", &nonce),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ],
     );
-    Ok(Started { address, state, nonce, verifier })
+    Ok(Started { address, state, nonce, verifier, groups })
 }
 
 /// Finishes a sign-in when the browser comes back with `query` (the part after "?"). `join_claim`: the
@@ -599,7 +617,7 @@ pub fn start(config: &Config, redirect: &str) -> Result<Started, String> {
 pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started, join_claim: &str) -> Result<Identity, String> {
     let issuer = without_slash(config.issuer.trim());
     let client_id = config.client_id.trim();
-    let code = read_callback(&parse_query(query), &started.state)?;
+    let code = read_callback(&parse_query(query), &started.state, started.groups)?;
     let agent = http_agent();
     let provider = discover(&agent, issuer)?;
     let id_token = exchange_code(
@@ -882,7 +900,12 @@ mod tests {
     }
 
     fn sign_in(config: &Config) -> (Result<Identity, String>, bool) {
-        match start(config, REDIRECT) {
+        sign_in_asking(config, false)
+    }
+
+    /// `groups`: the scope `groups` is asked for too.
+    fn sign_in_asking(config: &Config, groups: bool) -> (Result<Identity, String>, bool) {
+        match start(config, REDIRECT, groups) {
             Ok(started) => (finish(config, REDIRECT, &visit(&started.address), &started, ""), true),
             Err(problem) => (Err(problem), false),
         }
@@ -908,6 +931,26 @@ mod tests {
     }
 
     // ----- the whole flow -----
+
+    #[test]
+    fn the_scope_groups_is_asked_only_when_wanted_and_its_refusal_is_said() {
+        let provider = FakeProvider::start(Behaviour::default());
+        let config = Config { issuer: provider.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new() };
+        let (result, _) = sign_in_asking(&config, true);
+        assert!(result.is_ok());
+        assert_eq!(provider.seen().asked("scope"), "openid profile email groups");
+        let (_, _) = sign_in_asking(&config, false);
+        assert_eq!(provider.seen().asked("scope"), "openid profile email", "not asked when not wanted");
+        // A provider that doesn't hand out the scope: said plainly, with what an admin can do.
+        let refusing = FakeProvider::start(Behaviour { callback_error: Some(("invalid_scope", Some("Invalid scopes: groups"))), ..Behaviour::default() });
+        let config = Config { issuer: refusing.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new() };
+        let e = sign_in_asking(&config, true).0.unwrap_err();
+        assert_eq!(e, GROUPS_SCOPE_REFUSED);
+        assert!(e.contains("switch off asking for it") && e.contains("control panel"));
+        // Not asked: the provider's own words, as for any other refusal.
+        let e = sign_in_asking(&config, false).0.unwrap_err();
+        assert!(e.contains("Invalid scopes") && e != GROUPS_SCOPE_REFUSED, "{e}");
+    }
 
     #[test]
     fn happy_path_gives_the_identity() {
@@ -1449,20 +1492,20 @@ mod tests {
     fn callback_is_read() {
         let query = |text: &str| parse_query(text);
         assert_eq!(
-            read_callback(&query("code=abc&state=s1"), "s1"),
+            read_callback(&query("code=abc&state=s1"), "s1", false),
             Ok("abc".to_owned())
         );
-        assert!(read_callback(&query("code=abc&state=s2"), "s1").is_err());
-        assert!(read_callback(&query("code=abc"), "s1").is_err());
-        assert!(read_callback(&query(""), "s1").is_err());
-        assert!(read_callback(&query("state=s1"), "s1")
+        assert!(read_callback(&query("code=abc&state=s2"), "s1", false).is_err());
+        assert!(read_callback(&query("code=abc"), "s1", false).is_err());
+        assert!(read_callback(&query(""), "s1", false).is_err());
+        assert!(read_callback(&query("state=s1"), "s1", false)
             .unwrap_err()
             .contains("sign-in code"));
-        assert!(read_callback(&query("code=&state=s1"), "s1").is_err());
+        assert!(read_callback(&query("code=&state=s1"), "s1", false).is_err());
         let long = format!("error=server_error&error_description={}", "x".repeat(5000));
-        let problem = read_callback(&query(&long), "s1").unwrap_err();
+        let problem = read_callback(&query(&long), "s1", false).unwrap_err();
         assert!(problem.chars().count() < 300, "a long text is cut");
-        let lines = read_callback(&query("error=e&error_description=a%0D%0Ab%00c"), "s1");
+        let lines = read_callback(&query("error=e&error_description=a%0D%0Ab%00c"), "s1", false);
         assert_eq!(
             lines.unwrap_err(),
             "The sign-in provider did not sign you in: a b c."

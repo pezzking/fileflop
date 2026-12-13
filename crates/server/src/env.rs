@@ -187,6 +187,8 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
         OIDC_CLIENT_ID => o.config.client_id = t,
         OIDC_CLIENT_SECRET => o.config.client_secret = v.to_string(),
         OIDC_CREATE_ACCOUNTS => o.create_accounts = flag(v)?,
+        OIDC_GROUPS => o.groups = crate::accounts::group_names(&t).join(", "),
+        OIDC_GROUPS_SCOPE => o.groups_scope = flag(v)?,
         LDAP_ENABLED => l.enabled = flag(v)?,
         LDAP_ADDRESS => l.address = t,
         LDAP_STARTTLS => l.starttls = flag(v)?,
@@ -235,6 +237,8 @@ fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
         OIDC_CLIENT_ID => o.config.client_id = fo.config.client_id.clone(),
         OIDC_CLIENT_SECRET => o.config.client_secret = fo.config.client_secret.clone(),
         OIDC_CREATE_ACCOUNTS => o.create_accounts = fo.create_accounts,
+        OIDC_GROUPS => o.groups = fo.groups.clone(),
+        OIDC_GROUPS_SCOPE => o.groups_scope = fo.groups_scope,
         LDAP_ENABLED => l.enabled = fl.enabled,
         LDAP_ADDRESS => l.address = fl.address.clone(),
         LDAP_STARTTLS => l.starttls = fl.starttls,
@@ -549,8 +553,8 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
     tried
 }
 
-/// The mounts of the environment: for everyone, of no one person. Returns the names (in small letters)
-/// of those it tried to make.
+/// The mounts of the environment: of no one person; for everyone, or (with `_GROUPS`) only for those groups
+/// as a shared section of the environment is. Returns the names (in small letters) of those it tried to make.
 fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>) -> Vec<String> {
     let mut tried = Vec::new();
     for n in numbers(env, "FILEFLOP_MOUNT_") {
@@ -577,6 +581,19 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
             Some(v) => flag(v).map_err(|e| wrong.push(format!("{p}_WRITABLE {e}"))).unwrap_or(false),
             None => false,
         };
+        let everyone = fields.get("EVERYONE").and_then(|v| flag(v).map_err(|e| wrong.push(format!("{p}_EVERYONE {e}"))).ok());
+        // Groups by their names: they must be in Fileflop already (made on the Groups page).
+        let mut chosen: Vec<SectionGroup> = Vec::new();
+        for g in fields.get("GROUPS").iter().flat_map(|g| g.split(',')).map(str::trim).filter(|g| !g.is_empty()) {
+            match a.groups.iter().find(|x| x.name.to_lowercase() == g.to_lowercase()) {
+                Some(x) if !chosen.iter().any(|c| c.id == x.id) => chosen.push(SectionGroup { id: x.id.clone(), writable }),
+                Some(_) => {}
+                None => {
+                    wrong.push(format!("{p}_GROUPS names a group Fileflop doesn't have. Make it on the Groups page of the control panel, then start Fileflop again."));
+                    break;
+                }
+            }
+        }
         let kind = match field("KIND").to_lowercase().as_str() {
             "" | "folder" => MountKind::Folder,
             "nfs" => MountKind::Nfs,
@@ -593,10 +610,13 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
             report(out, &wrong, &p, "mount");
             continue;
         }
-        let at = a.mounts.iter().position(|m| m.everyone && m.name.to_lowercase() == name.to_lowercase() && state.place(&m.id).is_none());
+        // (A mount of the control panel for everyone or for groups; never someone's own.)
+        let at = a.mounts.iter().position(|m| (m.everyone || m.owner.is_empty()) && m.name.to_lowercase() == name.to_lowercase() && state.place(&m.id).is_none());
         let covered = at.map(|i| (i, a.mounts.remove(i)));
         let id = covered.as_ref().map(|(_, m)| m.id.clone()).unwrap_or_else(|| id_from_name("m", &name));
-        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), writable, everyone: true, owner: String::new() };
+        // Without `_GROUPS`: for everyone, as before.
+        let everyone = everyone.unwrap_or(chosen.is_empty());
+        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), writable, everyone, owner: String::new(), groups: chosen };
         // The same checks as for a mount added in the control panel.
         let made: Result<(), String> = match kind {
             MountKind::Folder if field("FOLDER").is_empty() => Err(format!("{p}_FOLDER is missing: a mount of a folder needs it.")),
@@ -937,6 +957,100 @@ mod tests {
         let r = apply(&mut third, &fewer);
         assert!(r.save && joined(&r).contains("The mount \"Archive\" was set by the environment and no longer is"), "{}", joined(&r));
         assert!(d.join("archive").is_dir() && third.mounts.iter().all(|m| m.name != "Archive"));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn mounts_for_groups_come_from_the_environment() {
+        let (d, mut a) = start("env-mount-groups");
+        for f in ["drawings", "archive", "other"] {
+            std::fs::create_dir_all(d.join(f)).unwrap();
+        }
+        let design = a.add_group("Design").unwrap();
+        let staff = a.add_group("Staff").unwrap();
+        let folder = |f: &str| d.join(f).to_string_lossy().to_string();
+        let (drawings, archive, other) = (folder("drawings"), folder("archive"), folder("other"));
+        let env = Env::of(&[
+            ("FILEFLOP_MOUNT_1_NAME", "Drawings"),
+            ("FILEFLOP_MOUNT_1_FOLDER", &drawings),
+            ("FILEFLOP_MOUNT_1_GROUPS", " design, STAFF ,"),
+            ("FILEFLOP_MOUNT_1_WRITABLE", "1"),
+            ("FILEFLOP_MOUNT_2_NAME", "Archive"),
+            ("FILEFLOP_MOUNT_2_FOLDER", &archive),
+            ("FILEFLOP_MOUNT_3_NAME", "Plotter"),
+            ("FILEFLOP_MOUNT_3_KIND", "ftp"),
+            ("FILEFLOP_MOUNT_3_FTP_HOST", "files.example.com"),
+            ("FILEFLOP_MOUNT_3_GROUPS", "Design"),
+            ("FILEFLOP_MOUNT_4_NAME", "Elsewhere"),
+            ("FILEFLOP_MOUNT_4_FOLDER", &other),
+            ("FILEFLOP_MOUNT_4_GROUPS", "Design, Nobody-zq"),
+            ("FILEFLOP_MOUNT_5_NAME", "Both"),
+            ("FILEFLOP_MOUNT_5_KIND", "ftp"),
+            ("FILEFLOP_MOUNT_5_FTP_HOST", "files.example.com"),
+            ("FILEFLOP_MOUNT_5_GROUPS", "Staff"),
+            ("FILEFLOP_MOUNT_5_EVERYONE", "1"),
+        ]);
+        let r = apply(&mut a, &env);
+        let text = joined(&r);
+        let m = |name: &str| a.mounts.iter().find(|m| m.name == name).cloned();
+        let drawings = m("Drawings").expect("made");
+        assert!(!drawings.everyone && drawings.owner.is_empty() && drawings.for_groups(), "{drawings:?}");
+        assert_eq!(drawings.groups.iter().map(|g| (g.id.clone(), g.writable)).collect::<Vec<_>>(), vec![(design.id.clone(), true), (staff.id.clone(), true)], "both groups, to change");
+        let plotter = m("Plotter").unwrap();
+        assert!(plotter.for_groups() && plotter.groups.len() == 1 && !plotter.groups[0].writable, "look only without _WRITABLE");
+        assert!(m("Archive").unwrap().everyone, "without _GROUPS: for everyone, as before");
+        assert!(m("Both").unwrap().everyone, "_EVERYONE=1 wins");
+        // A group Fileflop doesn't have: said, by the variable, and that mount left out.
+        assert!(m("Elsewhere").is_none());
+        assert!(text.contains("FILEFLOP_MOUNT_4_GROUPS names a group Fileflop doesn't have") && text.contains("FILEFLOP_MOUNT_4_…: this mount isn't made."), "{text}");
+        assert!(!text.contains("zq"), "the value isn't said");
+        // Locked on the page.
+        assert!(not_a_place_of_it(&a, &drawings.id).unwrap_err().contains("FILEFLOP_MOUNT_1_"));
+        // Who sees them: a member of Design looks at the FTP mount and changes the folder; someone else
+        // sees neither, an admin both.
+        let homes = store::homes_dir();
+        let riley = a.add_user("riley", "", Some("a long password"), Role::Member, None, &homes).unwrap();
+        let casey = a.add_user("casey", "", Some("a long password"), Role::Member, None, &homes).unwrap();
+        a.set_members(&design.id, &[riley.id.clone()]).unwrap();
+        let admin = a.users[0].clone();
+        let sees = |a: &Accounts, u: &crate::accounts::User| (a.roots_for(u).iter().find(|r| r.id == drawings.id).map(|r| r.writable), a.ftp_mounts_for(u).iter().find(|f| f.id == plotter.id).map(|f| f.writable));
+        assert_eq!(sees(&a, &riley), (Some(true), Some(false)));
+        assert_eq!(sees(&a, &casey), (None, None));
+        assert_eq!(sees(&a, &admin), (Some(true), Some(true)));
+        // Not written to the file; made again the same at the next start.
+        a.save().unwrap();
+        assert!(Accounts::load().mounts.is_empty(), "only their ids and names are remembered");
+        let mut again = Accounts::load();
+        apply(&mut again, &env);
+        assert_eq!(again.mounts.iter().find(|m| m.name == "Drawings").map(|m| m.groups.len()), Some(2));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_providers_groups_come_from_the_environment() {
+        let (_d, mut a) = start("env-oidc-groups");
+        let env = Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop"), (OIDC_GROUPS, " staff ,Design,, STAFF"), (OIDC_GROUPS_SCOPE, "0")]);
+        let r = apply(&mut a, &env);
+        assert!(a.provider.enabled && a.provider.groups == "staff, Design" && !a.provider.groups_scope, "{}", joined(&r));
+        let v = a.env.view();
+        assert!(v.locked(OIDC_GROUPS) && v.locked(OIDC_GROUPS_SCOPE));
+        let mut next = Parts::of(&a);
+        next.provider.groups = "other".into();
+        assert!(guard(&a, OIDC, &mut next, false).unwrap_err().contains("FILEFLOP_OIDC_GROUPS"));
+        let mut next = Parts::of(&a);
+        next.provider.groups_scope = true;
+        assert!(guard(&a, OIDC, &mut next, false).unwrap_err().contains("FILEFLOP_OIDC_GROUPS_SCOPE"));
+        a.save().unwrap();
+        let back = Accounts::load();
+        assert!(back.provider.groups.is_empty() && back.provider.groups_scope, "the file keeps its own");
+        // Not given: the scope stays on, and nobody is held to groups.
+        let (_d2, mut b) = start("env-oidc-plain");
+        apply(&mut b, &Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop")]));
+        assert!(b.provider.groups_scope && b.provider.groups.is_empty());
+        // A wrong switch is named, never said.
+        let (_d3, mut c) = start("env-oidc-wrong");
+        let r = apply(&mut c, &Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop"), (OIDC_GROUPS_SCOPE, "maybe-zq")]));
+        assert!(joined(&r).contains("FILEFLOP_OIDC_GROUPS_SCOPE is 1 or 0") && !joined(&r).contains("zq") && !c.provider.enabled);
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 

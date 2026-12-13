@@ -221,6 +221,9 @@ pub struct Forms {
     /// Empty: keep the one there is.
     pub provider_secret: String,
     pub provider_create: bool,
+    /// Only these groups may sign in there (names with commas).
+    pub provider_groups: String,
+    pub provider_groups_scope: bool,
     pub provider_note: Option<(String, bool)>,
     pub section_name: String,
     pub section_folder: Option<String>,
@@ -235,7 +238,8 @@ pub struct Forms {
     pub ftp_password: String,
     pub ftp_dir: String,
     pub mount_writable: bool,
-    pub mount_everyone: bool,
+    /// Who sees a new mount (admins choose): "everyone", "groups" (`groups.new_mount_groups`) or "me".
+    pub mount_who: &'static str,
     pub place_error: Option<String>,
     pub directory: crate::panel::DirectoryForm,
     pub people: crate::panel::PeopleForm,
@@ -261,6 +265,8 @@ impl Default for Forms {
             provider_client_id: String::new(),
             provider_secret: String::new(),
             provider_create: false,
+            provider_groups: String::new(),
+            provider_groups_scope: true,
             provider_note: None,
             section_name: String::new(),
             section_folder: None,
@@ -275,7 +281,7 @@ impl Default for Forms {
             ftp_password: String::new(),
             ftp_dir: String::new(),
             mount_writable: true,
-            mount_everyone: true,
+            mount_who: "everyone",
             place_error: None,
             directory: Default::default(),
             people: Default::default(),
@@ -1310,6 +1316,8 @@ impl FileflopApp {
                 app.forms.provider_issuer = v.provider.issuer.clone();
                 app.forms.provider_client_id = v.provider.client_id.clone();
                 app.forms.provider_create = v.provider.create_accounts;
+                app.forms.provider_groups = v.provider.groups.clone();
+                app.forms.provider_groups_scope = v.provider.groups_scope;
                 app.forms.directory.load(&v.directory);
                 app.forms.mail.load(&v.mail);
                 app.admin = v;

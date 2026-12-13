@@ -1,6 +1,6 @@
 //! The control panel's page of groups: a list, adding one, and the form of one group (its name, who is in
 //! it, whether the directory fills it, what its people may do). Also what a person may do (on their form in
-//! People), who sees a shared section (on Sections), and the rights the page goes by.
+//! People), who sees a shared section or a mount (on Sections), and the rights the page goes by.
 
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
@@ -27,11 +27,13 @@ pub struct GroupsForm {
     /// "Remove" was pressed once: asks again.
     pub removing: bool,
     pub rights: Option<RightsDraft>,
-    /// The section whose "who sees it" is being changed: everyone, and the groups.
+    /// The section or mount whose "who sees it" is being changed: only for groups, and the groups.
     pub section: Option<(String, bool, Vec<SectionGroup>)>,
     /// A new section only for the groups chosen.
     pub new_section_groups_only: bool,
     pub new_section_groups: Vec<SectionGroup>,
+    /// The groups of a new mount for chosen groups.
+    pub new_mount_groups: Vec<SectionGroup>,
 }
 
 /// Rights of a person or a group as typed, not saved yet.
@@ -83,10 +85,15 @@ pub fn rights_words(r: &Rights) -> String {
     off.join(", ")
 }
 
-/// Who sees a section, in a few words.
-pub fn access_words(everyone: bool, writable: bool, groups: &[SectionGroup], all: &[GroupView]) -> String {
+/// Who sees a section (`mount` false) or a mount for everyone or groups, in a few words.
+pub fn access_words(everyone: bool, writable: bool, groups: &[SectionGroup], all: &[GroupView], mount: bool) -> String {
     if everyone {
-        return (if writable { "everyone may change" } else { "members look only" }).into();
+        return (match (writable, mount) {
+            (true, _) => "everyone may change",
+            (false, false) => "members look only",
+            (false, true) => "everyone looks only",
+        })
+        .into();
     }
     if groups.is_empty() {
         return "only admins".into();
@@ -332,14 +339,18 @@ impl FileflopApp {
         }
     }
 
-    /// Who sees a section: everyone, or groups each to look or to change.
+    /// Who sees a section or a mount: everyone, or groups each to look or to change.
     pub fn access_editor(ui: &mut Ui, pal: &Pal, groups: &[GroupView], groups_only: &mut bool, chosen: &mut Vec<SectionGroup>) {
         if let Some(pick) = segmented(ui, &[("everyone", "Everyone"), ("groups", "Chosen groups")], if *groups_only { "groups" } else { "everyone" }, pal) {
             *groups_only = pick == "groups";
         }
-        if !*groups_only {
-            return;
+        if *groups_only {
+            Self::group_rows(ui, pal, groups, chosen);
         }
+    }
+
+    /// The groups to choose, each "No", "Look" or "Change" (a section's or a mount's).
+    pub fn group_rows(ui: &mut Ui, pal: &Pal, groups: &[GroupView], chosen: &mut Vec<SectionGroup>) {
         if groups.is_empty() {
             small(ui, "There are no groups yet: make them on the Groups page. Until then only admins see it.", pal);
             return;
@@ -362,8 +373,9 @@ impl FileflopApp {
         small(ui, "Only people in the groups chosen see it; admins always do.", pal);
     }
 
-    /// The line under a section on the Sections page: who sees it, and changing that.
-    pub fn section_access(&mut self, ui: &mut Ui, id: &str, everyone: bool, writable: bool, groups: &[SectionGroup]) {
+    /// The line under a section (or, `mount`, a mount for everyone or groups) on the Sections page: who sees
+    /// it, and changing that.
+    pub fn section_access(&mut self, ui: &mut Ui, id: &str, everyone: bool, writable: bool, groups: &[SectionGroup], mount: bool) {
         let pal = self.pal;
         let editing = self.forms.groups.section.as_ref().map(|(s, _, _)| s == id).unwrap_or(false);
         // (One set by the environment is changed there.)
@@ -371,7 +383,7 @@ impl FileflopApp {
         if !editing || from_env {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(30.0);
-                ui.label(RichText::new(access_words(everyone, writable, groups, &self.admin.groups)).font(font(12.5)).color(pal.subtle));
+                ui.label(RichText::new(access_words(everyone, writable, groups, &self.admin.groups, mount)).font(font(12.5)).color(pal.subtle));
                 if !from_env && soft_button(ui, "Who sees it…", None, &pal, false).clicked() {
                     self.forms.groups.section = Some((id.to_string(), !everyone, groups.to_vec()));
                 }
@@ -398,7 +410,9 @@ impl FileflopApp {
             self.forms.groups.section = None;
         }
         if let Some((everyone, groups)) = save {
-            self.admin_op(AdminOp::SetSectionAccess { id: id.to_string(), everyone, groups }, |app, r| match r {
+            let id = id.to_string();
+            let op = if mount { AdminOp::SetMountAccess { id, everyone, groups } } else { AdminOp::SetSectionAccess { id, everyone, groups } };
+            self.admin_op(op, |app, r| match r {
                 Ok(()) => app.forms.groups.section = None,
                 Err(e) => app.oops(e),
             });

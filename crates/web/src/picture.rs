@@ -298,7 +298,8 @@ fn person_id(name: &str) -> Result<String, String> {
 }
 
 /// Two made-up groups (one filled at sign-in, one with rights switched off), a section only for one of
-/// them and one for everyone; with `share`, "Projects" is shared with a group too.
+/// them and one for everyone, a mount of a folder for the groups and an FTP mount for everyone; with
+/// `share`, "Projects" is shared with a group too.
 fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
     use fileflop_shared::api::{AdminOp, Rights, SectionGroup, ShareOp};
     ask("/api/admin", &AdminOp::AddGroup { name: "Designers".into() })?;
@@ -319,6 +320,26 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         ask("/api/admin", &AdminOp::AddSection { name: name.into(), folder: folder.to_string_lossy().to_string(), writable: false, everyone, groups })?;
     }
+    let drawings = picture.sections.join("Drawings");
+    std::fs::create_dir_all(&drawings).map_err(|e| e.to_string())?;
+    let mount = |name: &str, kind: fileflop_shared::api::MountKind, folder: String, host: &str, everyone: bool, groups: Vec<SectionGroup>| fileflop_shared::api::NewMount {
+        name: name.into(),
+        kind,
+        folder,
+        nfs_source: String::new(),
+        ftp_host: host.into(),
+        ftp_port: String::new(),
+        ftp_user: String::new(),
+        ftp_password: String::new(),
+        ftp_dir: String::new(),
+        writable: false,
+        everyone,
+        for_groups: !groups.is_empty(),
+        groups,
+    };
+    let for_groups = vec![SectionGroup { id: designers.clone(), writable: false }, SectionGroup { id: staff.clone(), writable: true }];
+    ask("/api/admin", &AdminOp::AddMount(mount("Drawings", fileflop_shared::api::MountKind::Folder, drawings.to_string_lossy().to_string(), "", false, for_groups)))?;
+    ask("/api/admin", &AdminOp::AddMount(mount("Old server", fileflop_shared::api::MountKind::Ftp, String::new(), "files.example.org", true, Vec::new())))?;
     if share {
         ask("/api/share", &ShareOp::Give { path: "/Projects".into(), to: Vec::new(), writable: false, groups: vec![designers] })?;
     }

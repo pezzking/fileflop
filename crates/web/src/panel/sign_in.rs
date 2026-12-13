@@ -70,6 +70,11 @@ impl FileflopApp {
             ui.add_space(2.0);
             env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider_create, "Someone who signs in there for the first time gets an account (a member)", &pal);
             small(ui, "That is how people from your organisation are added: Fileflop only learns who they are when they sign in there. Without this, nobody new gets in that way.", &pal);
+            ui.add_space(2.0);
+            env_field(ui, &env, OIDC_GROUPS, "Only these groups may sign in (names with commas; empty: everyone)", &mut self.forms.provider_groups, false, "staff, design", &pal);
+            small(ui, "Someone whose groups at the service hold none of these names is refused, also when they already have an account. Accounts with a Fileflop password (made by an admin, and the first admin) aren't held to this.", &pal);
+            env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider_groups_scope, "Ask the service for people's groups (the scope \"groups\")", &pal);
+            small(ui, "Asked only when groups are wanted: names above, or a group filled at sign-in. Switch it off if the service refuses the scope.", &pal);
             if let Some((text, bad)) = &self.forms.provider_note {
                 note(ui, text, *bad, &pal);
             }
@@ -79,7 +84,7 @@ impl FileflopApp {
             } && primary_button(ui, "Save", None, None).clicked() {
                 let f = &self.forms;
                 let secret = if f.provider_secret.is_empty() { None } else { Some(f.provider_secret.clone()) };
-                let op = AdminOp::SaveProvider { enabled: f.provider_enabled, issuer: f.provider_issuer.clone(), client_id: f.provider_client_id.clone(), client_secret: secret, create_accounts: f.provider_create };
+                let op = AdminOp::SaveProvider { enabled: f.provider_enabled, issuer: f.provider_issuer.clone(), client_id: f.provider_client_id.clone(), client_secret: secret, create_accounts: f.provider_create, groups: f.provider_groups.clone(), groups_scope: f.provider_groups_scope };
                 self.admin_op(op, |app, r| match r {
                     Ok(()) => {
                         app.forms.provider_secret.clear();
@@ -126,10 +131,10 @@ impl FileflopApp {
                 env_field(&mut cols[1], &env, LDAP_NAME_ATTRIBUTE, "Attribute: full name", &mut f.settings.name_attribute, false, "cn", &pal);
             });
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, LDAP_MEMBER_GROUP, "Group that may sign in", &mut f.settings.member_group, false, "cn=fileflop,ou=groups,dc=example,dc=com", &pal);
+                env_field(&mut cols[0], &env, LDAP_MEMBER_GROUP, "Groups that may sign in (with ;)", &mut f.settings.member_group, false, "cn=fileflop,ou=groups,dc=example,dc=com", &pal);
                 env_field(&mut cols[1], &env, LDAP_ADMIN_GROUP, "Group of admins", &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal);
             });
-            small(ui, "Both can stay empty: then everyone the filter finds may sign in, and admins are made by hand.", &pal);
+            small(ui, "Both can stay empty: then everyone the filter finds may sign in, and admins are made by hand. Being in one of the groups that may sign in is enough. Accounts with a Fileflop password aren't held to this.", &pal);
             env_field(ui, &env, LDAP_CA_CERT, "CA certificate, a file in the data folder (empty: the usual ones)", &mut f.settings.ca_file, false, "ldap-ca.pem", &pal);
             ui.add_space(2.0);
             env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, "Someone of the directory who signs in for the first time gets an account", &pal);
