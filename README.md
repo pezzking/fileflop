@@ -102,6 +102,17 @@ directory), groups, shared sections for everyone or for chosen groups, external 
 Fileflop's own two. Admins set up people, authentication, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
+**My files for members.** An admin can switch off "My files" for everyone who is not an admin (control panel,
+Features, or `FILEFLOP_MY_FILES_FOR_MEMBERS=0`): members then work only in the shared sections and external storage
+they were given, and start in the first of them. Their own files are not deleted or moved; while it is off, Fileflop
+refuses every way into them, and their sharing links and the folders they shared stop working. Switched on again,
+everything is back. Admins always keep their own files.
+
+**Your own order.** Drag a place, a fixed row (Photos … Trash) or a collection up or down in the side list, or use
+"Move up" and "Move down" in its menu (right click, or a long press on a touch screen). The order follows you to
+every browser; "Put back in the usual order" is in the same menu and in My settings. The folders under "Folders" stay
+as they are on disk, by name.
+
 One image for linux/amd64 and linux/arm64: a server (Rust) that holds the files, and the page it serves, drawn with
 egui in WebAssembly. No image has been published yet.
 
@@ -217,6 +228,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them may sign in there. `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups` |
 | `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
+| `FILEFLOP_MY_FILES_FOR_MEMBERS` | `0`: people who are not admins have no "My files" (their files stay where they are); `1` or not set: they do |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`, `s3`, `smb`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
