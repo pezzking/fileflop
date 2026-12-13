@@ -46,7 +46,7 @@ a set is hidden, but files keep its values until the set itself is removed, whic
 shared section, a mount, a folder shared with you), with the line it found under the name. All the words must be in
 the file; a word may be the start of a longer one. Plain text and code, PDFs, Word, Excel and PowerPoint files (and
 OpenDocument) are read; the old `.doc`, `.xls`, `.ppt` and `.rtf` only with LibreOffice (in the full image). Hidden
-files, the trash, FTP and NFS mounts are not read. Each person finds only what they may see at that moment. The server keeps the
+files, the trash, NFS mounts, FTP servers, S3 buckets and SMB shares are not read. Each person finds only what they may see at that moment. The server keeps the
 text in `/data/index` (only its own user can read it): at most 5 MB of text of one file, 500 MB in all, and a PDF or
 office file that takes longer than a minute is left out. Changes made through Fileflop are found at once; changes made
 by other programs when the folder is open in a page, or within ten minutes. An admin switches it off (which removes
@@ -93,7 +93,7 @@ type column, names get a small badge with the ending (MD, PNG). Text files show 
 and a small dot marks files changed in the last day. The last part of the path at the top opens the folder's menu.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
-directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server), and 15 themes besides
+directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server; an S3 bucket on AWS or another S3 store; a Windows or Samba share over SMB 2 or 3. Fileflop speaks FTP, S3 and SMB itself, so nothing is mounted into the container. A member may add an FTP server, bucket or share of their own), and 15 themes besides
 Fileflop's own two. Admins set up people, authentication, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
@@ -214,13 +214,15 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
-| `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
+| `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`, `s3`, `smb`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
+| `FILEFLOP_MOUNT_<n>_S3_ENDPOINT`, `_S3_REGION`, `_S3_BUCKET`, `_S3_PREFIX`, `_S3_ACCESS_KEY`, `_S3_SECRET_KEY`, `_S3_PATH_STYLE` | An S3 bucket (`_KIND=s3`): the store's address (`https://s3.example.org`; not set: AWS), the region (not set: `us-east-1`), the bucket, a folder in it, the keys; `_S3_PATH_STYLE=0` puts the bucket in the host name (on by default for a store that isn't AWS) |
+| `FILEFLOP_MOUNT_<n>_SMB_SERVER`, `_SMB_PORT`, `_SMB_SHARE`, `_SMB_DIR`, `_SMB_DOMAIN`, `_SMB_USER`, `_SMB_PASSWORD` | A Windows or Samba share (`_KIND=smb`): the server, the port (not set: 445), the share, a folder in it, the domain or workgroup, who signs in |
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
 | `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 
 Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`,
-`FILEFLOP_MOUNT_<n>_FTP_PASSWORD`, `FILEFLOP_ADMIN_PASSWORD`. While a password comes from the environment, the
+`FILEFLOP_MOUNT_<n>_FTP_PASSWORD`, `FILEFLOP_MOUNT_<n>_S3_SECRET_KEY`, `FILEFLOP_MOUNT_<n>_SMB_PASSWORD`, `FILEFLOP_ADMIN_PASSWORD`. While a password comes from the environment, the
 server and name it is sent to can't be changed in the control panel either.
 
 A section's or mount's id is made from its name, so it is the same at every start (a new name is a new section).
@@ -317,7 +319,7 @@ More in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 Fonts, built in from `assets/fonts`, each under the SIL Open Font License 1.1 (texts beside them):
 Sora (The Sora Project Authors), Manrope (The Manrope Project Authors), JetBrains Mono (The JetBrains Mono
-Project Authors). Rust crates: see the `Cargo.toml` files (eframe/egui, image, zip, tiny_http, argon2, suppaftp, ureq, ldap3, lettre and others, under
+Project Authors). Rust crates: see the `Cargo.toml` files (eframe/egui, image, zip, tiny_http, argon2, suppaftp, smb, roxmltree, ureq, ldap3, lettre and others, under
 their MIT/Apache licences). The image carries the WordCraft, GridCraft, DeckCraft and PdfCraft web editors under their
 own licences (see [THIRD-PARTY.md](THIRD-PARTY.md)).
 
