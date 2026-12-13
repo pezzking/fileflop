@@ -163,6 +163,24 @@ pub fn menu_row(ui: &mut Ui, icon: Icon, label: &str, pal: &Pal, danger: bool) -
     false
 }
 
+/// One of a few choices in a menu: a tick before the one that holds now.
+pub fn menu_choice(ui: &mut Ui, on: bool, label: &str, pal: &Pal) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 30.0), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(7), pal.hover);
+    }
+    if on {
+        icons::draw(p, Rect::from_min_size(Pos2::new(rect.min.x + 8.0, rect.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Check, pal.accent);
+    }
+    p.text(Pos2::new(rect.min.x + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, label, font(13.5), pal.text);
+    if resp.clicked() {
+        ui.close();
+        return true;
+    }
+    false
+}
+
 pub fn menu_line(ui: &mut Ui, pal: &Pal) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 9.0), Sense::hover());
     ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, pal.border));

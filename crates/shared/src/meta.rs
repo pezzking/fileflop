@@ -20,6 +20,8 @@ pub struct Prefs {
     pub sort_ascending: bool,
     pub show_hidden: bool,
     pub details: bool,
+    /// The details panel shows only while something is selected (when `details` is on).
+    pub details_auto: bool,
     /// The side list is shown (a small window has its own button for it).
     pub side: bool,
     /// The Scratchpad's list of pads is shown beside the pad.
@@ -82,7 +84,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, sort_key: SortKey::Name, sort_ascending: true, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false }
+        Self { theme: "auto".into(), grid: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: false, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false }
     }
 }
 

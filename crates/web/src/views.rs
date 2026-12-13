@@ -217,7 +217,9 @@ impl FileflopApp {
                 .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(18, 0)))
                 .show(ui, |ui| self.topbar(ui));
             let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel);
-            if browsing && if self.narrow { self.details_open } else { self.settings.details } {
+            // (Shown always, only while something is selected, or not at all: the person's choice.)
+            let wanted = if self.narrow { self.details_open } else { self.settings.details && (!self.settings.details_auto || !self.selection.is_empty()) };
+            if browsing && wanted {
                 egui::Panel::right("details")
                     .exact_size(DETAILS_WIDTH)
                     .resizable(false)
@@ -226,7 +228,18 @@ impl FileflopApp {
                     .show(ui, |ui| {
                         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(16)).show(ui, |ui| {
                             ui.set_min_height(ui.available_height());
+                            let top = ui.max_rect().right_top();
                             self.details(ui);
+                            // Hiding it, from the panel itself (the button in the bar above brings it back).
+                            let close = Rect::from_min_size(Pos2::new(top.x - 28.0, top.y - 2.0), egui::vec2(30.0, 30.0));
+                            if ui.put(close, |ui: &mut Ui| icon_button(ui, Icon::Close, "Hide details", &pal, false, true)).clicked() {
+                                if self.narrow {
+                                    self.details_open = false;
+                                } else {
+                                    self.settings.details = false;
+                                    self.save_settings();
+                                }
+                            }
                         });
                     });
             }
@@ -581,11 +594,29 @@ impl FileflopApp {
                 }
                 if tools {
                 let shown = if self.narrow { self.details_open } else { self.settings.details };
-                if icon_button(ui, Icon::Info, if shown { "Hide details" } else { "Show details" }, &pal, shown, true).clicked() {
-                    if self.narrow {
+                let info = icon_button(ui, Icon::Info, if self.narrow { if shown { "Hide details" } else { "Show details" } } else { "Details panel" }, &pal, shown, true);
+                if self.narrow {
+                    if info.clicked() {
                         self.details_open = !self.details_open;
-                    } else {
-                        self.settings.details = !self.settings.details;
+                    }
+                } else {
+                    // When the panel on the right shows: always, only for what is selected, or never.
+                    let now = (self.settings.details, self.settings.details_auto);
+                    let mut pick = None;
+                    egui::Popup::menu(&info).show(|ui| {
+                        if menu_choice(ui, now == (true, false), "Always show details", &pal) {
+                            pick = Some((true, false));
+                        }
+                        if menu_choice(ui, now == (true, true), "Only when something is selected", &pal) {
+                            pick = Some((true, true));
+                        }
+                        if menu_choice(ui, !now.0, "Hide details", &pal) {
+                            pick = Some((false, now.1));
+                        }
+                    });
+                    if let Some((details, auto)) = pick {
+                        self.settings.details = details;
+                        self.settings.details_auto = auto;
                         self.save_settings();
                     }
                 }
