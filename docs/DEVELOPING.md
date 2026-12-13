@@ -41,7 +41,7 @@ FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 c
 FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
 FILEFLOP_SHOT_PLACE="look:/Notes/Markdown sample.md" cargo run -- --screenshot shots/md.png   # a file looked at (FILEFLOP_SHOT_MD=text: Markdown as its text); made-up files go in Notes first
 FILEFLOP_SHOT_PLACE="edit:/Notes/feed.xml" FILEFLOP_SHOT_CLICK="1145,28" cargo run -- --screenshot shots/xml.png   # a file in the text editor, "Format" pressed (also settings.json, broken.json)
-FILEFLOP_SHOT_PLACE="look:/Notes/Markdown sample.md" FILEFLOP_SHOT_FIND=bed FILEFLOP_SHOT_PRESS="F3;shift+F3" cargo run -- --screenshot shots/find.png   # Ctrl+F pressed and "bed" typed, then those keys (also edit:; clicks come after)
+FILEFLOP_SHOT_PLACE="look:/Notes/Markdown sample.md" FILEFLOP_SHOT_FIND=bed FILEFLOP_SHOT_PRESS="F3;shift+F3" cargo run -- --screenshot shots/find.png   # Ctrl+F pressed and "bed" typed, then those keys ("type:XX" types; also edit:; clicks come after)
 FILEFLOP_SHOT_LINKS=1 FILEFLOP_SHOT_LOOKS=1 FILEFLOP_SHOT_PLACE=panel:links cargo run -- --screenshot shots/links.png   # two sharing links, a name and a picture of its own (FILEFLOP_SHOT_FEATURES=off: the four features off)
 FILEFLOP_SHOT_FIELDS=1 FILEFLOP_SHOT_PLACE="search:invoice" FILEFLOP_SHOT_CLICK="335,170" cargo run -- --screenshot shots/fields.png   # made-up sets of fields and values (=columns: two as list columns; panel:fields)
 FILEFLOP_SHOT_ENV=1 FILEFLOP_SHOT_PLACE=panel:sign-in cargo run -- --screenshot shots/env.png   # made-up settings from the environment, shown locked
