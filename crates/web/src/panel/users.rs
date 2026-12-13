@@ -17,6 +17,8 @@ pub struct UsersState {
     pub view: Option<UsersView>,
     /// The view was asked for (once per visit of the page).
     pub asked: bool,
+    /// The user the view was asked for again, when it didn't know them yet (made after it was read).
+    pub asked_for: String,
     pub syncing: bool,
     /// The form of the default for new users is open: the source chosen ("" own storage) and the pattern.
     pub default_form: Option<(String, String)>,
@@ -324,7 +326,14 @@ impl FileflopApp {
         }
         let pal = self.pal;
         let Some(v) = self.forms.people.users.view.clone() else { return };
-        let Some(h) = v.homes.iter().find(|h| h.id == u.id).cloned() else { return };
+        let Some(h) = v.homes.iter().find(|h| h.id == u.id).cloned() else {
+            // (Someone made after the view was read, by New user or a first sign-in: read it again, once.)
+            if self.forms.people.users.asked_for != u.id {
+                self.forms.people.users.asked_for = u.id.clone();
+                self.load_users();
+            }
+            return;
+        };
         ui.add_space(10.0);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
