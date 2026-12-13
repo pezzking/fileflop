@@ -207,10 +207,18 @@ pub struct Details {
     pub ends_on: String,
 }
 
-/// What a provider or the directory says about a person fills in what is still empty; never what an admin typed.
+/// A full name that says nothing more than the sign-in name: empty, the sign-in name itself, or an address
+/// (a provider that knows no full name hands over "alice@example.com").
+fn no_real_name(u: &User) -> bool {
+    let d = u.display.trim();
+    d.is_empty() || d.eq_ignore_ascii_case(u.name.trim()) || (d.contains('@') && !d.contains(char::is_whitespace))
+}
+
+/// What a provider or the directory says about a person fills in what is still empty (a full name that is
+/// only the sign-in name or an address counts as empty); never what an admin typed.
 fn fill_in(u: &mut User, full: &str, email: &str) {
-    if u.display.trim().is_empty() && !full.is_empty() {
-        u.display = full.to_string();
+    if no_real_name(u) && !full.trim().is_empty() {
+        u.display = full.trim().to_string();
     }
     if u.email.is_empty() && !email.is_empty() {
         u.email = email.to_string();
@@ -607,7 +615,8 @@ impl Accounts {
     /// and the claim's value, to ask it with (without holding the accounts).
     pub fn join_lookup_for(&self, identity: &oidc::Identity) -> Option<(crate::ldap::Settings, String)> {
         // (Someone whose account has the directory's way in already needs no asking.)
-        let whole = self.user_of_identity(identity).is_some_and(|i| self.users[i].has_ldap() || self.users[i].password.is_some());
+        // (Unless their full name is still missing: the directory knows it.)
+        let whole = self.user_of_identity(identity).is_some_and(|i| self.users[i].password.is_some() || (self.users[i].has_ldap() && !no_real_name(&self.users[i])));
         if !self.join_on() || whole || self.provider_groups_allow(identity).is_err() {
             return None;
         }
@@ -637,7 +646,12 @@ impl Accounts {
         let issuer = identity.issuer.trim_end_matches('/');
         // A full name only when the provider gave one (its name falls back to the e-mail, then the id).
         let full = identity.name.trim();
-        let full = if full == identity.email.trim() || full == identity.subject { "" } else { full };
+        let same = |other: &str| full.eq_ignore_ascii_case(other.trim());
+        let only_an_address = full.contains('@') && !full.contains(char::is_whitespace);
+        let full = if same(&identity.email) || same(&identity.subject) || identity.join_value.as_deref().is_some_and(same) || only_an_address { "" } else { full };
+        // The directory's full name for the person, when it was asked: it comes before the provider's.
+        let known = entry.filter(|_| self.join_on()).map(|p| p.display.trim().to_string()).filter(|d| !d.is_empty());
+        let full = known.as_deref().unwrap_or(full);
         let email = valid_email(&identity.email).unwrap_or_default();
         let join_on = self.join_on();
         // (Refreshed at every sign-in while the join is on; gone when the provider stopped sending it.)
@@ -684,7 +698,7 @@ impl Accounts {
                         None if self.provider.create_accounts => {
                             let name = self.free_name(&identity.name);
                             let linked = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: join.clone() };
-                            let user = self.add_linked(&name, &identity.name, Role::Member, linked, homes)?;
+                            let user = self.add_linked(&name, full, Role::Member, linked, homes)?;
                             let i = self.users.iter().position(|u| u.id == user.id).ok_or("That user is gone.")?;
                             self.users[i].links.push(Linked::Ldap { id: p.id.clone() });
                             self.users[i].email = email.clone();
@@ -720,7 +734,7 @@ impl Accounts {
         }
         let name = self.free_name(&identity.name);
         let linked = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: if join_on { join } else { None } };
-        let user = self.add_linked(&name, &identity.name, Role::Member, linked, homes)?;
+        let user = self.add_linked(&name, full, Role::Member, linked, homes)?;
         if let Some(names) = &identity.groups {
             self.fill_groups(&user.id, names);
         }
@@ -812,6 +826,9 @@ impl Accounts {
             let _ = std::fs::remove_dir(&other.home);
         }
         self.users[keep].links.extend(other.links.iter().cloned());
+        if no_real_name(&self.users[keep]) && !no_real_name(&other) {
+            self.users[keep].display = other.display.clone();
+        }
         if other.role == Role::Admin {
             self.users[keep].role = Role::Admin;
         }

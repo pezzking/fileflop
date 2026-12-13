@@ -1210,6 +1210,42 @@ mod join {
         assert!(!joined && u.id == p.id && m.lock().unwrap().users.len() == 3);
     }
 
+    /// A provider that knows no full name hands over an address; the directory's full name is used then, at
+    /// the first sign-in and for accounts that still carry the address.
+    #[test]
+    fn the_full_name_comes_from_the_directory_when_the_provider_has_none() {
+        let d = scratch("join-names");
+        let mut alice = entry("entryuuid:1", "alice@example.com");
+        alice.display = "Alice Example".into();
+        let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(alice.clone()));
+        let upn = Identity { name: "alice@example.com".into(), email: String::new(), ..who("sub-1", Some("alice@example.com")) };
+        // A first sign-in through the provider: the account has the directory's name at once.
+        let mut a = joining();
+        a.provider.create_accounts = true;
+        let m = Mutex::new(a);
+        let (u, _) = provider_sign_in(&m, &upn, &found, &d).unwrap();
+        assert_eq!((u.display.as_str(), links(&u)), ("Alice Example", (1, 1)));
+        // Without the directory the address is no full name: the account has none, not the address.
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        let (u, _) = a.user_for_identity_joined(&upn, None, &d).unwrap();
+        assert_eq!(u.display, "");
+        // An account that carries the address as its name gets the directory's, through either way in; a name
+        // an admin typed stays.
+        for way in ["provider", "directory"] {
+            let mut a = joining();
+            a.provider.create_accounts = true;
+            let m = Mutex::new(a);
+            let (u, _) = provider_sign_in(&m, &upn, &found, &d).unwrap();
+            m.lock().unwrap().users.iter_mut().find(|x| x.id == u.id).unwrap().display = "alice@example.com".into();
+            let sign_in = |m: &Mutex<Accounts>| if way == "provider" { provider_sign_in(m, &upn, &found, &d).unwrap().0 } else { m.lock().unwrap().user_for_ldap_joined("alice", &alice, &d).unwrap().0 };
+            assert_eq!(sign_in(&m).display, "Alice Example", "{way}");
+            m.lock().unwrap().users.iter_mut().find(|x| x.id == u.id).unwrap().display = "Alice E.".into();
+            assert_eq!(sign_in(&m).display, "Alice E.", "{way}: what an admin typed stays");
+        }
+    }
+
     #[test]
     fn no_join_when_the_directory_cant_say_who_it_is() {
         let d = scratch("join-unsure");
