@@ -7,7 +7,7 @@ use crate::model::{self, Entry, Kind, OWN_DIR};
 use crate::share::{header, inside, send_file, url_encode};
 use crate::{ftp, nfs, ops, remote, s3, smb, store, thumbs};
 use fileflop_shared::api::*;
-use fileflop_shared::pad::{PadFile, PadNew, PadRef, PadRename, PadSend};
+use fileflop_shared::pad::{PadFile, PadNew, PadPin, PadRef, PadRename, PadSend};
 use fileflop_shared::meta::{Link, Meta, Prefs, ServerSettings};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -1932,6 +1932,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("pad/edit", true) => pad_edit(req, app, &user),
         ("pad/new", true) => pad_change(req, app, &user, |r: PadNew| app.pads.create(&user.id, &r.title, &r.text)),
         ("pad/rename", true) => pad_change(req, app, &user, |r: PadRename| app.pads.rename(&user.id, &r.pad, &r.title)),
+        ("pad/pin", true) => pad_change(req, app, &user, |r: PadPin| app.pads.pin(&user.id, &r.pad, r.pinned)),
         ("pad/remove", true) => pad_change(req, app, &user, |r: PadRef| app.pads.remove(&user.id, &r.pad)),
         ("pad/bring-back", true) => pad_change(req, app, &user, |r: PadRef| app.pads.bring_back(&user.id, &r.pad)),
         ("pad/restore", true) => pad_change(req, app, &user, |r: PadRef| app.pads.restore(&user.id, &r.pad, &r.version, |e| app.hub.tell_person(&user.id, "", &News::Pad(e.clone())))),

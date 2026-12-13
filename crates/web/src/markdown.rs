@@ -32,6 +32,8 @@ pub enum Align {
 pub struct Item {
     /// A task: done or not; None for an ordinary item.
     pub task: Option<bool>,
+    /// Where a task's box ("[ ]" or "[x]") is in the text, in bytes.
+    pub task_at: Option<usize>,
     pub blocks: Vec<Block>,
 }
 
@@ -63,7 +65,8 @@ pub fn safe_link(url: &str) -> Option<String> {
 enum Holder {
     Top,
     Quote,
-    Item(Option<bool>),
+    /// A task: done or not, and where its box is (bytes).
+    Item(Option<(bool, usize)>),
 }
 
 #[derive(Default)]
@@ -269,7 +272,7 @@ pub fn parse_lines(text: &str) -> (Vec<Block>, Vec<usize>) {
                         let (h, blocks) = holders.pop().unwrap_or((Holder::Item(None), Vec::new()));
                         let task = if let Holder::Item(t) = h { t } else { None };
                         if let Some(l) = lists.last_mut() {
-                            l.1.push(Item { task, blocks });
+                            l.1.push(Item { task: task.map(|t| t.0), task_at: task.map(|t| t.1), blocks });
                         }
                     }
                 }
@@ -327,7 +330,7 @@ pub fn parse_lines(text: &str) -> (Vec<Block>, Vec<usize>) {
             }
             Event::TaskListMarker(done) => {
                 if let Some((Holder::Item(t), _)) = holders.last_mut() {
-                    *t = Some(done);
+                    *t = Some((done, range.start));
                 }
             }
         }
@@ -372,10 +375,12 @@ pub enum Pic {
     No,
 }
 
-/// What drawing needs from the page: the theme, and pictures by their address.
+/// What drawing needs from the page: the theme, and pictures by their address. With `ticked`, the boxes of
+/// tasks can be clicked, and the place of the one clicked (`Item::task_at`) is put there.
 pub struct Look<'a> {
     pub pal: Pal,
     pub pictures: &'a mut dyn FnMut(&str) -> Pic,
+    pub ticked: Option<&'a mut Option<usize>>,
 }
 
 const BODY: f32 = 14.5;
@@ -458,6 +463,20 @@ fn words(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, color: Color32, pa
     text_with_links(ui, galley, &spans, rect, resp, color);
 }
 
+/// A task's box, ticked or not, in `r` (about 14 points square); `hot` while the pointer is on a box that
+/// can be clicked.
+pub fn check_box(p: &egui::Painter, r: Rect, done: bool, hot: bool, pal: &Pal) {
+    if done {
+        p.rect_filled(r, CornerRadius::same(4), if hot { mix(pal.accent, pal.text, 0.2) } else { pal.accent });
+        let s = r.width() / 14.0;
+        let at = |x: f32, y: f32| r.min + egui::vec2(x * s, y * s);
+        p.line_segment([at(3.0, 7.2), at(6.0, 10.2)], Stroke::new(1.8, pal.on_accent));
+        p.line_segment([at(6.0, 10.2), at(11.0, 4.0)], Stroke::new(1.8, pal.on_accent));
+    } else {
+        p.rect(r, CornerRadius::same(4), pal.card, Stroke::new(1.4, if hot { pal.accent } else { pal.subtle }), StrokeKind::Inside);
+    }
+}
+
 /// Draws the blocks, one under another.
 pub fn show(ui: &mut Ui, blocks: &[Block], look: &mut Look) {
     show_marked(ui, blocks, look, &mut Vec::new());
@@ -512,7 +531,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                     ui.add_space(16.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
-                        let mut quiet = Look { pal: Pal { text: pal.subtle, ..pal }, pictures: &mut *look.pictures };
+                        let mut quiet = Look { pal: Pal { text: pal.subtle, ..pal }, pictures: &mut *look.pictures, ticked: look.ticked.as_deref_mut() };
                         for (k, b) in blocks.iter().enumerate() {
                             if k > 0 {
                                 ui.add_space(10.0);
@@ -533,18 +552,22 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                 }
                 ui.horizontal_top(|ui| {
                     let gutter = if start.is_some() { 30.0 } else { 22.0 };
-                    let (g, _) = ui.allocate_exact_size(egui::vec2(gutter, LINE), Sense::hover());
+                    // (A task's box answers a click when the page asked for that.)
+                    let clickable = item.task_at.is_some() && look.ticked.is_some();
+                    let (g, resp) = ui.allocate_exact_size(egui::vec2(gutter, LINE), if clickable { Sense::click() } else { Sense::hover() });
                     let p = ui.painter();
                     let mid = Pos2::new(g.min.x + 8.0, g.center().y);
                     match (item.task, start) {
                         (Some(done), _) => {
                             let r = Rect::from_center_size(Pos2::new(g.min.x + 8.0, g.center().y), egui::vec2(14.0, 14.0));
-                            if done {
-                                p.rect_filled(r, CornerRadius::same(4), pal.accent);
-                                p.line_segment([r.min + egui::vec2(3.0, 7.2), r.min + egui::vec2(6.0, 10.2)], Stroke::new(1.8, pal.on_accent));
-                                p.line_segment([r.min + egui::vec2(6.0, 10.2), r.min + egui::vec2(11.0, 4.0)], Stroke::new(1.8, pal.on_accent));
-                            } else {
-                                p.rect(r, CornerRadius::same(4), pal.card, Stroke::new(1.4, pal.subtle), StrokeKind::Inside);
+                            check_box(p, r, done, clickable && resp.hovered(), &pal);
+                            if clickable {
+                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Untick" } else { "Tick" });
+                                if resp.clicked() {
+                                    if let (Some(t), Some(at)) = (look.ticked.as_deref_mut(), item.task_at) {
+                                        *t = Some(at);
+                                    }
+                                }
                             }
                         }
                         (None, Some(first)) => {
@@ -560,7 +583,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                     }
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
-                        let mut faded = Look { pal: if item.task == Some(true) { Pal { text: pal.subtle, ..pal } } else { pal }, pictures: &mut *look.pictures };
+                        let mut faded = Look { pal: if item.task == Some(true) { Pal { text: pal.subtle, ..pal } } else { pal }, pictures: &mut *look.pictures, ticked: look.ticked.as_deref_mut() };
                         for (j, b) in item.blocks.iter().enumerate() {
                             if j > 0 {
                                 ui.add_space(6.0);
@@ -716,6 +739,31 @@ mod tests {
         assert!(matches!(&b[1], Block::List { start: Some(3), items } if items.len() == 2));
         let Block::List { items, .. } = &b[2] else { panic!("{:?}", b[2]) };
         assert_eq!((items[0].task, items[1].task), (Some(true), Some(false)));
+        // Where each box is: exactly its three characters.
+        let text = "- one\n- two\n  - inner\n\n3. third\n4. fourth\n\n- [x] done\n- [ ] to do\n";
+        let at: Vec<&str> = items.iter().map(|i| &text[i.task_at.unwrap()..i.task_at.unwrap() + 3]).collect();
+        assert_eq!(at, ["[x]", "[ ]"]);
+        let Block::List { items: first, .. } = &b[0] else { panic!() };
+        assert_eq!(first[0].task_at, None, "an ordinary item has no box");
+        // Nested, in a quote, and after other text: still the box's own place.
+        let text = "Intro é\n\n> - [ ] quoted\n\n1. first\n   - [X] nested\n";
+        let mut found = Vec::new();
+        fn boxes(b: &[Block], found: &mut Vec<usize>) {
+            for b in b {
+                match b {
+                    Block::Quote(inner) => boxes(inner, found),
+                    Block::List { items, .. } => {
+                        for i in items {
+                            found.extend(i.task_at);
+                            boxes(&i.blocks, found);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        boxes(&parse(text), &mut found);
+        assert_eq!(found.iter().map(|a| &text[*a..*a + 3]).collect::<Vec<_>>(), ["[ ]", "[X]"]);
         assert!(matches!(&items[0].blocks[0], Block::Paragraph(r) if text_of(r) == "done"));
     }
 

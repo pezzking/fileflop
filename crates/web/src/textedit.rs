@@ -556,7 +556,7 @@ impl FileflopApp {
                             ui.label(RichText::new("Nothing to show yet.").font(font(13.5)).color(pal.faint));
                         }
                         let mut pictures = |src: &str| self.md_picture(&dir, src);
-                        markdown::show_marked(ui, &blocks, &mut markdown::Look { pal, pictures: &mut pictures }, &mut tops);
+                        markdown::show_marked(ui, &blocks, &mut markdown::Look { pal, pictures: &mut pictures, ticked: None }, &mut tops);
                     });
                 });
                 let t = &mut ed.together;

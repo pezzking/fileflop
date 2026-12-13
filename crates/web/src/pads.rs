@@ -13,6 +13,8 @@ use fileflop_shared::pad::*;
 use web_time::{Duration, Instant};
 
 const LIST_WIDTH: f32 = 250.0;
+/// From this width the Markdown preview is beside the text; below it, instead of it.
+const BOTH_FROM: f32 = 620.0;
 const HISTORY_WIDTH: f32 = 250.0;
 /// An edit the server didn't confirm within this time is asked after.
 const ASK_AFTER: Duration = Duration::from_secs(4);
@@ -35,6 +37,19 @@ pub struct PadsState {
     /// The pads removed in the last month, and whether their list is shown instead of the pads.
     removed: Vec<PadInfo>,
     show_removed: bool,
+    /// Words the list is filtered by (the field shows once there are more than `FILTER_FROM` pads).
+    pub(crate) filter: String,
+}
+
+/// With more pads than this, a field above the list filters them.
+const FILTER_FROM: usize = 8;
+
+/// A choice from the menu of how the text is shown.
+#[derive(Clone, Copy)]
+enum View {
+    Wrap(bool),
+    Preview(bool),
+    Size(u8),
 }
 
 /// The name the server gives a pad made without one.
@@ -90,6 +105,86 @@ fn lines_not_in(old: &str, now: &str) -> Vec<bool> {
     old.split_inclusive('\n').map(|l| !have.contains(l.trim_end_matches(['\n', '\r']))).collect()
 }
 
+/// The boxes of the check lines of a text ("- [ ] milk", "  * [x] eggs"): where each "[" is, in characters,
+/// and whether it is ticked. Not in a fenced block of code, where Markdown doesn't see them either.
+fn check_boxes(text: &str) -> Vec<(usize, bool)> {
+    let mut boxes = Vec::new();
+    let (mut at, mut fence): (usize, Option<&str>) = (0, None);
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let lead = body.len() - body.trim_start_matches([' ', '\t']).len();
+        let rest = &body[lead..];
+        // A fence opens with three ` or ~ (indented less than four) and closes with the same.
+        let fence_mark = ["```", "~~~"].into_iter().find(|m| rest.starts_with(m) && lead < 4);
+        match (fence, fence_mark) {
+            (None, Some(m)) => fence = Some(m),
+            (Some(open), Some(m)) if open == m && rest.trim_end().chars().all(|c| c == m.chars().next().unwrap_or('`')) => fence = None,
+            (None, None) => {
+                let b = rest.as_bytes();
+                let boxed = b.len() >= 5 && matches!(b[0], b'-' | b'*' | b'+') && b[1] == b' ' && b[2] == b'[' && matches!(b[3], b' ' | b'x' | b'X') && b[4] == b']' && (b.len() == 5 || matches!(b[5], b' ' | b'\t'));
+                if boxed {
+                    boxes.push((at + body[..lead].chars().count() + 2, b[3] != b' '));
+                }
+            }
+            _ => {}
+        }
+        at += line.chars().count();
+    }
+    boxes
+}
+
+/// `text` with the box whose "[" is at character `at` ticked, or unticked when it was: exactly the one
+/// character inside it changes. None when there is no box there (the text changed meanwhile).
+fn toggle_box(text: &str, at: usize) -> Option<String> {
+    let mut chars = text.char_indices().skip(at);
+    let (_, open) = chars.next()?;
+    let (inside, mark) = chars.next()?;
+    let (_, close) = chars.next()?;
+    let new = match (open, mark, close) {
+        ('[', ' ', ']') => 'x',
+        ('[', 'x' | 'X', ']') => ' ',
+        _ => return None,
+    };
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..inside]);
+    out.push(new);
+    out.push_str(&text[inside + 1..]);
+    Some(out)
+}
+
+/// How many words a text has, and how many characters (line breaks not counted).
+fn counts(text: &str) -> (usize, usize) {
+    (text.split_whitespace().count(), text.chars().filter(|c| !matches!(c, '\n' | '\r')).count())
+}
+
+/// "128 words · 742 characters".
+fn counts_words(words: usize, chars: usize) -> String {
+    let many = |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
+    format!("{} · {}", many(words, "word", "words"), many(chars, "character", "characters"))
+}
+
+/// Which pad of the list (`ids`, as shown) comes `step` places from the one open now (`now`): the first
+/// when none is open, and no further than either end.
+fn step_in(ids: &[String], now: Option<&str>, step: i32) -> Option<usize> {
+    if ids.is_empty() {
+        return None;
+    }
+    match now.and_then(|id| ids.iter().position(|i| i == id)) {
+        Some(at) => Some((at as i64 + step as i64).clamp(0, ids.len() as i64 - 1) as usize),
+        None => Some(0),
+    }
+}
+
+/// The keys of the Scratchpad, as said on the page: a new pad, and the pad above or below. (Alt with a letter
+/// types a character on a Mac, and Ctrl+N and Ctrl+Tab are the browser's: so Alt with Enter and the arrows.)
+fn keys_said(ctx: &egui::Context) -> (&'static str, &'static str) {
+    if ctx.os() == egui::os::OperatingSystem::Mac {
+        ("Option+Return", "Option+Up and Option+Down")
+    } else {
+        ("Alt+Enter", "Alt+Up and Alt+Down")
+    }
+}
+
 fn mark_of(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -121,6 +216,12 @@ pub struct OpenPad {
     focus: bool,
     /// The title takes the cursor at the next frame: a pad opens with the cursor in its name.
     focus_title: bool,
+    /// The text read as Markdown for the preview, and the mark of the text it was read from.
+    preview: Option<(u64, Vec<crate::markdown::Block>)>,
+    /// The boxes of the check lines (`check_boxes`), and the mark of the text they were found in.
+    boxes: Option<(u64, Vec<(usize, bool)>)>,
+    /// The words and characters of the text (`counts`), and the mark of the text they were counted in.
+    counted: Option<(u64, (usize, usize))>,
 }
 
 impl OpenPad {
@@ -141,6 +242,9 @@ impl OpenPad {
             cursor_moves: Vec::new(),
             focus: false,
             focus_title: true,
+            preview: None,
+            boxes: None,
+            counted: None,
         }
     }
 
@@ -237,6 +341,17 @@ impl FileflopApp {
         });
     }
 
+    /// Opens the pad `step` places below the open one in the list as it is shown (above, when negative).
+    fn pad_step(&mut self, step: i32) {
+        let shown: Vec<String> = self.pads.list.iter().filter(|p| pad_matches(p, &self.pads.filter)).map(|p| p.id.clone()).collect();
+        // (While one is still being fetched, from that one: several presses go on as far.)
+        let now = self.pads.opening.clone().or_else(|| self.pads.open.as_ref().map(|p| p.id().to_string()));
+        if let Some(at) = step_in(&shown, now.as_deref(), step) {
+            let id = shown[at].clone();
+            self.pad_open(&id);
+        }
+    }
+
     /// Makes a pad and opens it in the Scratchpad.
     pub fn pad_new(&mut self, title: &str, text: &str) {
         if !self.may().pad {
@@ -316,6 +431,20 @@ impl FileflopApp {
                     app.toast(format!("\"{}\" is back, with its history.", info.title));
                 }
                 Err(e) => app.oops(e),
+            }
+            app.pads_load();
+        });
+    }
+
+    /// Pins a pad to the top of the list, or takes the pin away. The list shows it at once.
+    fn pad_pin(&mut self, id: &str, pinned: bool) {
+        if let Some(p) = self.pads.list.iter_mut().find(|p| p.id == id) {
+            p.pinned = pinned;
+        }
+        sort_pads(&mut self.pads.list);
+        self.post("/api/pad/pin", &PadPin { pad: id.to_string(), pinned }, |app, r: Result<PadInfo, String>| {
+            if let Err(e) = r {
+                app.oops(e);
             }
             app.pads_load();
         });
@@ -499,6 +628,31 @@ impl FileflopApp {
 
     pub fn pads_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        // The keys, taken before any field sees them: a new pad, and the pad above or below in the list.
+        if self.dialog.is_none() && self.may().pad {
+            let (new, step) = ui.input_mut(|i| {
+                // (With Shift held too, the keys are left to the text.)
+                if i.modifiers.shift {
+                    return (false, 0);
+                }
+                let new = i.consume_key(egui::Modifiers::ALT, egui::Key::Enter);
+                let step = if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
+                    1
+                } else if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
+                    -1
+                } else {
+                    0
+                };
+                (new, step)
+            });
+            if new {
+                self.pad_new("", "");
+            }
+            if step != 0 {
+                self.pad_step(step);
+            }
+        }
+        let new_tip = format!("New pad ({})", keys_said(ui.ctx()).0);
         if self.pads.loaded && self.pads.list.is_empty() && self.pads.removed.is_empty() && self.pads.open.is_none() {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.28).max(20.0));
@@ -508,7 +662,7 @@ impl FileflopApp {
                 ui.label(RichText::new("No pads yet").font(display(20.0)).color(pal.text));
                 ui.label(RichText::new("A pad is a page of plain text. What you type is kept by itself,\nshows at once in every browser you have open, and keeps its history.").font(font(13.5)).color(pal.subtle));
                 ui.add_space(12.0);
-                if primary_button(ui, "New pad", Some(Icon::Plus), None).clicked() {
+                if primary_button(ui, "New pad", Some(Icon::Plus), None).on_hover_text(&new_tip).clicked() {
                     self.pad_new("", "");
                 }
             });
@@ -577,6 +731,7 @@ impl FileflopApp {
 
     fn pads_list(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        let narrow = self.narrow;
         if self.pads.show_removed {
             return self.pads_removed(ui);
         }
@@ -586,15 +741,25 @@ impl FileflopApp {
         ui.add_space(9.0);
         ui.horizontal(|ui| {
             ui.add_space(2.0);
-            ui.label(RichText::new("Pads").font(display(15.0)).color(pal.text));
+            let (new_key, step_keys) = keys_said(ui.ctx());
+            ui.label(RichText::new("Pads").font(display(15.0)).color(pal.text)).on_hover_text(format!("{step_keys} open the pad above or below."));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                new = icon_button(ui, Icon::Plus, "New pad", &pal, false, true).clicked();
+                new = icon_button(ui, Icon::Plus, &format!("New pad ({new_key})"), &pal, false, true).clicked();
             });
         });
         if new {
             self.pad_new("", "");
         }
         ui.add_space(4.0);
+        // Many pads: a field to find one by its title or its first lines.
+        let filtering = self.pads.list.len() > FILTER_FROM;
+        if filtering {
+            ui.add_space(2.0);
+            ui.add(egui::TextEdit::singleline(&mut self.pads.filter).font(font(13.5)).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 5)).hint_text("Filter pads"));
+            ui.add_space(8.0);
+        } else if self.pads.loaded {
+            self.pads.filter.clear();
+        }
         let open = self.pads.open.as_ref().map(|p| p.id().to_string());
         // The open pad's card shows what is in the editor now, not what the list said when it was read.
         if let Some(p) = &self.pads.open {
@@ -607,21 +772,39 @@ impl FileflopApp {
             }
         }
         let mut chosen = None;
+        let mut pin = None;
+        let words = self.pads.filter.clone();
         // Room below the pads for the way to the removed ones.
         let foot = if self.pads.removed.is_empty() { 0.0 } else { 56.0 };
         ScrollArea::vertical().id_salt("pads").auto_shrink([false, false]).max_height((ui.available_height() - foot).max(60.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            for pad in &self.pads.list {
+            let mut shown = 0;
+            for pad in self.pads.list.iter().filter(|p| pad_matches(p, &words)) {
+                shown += 1;
                 let active = open.as_deref() == Some(pad.id.as_str());
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 78.0), Sense::click());
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
+                // The pin at the top right: shown on a pinned pad, and on the others while the pointer is over them.
+                let pin_rect = Rect::from_min_size(Pos2::new(rect.max.x - 32.0, rect.min.y + 5.0), egui::vec2(26.0, 26.0));
+                let pin_resp = ui.interact(pin_rect, egui::Id::unique(("pad-pin", &pad.id)), Sense::click());
                 let p = ui.painter();
-                let fill = if active { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.card };
+                let fill = if active { pal.accent_soft } else if resp.hovered() || pin_resp.hovered() { pal.hover } else { pal.card };
                 p.rect(rect, CornerRadius::same(11), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
+                // (A narrow window may have no pointer to hover with: the pin is always there.)
+                if pad.pinned || resp.hovered() || pin_resp.hovered() || narrow {
+                    if pin_resp.hovered() {
+                        p.rect_filled(pin_rect, CornerRadius::same(7), if active { pal.card } else { pal.raised });
+                    }
+                    let ink = if pad.pinned { pal.accent } else if pin_resp.hovered() { pal.text } else { pal.faint };
+                    icons::draw(p, pin_rect.shrink(5.0), Icon::Pin, ink);
+                }
+                if pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { "Unpin: back among the others" } else { "Pin to the top of the list" }).clicked() {
+                    pin = Some((pad.id.clone(), !pad.pinned));
+                }
                 let width = rect.width() - 24.0;
-                let g = elided(p, &pad.title, font(14.5), pal.text, width);
+                let g = elided(p, &pad.title, font(14.5), pal.text, width - 24.0);
                 p.galley(rect.min + egui::vec2(12.0, 9.0), g, pal.text);
                 let mut y = rect.min.y + 31.0;
                 for line in pad.preview.lines().take(1) {
@@ -635,7 +818,14 @@ impl FileflopApp {
                     chosen = Some(pad.id.clone());
                 }
             }
+            if shown == 0 && !words.trim().is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new("No pad has these words in its title or first lines.").font(font(13.0)).color(pal.subtle));
+            }
         });
+        if let Some((id, on)) = pin {
+            self.pad_pin(&id, on);
+        }
         if foot > 0.0 {
             ui.add_space(6.0);
             let n = self.pads.removed.len();
@@ -653,6 +843,12 @@ impl FileflopApp {
         let pal = self.pal;
         let narrow = self.narrow;
         let list_shown = self.settings.pads_list;
+        // How the text is shown: wrapped or not, and how big (the menu in the top line).
+        let wrap = self.settings.pads_wrap;
+        let size_choice = self.settings.pads_size;
+        let size = fileflop_shared::meta::pad_text_size(size_choice);
+        let preview = self.settings.pads_preview;
+        let mut view: Option<View> = None;
         let (mut fold, mut new) = (false, false);
         let Some(pad) = self.pads.open.as_mut() else {
             ui.centered_and_justified(|ui| {
@@ -671,7 +867,7 @@ impl FileflopApp {
             if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = 3.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            let buttons = 4.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
@@ -702,13 +898,38 @@ impl FileflopApp {
                     // The list of pads folds away; while it is away, a new pad is made from here.
                     fold = icon_button(ui, Icon::List, if list_shown { "Hide the list of pads" } else { "Show the list of pads" }, &pal, list_shown, true).clicked();
                     if !list_shown {
-                        new = icon_button(ui, Icon::Plus, "New pad", &pal, false, true).clicked();
+                        new = icon_button(ui, Icon::Plus, &format!("New pad ({})", keys_said(ui.ctx()).0), &pal, false, true).clicked();
                     }
                     ui.add_space(6.0);
                 }
                 remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
                 to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
                 history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                // How the text is shown, in one small menu.
+                // (Lit while the preview shows, which in a narrow space is in place of the text.)
+                let b = icon_button(ui, Icon::Eye, "How the text is shown", &pal, preview, true);
+                egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                    ui.set_width(220.0);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    if crate::views::menu_toggle(ui, wrap, "Wrap long lines", &pal) {
+                        view = Some(View::Wrap(!wrap));
+                    }
+                    if crate::views::menu_toggle(ui, preview, "Preview as Markdown", &pal) {
+                        view = Some(View::Preview(!preview));
+                    }
+                    menu_line(ui, &pal);
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Text size").font(font(12.0)).color(pal.faint));
+                    });
+                    ui.add_space(2.0);
+                    for (n, label) in [(0u8, "Small"), (1, "Normal"), (2, "Large")] {
+                        if menu_choice(ui, size_choice == n, label, &pal) {
+                            view = Some(View::Size(n));
+                        }
+                    }
+                });
                 ui.add_space(6.0);
                 // (From the right: the arrows, the count, the field.)
                 let find = &mut pad.find;
@@ -775,8 +996,49 @@ impl FileflopApp {
         let body = ui.available_rect_before_wrap();
         let history_width = if !pad.history_open { 0.0 } else if narrow { body.width() } else { HISTORY_WIDTH };
         let text_rect = Rect::from_min_max(body.min, Pos2::new(body.max.x - if history_width > 0.0 { history_width + 12.0 } else { 0.0 }, body.max.y));
-        if text_rect.width() > 60.0 {
-            ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+        // A quiet line under the text with its count of words (always there, so nothing moves when it changes).
+        let foot = (pad.looking.is_none() && text_rect.width() > 60.0).then(|| Rect::from_min_max(Pos2::new(text_rect.min.x, text_rect.max.y - 16.0), text_rect.max));
+        let text_rect = if foot.is_some() { Rect::from_min_max(text_rect.min, Pos2::new(text_rect.max.x, text_rect.max.y - 22.0)) } else { text_rect };
+        // What is selected in the text: its words and characters.
+        let mut selected: Option<(usize, usize)> = None;
+        // The Markdown preview: on the right half, or in place of the text when there is no room for both.
+        let preview_on = preview && pad.looking.is_none() && text_rect.width() > 60.0;
+        let both = preview_on && text_rect.width() >= BOTH_FROM;
+        let (edit_rect, preview_rect) = if both {
+            let middle = text_rect.center().x;
+            (Rect::from_min_max(text_rect.min, Pos2::new(middle - 12.0, text_rect.max.y)), Some(Rect::from_min_max(Pos2::new(middle + 12.0, text_rect.min.y), text_rect.max)))
+        } else if preview_on {
+            (Rect::NOTHING, Some(text_rect))
+        } else {
+            (text_rect, None)
+        };
+        // A box of a check line that was clicked (in the text or in the preview): where its "[" is, in characters.
+        let mut tick: Option<usize> = None;
+        if let Some(rect) = preview_rect {
+            let mark = mark_of(&pad.editor);
+            if pad.preview.as_ref().map(|(m, _)| *m) != Some(mark) {
+                pad.preview = Some((mark, crate::markdown::parse(&pad.editor)));
+            }
+            let blocks = pad.preview.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default();
+            let mut ticked = None;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ScrollArea::vertical().id_salt("pad-preview").auto_shrink([false, false]).show(ui, |ui| {
+                    if blocks.is_empty() {
+                        ui.label(RichText::new("Nothing to show yet: the pad is empty.").font(font(13.5)).color(pal.faint));
+                    }
+                    crate::markdown::show(ui, blocks, &mut crate::markdown::Look { pal, pictures: &mut |_: &str| crate::markdown::Pic::No, ticked: Some(&mut ticked) });
+                });
+            });
+            // (The preview says where in bytes; the text is counted in characters.)
+            if let Some(byte) = ticked.filter(|b| pad.editor.is_char_boundary(*b)) {
+                tick = Some(pad.editor[..byte].chars().count());
+            }
+            if both {
+                ui.painter().vline(text_rect.center().x, text_rect.y_range(), Stroke::new(1.0, pal.border));
+            }
+        }
+        if edit_rect.width() > 60.0 {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(edit_rect), |ui| {
                 if let Some((version, text)) = &pad.looking {
                     // An earlier version: look only.
                     ui.horizontal_wrapped(|ui| {
@@ -850,17 +1112,41 @@ impl FileflopApp {
                 // Room on the left for the line numbers: as wide as the highest one.
                 let lines = pad.editor.bytes().filter(|b| *b == b'\n').count() + 1;
                 let digits = lines.to_string().len().max(2) as f32;
-                let gutter = digits * 8.2 + 16.0;
-                ScrollArea::vertical().id_salt("pad-text").auto_shrink([false, false]).show(ui, |ui| {
-                    let rows = ((ui.available_height() / 18.0) as usize).max(6);
-                    let left = ui.cursor().min.x;
+                let number_font = mono((size - 1.5).max(11.0));
+                let gutter = digits * number_font.size * 0.62 + 16.0;
+                let scroll = if wrap { ScrollArea::vertical() } else { ScrollArea::both() };
+                let text_left = ui.max_rect().min.x;
+                scroll.id_salt("pad-text").auto_shrink([false, false]).show(ui, |ui| {
+                    let rows = ((ui.available_height() / (size * 1.34)) as usize).max(6);
+                    // (The numbers stay at the left edge of the pad when the text scrolls sideways.)
+                    let left = text_left;
                     let out = ui
                         .horizontal_top(|ui| {
                             ui.add_space(gutter);
-                            egui::TextEdit::multiline(&mut pad.editor).id(id).font(mono(13.5)).frame(Frame::NONE).desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true).hint_text("Type here. It is kept by itself.").show(ui)
+                            let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
+                                let mut job = egui::text::LayoutJob::simple(buf.as_str().to_string(), mono(size), pal.text, if wrap { width } else { f32::INFINITY });
+                                job.keep_trailing_whitespace = true;
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
+                            egui::TextEdit::multiline(&mut pad.editor)
+                                .id(id)
+                                .font(mono(size))
+                                .frame(Frame::NONE)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(rows)
+                                .lock_focus(true)
+                                .layouter(&mut layouter)
+                                .hint_text("Type here. It is kept by itself.")
+                                .show(ui)
                         })
                         .inner;
                     let r = &out.response;
+                    // (A cursor range is only given while the text has the cursor.)
+                    if let Some(range) = out.cursor_range.filter(|c| !c.is_empty()) {
+                        let span = range.as_sorted_char_range();
+                        let part: String = pad.editor.chars().skip(span.start.0).take(span.end.0 - span.start.0).collect();
+                        selected = Some(counts(&part));
+                    }
                     if pad.focus {
                         pad.focus = false;
                         r.request_focus();
@@ -880,6 +1166,10 @@ impl FileflopApp {
                     let finds = find.open && !find.hits.is_empty();
                     let clip = ui.clip_rect();
                     let p = ui.painter();
+                    if !wrap {
+                        // What scrolled sideways under the numbers is covered.
+                        p.rect_filled(Rect::from_min_max(Pos2::new(left, clip.top()), Pos2::new(left + gutter - 3.0, clip.bottom())), 0.0, pal.card);
+                    }
                     let (mut line, mut starts, mut chars) = (1usize, true, 0usize);
                     for row in &out.galley.rows {
                         let top = out.galley_pos.y + row.pos.y;
@@ -890,7 +1180,7 @@ impl FileflopApp {
                         let n = row.row.glyphs.len();
                         if top + height >= clip.top() {
                             if starts {
-                                p.text(Pos2::new(left + gutter - 12.0, top + height / 2.0), Align2::RIGHT_CENTER, line.to_string(), mono(12.0), pal.faint);
+                                p.text(Pos2::new(left + gutter - 12.0, top + height / 2.0), Align2::RIGHT_CENTER, line.to_string(), number_font.clone(), pal.faint);
                             }
                             if finds {
                                 let from = find.hits.partition_point(|h| h + find.len <= chars);
@@ -910,6 +1200,31 @@ impl FileflopApp {
                         }
                         starts = row.ends_with_newline;
                     }
+                    // The box of each check line, over its "[ ]" or "[x]": a click ticks or unticks it.
+                    let mark = mark_of(&pad.editor);
+                    if pad.boxes.as_ref().map(|(m, _)| *m) != Some(mark) {
+                        pad.boxes = Some((mark, check_boxes(&pad.editor)));
+                    }
+                    let laid_out = out.galley.text().len() == pad.editor.len();
+                    for (at, done) in pad.boxes.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default().iter().copied().filter(|_| laid_out) {
+                        let a = out.galley.pos_from_cursor(egui::text::CCursor::new(at));
+                        let b = out.galley.pos_from_cursor(egui::text::CCursor::new(at + 3));
+                        if (a.min.y - b.min.y).abs() > 1.0 {
+                            continue;
+                        }
+                        let rect = Rect::from_min_max(a.min, Pos2::new(b.min.x, a.max.y)).translate(out.galley_pos.to_vec2());
+                        if rect.bottom() < clip.top() || rect.top() > clip.bottom() || rect.left() < left + gutter - 2.0 {
+                            continue;
+                        }
+                        let hit = ui.interact(rect, egui::Id::unique(("pad-box", pad.client.pad.as_str(), at)), Sense::click());
+                        let p = ui.painter();
+                        p.rect_filled(rect.expand2(egui::vec2(1.0, 0.0)), 0.0, pal.card);
+                        let side = (size + 0.5).min(rect.height() - 2.0);
+                        crate::markdown::check_box(p, Rect::from_center_size(rect.center(), egui::vec2(side, side)), done, hit.hovered(), &pal);
+                        if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Untick" } else { "Tick" }).clicked() {
+                            tick = Some(at);
+                        }
+                    }
                     // Going to the find that is shown.
                     if find.go {
                         find.go = false;
@@ -920,6 +1235,26 @@ impl FileflopApp {
                     }
                 });
             });
+        }
+        // A box ticked or unticked: an edit like typing, so it reaches the server, the history and other browsers.
+        if let Some(new) = tick.and_then(|at| toggle_box(&pad.editor, at)) {
+            pad.editor = new;
+            pad.client.typed(&pad.editor);
+        }
+        if let Some(foot) = foot {
+            let mark = mark_of(&pad.editor);
+            if pad.counted.map(|(m, _)| m) != Some(mark) {
+                pad.counted = Some((mark, counts(&pad.editor)));
+            }
+            let words = match (selected, pad.counted) {
+                (Some((w, c)), _) => format!("Selected: {}", counts_words(w, c)),
+                // (An empty pad says nothing.)
+                (None, Some((_, (_, 0)))) => String::new(),
+                (None, Some((_, (w, c)))) => counts_words(w, c),
+                (None, None) => String::new(),
+            };
+            let g = elided(ui.painter(), &words, font(11.5), pal.faint, foot.width());
+            ui.painter().galley(Pos2::new(foot.max.x - g.size().x, foot.center().y - g.size().y / 2.0), g, pal.faint);
         }
         if history_width > 0.0 {
             let rect = Rect::from_min_max(Pos2::new(body.max.x - history_width, body.min.y), body.max);
@@ -982,6 +1317,15 @@ impl FileflopApp {
             self.settings.pads_list = !list_shown;
             self.save_settings();
         }
+        match view {
+            Some(View::Wrap(on)) => self.settings.pads_wrap = on,
+            Some(View::Size(n)) => self.settings.pads_size = n,
+            Some(View::Preview(on)) => self.settings.pads_preview = on,
+            None => {}
+        }
+        if view.is_some() {
+            self.save_settings();
+        }
         if new {
             self.pad_new("", "");
         }
@@ -1022,6 +1366,68 @@ mod tests {
         assert_eq!(find_all("aaaa", "aa"), vec![0, 2]);
         assert_eq!(find_all("café\nCAFÉ au lait", "fé"), vec![2, 7]);
         assert!(find_all("abc", "").is_empty() && find_all("abc", "abcd").is_empty() && find_all("", "a").is_empty());
+    }
+
+    #[test]
+    fn check_lines_have_boxes() {
+        let text = "- [ ] milk\n- [x] eggs\n  * [X] nested é\n+ [ ]\n-[ ] no space\n- [ ]no space after\n- [y] not a box\ntext - [ ] not at the start\n\t- [ ] tab\n";
+        let boxes = check_boxes(text);
+        let chars: Vec<char> = text.chars().collect();
+        let at: Vec<String> = boxes.iter().map(|(a, _)| chars[*a..*a + 3].iter().collect()).collect();
+        assert_eq!(at, ["[ ]", "[x]", "[X]", "[ ]", "[ ]"]);
+        assert_eq!(boxes.iter().map(|b| b.1).collect::<Vec<_>>(), [false, true, true, false, false]);
+        // Counted in characters: what comes after "é" is where it is.
+        let text = "é - x\n- [ ] après\n- [ ] b";
+        assert_eq!(check_boxes(text), vec![(8, false), (20, false)]);
+        // Not inside a fenced block of code; after it again. A fence of the other kind doesn't close it.
+        let text = "```\n- [ ] code\n~~~\n- [ ] still code\n```\n- [x] after\r\n~~~md\n- [ ] x\n~~~\n";
+        assert_eq!(check_boxes(text).len(), 1);
+        assert_eq!(check_boxes(""), vec![]);
+    }
+
+    #[test]
+    fn a_box_toggles_exactly_its_one_character() {
+        let text = "- [ ] milk\n- [x] eggs é\n- [X] tea";
+        assert_eq!(toggle_box(text, 2).unwrap(), "- [x] milk\n- [x] eggs é\n- [X] tea");
+        assert_eq!(toggle_box(text, 13).unwrap(), "- [ ] milk\n- [ ] eggs é\n- [X] tea");
+        assert_eq!(toggle_box(text, 26).unwrap(), "- [ ] milk\n- [x] eggs é\n- [ ] tea");
+        // Twice is as before.
+        assert_eq!(toggle_box(&toggle_box(text, 2).unwrap(), 2).unwrap(), text);
+        // Not a box there (the text moved on meanwhile), or past the end: nothing changes.
+        for at in [0, 1, 3, 9, 25, 27, 100] {
+            assert_eq!(toggle_box(text, at), None, "{at}");
+        }
+        // Each box found can be toggled, and only that one changes.
+        for (at, done) in check_boxes(text) {
+            let new = toggle_box(text, at).unwrap();
+            assert_eq!(new.chars().count(), text.chars().count());
+            let changed: Vec<usize> = text.chars().zip(new.chars()).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
+            assert_eq!(changed, vec![at + 1]);
+            assert_eq!(check_boxes(&new).iter().find(|b| b.0 == at).map(|b| b.1), Some(!done));
+        }
+    }
+
+    #[test]
+    fn words_and_characters_are_counted() {
+        assert_eq!(counts(""), (0, 0));
+        assert_eq!(counts("one"), (1, 3));
+        assert_eq!(counts("  two  words\n"), (2, 12), "spaces count as characters, the line break doesn't");
+        assert_eq!(counts("é ü\r\n- [ ] milk\tand  eggs"), (8, 23));
+        assert_eq!(counts_words(1, 1), "1 word · 1 character");
+        assert_eq!(counts_words(128, 742), "128 words · 742 characters");
+        assert_eq!(counts_words(0, 0), "0 words · 0 characters");
+    }
+
+    #[test]
+    fn the_next_pad_is_the_one_below_and_stops_at_the_ends() {
+        let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(step_in(&ids, Some("a"), 1), Some(1));
+        assert_eq!(step_in(&ids, Some("b"), -1), Some(0));
+        assert_eq!(step_in(&ids, Some("c"), 1), Some(2), "the last stays the last");
+        assert_eq!(step_in(&ids, Some("a"), -1), Some(0), "the first stays the first");
+        assert_eq!(step_in(&ids, None, 1), Some(0), "none open: the first");
+        assert_eq!(step_in(&ids, Some("gone"), -1), Some(0), "the open one isn't shown (filtered out): the first");
+        assert_eq!(step_in(&[], Some("a"), 1), None);
     }
 
     #[test]

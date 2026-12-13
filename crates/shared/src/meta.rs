@@ -30,6 +30,12 @@ pub struct Prefs {
     pub side: bool,
     /// The Scratchpad's list of pads is shown beside the pad.
     pub pads_list: bool,
+    /// A pad's long lines go on over several rows; off, the text scrolls sideways.
+    pub pads_wrap: bool,
+    /// The size of a pad's text: 0 small, 1 normal, 2 large (`pad_text_size`).
+    pub pads_size: u8,
+    /// A pad's text is shown as Markdown beside it (or instead of it, in a narrow space).
+    pub pads_preview: bool,
     /// How big the whole page is drawn: 1.0 is 100 %. Kept between `ZOOM_MIN` and `ZOOM_MAX`.
     pub zoom: f32,
     /// Which columns the list shows beside the name (a narrow window may still leave some out).
@@ -68,6 +74,15 @@ pub enum EncryptDownloads {
     All,
 }
 
+/// The size of a pad's text in points, for `Prefs::pads_size`.
+pub fn pad_text_size(choice: u8) -> f32 {
+    match choice {
+        0 => 12.0,
+        2 => 15.5,
+        _ => 13.5,
+    }
+}
+
 /// The steps the zoom buttons go through, smallest and biggest first and last.
 pub const ZOOM_STEPS: [f32; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 pub const ZOOM_MIN: f32 = 0.8;
@@ -91,7 +106,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, side_order: Vec::new() }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, side_order: Vec::new() }
     }
 }
 
@@ -397,6 +412,15 @@ mod tests {
         assert!(p.col_size && p.col_kind && p.col_changed && !p.col_rating, "the columns of before; rating off");
         let back: Prefs = serde_json::from_str(&serde_json::to_string(&Prefs { col_kind: false, col_rating: true, ..p }).unwrap()).unwrap();
         assert!(!back.col_kind && back.col_rating);
+    }
+
+    #[test]
+    fn choices_kept_before_a_pad_could_be_unwrapped_still_load() {
+        let p: Prefs = serde_json::from_str(r#"{"theme":"moss","pads_list":false}"#).unwrap();
+        assert!(p.pads_wrap && !p.pads_list && !p.pads_preview, "long lines wrap, as they did; no preview");
+        assert_eq!(pad_text_size(p.pads_size), 13.5);
+        assert!(pad_text_size(0) < pad_text_size(1) && pad_text_size(1) < pad_text_size(2));
+        assert_eq!(pad_text_size(9), 13.5, "a size that isn't one of the three is the normal one");
     }
 
     #[test]

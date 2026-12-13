@@ -54,6 +54,8 @@ FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_CLICK="400,12
 FILEFLOP_SHOT_ORDER=1 FILEFLOP_SHOT_CLICK="r:100,264" cargo run -- --screenshot shots/order.png   # the side list in a made-up order of one's own, a row's menu opened by a right click ("r:x,y")
 FILEFLOP_SHOT_DRAG="100,336;100,218" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/move-row.png   # a side row being moved, the line where it goes
 FILEFLOP_SHOT_SIZE=640x520 FILEFLOP_SHOT_CLICK="34,29" FILEFLOP_SHOT_SCROLL=600 FILEFLOP_SHOT_SCROLL_AT="180,190" cargo run -- --screenshot shots/side.png   # the side list, scrolled
+FILEFLOP_SHOT_PADS=1 FILEFLOP_SHOT_PLACE=pads FILEFLOP_SHOT_PAD_VIEW=nowrap,large FILEFLOP_SHOT_SCROLL=0 FILEFLOP_SHOT_SCROLL_SIDE=300 FILEFLOP_SHOT_SCROLL_AT="500,400" cargo run -- --screenshot shots/pads.png   # ten made-up pads, the newest open, its text not wrapped, large, scrolled sideways
+FILEFLOP_SHOT_PADS=1 FILEFLOP_SHOT_PLACE=pads FILEFLOP_SHOT_PAD_VIEW=preview FILEFLOP_SHOT_PRESS="alt+ArrowDown;alt+ArrowDown" cargo run -- --screenshot shots/pads-keys.png   # with the Markdown preview, two pads down by the keys (without FILEFLOP_SHOT_FIND, FILEFLOP_SHOT_PRESS starts at frame 70)
 ```
 
 It starts a second, private server for the picture (a scratch data folder that is removed afterwards, a free port
