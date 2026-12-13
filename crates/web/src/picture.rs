@@ -568,6 +568,13 @@ impl eframe::App for Taker {
                 if self.frames != down && self.frames != down + 1 {
                     continue;
                 }
+                // ("type:words": those words typed.)
+                if let Some(words) = press.trim().strip_prefix("type:") {
+                    if self.frames == down {
+                        raw.events.push(egui::Event::Text(words.to_string()));
+                    }
+                    continue;
+                }
                 let (shift, name) = match press.trim().strip_prefix("shift+") {
                     Some(k) => (true, k),
                     None => (false, press.trim()),

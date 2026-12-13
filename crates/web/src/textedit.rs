@@ -81,6 +81,9 @@ pub struct TextEditor {
     focus: bool,
     /// Finding words in the text (`find.rs`).
     find: Find,
+    /// Chosen in the text again when it has the focus back (what was found, when finding ends: the text
+    /// lets go of a choice while something else has the focus).
+    choose: Option<(usize, usize)>,
 }
 
 /// Markdown's text and its formatted view scrolling together: how far each is scrolled, how long each is,
@@ -150,6 +153,14 @@ impl TextEditor {
         self.find.open_at(self.chosen.0.min(self.chosen.1));
         self.focus = false;
         self.pane = Pane::Write;
+    }
+
+    /// Finding ends (it is closed already when `find.open` is false): the text has the focus back, with what
+    /// was found chosen, so typing replaces it.
+    fn close_find(&mut self) {
+        self.find.close();
+        self.choose = self.find.current();
+        self.focus = true;
     }
 
     /// The text as the file has it (line ends as they were).
@@ -236,6 +247,7 @@ impl FileflopApp {
             colours: None,
             focus: true,
             find: Find::default(),
+            choose: None,
         });
         self.text_load();
     }
@@ -344,7 +356,7 @@ impl FileflopApp {
                     return;
                 }
                 KeyDid::Closed => {
-                    ed.focus = true;
+                    ed.close_find();
                     return;
                 }
                 KeyDid::Stepped => return,
@@ -421,8 +433,7 @@ impl FileflopApp {
                 }
                 if !ed.loading && ed.failed.is_none() && icon_button(ui, Icon::Search, "Find in the text (Ctrl+F)", &pal, ed.find.open, true).clicked() {
                     if ed.find.open {
-                        ed.find.close();
-                        ed.focus = true;
+                        ed.close_find();
                     } else {
                         ed.open_find();
                     }
@@ -476,7 +487,7 @@ impl FileflopApp {
         if ed.find.open && !ed.loading && ed.failed.is_none() {
             let bar = Rect::from_min_size(area.min, egui::vec2(area.width(), 32.0));
             if ed.find.bar(ui, bar, "edit", "Find in the text", &pal) {
-                ed.focus = true;
+                ed.close_find();
             }
             area.min.y += crate::find::BAR;
         }
@@ -676,7 +687,9 @@ impl FileflopApp {
                 let height = (r.height() - 20.0).max(60.0);
                 // (What was found is marked here, behind the text, once the text is laid out.)
                 let behind = ui.painter().add(egui::Shape::Noop);
+                // (Its own id: the find bar above it doesn't change it, so its cursor stays.)
                 let out = egui::TextEdit::multiline(text)
+                    .id(egui::Id::unique("text-editor-text"))
                     .code_editor()
                     .frame(egui::Frame::NONE)
                     .margin(Margin::symmetric(4, 10))
@@ -688,6 +701,13 @@ impl FileflopApp {
                 if ed.focus && interactive {
                     out.response.request_focus();
                     ed.focus = false;
+                    if let Some((a, b)) = ed.choose.take() {
+                        use egui::text::{CCursor, CCursorRange};
+                        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), out.response.id).unwrap_or_default();
+                        state.cursor.set_char_range(Some(CCursorRange { primary: CCursor::new(b), secondary: CCursor::new(a), h_pos: None }));
+                        state.store(ui.ctx(), out.response.id);
+                        ed.chosen = (a, b);
+                    }
                 }
                 if out.response.changed() {
                     ed.note = None;
