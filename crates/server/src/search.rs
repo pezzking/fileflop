@@ -832,7 +832,7 @@ fn old_office_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
 fn zipped_text(path: &Path) -> Option<String> {
     let f = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(f).ok()?;
-    let mut names: Vec<String> = zip.file_names().map(|n| n.to_string()).collect();
+    let mut names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
     let number = |n: &str| n.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0);
     names.retain(|n| {
         n == "word/document.xml"

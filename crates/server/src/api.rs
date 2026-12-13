@@ -25,7 +25,7 @@ const ZIP_CAP: usize = 5000;
 
 pub(crate) const LOOK_ONLY: &str = "You can look here, but not change anything.";
 pub(crate) const NO_UPLOAD: &str = "You may not upload or add new files and folders. Ask an admin.";
-const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
+pub(crate) const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
 const NO_LINKS: &str = "You may not make sharing links. Ask an admin.";
 const NO_PAD: &str = "You may not use the Scratchpad. Ask an admin.";
 const NO_PURGE: &str = "You may not empty the trash or delete things for good. Ask an admin.";
@@ -592,16 +592,8 @@ fn file(req: Request, app: &App, user: &User) {
         Err(a) => return respond(req, a),
     };
     if path.is_dir() {
-        // A folder is handed out as a zip file, made for this download only.
-        let scratch = match Scratch::new() {
-            Ok(s) => s,
-            Err(a) => return respond(req, a),
-        };
-        let zip = scratch.0.join(format!("{name}.zip"));
-        if let Err(e) = ops::zip_paths(&[path], &zip, &within) {
-            return respond(req, problem(500, &format!("The zip file couldn't be made: {e}")));
-        }
-        return send_file(req, &zip, &format!("{name}.zip"));
+        // A folder is handed out as a zip file, sent while it is made.
+        return crate::download::send_zip(req, &format!("{name}.zip"), &[ops::ZipItem { path, within }], None);
     }
     match q(&req, "mode").as_str() {
         "inline" => send_inline(req, &path, &name),
@@ -1012,7 +1004,20 @@ fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
 }
 
 fn prefs(mut req: Request, user: &User) {
-    let r = read_json::<Prefs>(&mut req).and_then(|p| store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| p));
+    let r = read_json::<Prefs>(&mut req).and_then(|p| store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| store::load_prefs(&user.id)));
+    reply(req, r);
+}
+
+/// Sets or removes the person's default password for encrypted downloads. The answer says only whether
+/// one is set; no answer, log line or error holds the password.
+fn zip_password(mut req: Request, user: &User) {
+    let r = read_json::<ZipPasswordSet>(&mut req).and_then(|s| {
+        if let Some(p) = &s.password {
+            crate::download::check_password(p).map_err(bad)?;
+        }
+        store::set_zip_password(&user.id, s.password.as_deref()).map_err(|e| problem(500, &e))?;
+        Ok(store::load_prefs(&user.id))
+    });
     reply(req, r);
 }
 
@@ -1765,6 +1770,12 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("op", true) => op(req, app, &user),
         ("upload", true) => upload(req, app, &user),
         ("prefs", true) => prefs(req, &user),
+        ("prefs/zip-password", true) => zip_password(req, &user),
+        ("download", true) => crate::download::prepare(req, app, &user),
+        (r, false) if r.starts_with("ticket/") => {
+            let id = r.trim_start_matches("ticket/").to_string();
+            crate::download::redeem(req, app, &user, &id)
+        }
         ("remote/list", false) => remote_list(req, app, &user),
         ("remote/file", false) => remote_file(req, app, &user),
         ("remote/op", true) => remote_op(req, app, &user),

@@ -24,7 +24,7 @@ serde_json.workspace = true
 chrono.workspace = true
 image.workspace = true
 # Zip and unzip.
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate", "aes-crypto"] }
 # The web server: the page, the API, sharing links.
 tiny_http = "0.12"
 # Photo details.

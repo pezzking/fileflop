@@ -123,7 +123,7 @@ fn files_on_their_way_in_are_never_seen() {
     ops::zip_paths(&[d.to_path_buf()], &zip, &d).unwrap();
     let names: Vec<String> = {
         let mut z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
-        (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect()
+        (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect()
     };
     assert!(names.iter().any(|n| n.ends_with("plan.txt")) && !names.iter().any(|n| n.contains(model::SAVING_PREFIX)), "{names:?}");
     std::fs::create_dir_all(d.join("to")).unwrap();
@@ -435,23 +435,6 @@ pub(crate) fn editing_holds(port: u16, root: &Path, home: &str, session: &str, m
     the_image_editors_and_the_switch_hold(port, root, session);
 }
 
-/// A body sent in chunks (`Transfer-Encoding: chunked`), put together.
-fn unchunk(head: &str, body: &[u8]) -> Vec<u8> {
-    if !head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-        return body.to_vec();
-    }
-    let (mut out, mut at) = (Vec::new(), 0);
-    loop {
-        let line_end = at + body[at..].windows(2).position(|w| w == b"\r\n").unwrap();
-        let size = usize::from_str_radix(std::str::from_utf8(&body[at..line_end]).unwrap().split(';').next().unwrap().trim(), 16).unwrap();
-        if size == 0 {
-            return out;
-        }
-        out.extend_from_slice(&body[line_end + 2..line_end + 2 + size]);
-        at = line_end + 2 + size + 2;
-    }
-}
-
 /// Plan 026: the editors that come with the image (FILEFLOP_EDITORS, set by the whole-server test), an
 /// admin's own build winning over them, a program there only packed, and the Features switch.
 fn the_image_editors_and_the_switch_hold(port: u16, root: &Path, session: &str) {
@@ -499,7 +482,7 @@ fn the_image_editors_and_the_switch_hold(port: u16, root: &Path, session: &str) 
     assert_eq!(tag, format!("\"{}\"", stamp_of(&std::fs::metadata(image.join(format!("{wasm}.br"))).unwrap())));
     let (status, head, body) = ask(port, "GET", &format!("/editors/samplecraft/{wasm}"), &me, b"");
     assert_eq!((status, header_of(&head, "Content-Encoding").as_str()), (200, ""));
-    assert!(unchunk(&head, &body) == program, "unpacked while sent");
+    assert!(head.to_ascii_lowercase().contains("transfer-encoding: chunked") && body == program, "unpacked while sent (`ask` puts the pieces together)");
     assert_eq!(header_of(&head, "ETag"), tag);
     assert!(header_of(&head, "Cache-Control").contains("immutable"));
     assert_eq!(ask(port, "GET", &format!("/editors/samplecraft/{wasm}"), &[("Cookie", session), ("If-None-Match", &tag)], b"").0, 304);
