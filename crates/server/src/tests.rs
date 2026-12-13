@@ -1780,6 +1780,8 @@ fn the_server_lets_in_only_who_signed_in() {
 
     crate::editors::tests::editing_holds(port, &root, home_id, &session, &member);
 
+    crate::editors::tests::text_editing_holds(port, &root, home_id, &session, &member);
+
     groups_and_rights_hold(port, &root, home_id, &session, &member);
 
     crate::control::tests::the_control_panel_holds(port, home_id, &session, &member);

@@ -39,6 +39,8 @@ FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --sc
 FILEFLOP_SHOT_ENCRYPT=ask,password FILEFLOP_SHOT_DIALOG=encrypt cargo run -- --screenshot shots/encrypt.png   # when downloads are encrypted, a made-up default password, and the "Download encrypted…" dialog (ask: the one "Ask me every time" shows; made: a made password)
 FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 cargo run -- --screenshot shots/keys.png   # made-up keys, and a new one's box (=1: without it; panel:keys too)
 FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
+FILEFLOP_SHOT_PLACE="look:/Notes/Markdown sample.md" cargo run -- --screenshot shots/md.png   # a file looked at (FILEFLOP_SHOT_MD=text: Markdown as its text); made-up files go in Notes first
+FILEFLOP_SHOT_PLACE="edit:/Notes/feed.xml" FILEFLOP_SHOT_CLICK="1145,28" cargo run -- --screenshot shots/xml.png   # a file in the text editor, "Format" pressed (also settings.json, broken.json)
 FILEFLOP_SHOT_LINKS=1 FILEFLOP_SHOT_LOOKS=1 FILEFLOP_SHOT_PLACE=panel:links cargo run -- --screenshot shots/links.png   # two sharing links, a name and a picture of its own (FILEFLOP_SHOT_FEATURES=off: the four features off)
 FILEFLOP_SHOT_FIELDS=1 FILEFLOP_SHOT_PLACE="search:invoice" FILEFLOP_SHOT_CLICK="335,170" cargo run -- --screenshot shots/fields.png   # made-up sets of fields and values (=columns: two as list columns; panel:fields)
 FILEFLOP_SHOT_ENV=1 FILEFLOP_SHOT_PLACE=panel:sign-in cargo run -- --screenshot shots/env.png   # made-up settings from the environment, shown locked
@@ -181,6 +183,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |
 | `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
 | `crates/web/src/views.rs` | The main screen: side list, top bar, tiles and rows, details panel |
+| `crates/web/src/markdown.rs`, `crates/web/src/syntax.rs`, `crates/web/src/textedit.rs` | Markdown read with pulldown-cmark into blocks and drawn formatted (links only http, https, mailto; HTML as text; pictures beside the file through `/api/preview`); colours for code and data, checking and tidying JSON and XML; the page's own editor for text and code files (`GET /api/text/open`, `POST /api/text/save` in `crates/server/src/editors.rs`: the whole file with its stamp, saved beside it and renamed over it, refused when it changed unless overwriting, at most 2 MB, only in places the person can edit) |
 | `crates/web/src/pages.rs` | Shared by me (folders and sharing links), sharing with people, trash, settings (a person's own), one file, dialogs |
 | `crates/web/src/admin.rs` | Signing in, looking into an FTP mount |
 | `crates/web/src/panel/mod.rs` | The control panel for admins: its frame, the list of pages (`PAGES`) and which one is shown |

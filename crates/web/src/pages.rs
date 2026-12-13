@@ -507,7 +507,14 @@ impl FileflopApp {
         let pal = self.pal;
         let Some(mut v) = self.viewer.take() else { return };
         let e = v.entry.clone();
-        let (mut close, mut step) = (false, 0);
+        let (mut close, mut step, mut edit) = (false, 0, false);
+        let is_md = matches!(&v.content, ViewContent::Text { md: Some(_), .. });
+        let may_edit = self.may_edit_text(&e);
+        // A narrow window has the switch on a line of its own, under the bar.
+        let bar = ui.available_width();
+        let switch_below = is_md && bar < 700.0;
+        // In a narrow window the size and date, then "3 of 9", give way to the name.
+        let (show_meta, show_count) = (bar >= 760.0, bar >= 600.0);
         let position = {
             let files: Vec<&Entry> = self.items.iter().filter(|x| !x.is_dir).collect();
             files.iter().position(|x| x.path == e.path).map(|i| (i + 1, files.len()))
@@ -523,12 +530,15 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, e.kind, "", &pal);
             ui.add_space(4.0);
-            let room = (ui.available_width() - 366.0).max(80.0);
+            let right = 220.0 + if may_edit { 36.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 };
+            let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
             ui.painter().galley(Pos2::new(r.min.x, r.center().y - g.size().y / 2.0), g, pal.text);
-            ui.add_space(8.0);
-            ui.label(RichText::new(format!("{}  ·  {}", model::human_size(e.size), model::human_time(e.modified))).font(font(12.5)).color(pal.subtle));
+            if show_meta {
+                ui.add_space(8.0);
+                ui.label(RichText::new(format!("{}  ·  {}", model::human_size(e.size), model::human_time(e.modified))).font(font(12.5)).color(pal.subtle));
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
@@ -542,6 +552,8 @@ impl FileflopApp {
                     if icon_button(ui, Icon::Pencil, &format!("Edit in {} (opens in a new tab)", editor.name), &pal, false, true).clicked() {
                         self.open_in_editor(&e);
                     }
+                } else if may_edit && icon_button(ui, Icon::Pencil, "Edit", &pal, false, true).clicked() {
+                    edit = true;
                 }
                 // (A thing of a collection is starred and shared where it is.)
                 let in_collection = self.shown_collection().is_some();
@@ -557,14 +569,27 @@ impl FileflopApp {
                     if icon_button(ui, Icon::Right, "Next (→)", &pal, false, i < n).clicked() {
                         step = 1;
                     }
-                    ui.label(RichText::new(format!("{i} of {n}")).font(font(12.5)).color(pal.subtle));
+                    if show_count {
+                        ui.label(RichText::new(format!("{i} of {n}")).font(font(12.5)).color(pal.subtle));
+                    }
                     if icon_button(ui, Icon::Left, "Previous (←)", &pal, false, i > 1).clicked() {
                         step = -1;
                     }
                 }
+                if is_md && !switch_below {
+                    ui.add_space(10.0);
+                    self.md_switch(ui);
+                }
             });
         });
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, pal.border));
+        if switch_below {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                self.md_switch(ui);
+            });
+        }
 
         let area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
         let stage = if pal.dark { Color32::from_rgb(11, 13, 18) } else { Color32::from_rgb(236, 239, 246) };
@@ -601,8 +626,34 @@ impl FileflopApp {
                     p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  double-click to fit", v.zoom * 100.0), font(12.0), pal.subtle);
                 }
             }
-            ViewContent::Text { text, cut } => {
-                let code = e.kind == Kind::Code || matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv" | "log");
+            ViewContent::Text { text, cut, md: Some(blocks) } if !self.md_as_text => {
+                let width = area.width().min(940.0);
+                let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
+                ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(egui::vec2(6.0, 8.0))));
+                let dir = e.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let blocks = blocks.clone();
+                let cut = *cut;
+                let empty = text.trim().is_empty();
+                ScrollArea::vertical().id_salt("markdown").auto_shrink([false, false]).show(&mut child, |ui| {
+                    let side = if width < 600.0 { 16 } else { 32 };
+                    Frame::new().inner_margin(Margin::symmetric(side, 20)).show(ui, |ui| {
+                        ui.set_max_width(ui.available_width().min(780.0));
+                        if empty {
+                            ui.label(RichText::new("This file is empty.").color(pal.faint));
+                        }
+                        let mut pictures = |src: &str| self.md_picture(&dir, src);
+                        crate::markdown::show(ui, &blocks, &mut crate::markdown::Look { pal, pictures: &mut pictures });
+                        if cut {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));
+                        }
+                    });
+                });
+            }
+            ViewContent::Text { text, cut, md } => {
+                // (Markdown as its text is source: monospace too.)
+                let code = e.kind == Kind::Code || md.is_some() || matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv" | "log");
                 let width = area.width().min(940.0);
                 let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
                 ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
@@ -613,7 +664,7 @@ impl FileflopApp {
                             ui.label(RichText::new("This file is empty.").color(pal.faint));
                         }
                         let rich = RichText::new(text.as_str()).font(if code { mono(13.0) } else { font(14.5) }).color(pal.text);
-                        if code {
+                        if code && md.is_none() {
                             ui.add(egui::Label::new(rich).extend());
                         } else {
                             ui.set_max_width(width - 70.0);
@@ -710,6 +761,18 @@ impl FileflopApp {
         }
         if step != 0 {
             self.viewer_step(step);
+        }
+        if edit {
+            self.open_text_editor(&e);
+        }
+    }
+
+    /// "Formatted | Text" for a Markdown file.
+    fn md_switch(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let current = if self.md_as_text { "text" } else { "formatted" };
+        if let Some(c) = segmented_line(ui, &[("formatted", "Formatted"), ("text", "Text")], current, &pal) {
+            self.md_as_text = c == "text";
         }
     }
 

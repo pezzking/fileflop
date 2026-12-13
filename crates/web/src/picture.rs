@@ -37,6 +37,11 @@
 //! FILEFLOP_SHOT_ENCRYPT=never|ask|zips|all (when downloads are encrypted), with ",password" a made-up default
 //! password too. FILEFLOP_SHOT_DIALOG=encrypt|ask|made: the dialog of "Download encrypted…" (for "Photos"), the
 //! one "Ask me every time" shows, or a made-up password made for a download.
+//! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
+//! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
+//! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
+//! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
+//! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -110,6 +115,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
         sample_mail(&picture)?;
     }
     sample_control_panel()?;
+    if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("look:") || p.starts_with("edit:")) {
+        sample_texts()?;
+    }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
     if member {
         // The page is drawn signed in as the member.
@@ -163,7 +171,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
         Box::new(move |cc| {
             // Nothing may still be fading in when the picture is taken.
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
-            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false }))
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false }))
         }),
     )
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
@@ -302,6 +310,45 @@ fn sample_control_panel() -> Result<(), String> {
     }
     if std::env::var("FILEFLOP_SHOT_FEATURES").as_deref() == Ok("off") {
         ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false, updates: false }))?;
+    }
+    Ok(())
+}
+
+/// Made-up text files in "Notes", for the viewer and the text editor.
+fn sample_texts() -> Result<(), String> {
+    use fileflop_shared::api::{RootKind, State};
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+    let md = "# Garden plan\n\nA plan for the **spring beds**, with *notes* from the last ~~two~~ three seasons. \
+Seeds come from [the seed shop](https://example.com/seeds); questions go to [alice](mailto:alice@example.com). \
+Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Clean the shed\n- [ ] Dig the north bed\n  \
+- Compost first\n  - Then the edging\n- [ ] Plant the beans\n\n## Beds\n\n| Bed | Plant | Rows | Sun |\n|:----|:------|-----:|:---:|\n\
+| North | Beans | 4 | half |\n| South | Tomatoes | 6 | full |\n| East | Lettuce and spinach, mixed | 12 | shade |\n\n\
+> Water early in the morning, never at noon.\n> The soil keeps it longer.\n\n### Steps\n\n1. Loosen the soil\n2. Add compost\n3. Sow in rows\n\n\
+```rust\nfn rows(bed_cm: u32, gap_cm: u32) -> u32 {\n    // One row every gap, none at the edge.\n    bed_cm / gap_cm - 1\n}\n```\n\n\
+<div class=\"note\">HTML stays as text.</div>\n\n---\n\n![Dunes in the evening](../Photos/Dunes.jpg)\n";
+    let files: [(&str, &str); 4] = [
+        ("Markdown sample.md", md),
+        ("settings.json", "{\"name\":\"Garden\",\"beds\":[{\"bed\":\"North\",\"rows\":4,\"sun\":0.5},{\"bed\":\"South\",\"rows\":6,\"sun\":1.0}],\"water\":{\"early\":true,\"litres\":12.50},\"notes\":null}"),
+        ("broken.json", "{\n  \"name\": \"Garden\",\n  \"beds\": [\"North\", \"South\"]\n  \"water\": true\n}\n"),
+        ("feed.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- made-up news -->\n<feed lang=\"en\"><title>Garden news</title><entry id=\"1\"><title>Beans are up</title><link href=\"https://example.com/beans\"/><summary>The <b>north</b> bed is green &amp; growing.</summary></entry><entry id=\"2\"><title>Rain on Friday</title></entry></feed>\n"),
+    ];
+    let mut files: Vec<(&str, String)> = files.iter().map(|(n, t)| (*n, t.to_string())).collect();
+    if std::env::var("FILEFLOP_SHOT_BIG").is_ok() {
+        let big_md: String = (0..2500).map(|i| format!("## Part {i}\n\nSome **words** and `code` in part {i}, with [a link](https://example.com/{i}).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| {i} | x |\n\n")).collect();
+        let big_json = format!("[{}]", (0..16000).map(|i| format!("{{\"id\":{i},\"name\":\"Item number {i}\",\"ok\":true,\"size\":{}.5}}", i * 3)).collect::<Vec<_>>().join(","));
+        files.push(("big.md", big_md));
+        files.push(("big.json", big_json));
+    }
+    for (name, text) in files {
+        let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Notes")]);
+        match net::fetch_now("POST", &url, Body::Json(text))? {
+            (200..=299, _) => {}
+            (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        }
     }
     Ok(())
 }
@@ -461,6 +508,8 @@ struct Taker {
     outcome: Outcome,
     clicks: Vec<egui::Pos2>,
     place_set: bool,
+    /// FILEFLOP_SHOT_STALE: the file was changed behind the editor.
+    staled: bool,
 }
 
 impl Taker {
@@ -538,6 +587,20 @@ impl eframe::App for Taker {
                     self.app.search = std::env::var("FILEFLOP_SHOT_SEARCH").unwrap_or_else(|_| "shelves".into());
                     self.app.go(crate::app::Place::Search);
                 }
+                Ok(p) if p.starts_with("look:") || p.starts_with("edit:") => {
+                    let path = std::path::PathBuf::from(&p[5..]);
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let size = 4000;
+                    let modified = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() - 3600).unwrap_or(0);
+                    let e = crate::model::Entry { kind: crate::model::kind_of(&name, false), name, is_dir: false, size, modified, path: path.clone() };
+                    self.app.go(crate::app::Place::Files(path.parent().map(|d| d.to_path_buf()).unwrap_or_default()));
+                    self.app.md_as_text = std::env::var("FILEFLOP_SHOT_MD").as_deref() == Ok("text");
+                    if p.starts_with("look:") {
+                        self.app.open_viewer(e);
+                    } else {
+                        self.app.open_text_editor(&e);
+                    }
+                }
                 Ok("panel") => self.app.open_panel(None),
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
                 _ => {}
@@ -547,6 +610,16 @@ impl eframe::App for Taker {
                 Ok("ask") => self.app.dialog = Some(self.app.encrypt_dialog(vec![PathBuf::from("/Photos")], true)),
                 Ok("made") => self.app.dialog = Some(crate::app::Dialog::MadePassword { password: "Tq7mWzKe4hRbXa9sVnPd3cLf".into(), name: "Photos.zip".into() }),
                 _ => {}
+            }
+        }
+        if !self.staled && std::env::var("FILEFLOP_SHOT_STALE").is_ok() {
+            if let Some(ed) = self.app.text_editor.as_ref().filter(|e| !e.loading && e.failed.is_none()) {
+                self.staled = true;
+                let body = fileflop_shared::api::TextSave { root: ed.root.clone(), path: ed.path.clone(), text: "Changed in another tab.\n".into(), stamp: String::new(), overwrite: true };
+                if let Err(e) = ask("/api/text/save", &body) {
+                    self.finish(ui.ctx(), Err(e));
+                    return;
+                }
             }
         }
         self.app.ui(ui, frame);

@@ -949,6 +949,48 @@ pub struct Head {
     pub lines: Vec<String>,
 }
 
+// ───────────────────────── editing a text file in the page ─────────────────────────
+
+/// A text or code file is opened in the page's own editor only up to this size.
+pub const TEXT_EDIT_MOST: u64 = 2_000_000;
+
+/// A text file to edit (`GET /api/text/open`): all of it, exactly as it is, and its stamp (size, time and
+/// identity) so a save can tell whether it changed meanwhile.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TextToEdit {
+    pub text: String,
+    pub stamp: String,
+    /// The person may save it here (the place is "Can edit" and they may add files).
+    pub may_save: bool,
+    /// Why not, when they may not.
+    pub why: String,
+}
+
+/// Saving a text file (`POST /api/text/save`). `overwrite`: save even when it changed since `stamp`
+/// (what was there goes to the trash first).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TextSave {
+    pub root: String,
+    pub path: String,
+    pub text: String,
+    pub stamp: String,
+    pub overwrite: bool,
+}
+
+/// A text file was saved: its new stamp, and a sentence.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TextSaved {
+    pub stamp: String,
+    pub text: String,
+}
+
+/// A save that wasn't done because the file `changed` or is `gone` since it was opened (answered with 409).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SaveConflict {
+    pub conflict: String,
+    pub text: String,
+}
+
 // ───────────────────────── groups and rights ─────────────────────────
 
 fn yes() -> bool {
