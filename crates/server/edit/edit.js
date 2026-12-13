@@ -434,7 +434,11 @@
     f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen');
     f.title = info.editor_name;
     // (`mode=view` is for an editor that knows a look-only way of showing a file; one that doesn't ignores it.)
-    f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams(viewing ? { host: 'parent', author: info.author, mode: 'view' } : { host: 'parent', author: info.author });
+    // (`embedded=1`: an editor that knows it leaves out its links to its own community; here it is a part of
+    // Fileflop, not a product of its own.)
+    const asked = { host: 'parent', author: info.author, embedded: '1' };
+    if (viewing) asked.mode = 'view';
+    f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams(asked);
     startTimer = setTimeout(() => {
       message(info.editor_name + ' didn\'t start', 'It didn\'t answer within a minute. Reload to try again; if it stays like this, an admin can check its files in the control panel, under Editors.', [
         button('Reload', true, () => location.reload()),
