@@ -94,8 +94,8 @@ and a small dot marks files changed in the last day. The last part of the path a
 
 As columns, each folder from the top down to the one you are in has a column of its own, side by side: a click on a
 folder goes into it (its things fill the next column), a click on a file selects it, a double click opens it, Left and
-Right go out of and into folders. Columns are for folders: search, Recent, Starred, Photos and collections show the
-list instead, and the choice is kept for the next folder.
+Right go out of and into folders. Columns are for folders: search, Recent, Starred and collections show the list
+instead (Photos its tiles), and the choice is kept for the next folder.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
 directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server), and 15 themes besides

@@ -605,7 +605,7 @@ impl FileflopApp {
                         ui.set_width(170.0);
                         ui.spacing_mut().item_spacing.y = 1.0;
                         for (view, _, label, _) in views.iter().rev() {
-                            if menu_check(ui, shown == *view, label, &pal) {
+                            if menu_check(ui, shown == *view, label, &pal) && shown != *view {
                                 self.settings.set_view(*view);
                                 self.save_settings();
                             }
@@ -615,7 +615,8 @@ impl FileflopApp {
                     for (view, icon, _, tip) in views {
                         let here = view != FilesView::Columns || in_folder;
                         let tip = if here { tip } else { "Columns are for folders" };
-                        if icon_button(ui, icon, tip, &pal, shown == view, here).clicked() {
+                        // (The one lit is a no-op: a list standing in for columns keeps the columns chosen.)
+                        if icon_button(ui, icon, tip, &pal, shown == view, here).clicked() && shown != view {
                             self.settings.set_view(view);
                             self.save_settings();
                         }

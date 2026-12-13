@@ -2577,7 +2577,9 @@ impl FileflopApp {
         match (&self.drop_at, &self.held_over) {
             (Some(at), Some((held, since))) if at == held => {
                 if let DropAt::Folder(p) = at {
-                    if since.elapsed() > Duration::from_millis(1100) && self.place != Place::Files(p.clone()) {
+                    // (In columns, a folder on the way to the one shown is already open beside it.)
+                    let on_way = self.columns_shown() && self.current_dir().starts_with(p);
+                    if since.elapsed() > Duration::from_millis(1100) && self.place != Place::Files(p.clone()) && !on_way {
                         let p = p.clone();
                         self.held_over = None;
                         self.go(Place::Files(p));

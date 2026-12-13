@@ -68,6 +68,8 @@ pub struct ColumnsState {
     single: Option<PathBuf>,
     /// How far each column was scrolled when it was drawn last.
     offsets: HashMap<PathBuf, f32>,
+    /// The folder on the way that each earlier column last brought into view.
+    revealed: HashMap<PathBuf, PathBuf>,
     /// A click went into this folder at this moment (see `SETTLE`).
     went: Option<(Instant, PathBuf)>,
 }
@@ -83,6 +85,7 @@ impl ColumnsState {
         if self.of.0 != root || self.of.1 != hidden {
             self.lists.clear();
             self.offsets.clear();
+            self.revealed.clear();
             self.of = (root.to_string(), hidden);
         }
     }
@@ -110,6 +113,7 @@ impl ColumnsState {
         if self.lists.len() > KEEP {
             self.lists.retain(|d, _| way.contains(d));
             self.offsets.retain(|d, _| way.contains(d));
+            self.revealed.retain(|d, _| way.contains(d));
         }
     }
 }
@@ -288,7 +292,7 @@ impl FileflopApp {
                     continue;
                 }
                 let next = way.get(i + 1).map(PathBuf::as_path);
-                ui.scope_builder(egui::UiBuilder::new().max_rect(rect).id_salt(("column", dir)), |ui| self.column(ui, rect, dir, next, moved));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect).id_salt(("column", dir)), |ui| self.column(ui, rect, dir, next));
                 // The line between two columns.
                 ui.painter().vline(rect.max.x - 0.5, rect.y_range(), Stroke::new(1.0, pal.border));
             }
@@ -298,7 +302,7 @@ impl FileflopApp {
 
     /// One column: the folder `dir`, with `next` (the folder on the way down) marked; the last column
     /// when there is none.
-    fn column(&mut self, ui: &mut Ui, rect: Rect, dir: &Path, next: Option<&Path>, moved: bool) {
+    fn column(&mut self, ui: &mut Ui, rect: Rect, dir: &Path, next: Option<&Path>) {
         let pal = self.pal;
         let last = next.is_none();
         // A column's empty space takes a drop into its folder (framed after the rows, when none of them took it).
@@ -317,7 +321,7 @@ impl FileflopApp {
             }
             self.column_rows(dir, next)
         };
-        self.column_inside(ui, rect, dir, next, moved, rows);
+        self.column_inside(ui, rect, dir, next, rows);
         if self.drag_pos(ui.ctx()).is_some_and(|p| rect.contains(p)) && self.drop_at.as_ref() == Some(&DropAt::Folder(dir.to_path_buf())) {
             ui.painter().rect_stroke(rect.shrink(2.0), CornerRadius::same(10), Stroke::new(2.0, pal.accent), StrokeKind::Inside);
         }
@@ -336,7 +340,7 @@ impl FileflopApp {
     }
 
     /// What a column holds: its rows, or that it is empty, coming, or couldn't be read.
-    fn column_inside(&mut self, ui: &mut Ui, rect: Rect, dir: &Path, next: Option<&Path>, moved: bool, rows: Rows) {
+    fn column_inside(&mut self, ui: &mut Ui, rect: Rect, dir: &Path, next: Option<&Path>, rows: Rows) {
         let pal = self.pal;
         let last = next.is_none();
         let inner = rect.shrink2(egui::vec2(PAD, 0.0));
@@ -372,9 +376,11 @@ impl FileflopApp {
                 }
                 self.columns.single = single;
             }
-        } else if moved {
+        } else if self.columns.revealed.get(dir).map(PathBuf::as_path) != next {
+            // (Once for each folder on the way, also when the listing comes later than the way changed.)
             if let Some(i) = next.and_then(|p| self.columns.lists.get(dir).and_then(|l| l.shown.iter().position(|e| e.path == p))) {
                 to = reveal(i, offset, view_h);
+                self.columns.revealed.insert(dir.to_path_buf(), next.map(Path::to_path_buf).unwrap_or_default());
             }
         }
         let mut sa = ScrollArea::vertical().id_salt(("rows", dir)).auto_shrink([false, false]);
@@ -476,9 +482,16 @@ impl FileflopApp {
             }
         }
 
-        // What a click does.
+        // What a click does. In an earlier column the folder on the way can't be dragged and has no menu
+        // (moving, renaming or deleting it would take away the folder being shown); the others are dragged
+        // on their own, without changing what is selected in the last column.
+        let on_way = next == Some(e.path.as_path());
         if resp.drag_started_by(egui::PointerButton::Primary) {
-            self.start_drag(e);
+            if last {
+                self.start_drag(e);
+            } else if !on_way && self.dialog.is_none() {
+                self.drag = Some(crate::app::Drag { paths: vec![e.path.clone()], label: e.name.clone(), is_dir: e.is_dir });
+            }
         }
         if e.is_dir {
             self.drop_spot(ui, rect, DropAt::Folder(e.path.clone()));
@@ -506,7 +519,9 @@ impl FileflopApp {
         if last && resp.secondary_clicked() {
             self.context_select(&e.path);
         }
-        resp.context_menu(|ui| self.item_menu(ui, e));
+        if !on_way {
+            resp.context_menu(|ui| self.item_menu(ui, e));
+        }
         for (r, (_, tip, act)) in act_resps.into_iter().zip(acts) {
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
                 match act {
@@ -634,6 +649,15 @@ mod tests {
         // About 420 points wide, less the page's margins: two columns side by side.
         assert_eq!(column_width(384.0, 3), 192.0);
         assert_eq!(column_width(300.0, 3), 300.0);
+    }
+
+    #[test]
+    fn errors_are_short_enough_for_a_column() {
+        assert_eq!(short_error("That isn't there any more."), "That isn't there any more.");
+        assert_eq!(short_error("  \n"), "This folder couldn't be read.");
+        assert_eq!(short_error("First line.\nSecond line."), "First line.");
+        let long = short_error(&"word ".repeat(100));
+        assert!(long.ends_with('…') && long.chars().count() == 161);
     }
 
     #[test]
