@@ -295,11 +295,11 @@ fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u6
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
-    let (first_run, provider, roots, ftp) = {
+    let (first_run, provider, directory, roots, ftp) = {
         let a = app.accounts.lock().unwrap();
         let roots = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
         let ftp = user.map(|u| a.ftp_mounts_for(u).into_iter().map(|m| FtpInfo { id: m.id, name: m.name, writable: m.writable }).collect()).unwrap_or_default();
-        (a.users.is_empty(), a.provider.enabled, roots, ftp)
+        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, ftp)
     };
     let allowed = app.helpers();
     let all = [Kind::Image, Kind::ImageExtra, Kind::Video, Kind::Pdf, Kind::Doc, Kind::Sheet, Kind::Slides, Kind::Model3d];
@@ -316,6 +316,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         helpers: app.found.list().into_iter().map(|(key, name, what, found)| HelperInfo { key: key.into(), name: name.into(), what: what.into(), found: found.is_some() }).collect(),
         thumb_kinds: all.into_iter().filter(|k| thumbs::can_thumbnail(*k, &allowed)).collect(),
         provider,
+        directory,
         public_url: app.public_url.clone(),
         sign_in_error: if user.is_none() { http::provider_error(app, req) } else { None },
         rights: user.map(|u| switched(app, rights(app, u))).unwrap_or_default(),

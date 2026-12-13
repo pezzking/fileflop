@@ -168,6 +168,9 @@ pub struct State {
     pub thumb_kinds: Vec<crate::model::Kind>,
     /// The sign-in provider is offered on the sign-in screen.
     pub provider: bool,
+    /// Sign-in with the directory's name and password is on (the sign-in screen says so).
+    #[serde(default)]
+    pub directory: bool,
     /// Where sharing links point: the address people use to reach Fileflop.
     pub public_url: String,
     /// Set when the last sign-in at the provider went wrong.

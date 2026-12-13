@@ -41,6 +41,11 @@ impl FileflopApp {
                 return;
             };
             let provider = state.provider;
+            if state.directory {
+                // The same two fields take a directory name: said before anyone types.
+                ui.vertical_centered(|ui| ui.label(RichText::new("Your organisation's name and password work here too.").font(font(12.5)).color(pal.subtle)));
+                ui.add_space(4.0);
+            }
             let first = ui.memory(|m| m.data.get_temp::<bool>(egui::Id::unique("signin-shown")).is_none());
             let r = field(ui, "Name", &mut self.sign_in.name, false, "", &pal);
             if first {
