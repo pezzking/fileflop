@@ -933,32 +933,32 @@ impl FileflopApp {
                     let mut end = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::right_to_left(Align::Center)));
                     self.details_button(&mut end);
                 }
-                if icon_button(ui, Icon::Close, "Clear the selection (Esc)", &pal, false, true).clicked() {
+                if action_button(ui, Icon::Close, "Clear the selection (Esc)", &pal).clicked() {
                     self.selection.clear();
                 }
-                ui.label(RichText::new(format!("{} selected", selected.len())).font(font(13.5)).color(pal.text));
+                ui.label(RichText::new(format!("{} selected", selected.len())).font(font(14.0)).color(pal.text));
                 ui.add_space(10.0);
                 let single = self.single().cloned();
                 if self.shown_collection().is_some() {
                     // In a collection: looking, downloading, and the collections themselves.
                     if let Some(e) = &single {
-                        if icon_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal, false, true).clicked() {
+                        if action_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal).clicked() {
                             self.actions.push(Action::Open(e.clone()));
                         }
                     }
-                    if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
+                    if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
                         self.actions.push(Action::SaveCopy(selected.clone()));
                     }
-                    if icon_button(ui, Icon::Stack, "Add to collection…", &pal, false, true).clicked() {
+                    if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
                         self.actions.push(Action::AskCollect(selected.clone()));
                     }
-                    if icon_button(ui, Icon::Minus, "Take out of this collection", &pal, false, true).clicked() {
+                    if action_button(ui, Icon::Minus, "Take out of this collection", &pal).clicked() {
                         self.actions.push(Action::TakeOut(selected.clone()));
                     }
                     return;
                 }
                 if let Some(e) = &single {
-                    if icon_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal, false, true).clicked() {
+                    if action_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal).clicked() {
                         self.actions.push(Action::Open(e.clone()));
                     }
                     if let Some(editor) = self.editor_for(e) {
@@ -966,30 +966,30 @@ impl FileflopApp {
                             self.open_in_editor(e);
                         }
                     }
-                    if self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
+                    if self.may().links && self.may().download && action_button(ui, Icon::Link, "Sharing link…", &pal).clicked() {
                         self.actions.push(Action::AskShare(e.path.clone()));
                     }
-                    if icon_button(ui, Icon::Pencil, "Rename… (F2)", &pal, false, true).clicked() {
+                    if action_button(ui, Icon::Pencil, "Rename… (F2)", &pal).clicked() {
                         self.actions.push(Action::AskRename(e.path.clone()));
                     }
                 }
                 let all_starred = selected.iter().all(|p| self.starred(p));
-                if icon_button(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal, false, true).clicked() {
+                if action_button(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal).clicked() {
                     self.actions.push(Action::Star(selected.clone()));
                 }
-                if icon_button(ui, Icon::Stack, "Add to collection…", &pal, false, true).clicked() {
+                if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
                     self.actions.push(Action::AskCollect(selected.clone()));
                 }
-                if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
+                if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
                     self.actions.push(Action::SaveCopy(selected.clone()));
                 }
-                if icon_button(ui, Icon::Move, "Move to…", &pal, false, true).clicked() {
+                if action_button(ui, Icon::Move, "Move to…", &pal).clicked() {
                     self.actions.push(Action::AskTarget(selected.clone(), false));
                 }
-                if icon_button(ui, Icon::Zip, "Zip…", &pal, false, true).clicked() {
+                if action_button(ui, Icon::Zip, "Zip…", &pal).clicked() {
                     self.actions.push(Action::AskZip(selected.clone()));
                 }
-                if icon_button(ui, Icon::Trash, "Move to the trash (Delete)", &pal, false, true).clicked() {
+                if action_button(ui, Icon::Trash, "Move to the trash (Delete)", &pal).clicked() {
                     self.actions.push(Action::AskDelete(selected.clone()));
                 }
             }

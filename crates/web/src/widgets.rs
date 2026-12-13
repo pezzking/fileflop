@@ -121,7 +121,16 @@ pub fn soft_button(ui: &mut Ui, label: &str, icon: Option<Icon>, pal: &Pal, dang
 
 /// A square button that is only an icon.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, enabled: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), if enabled { Sense::click() } else { Sense::hover() });
+    icon_button_sized(ui, icon, tip, pal, active, enabled, 32.0)
+}
+
+/// The same, a size larger: what can be done with the things selected, above the files.
+pub fn action_button(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal) -> Response {
+    icon_button_sized(ui, icon, tip, pal, false, true, 38.0)
+}
+
+fn icon_button_sized(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, enabled: bool, side: f32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), if enabled { Sense::click() } else { Sense::hover() });
     let ink = if !enabled {
         pal.faint.gamma_multiply(0.5)
     } else if active {
@@ -136,7 +145,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, 
     } else if resp.hovered() && enabled {
         ui.painter().rect_filled(rect, CornerRadius::same(8), pal.hover);
     }
-    icons::draw(ui.painter(), rect.shrink(7.0), icon, ink);
+    icons::draw(ui.painter(), rect.shrink(if side > 32.0 { 8.0 } else { 7.0 }), icon, ink);
     let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
     resp.on_hover_text(tip)
 }
