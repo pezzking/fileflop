@@ -18,6 +18,7 @@ mod collections;
 mod comments;
 mod control;
 mod demo;
+mod download;
 mod env;
 mod editor_names;
 mod editors;

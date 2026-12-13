@@ -38,6 +38,25 @@ pub struct Prefs {
     pub mail_ending: bool,
     /// Fields of one's own shown as columns of the list ("set id/field id", see `fields::column_id`).
     pub col_fields: Vec<String>,
+    /// When the person's downloads from the page are encrypted (AES-256 zip files).
+    pub encrypt: EncryptDownloads,
+    /// The person has a default password for encrypted downloads. Only the server sets this: the password
+    /// itself is never sent to the page (it is set and removed with `POST /api/prefs/zip-password`).
+    pub zip_password_set: bool,
+}
+
+/// When a person's downloads are encrypted: delivered as a zip file whose files are AES-256 encrypted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EncryptDownloads {
+    /// Only when asked for ("Download encrypted…").
+    #[default]
+    Never,
+    /// Every download first asks: as it is, or encrypted.
+    Ask,
+    /// Folders, and several things downloaded at once, always.
+    Zips,
+    /// Every download; a single file comes as a zip holding it.
+    All,
 }
 
 /// The steps the zoom buttons go through, smallest and biggest first and last.
@@ -63,7 +82,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, sort_key: SortKey::Name, sort_ascending: true, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new() }
+        Self { theme: "auto".into(), grid: false, sort_key: SortKey::Name, sort_ascending: true, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false }
     }
 }
 

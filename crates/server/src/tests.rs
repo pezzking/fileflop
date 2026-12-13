@@ -1404,7 +1404,34 @@ pub(crate) fn ask(port: u16, method: &str, path: &str, headers: &[(&str, &str)],
     let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(buf.len());
     let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
     let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    (status, head, buf[(head_end + 4).min(buf.len())..].to_vec())
+    let body = buf[(head_end + 4).min(buf.len())..].to_vec();
+    if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        // An answer sent in pieces: put together; one that doesn't end as it should counts as broken (599).
+        return match unchunk(&body) {
+            Some(whole) => (status, head, whole),
+            None => (599, head, body),
+        };
+    }
+    (status, head, body)
+}
+
+/// The body of an answer sent in pieces ("chunked"), when it is whole: every piece readable, and the
+/// last, empty one there.
+pub(crate) fn unchunk(mut raw: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = raw.windows(2).position(|w| w == b"\r\n")?;
+        let size = usize::from_str_radix(std::str::from_utf8(&raw[..line_end]).ok()?.trim(), 16).ok()?;
+        raw = &raw[line_end + 2..];
+        if size == 0 {
+            return Some(out);
+        }
+        if raw.len() < size + 2 || &raw[size..size + 2] != b"\r\n" {
+            return None;
+        }
+        out.extend_from_slice(&raw[..size]);
+        raw = &raw[size + 2..];
+    }
 }
 
 fn get(port: u16, path: &str) -> (u16, Vec<u8>) {
@@ -1745,6 +1772,7 @@ fn the_server_lets_in_only_who_signed_in() {
     assert_eq!(ask(port, "GET", &format!("/api/size?root={home_id}&path=/"), &[("Cookie", member.as_str())], b"").0, 404, "not riley's folder");
     assert_eq!(get(port, &format!("/api/size?root={home_id}&path=/")).0, 401);
     first_lines_stay_inside_and_short(port, &root, home_id, &session, &member);
+    downloads_stream_and_encrypt(port, &root, home_id, &session, &member);
 
     sharing_with_people_reaches_only_the_folder(port, &root, home_id, &session, &member);
 
@@ -1897,6 +1925,205 @@ fn the_log_holds_what_happened_and_no_secret(port: u16, root: &std::path::Path, 
     let (_, _, body) = ask(port, "GET", "/api/log/mine", &[("Cookie", member)], b"");
     let theirs: fileflop_shared::api::LogPage = serde_json::from_slice(&body).unwrap();
     assert!(!theirs.events.is_empty() && theirs.events.iter().all(|e| e.who == "riley"));
+}
+
+/// Downloads (from `the_server_lets_in_only_who_signed_in`): a folder is streamed as a zip; encrypted
+/// downloads go through a ticket that works once, for a minute, in its own session, with the right to
+/// download; the person's settings decide when it is encrypted; the default password is never in an
+/// answer or the log.
+fn downloads_stream_and_encrypt(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
+    use fileflop_shared::api::{DownloadReady, State};
+    use fileflop_shared::meta::{EncryptDownloads, Prefs};
+    const DEFAULT: &str = "my-default-zip-pass 42";
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let admin = [("Cookie", session), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    let me = [("Cookie", session)];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")];
+    let answers: std::cell::RefCell<Vec<Vec<u8>>> = Default::default();
+    let said = |a: (u16, String, Vec<u8>)| {
+        answers.borrow_mut().push(a.1.as_bytes().to_vec());
+        answers.borrow_mut().push(a.2.clone());
+        a
+    };
+    let state: State = serde_json::from_slice(&ask(port, "GET", "/api/state", &me, b"").2).unwrap();
+    let my_id = state.me.unwrap().id;
+    let disk = root.join("data/homes").join(&my_id);
+    std::fs::create_dir_all(disk.join("Enc/Sub/Deeper")).unwrap();
+    std::fs::write(disk.join("Enc/one.txt"), b"ONE").unwrap();
+    std::fs::write(disk.join("Enc/Sub/two.txt"), b"TWO, a bit longer than twenty bytes").unwrap();
+    std::fs::write(disk.join("Enc/Sub/Deeper/three.bin"), vec![3u8; 200_000]).unwrap();
+    std::fs::write(disk.join("single.txt"), b"SINGLE FILE").unwrap();
+
+    // A folder, plain, streamed: sent in pieces, whole, with the right files.
+    let (status, head, body) = said(ask(port, "GET", &format!("/api/file?root={home}&path=/Enc&mode=download"), &me, b""));
+    assert_eq!(status, 200, "{head}");
+    assert!(head.to_ascii_lowercase().contains("transfer-encoding: chunked") && head.contains("Enc.zip") && head.contains("X-Frame-Options"));
+    let names: Vec<String> = zip_contents(&body).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names, ["Enc/", "Enc/Sub/", "Enc/Sub/Deeper/", "Enc/Sub/Deeper/three.bin", "Enc/Sub/two.txt", "Enc/one.txt"]);
+
+    // The default password: checked, kept in a file of its own that only Fileflop reads, never sent back.
+    let set = |pw: Option<&str>| ask(port, "POST", "/api/prefs/zip-password", &admin, serde_json::to_string(&fileflop_shared::api::ZipPasswordSet { password: pw.map(String::from) }).unwrap().as_bytes());
+    let (status, _, body) = said(set(Some("short")));
+    assert_eq!(status, 400);
+    assert!(!text(&body).contains("short"));
+    let (status, _, body) = said(set(Some(DEFAULT)));
+    assert_eq!(status, 200, "{}", text(&body));
+    assert!(serde_json::from_slice::<Prefs>(&body).unwrap().zip_password_set);
+    let secret = root.join("data/config/prefs").join(format!("{my_id}.secret.json"));
+    assert!(std::fs::read_to_string(&secret).unwrap().contains(DEFAULT));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&secret).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let (_, _, body) = said(ask(port, "GET", "/api/state", &me, b""));
+    let s: State = serde_json::from_slice(&body).unwrap();
+    assert!(s.prefs.zip_password_set);
+    // Saving the other choices (the page sends them whole) keeps it.
+    let (status, _, _) = said(ask(port, "POST", "/api/prefs", &admin, serde_json::to_string(&Prefs { zip_password_set: false, ..s.prefs.clone() }).unwrap().as_bytes()));
+    assert_eq!(status, 200);
+    assert!(!std::fs::read_to_string(root.join("data/config/prefs").join(format!("{my_id}.json"))).unwrap().contains(DEFAULT));
+
+    let ready = |h: &[(&str, &str)], body: String| -> (u16, Option<DownloadReady>, Vec<u8>) {
+        let (status, _, b) = ask(port, "POST", "/api/download", h, body.as_bytes());
+        (status, serde_json::from_slice(&b).ok(), b)
+    };
+    let asking = |paths: &[&str], encrypt: Option<bool>, password: &str| {
+        format!(r#"{{"root":"{home}","paths":{},"encrypt":{},"password":{password}}}"#, serde_json::to_string(paths).unwrap(), serde_json::to_string(&encrypt).unwrap())
+    };
+    let opens_with = |body: &[u8], pw: &str| -> Vec<(String, Vec<u8>)> {
+        let mut za = zip::ZipArchive::new(std::io::Cursor::new(body.to_vec())).unwrap();
+        let mut out = Vec::new();
+        for i in 0..za.len() {
+            if za.by_index_raw(i).unwrap().is_dir() {
+                continue;
+            }
+            assert!(za.by_index(i).is_err(), "nothing opens without the password");
+            assert!(za.by_index_decrypt(i, b"not the password").is_err());
+            let mut f = za.by_index_decrypt(i, pw.as_bytes()).unwrap();
+            let mut bytes = Vec::new();
+            f.read_to_end(&mut bytes).unwrap();
+            out.push((f.name().unwrap().to_string(), bytes));
+        }
+        out
+    };
+    let fetch = |cookie: &str, t: &str| ask(port, "GET", &format!("/api/ticket/{t}"), &[("Cookie", cookie)], b"");
+
+    // Encrypted with the default password: the answer holds only the ticket, never a password.
+    let (status, r, body) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
+    answers.borrow_mut().push(body);
+    assert_eq!(status, 200);
+    let r = r.unwrap();
+    assert!(r.encrypted && r.password.is_none() && r.name == "Enc.zip");
+    let (status, head, body) = said(fetch(session, &r.ticket));
+    assert_eq!(status, 200, "{head}");
+    let files = opens_with(&body, DEFAULT);
+    assert_eq!(files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Enc/Sub/Deeper/three.bin", "Enc/Sub/two.txt", "Enc/one.txt"]);
+    assert_eq!(files[2].1, b"ONE");
+    assert_eq!(said(fetch(session, &r.ticket)).0, 404, "a ticket works once");
+
+    // A typed one; and several things in one zip.
+    let (_, r, _) = ready(&admin, asking(&["/Enc/one.txt", "/single.txt"], Some(true), r#"{"Typed":"typed for this one"}"#));
+    let body = said(fetch(session, &r.unwrap().ticket)).2;
+    assert_eq!(opens_with(&body, "typed for this one").len(), 2);
+    assert_eq!(ready(&admin, asking(&["/Enc"], Some(true), r#"{"Typed":"short"}"#)).0, 400);
+
+    // One the server makes: said once, long, from the unambiguous letters.
+    let (_, r, body) = ready(&admin, asking(&["/single.txt"], Some(true), r#""Generate""#));
+    answers.borrow_mut().push(body);
+    let r = r.unwrap();
+    let made = r.password.clone().unwrap();
+    assert!(made.len() >= 20 && made.bytes().all(|b| crate::download::MADE_ALPHABET.contains(&b)), "{made}");
+    assert_eq!(r.name, "single.txt.zip");
+    let body = said(fetch(session, &r.ticket)).2;
+    assert_eq!(opens_with(&body, &made), [("single.txt".to_string(), b"SINGLE FILE".to_vec())]);
+
+    // Another person's session, no session, too late: not there.
+    let (_, r, _) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
+    let t = r.unwrap().ticket;
+    assert_eq!(said(fetch(member, &t)).0, 404, "riley can't use the admin's ticket");
+    assert_eq!(said(fetch(session, &t)).0, 404, "and it is gone once tried");
+    assert_eq!(get(port, &format!("/api/ticket/{t}")).0, 401);
+    // The same person signed in a second time is another session: not there either.
+    let (_, head, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], br#"{"name":"admin","password":"a long test password"}"#);
+    let line = head.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:") && l.contains("ff_session=")).unwrap();
+    let second = line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_string();
+    let (_, r, _) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
+    assert_eq!(said(fetch(&second, &r.unwrap().ticket)).0, 404, "a ticket is for the session that asked");
+    let (_, r, _) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
+    crate::download::age_tickets(std::time::Duration::from_secs(61));
+    assert_eq!(said(fetch(session, &r.unwrap().ticket)).0, 404, "a ticket ends after a minute");
+    // Nothing outside, and nothing of another person's.
+    assert_eq!(ready(&admin, asking(&["/../../outside.txt"], Some(true), r#""Mine""#)).0, 404);
+    assert_eq!(ready(&riley, asking(&["/Enc"], Some(true), r#"{"Typed":"riley's password"}"#)).0, 404, "not riley's folder");
+    assert_eq!(ask(port, "POST", "/api/download", &[("Cookie", session), ("Content-Type", "application/json")], asking(&["/Enc"], Some(true), r#""Mine""#).as_bytes()).0, 403, "a change without the header");
+
+    // Without the right to download: no ticket, and one made before stops working.
+    let all: fileflop_shared::api::AdminView = serde_json::from_slice(&ask(port, "GET", "/api/admin", &me, b"").2).unwrap();
+    let riley_id = all.users.iter().find(|u| u.name == "riley").unwrap().id.clone();
+    let riley_home = format!("home-{riley_id}");
+    std::fs::write(root.join("data/homes").join(&riley_id).join("riley.txt"), b"RILEY").unwrap();
+    let riley_asks = format!(r#"{{"root":"{riley_home}","paths":["/riley.txt"],"encrypt":true,"password":"Generate"}}"#);
+    let (status, r, _) = ready(&riley, riley_asks.clone());
+    assert_eq!(status, 200);
+    let rights = |r: &str| ask(port, "POST", "/api/admin", &admin, format!(r#"{{"SetRights":{{"id":"{riley_id}","group":false,"rights":{r}}}}}"#).as_bytes()).0;
+    assert_eq!(rights(r#"{"download":false}"#), 200);
+    assert_eq!(fetch(member, &r.unwrap().ticket).0, 403);
+    assert_eq!(ready(&riley, riley_asks.clone()).0, 403);
+    assert_eq!(rights("{}"), 200);
+    assert_eq!(ready(&riley, riley_asks).0, 200);
+
+    // The person's settings decide when nothing is said.
+    let mode = |m: EncryptDownloads| {
+        let p = Prefs { encrypt: m, ..serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &me, b"").2).unwrap().prefs };
+        assert_eq!(ask(port, "POST", "/api/prefs", &admin, serde_json::to_string(&p).unwrap().as_bytes()).0, 200);
+    };
+    let as_set = |path: &str| ready(&admin, asking(&[path], None, r#""Mine""#)).1.unwrap();
+    mode(EncryptDownloads::All);
+    let r = as_set("/single.txt");
+    assert!(r.encrypted && r.name == "single.txt.zip", "every download, a single file too");
+    assert_eq!(opens_with(&said(fetch(session, &r.ticket)).2, DEFAULT), [("single.txt".to_string(), b"SINGLE FILE".to_vec())]);
+    mode(EncryptDownloads::Zips);
+    let r = as_set("/single.txt");
+    assert!(!r.encrypted && r.name == "single.txt");
+    assert_eq!(said(fetch(session, &r.ticket)).2, b"SINGLE FILE", "a single file as it is");
+    assert!(as_set("/Enc").encrypted, "a folder is encrypted");
+    // "Ask me every time" is the page's own: it asks, then says which. Asked nothing, nothing is encrypted.
+    for m in [EncryptDownloads::Ask, EncryptDownloads::Never] {
+        mode(m);
+        let r = as_set("/Enc");
+        assert!(!r.encrypted && r.name == "Enc.zip");
+        assert_eq!(zip_contents(&said(fetch(session, &r.ticket)).2).len(), 6);
+    }
+
+    // A file that can't be read part way: the download fails, rather than end as a short zip.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = disk.join("Enc/Sub/Deeper/three.bin");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&locked).is_err() {
+            let (status, _, _) = ask(port, "GET", &format!("/api/file?root={home}&path=/Enc&mode=download"), &me, b"");
+            assert_eq!(status, 599, "the answer is broken off");
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    // Removed: gone from the disk, and "my default" is refused.
+    let (status, _, body) = said(set(None));
+    assert_eq!(status, 200);
+    assert!(!serde_json::from_slice::<Prefs>(&body).unwrap().zip_password_set && !secret.exists());
+    assert_eq!(ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#)).0, 400);
+
+    // The default password was in no answer, and is in no line of the log.
+    for a in answers.borrow().iter() {
+        assert!(!a.windows(DEFAULT.len()).any(|w| w == DEFAULT.as_bytes()), "an answer holds the password");
+    }
+    for f in std::fs::read_dir(root.join("data/log")).unwrap().flatten() {
+        assert!(!std::fs::read_to_string(f.path()).unwrap_or_default().contains(DEFAULT), "{:?}", f.path());
+    }
+    let log = std::fs::read_dir(root.join("data/log")).unwrap().flatten().map(|f| std::fs::read_to_string(f.path()).unwrap_or_default()).collect::<String>();
+    assert!(log.contains("Enc/Sub") || log.contains("/Enc"), "the downloads are in the log");
 }
 
 /// The first lines of a text file (`/api/head`, for its small picture): bounded for a big file, only for
@@ -2079,7 +2306,7 @@ fn zip_contents(body: &[u8]) -> Vec<(String, Vec<u8>)> {
             let mut f = za.by_index(i).unwrap();
             let mut bytes = Vec::new();
             f.read_to_end(&mut bytes).unwrap();
-            (f.name().to_string(), bytes)
+            (f.name().unwrap().to_string(), bytes)
         })
         .collect()
 }
@@ -2711,4 +2938,59 @@ fn searching_inside_files(port: u16, root: &std::path::Path, home: &str, session
     assert!(found(&[("Cookie", session)], home, "heliotrope", "/sun.txt"), "on again");
     let log = String::from_utf8_lossy(&ask(port, "GET", "/api/log", &[("Cookie", session)], b"").2).to_string();
     assert!(log.contains("Switched full-text search off") && !log.contains("heliotrope"), "{log}");
+}
+
+/// A zip written as it goes (no going back in what was written): folders with subfolders, the same
+/// rules as a zip file made in a folder, and with a password every file is AES-256 encrypted: it opens
+/// with the password and not without.
+#[test]
+fn a_streamed_zip_holds_the_right_files_and_a_password_locks_them() {
+    let d = scratch("stream-zip");
+    let place = d.join("place");
+    std::fs::create_dir_all(place.join("Photos/2026/June")).unwrap();
+    std::fs::create_dir_all(place.join("Photos/.fileflop")).unwrap();
+    std::fs::write(place.join("Photos/.fileflop/meta.json"), b"{}").unwrap();
+    std::fs::write(place.join("Photos/a.txt"), b"A").unwrap();
+    std::fs::write(place.join("Photos/2026/b.txt"), b"a longer text, more than twenty bytes long").unwrap();
+    std::fs::write(place.join("Photos/2026/June/c.bin"), vec![7u8; 300_000]).unwrap();
+    std::fs::write(place.join("a.txt"), b"TOP").unwrap();
+    std::fs::create_dir_all(d.join("other")).unwrap();
+    std::fs::write(d.join("other/a.txt"), b"OTHER").unwrap();
+    std::fs::write(d.join("outside.txt"), b"OUTSIDE").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(d.join("outside.txt"), place.join("Photos/out.txt")).unwrap();
+    let place = place.canonicalize().unwrap();
+    let items = [
+        ops::ZipItem { path: place.join("Photos"), within: place.clone() },
+        ops::ZipItem { path: place.join("a.txt"), within: place.clone() },
+        ops::ZipItem { path: d.join("other/a.txt"), within: d.join("other") },
+    ];
+    // (A Vec can't go back; the writer only ever adds to it.)
+    let plain = ops::zip_stream(&items, Vec::new(), None).unwrap();
+    let got = zip_contents(&plain);
+    let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["Photos/", "Photos/2026/", "Photos/2026/June/", "Photos/2026/June/c.bin", "Photos/2026/b.txt", "Photos/a.txt", "a.txt", "a (2).txt"]);
+    assert_eq!(got[3].1, vec![7u8; 300_000]);
+    assert_eq!(got[6].1, b"TOP");
+    assert_eq!(got[7].1, b"OTHER");
+
+    let locked = ops::zip_stream(&items, Vec::new(), Some("correct horse battery")).unwrap();
+    std::fs::write(d.join("locked.zip"), &locked).unwrap();
+    assert!(!locked.windows(7).any(|w| w == b"OUTSIDE"));
+    assert!(!locked.windows(42).any(|w| w == b"a longer text, more than twenty bytes long"), "the files are not in it as they are");
+    let mut za = zip::ZipArchive::new(std::io::Cursor::new(locked.clone())).unwrap();
+    for i in 0..za.len() {
+        let is_dir = za.by_index_raw(i).unwrap().is_dir();
+        if is_dir {
+            continue;
+        }
+        assert!(za.by_index(i).is_err(), "no file opens without the password");
+        assert!(za.by_index_decrypt(i, b"wrong password").is_err(), "nor with a wrong one");
+        let mut f = za.by_index_decrypt(i, b"correct horse battery").unwrap();
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).unwrap();
+        let name = f.name().unwrap().to_string();
+        let want = got.iter().find(|(n, _)| *n == name).unwrap();
+        assert_eq!(bytes, want.1, "{name}");
+    }
 }

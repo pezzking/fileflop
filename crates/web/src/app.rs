@@ -6,7 +6,7 @@ use crate::net::{self, Body};
 use crate::theme::{self, Pal};
 use eframe::egui;
 use fileflop_shared::api::*;
-use fileflop_shared::meta::{Meta, Prefs, ServerSettings};
+use fileflop_shared::meta::{EncryptDownloads, Meta, Prefs, ServerSettings};
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -71,6 +71,18 @@ pub enum Dialog {
     PickFolder { section: bool, list: Option<FolderList>, error: Option<String> },
     /// Make, rename or remove a collection, or add things to one.
     Collection(crate::collections::Ask),
+    /// Download encrypted (`ask`: the person's settings ask each time, as it is or encrypted).
+    Encrypt { paths: Vec<PathBuf>, ask: bool, encrypt: bool, pick: PasswordPick, typed: String, shown: bool },
+    /// A password Fileflop made for a download, shown this once.
+    MadePassword { password: String, name: String },
+}
+
+/// Which password an encrypted download gets.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PasswordPick {
+    Mine,
+    Typed,
+    Made,
 }
 
 /// What marks a group among the names chosen in the share dialog (sign-in names never hold a colon).
@@ -93,8 +105,10 @@ pub enum Action {
     /// End sharing a folder with someone (the share's id).
     EndShare(String),
     Unzip(PathBuf),
-    /// Download to the person's computer.
+    /// Download to the person's computer (encrypted when the person's settings say so).
     SaveCopy(Vec<PathBuf>),
+    /// Download as an encrypted zip file: asks for the password first.
+    SaveEncrypted(Vec<PathBuf>),
     Duplicate(Vec<PathBuf>),
     AddFiles,
     Restore(String),
@@ -215,6 +229,12 @@ pub struct Forms {
     pub reset: Option<(String, String)>,
     pub my_password: String,
     pub my_note: Option<(String, bool)>,
+    /// A new default password for encrypted downloads being typed (shown as typed or as dots), and
+    /// whether the field is open (it is closed while one is set, until "Change").
+    pub zip_password: String,
+    pub zip_password_shown: bool,
+    pub zip_password_open: bool,
+    pub zip_note: Option<(String, bool)>,
     pub provider_enabled: bool,
     pub provider_issuer: String,
     pub provider_client_id: String,
@@ -264,6 +284,10 @@ impl Default for Forms {
             reset: None,
             my_password: String::new(),
             my_note: None,
+            zip_password: String::new(),
+            zip_password_shown: false,
+            zip_password_open: false,
+            zip_note: None,
             provider_enabled: false,
             provider_issuer: String::new(),
             provider_client_id: String::new(),
@@ -2156,7 +2180,7 @@ impl FileflopApp {
         let may = self.may();
         let off = match &action {
             Action::AddFiles if !may.upload => Some("You may not upload. Ask an admin."),
-            Action::SaveCopy(_) if !may.download => Some("You may not download files. Ask an admin."),
+            Action::SaveCopy(_) | Action::SaveEncrypted(_) if !may.download => Some("You may not download files. Ask an admin."),
             Action::AskShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
             Action::AskShareWith(_) if !may.share => Some("You may not share folders with people. Ask an admin."),
             Action::Go(Place::Pads) if !may.pad => Some("You may not use the Scratchpad. Ask an admin."),
@@ -2274,11 +2298,16 @@ impl FileflopApp {
             }
             Action::EndShare(id) => self.share_op(ShareOp::End { id }, "Sharing ended".into()),
             Action::Unzip(path) => self.op(Op::Unzip { path }, |_, _| {}),
-            Action::SaveCopy(paths) => {
-                for p in &paths {
-                    net::download(&self.file_url(p, "download"));
+            Action::SaveCopy(paths) => match self.settings.encrypt {
+                EncryptDownloads::Never => self.plain_download(&paths),
+                EncryptDownloads::Ask => self.dialog = Some(self.encrypt_dialog(paths, true)),
+                // (The server decides from the same settings whether this one is encrypted.)
+                EncryptDownloads::Zips | EncryptDownloads::All => {
+                    let password = if self.settings.zip_password_set { ZipPassword::Mine } else { ZipPassword::Generate };
+                    self.ticket_download(paths, None, password);
                 }
-            }
+            },
+            Action::SaveEncrypted(paths) => self.dialog = Some(self.encrypt_dialog(paths, false)),
             Action::Duplicate(paths) => self.op(Op::Duplicate { paths }, |_, _| {}),
             #[cfg(target_arch = "wasm32")]
             Action::AddFiles => {
@@ -2295,6 +2324,37 @@ impl FileflopApp {
             Action::Restore(id) => self.op(Op::Restore { id }, |_, _| {}),
             Action::StopLink(token) => self.op(Op::StopLink { token }, |_, _| {}),
         }
+    }
+
+    /// Each thing downloaded on its own, as it is (a folder as a zip file).
+    pub fn plain_download(&self, paths: &[PathBuf]) {
+        for p in paths {
+            net::download(&self.file_url(p, "download"));
+        }
+    }
+
+    /// The dialog of an encrypted download, with the person's default password chosen when they have one.
+    pub fn encrypt_dialog(&self, paths: Vec<PathBuf>, ask: bool) -> Dialog {
+        let pick = if self.settings.zip_password_set { PasswordPick::Mine } else { PasswordPick::Made };
+        Dialog::Encrypt { paths, ask, encrypt: !ask, pick, typed: String::new(), shown: false }
+    }
+
+    /// Gets a download ready on the server (which checks it, and keeps any password), then lets the browser
+    /// fetch it by its ticket. A password the server made is shown once. `encrypt` None: as the person's
+    /// settings say.
+    pub fn ticket_download(&mut self, paths: Vec<PathBuf>, encrypt: Option<bool>, password: ZipPassword) {
+        let ask = DownloadAsk { root: self.root_id(), paths: paths.iter().map(|p| p.to_string_lossy().to_string()).collect(), encrypt, password };
+        self.post("/api/download", &ask, |app, r: Result<DownloadReady, String>| match r {
+            Ok(ready) => {
+                net::download(&format!("/api/ticket/{}", net::encode(&ready.ticket)));
+                match ready.password {
+                    Some(password) => app.dialog = Some(Dialog::MadePassword { password, name: ready.name }),
+                    None if ready.encrypted => app.toast(format!("\"{}\" comes encrypted", ready.name)),
+                    None => {}
+                }
+            }
+            Err(e) => app.oops(e),
+        });
     }
 
     pub fn do_delete(&mut self, paths: Vec<PathBuf>) {

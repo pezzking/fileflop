@@ -265,6 +265,11 @@ pub fn end_session(app: &App, req: &Request) -> tiny_http::Header {
     session_cookie(app, "", 0)
 }
 
+/// The session a request came with (its cookie), signed in or not.
+pub fn session_of(req: &Request) -> Option<String> {
+    cookie(req, SESSION_COOKIE)
+}
+
 /// Who sent this request: a signed-in person whose account still works.
 pub fn signed_in(app: &App, req: &Request) -> Option<User> {
     let token = cookie(req, SESSION_COOKIE)?;
@@ -498,6 +503,11 @@ fn said_no(req: &Request, status: u16) {
 fn path_for_the_log(url: &str) -> String {
     let path = url.split(['?', '#']).next().unwrap_or_default();
     let mut parts: Vec<&str> = path.split('/').collect();
+    if parts.len() > 3 && parts[1] == "api" && parts[2] == "ticket" {
+        // (A download's ticket: of no use to anyone else, and not for the output either.)
+        parts.truncate(3);
+        parts.push("…");
+    }
     if parts.len() > 2 && parts[1] == "s" {
         // (A sharing link: its token, and the names after it, are nobody else's business.)
         parts.truncate(2);
@@ -517,5 +527,6 @@ mod said_tests {
         assert_eq!(path_for_the_log("/s/Zm9vYmFy/f/report.pdf"), "/s/…");
         assert_eq!(path_for_the_log("/oidc/callback?code=abc&state=def"), "/oidc/callback");
         assert_eq!(path_for_the_log("/api/op"), "/api/op");
+        assert_eq!(path_for_the_log("/api/ticket/AbCdEf123"), "/api/ticket/…");
     }
 }

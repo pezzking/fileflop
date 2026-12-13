@@ -36,6 +36,7 @@ FILEFLOP_SHOT_DRAG="518,395;315,200" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --sc
 FILEFLOP_SHOT_TILES=1 cargo run -- --screenshot shots/tiles.png # the files as tiles instead of a list
 FILEFLOP_SHOT_MAIL=1 FILEFLOP_SHOT_PLACE=panel:mail cargo run -- --screenshot shots/mail.png   # made-up mail settings and mail log
 FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --screenshot shots/comments.png   # made-up comments; a file's Comments tab
+FILEFLOP_SHOT_ENCRYPT=ask,password FILEFLOP_SHOT_DIALOG=encrypt cargo run -- --screenshot shots/encrypt.png   # when downloads are encrypted, a made-up default password, and the "Download encrypted…" dialog (ask: the one "Ask me every time" shows; made: a made password)
 FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 cargo run -- --screenshot shots/keys.png   # made-up keys, and a new one's box (=1: without it; panel:keys too)
 FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
 FILEFLOP_SHOT_LINKS=1 FILEFLOP_SHOT_LOOKS=1 FILEFLOP_SHOT_PLACE=panel:links cargo run -- --screenshot shots/links.png   # two sharing links, a name and a picture of its own (FILEFLOP_SHOT_FEATURES=off: the four features off)
@@ -145,6 +146,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/main.rs` | Starts the server, `--version`, `--health`, `--screenshot` |
 | `crates/server/src/http.rs` | The web server: sessions, the page's files, sign-in through a provider, handing on requests |
 | `crates/server/src/api.rs` | Everything under `/api`: listing, files, changes, uploads, settings, people and places |
+| `crates/server/src/download.rs` | Downloads got ready first (`/api/download`, `/api/ticket/...`): encrypted zips, one-time tickets; zips sent while they are made |
 | `crates/server/src/live.rs` | The news for open pages (`/api/events`): who is told what changed, and watching open folders |
 | `crates/server/src/pads.rs` | The Scratchpad on the server: pads on disk, open pads in memory, taking edits in order, history |
 | `crates/shared/src/pad.rs` | The Scratchpad's messages, and how a page keeps its text in step (tested here, without a browser) |

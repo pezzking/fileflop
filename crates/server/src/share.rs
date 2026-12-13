@@ -107,11 +107,16 @@ pub fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
     Some(real)
 }
 
+/// The `Content-Disposition` that saves an answer under `name`.
+pub fn attachment(name: &str) -> String {
+    let safe: String = name.chars().map(|c| if c.is_ascii() && c != '"' && c != '\\' && !c.is_control() { c } else { '_' }).collect();
+    format!("attachment; filename=\"{safe}\"; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"))
+}
+
 pub fn send_file(req: Request, path: &Path, name: &str) {
     match std::fs::File::open(path) {
         Ok(file) => {
-            let safe: String = name.chars().map(|c| if c.is_ascii() && c != '"' && c != '\\' && !c.is_control() { c } else { '_' }).collect();
-            let disposition = format!("attachment; filename=\"{safe}\"; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"));
+            let disposition = attachment(name);
             let _ = req.respond(Response::from_file(file).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Content-Disposition", &disposition)).with_header(header("X-Content-Type-Options", "nosniff")));
         }
         Err(_) => not_found(req),

@@ -159,6 +159,16 @@ of people who haven't chosen one ("Match system" in their My settings then means
 mounts), what it shares, when, when it expires and its downloads, with "Revoke". Only a link's first characters are
 shown. Links have no passwords.
 
+**Encrypted downloads**: "Download encrypted…" in the menu of a file or folder gives a zip file whose files are
+locked with a password (AES-256). Windows Explorer and the macOS Finder can't open such a zip: use a program such
+as 7-Zip. Each person chooses in My settings, "When I download": never encrypt, ask every time, always encrypt
+zip downloads (folders and several files at once), or always encrypt every download (a single file then comes in a
+zip of its own). The names of the files and folders inside stay readable; only what is in the files is locked. A default password is optional; without one, Fileflop makes a password for each encrypted download
+and shows it once. The default password is kept readable by Fileflop only, in
+`/data/config/prefs/<person's id>.secret.json` (file mode 0600), never shown again, logged or put in an address.
+Only downloads from the page are encrypted; sharing links and API keys download as before. Folder downloads start
+at once: the zip is made while it is sent.
+
 **E-mail** (control panel, E-mail): the mail server's name and port, its security (TLS, usually
 port 465, or STARTTLS, usually 587; no TLS only to a mail server on the same computer), the name and password
 Fileflop signs in with there, and the address and name mails come from. Links in mails start with

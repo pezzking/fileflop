@@ -3,6 +3,7 @@
 //!   config/accounts.json   people, shared sections, mounts, the sign-in provider (secrets: readable by Fileflop only)
 //!   config/settings.json   what the admin sets for everyone
 //!   config/prefs/<id>.json each person's choices
+//!   config/prefs/<id>.secret.json  the default password of their encrypted downloads (readable by Fileflop only)
 //!   homes/<id>/            each person's own files
 //!   pads/<id>/             each person's Scratchpad pads, with their history
 //!   cache/thumbnails/      pictures made of files
@@ -141,10 +142,64 @@ fn prefs_path(user: &str) -> PathBuf {
     config_dir().join("prefs").join(format!("{safe}.json"))
 }
 
+/// A person's choices, with whether they have a default password for encrypted downloads (never the
+/// password itself).
 pub fn load_prefs(user: &str) -> Prefs {
-    read(&prefs_path(user))
+    let mut p: Prefs = read(&prefs_path(user));
+    p.zip_password_set = zip_password(user).is_some();
+    p
 }
 
+/// Keeps a person's choices as the page sent them; the default password is not among them and stays.
 pub fn save_prefs(user: &str, p: &Prefs) -> Result<(), String> {
-    write(&prefs_path(user), p)
+    write(&prefs_path(user), &Prefs { zip_password_set: false, ..p.clone() })
+}
+
+/// Where a person's default password for encrypted downloads is kept: a file of its own, beside their
+/// choices but never sent with them.
+fn secret_path(user: &str) -> PathBuf {
+    let safe: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    config_dir().join("prefs").join(format!("{safe}.secret.json"))
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Secret {
+    zip_password: String,
+}
+
+/// The person's default password for encrypted downloads, when they set one.
+pub fn zip_password(user: &str) -> Option<String> {
+    let s: Secret = read(&secret_path(user));
+    Some(s.zip_password).filter(|p| !p.is_empty())
+}
+
+/// Sets (or with None removes) the person's default password. The file is readable by Fileflop only.
+pub fn set_zip_password(user: &str, password: Option<&str>) -> Result<(), String> {
+    let path = secret_path(user);
+    let Some(password) = password else {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err("The password couldn't be removed.".into()),
+            _ => Ok(()),
+        };
+    };
+    // (Errors say nothing of what was being written.)
+    let failed = |_| "The password couldn't be kept.".to_string();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    let text = serde_json::to_string(&Secret { zip_password: password.to_string() }).map_err(|_| "The password couldn't be kept.".to_string())?;
+    let tmp = path.with_extension("json.new");
+    {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut f = options.open(&tmp).map_err(failed)?;
+        std::io::Write::write_all(&mut f, text.as_bytes()).map_err(failed)?;
+    }
+    std::fs::rename(&tmp, &path).map_err(failed)
 }

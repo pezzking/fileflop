@@ -1180,3 +1180,50 @@ mod tests {
         assert_eq!(open_link("#open=home-u1&path=%zz"), None);
     }
 }
+
+// ───────────────────────── encrypted downloads ─────────────────────────
+
+/// A default password for encrypted downloads has at least this many characters.
+pub const ZIP_PASSWORD_MIN: usize = 8;
+/// And at most this many.
+pub const ZIP_PASSWORD_MAX: usize = 200;
+
+/// The password of an encrypted download.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ZipPassword {
+    /// The person's default password, kept by the server.
+    Mine,
+    /// One typed for this download.
+    Typed(String),
+    /// The server makes one, and says it once.
+    Generate,
+}
+
+/// `POST /api/download`: get a download ready. The server checks the things like any download, and
+/// answers with a ticket that `GET /api/ticket/<ticket>` turns into the download, once, within a minute,
+/// in this session only. (So no password is ever in an address.)
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DownloadAsk {
+    pub root: String,
+    pub paths: Vec<String>,
+    /// Encrypted or not; None: as the person's settings say (`Prefs::encrypt`).
+    pub encrypt: Option<bool>,
+    pub password: ZipPassword,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DownloadReady {
+    pub ticket: String,
+    /// The file's name as it will be saved ("Photos.zip").
+    pub name: String,
+    pub encrypted: bool,
+    /// Only a password the server made: shown once, never again.
+    pub password: Option<String>,
+}
+
+/// `POST /api/prefs/zip-password`: set the default password (None: remove it). Answered with the
+/// person's `Prefs`, which say only whether one is set.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ZipPasswordSet {
+    pub password: Option<String>,
+}

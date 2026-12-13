@@ -258,13 +258,14 @@ pub fn purge(home: &Path, meta: &mut Meta, id: &str) -> Result<(), String> {
 }
 
 /// Adds a file or folder to a zip file. A link to a folder is left out (it could lead round in a circle);
-/// a link to a file only goes in when that file is inside `within`.
-fn zip_add(zw: &mut zip::ZipWriter<std::fs::File>, path: &Path, name: &str, skip: &Path, within: &Path) -> Result<(), String> {
+/// a link to a file only goes in when that file is inside `within`. Fileflop's own folder never goes in.
+/// `password`: each file is encrypted with AES-256 (WinZip AE-2).
+fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, name: &str, skip: &Path, within: &Path, password: Option<&str>) -> Result<(), String> {
     use zip::write::SimpleFileOptions;
     if path == skip {
         return Ok(());
     }
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    let plain = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
     let path = if std::fs::symlink_metadata(path).map_err(err)?.file_type().is_symlink() {
         match crate::share::inside(within, path) {
             Some(real) if real.is_file() => real,
@@ -276,7 +277,8 @@ fn zip_add(zw: &mut zip::ZipWriter<std::fs::File>, path: &Path, name: &str, skip
     let path = path.as_path();
     let md = std::fs::metadata(path).map_err(err)?;
     if md.is_dir() {
-        zw.add_directory(format!("{name}/"), opts).map_err(err)?;
+        // (A folder holds nothing to hide but its name, which an AES zip shows anyway.)
+        zw.add_directory(format!("{name}/"), plain).map_err(err)?;
         let mut items: Vec<_> = std::fs::read_dir(path).map_err(err)?.flatten().collect();
         items.sort_by_key(|i| i.file_name());
         for item in items {
@@ -284,10 +286,14 @@ fn zip_add(zw: &mut zip::ZipWriter<std::fs::File>, path: &Path, name: &str, skip
             if model::is_own(&n) {
                 continue;
             }
-            zip_add(zw, &item.path(), &format!("{name}/{n}"), skip, within)?;
+            zip_add(zw, &item.path(), &format!("{name}/{n}"), skip, within, password)?;
         }
     } else {
-        zw.start_file(name, opts).map_err(err)?;
+        match password {
+            Some(pw) => zw.start_file(name, plain.with_aes_encryption(zip::AesMode::Aes256, pw)),
+            None => zw.start_file(name, plain),
+        }
+        .map_err(err)?;
         let mut f = std::fs::File::open(path).map_err(err)?;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
@@ -308,10 +314,44 @@ pub fn zip_paths(paths: &[PathBuf], dest: &Path, within: &Path) -> Result<(), St
     let mut zw = zip::ZipWriter::new(file);
     for p in paths {
         let name = p.file_name().ok_or("no name")?.to_string_lossy().to_string();
-        zip_add(&mut zw, p, &name, dest, within)?;
+        zip_add(&mut zw, p, &name, dest, within, None)?;
     }
     zw.finish().map_err(err)?;
     Ok(())
+}
+
+/// One thing to stream into a zip: its real path, and the folder of the place it is in (links are only
+/// followed to files inside that).
+pub struct ZipItem {
+    pub path: PathBuf,
+    pub within: PathBuf,
+}
+
+/// Writes a zip of these things to `out` as it goes: nothing is kept on disk or in memory, and `out` need
+/// not be able to go back (each entry's sizes follow its data). Things with the same name are told apart
+/// ("Report (2).pdf"). `password`: each file is encrypted with AES-256.
+pub fn zip_stream<W: Write>(items: &[ZipItem], out: W, password: Option<&str>) -> Result<W, String> {
+    let mut zw = zip::ZipWriter::new_stream(out);
+    let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for item in items {
+        let name = item.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "files".into());
+        let name = free_name(&name, |n| names.contains(&n.to_lowercase()));
+        names.insert(name.to_lowercase());
+        zip_add(&mut zw, &item.path, &name, Path::new(""), &item.within, password)?;
+    }
+    Ok(zw.finish().map_err(err)?.into_inner())
+}
+
+/// `name`, or "name (2).ext", "name (3).ext"... the first that `taken` doesn't hold.
+fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|n| !taken(n)).unwrap_or_default()
 }
 
 /// What's inside a zip file: (name, size, is a folder).
@@ -321,7 +361,7 @@ pub fn zip_list(path: &Path, cap: usize) -> Result<Vec<(String, u64, bool)>, Str
     let mut out = Vec::new();
     for i in 0..za.len().min(cap) {
         if let Ok(f) = za.by_index_raw(i) {
-            out.push((f.name().to_string(), f.size(), f.is_dir()));
+            out.push((f.name().map(|n| n.to_string()).unwrap_or_else(|_| String::from_utf8_lossy(f.name_raw()).to_string()), f.size(), f.is_dir()));
         }
     }
     Ok(out)
