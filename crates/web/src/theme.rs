@@ -246,7 +246,7 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
 /// The colour that stands for a kind of file.
 pub fn kind_color(kind: Kind) -> Color32 {
     match kind {
-        Kind::Folder => Color32::from_rgb(92, 124, 255),
+        Kind::Folder => Color32::from_rgb(108, 128, 196),
         Kind::Image | Kind::ImageExtra => Color32::from_rgb(34, 197, 160),
         Kind::Video => Color32::from_rgb(236, 92, 150),
         Kind::Audio => Color32::from_rgb(168, 105, 255),
@@ -267,27 +267,58 @@ fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
-/// A drawn folder, fitted into `rect`.
+/// The colour of folders in this theme: the theme's own accent, calmed down, so folders belong to the
+/// theme instead of standing out in one bright blue.
+pub fn folder_color(pal: &Pal) -> Color32 {
+    let a = pal.accent;
+    // (Towards its own grey: less loud, the same hue.)
+    let grey = ((a.r() as u32 * 30 + a.g() as u32 * 59 + a.b() as u32 * 11) / 100) as u8;
+    let calm = blend(a, Color32::from_gray(grey), 0.22);
+    if pal.dark {
+        blend(calm, Color32::BLACK, 0.14)
+    } else {
+        blend(calm, Color32::WHITE, 0.10)
+    }
+}
+
+/// A drawn folder, fitted into `rect`: a back with a slanted tab, and a front a little lower with a soft
+/// light along its top and a shade along its foot.
 pub fn folder_art(p: &egui::Painter, rect: Rect, pal: &Pal) {
-    let s = rect.width().min(rect.height() * 1.25);
-    let (w, h) = (s, s * 0.78);
+    let s = rect.width().min(rect.height() * 1.22);
+    let (w, h) = (s, s * 0.8);
     let r = Rect::from_center_size(rect.center(), egui::vec2(w, h));
-    let base = kind_color(Kind::Folder);
-    let back = blend(base, if pal.dark { Color32::BLACK } else { Color32::from_rgb(30, 40, 120) }, 0.28);
-    let rad = (s * 0.09) as u8;
-    // The tab and the back.
-    let tab = Rect::from_min_max(r.min, Pos2::new(r.min.x + w * 0.42, r.min.y + h * 0.3));
-    p.rect_filled(tab, CornerRadius { nw: rad, ne: rad, sw: 0, se: 0 }, back);
-    let body_back = Rect::from_min_max(Pos2::new(r.min.x, r.min.y + h * 0.14), r.max);
-    p.rect_filled(body_back, CornerRadius::same(rad), back);
-    // A sheet of paper peeking out.
-    let paper = Rect::from_min_max(Pos2::new(r.min.x + w * 0.1, r.min.y + h * 0.2), Pos2::new(r.max.x - w * 0.1, r.max.y - h * 0.2));
-    p.rect_filled(paper, CornerRadius::same((s * 0.04) as u8), Color32::from_rgb(236, 240, 255));
-    // The front.
-    let front = Rect::from_min_max(Pos2::new(r.min.x, r.min.y + h * 0.32), r.max);
-    p.rect_filled(front, CornerRadius::same(rad), base);
-    let shine = Rect::from_min_max(front.min, Pos2::new(front.max.x, front.min.y + h * 0.3));
-    p.rect_filled(shine, CornerRadius { nw: rad, ne: rad, sw: 0, se: 0 }, Color32::from_white_alpha(22));
+    let base = folder_color(pal);
+    let back = blend(base, Color32::BLACK, if pal.dark { 0.34 } else { 0.22 });
+    let rad = (s * 0.11).max(1.0);
+    let radius = rad.round() as u8;
+    // The back: the tab with its slanted side, and the body under it.
+    let tab_h = h * 0.2;
+    let tab_w = w * 0.4;
+    let tab = Rect::from_min_max(r.min, Pos2::new(r.min.x + tab_w, r.min.y + tab_h + rad));
+    p.rect_filled(tab, CornerRadius { nw: radius, ne: (rad * 0.6) as u8, sw: 0, se: 0 }, back);
+    p.add(egui::Shape::convex_polygon(
+        vec![Pos2::new(r.min.x + tab_w - 0.5, r.min.y + rad * 0.5), Pos2::new(r.min.x + tab_w + tab_h * 0.9, r.min.y + tab_h + 0.5), Pos2::new(r.min.x + tab_w - 0.5, r.min.y + tab_h + 0.5)],
+        back,
+        Stroke::NONE,
+    ));
+    let body = Rect::from_min_max(Pos2::new(r.min.x, r.min.y + tab_h), r.max);
+    p.rect_filled(body, CornerRadius { nw: 0, ne: radius, sw: radius, se: radius }, back);
+    // The front: lighter at its top, deeper at its foot, in one smooth run.
+    let front = Rect::from_min_max(Pos2::new(r.min.x, r.min.y + h * 0.34), r.max);
+    let top = blend(base, Color32::WHITE, if pal.dark { 0.10 } else { 0.18 });
+    let foot = blend(base, Color32::BLACK, if pal.dark { 0.16 } else { 0.10 });
+    let cap = rad.min(front.height() / 2.0);
+    p.rect_filled(Rect::from_min_max(front.min, Pos2::new(front.max.x, front.min.y + cap * 2.0)), CornerRadius::same(radius), top);
+    p.rect_filled(Rect::from_min_max(Pos2::new(front.min.x, front.max.y - cap * 2.0), front.max), CornerRadius::same(radius), foot);
+    let mid = Rect::from_min_max(Pos2::new(front.min.x, front.min.y + cap), Pos2::new(front.max.x, front.max.y - cap));
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(mid.left_top(), top);
+    mesh.colored_vertex(mid.right_top(), top);
+    mesh.colored_vertex(mid.right_bottom(), foot);
+    mesh.colored_vertex(mid.left_bottom(), foot);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(egui::Shape::mesh(mesh));
 }
 
 /// A drawn sheet of paper with the file's ending on a coloured band, fitted into `rect`.
