@@ -73,7 +73,7 @@ pub fn menu_check(ui: &mut Ui, checked: bool, label: &str, pal: &Pal) -> bool {
 }
 
 /// A line of a menu with a tick when on; the menu stays open, so several can be switched in a row.
-fn menu_toggle(ui: &mut Ui, on: bool, label: &str, pal: &Pal) -> bool {
+pub fn menu_toggle(ui: &mut Ui, on: bool, label: &str, pal: &Pal) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(190.0), 30.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(7), pal.hover);

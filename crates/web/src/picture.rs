@@ -8,7 +8,8 @@
 //! (a page of it: people, sign-in, sections, files) (the page to show), and FILEFLOP_SHOT_CLICK="x,y;x,y" (places clicked one
 //! after the other before the picture, up to eight, in the page's own measure, to open a menu or a panel; "r:x,y" is a
 //! right click), and
-//! FILEFLOP_SHOT_SCROLL=600 (scrolls the page down that far after the clicks, to show what is lower), and
+//! FILEFLOP_SHOT_SCROLL=600 (scrolls the page down that far after the clicks, to show what is lower; with
+//! FILEFLOP_SHOT_SCROLL_SIDE=300 also that far to the right), and
 //! FILEFLOP_SHOT_DRAG="x,y;x,y" (drags from the first place to the second after the clicks; with
 //! FILEFLOP_SHOT_DRAG_HOLD=1 it isn't let go, so the picture shows the drag), and FILEFLOP_SHOT_AS=member (signed
 //! in as a member, "riley", whom the admin adds first). On a page of the control panel, a few made-up people
@@ -60,6 +61,8 @@
 //! no place at all. FILEFLOP_SHOT_ORDER=1: the side list in a made-up order of the person's own (the places,
 //! the fixed rows and the collections each turned around). A row being moved: FILEFLOP_SHOT_DRAG on a side
 //! row with FILEFLOP_SHOT_DRAG_HOLD=1.
+//! FILEFLOP_SHOT_PADS=1: ten made-up pads (FILEFLOP_SHOT_PLACE=pads opens the newest, "Meeting notes", with
+//! Markdown, check lines and a long line); FILEFLOP_SHOT_PAD_VIEW="nowrap,small|large": how its text is shown.
 //! FILEFLOP_SHOT_STORAGE=on: members may add external storage of their own (with FILEFLOP_SHOT_ENV=1 the
 //! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
 //! FTP", made up) while that was allowed, and it was switched off again. A member's External storage tab in My
@@ -176,7 +179,14 @@ pub fn take(picture: Picture) -> Result<(), String> {
         ask("/api/prefs/zip-password", &fileflop_shared::api::ZipPasswordSet { password: Some(format!("{password}-zip")) })?;
     }
     let side_order = if std::env::var("FILEFLOP_SHOT_ORDER").is_ok() { sample_order()? } else { Vec::new() };
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, ..Prefs::default() })?;
+    if std::env::var("FILEFLOP_SHOT_PADS").is_ok() {
+        sample_pads()?;
+    }
+    // FILEFLOP_SHOT_PAD_VIEW="nowrap,small|large": how a pad's text is shown.
+    let pad_view = std::env::var("FILEFLOP_SHOT_PAD_VIEW").unwrap_or_default();
+    let has = |w: &str| pad_view.split(',').any(|v| v.trim() == w);
+    let pads_size = if has("small") { 0 } else if has("large") { 2 } else { 1 };
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
@@ -215,6 +225,36 @@ pub fn take(picture: Picture) -> Result<(), String> {
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
     let result = outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
     result.unwrap_or_else(|| Err("The window was closed before the picture was taken.".into()))
+}
+
+/// Made-up pads for the Scratchpad (FILEFLOP_SHOT_PADS=1): ten of them, so the list has its filter, the
+/// first with Markdown, check lines and a long line. Made one after another, so the first is the newest.
+fn sample_pads() -> Result<(), String> {
+    let pads: [(&str, &str); 10] = [
+        ("Garden plan", "Seeds to sow, and when.\n"),
+        ("Book list", "- The long walk\n- A year of soups\n- Rivers and roads\n"),
+        ("Quotes", "Plans are nothing; planning is everything.\n"),
+        ("Recipes to try", "Lentil soup, flatbread, plum cake.\n"),
+        ("Packing for the trip", "- [x] Tickets\n- [ ] Charger\n- [ ] Rain coat\n"),
+        ("Ideas", "A shelf for the hall. A bigger desk lamp.\n"),
+        ("Phone call notes", "Ask about the delivery date.\n"),
+        ("Week plan", "Monday: tidy the shed. Tuesday: library.\n"),
+        ("Shopping list", "- [ ] Oat milk\n- [x] Eggs\n- [ ] Bread\n- [ ] Apples\n"),
+        (
+            "Meeting notes",
+            "# Meeting notes\n\nWith alice and the team, about the **new shelves** for the office.\n\n## To do\n\n- [x] Measure the wall\n- [ ] Ask for two offers\n- [ ] Pick a colour\n\nThis line is long on purpose, so that it shows what happens when a line is longer than the pad is wide: with wrapping on it goes on over several rows, and with wrapping off the text scrolls sideways.\n\n> Decided: oak, not pine.\n",
+        ),
+    ];
+    for (title, text) in pads {
+        let body = serde_json::to_string(&fileflop_shared::pad::PadNew { title: title.into(), text: text.into() }).map_err(|e| e.to_string())?;
+        match net::fetch_now("POST", "/api/pad/new", Body::Json(body))? {
+            (200..=299, _) => {}
+            (status, bytes) => return Err(format!("The server refused a pad ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        }
+        // (A second apart, so they are listed in this order.)
+        std::thread::sleep(Duration::from_millis(1100));
+    }
+    Ok(())
 }
 
 /// A few made-up people for the control panel's table: some signed in once, one past their last day,
@@ -705,6 +745,8 @@ impl eframe::App for Taker {
                 }
             }
         }
+        // (FILEFLOP_SHOT_SCROLL_SIDE=300: the same, sideways, at the same place.)
+        let side = std::env::var("FILEFLOP_SHOT_SCROLL_SIDE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
         if let Some(down) = std::env::var("FILEFLOP_SHOT_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
             // Over the middle of the page, a little after the last click.
             let at = click_frame(self.clicks.len()) + 5;
@@ -714,7 +756,7 @@ impl eframe::App for Taker {
                 raw.events.push(egui::Event::PointerMoved(middle));
             }
             if self.frames == at {
-                raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -down), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() });
+                raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(-side, -down), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() });
             }
         }
         self.app.raw_input_hook(ctx, raw);

@@ -37,6 +37,13 @@ pub struct PadsState {
     show_removed: bool,
 }
 
+/// A choice from the menu of how the text is shown.
+#[derive(Clone, Copy)]
+enum View {
+    Wrap(bool),
+    Size(u8),
+}
+
 /// The name the server gives a pad made without one.
 const NEW_TITLE: &str = "Untitled pad";
 
@@ -653,6 +660,11 @@ impl FileflopApp {
         let pal = self.pal;
         let narrow = self.narrow;
         let list_shown = self.settings.pads_list;
+        // How the text is shown: wrapped or not, and how big (the menu in the top line).
+        let wrap = self.settings.pads_wrap;
+        let size_choice = self.settings.pads_size;
+        let size = fileflop_shared::meta::pad_text_size(size_choice);
+        let mut view: Option<View> = None;
         let (mut fold, mut new) = (false, false);
         let Some(pad) = self.pads.open.as_mut() else {
             ui.centered_and_justified(|ui| {
@@ -671,7 +683,7 @@ impl FileflopApp {
             if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = 3.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            let buttons = 4.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
@@ -709,6 +721,27 @@ impl FileflopApp {
                 remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
                 to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
                 history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                // How the text is shown, in one small menu.
+                let b = icon_button(ui, Icon::Eye, "How the text is shown", &pal, false, true);
+                egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                    ui.set_width(220.0);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    if crate::views::menu_toggle(ui, wrap, "Wrap long lines", &pal) {
+                        view = Some(View::Wrap(!wrap));
+                    }
+                    menu_line(ui, &pal);
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Text size").font(font(12.0)).color(pal.faint));
+                    });
+                    ui.add_space(2.0);
+                    for (n, label) in [(0u8, "Small"), (1, "Normal"), (2, "Large")] {
+                        if menu_choice(ui, size_choice == n, label, &pal) {
+                            view = Some(View::Size(n));
+                        }
+                    }
+                });
                 ui.add_space(6.0);
                 // (From the right: the arrows, the count, the field.)
                 let find = &mut pad.find;
@@ -850,14 +883,32 @@ impl FileflopApp {
                 // Room on the left for the line numbers: as wide as the highest one.
                 let lines = pad.editor.bytes().filter(|b| *b == b'\n').count() + 1;
                 let digits = lines.to_string().len().max(2) as f32;
-                let gutter = digits * 8.2 + 16.0;
-                ScrollArea::vertical().id_salt("pad-text").auto_shrink([false, false]).show(ui, |ui| {
-                    let rows = ((ui.available_height() / 18.0) as usize).max(6);
-                    let left = ui.cursor().min.x;
+                let number_font = mono((size - 1.5).max(11.0));
+                let gutter = digits * number_font.size * 0.62 + 16.0;
+                let scroll = if wrap { ScrollArea::vertical() } else { ScrollArea::both() };
+                let text_left = ui.max_rect().min.x;
+                scroll.id_salt("pad-text").auto_shrink([false, false]).show(ui, |ui| {
+                    let rows = ((ui.available_height() / (size * 1.34)) as usize).max(6);
+                    // (The numbers stay at the left edge of the pad when the text scrolls sideways.)
+                    let left = text_left;
                     let out = ui
                         .horizontal_top(|ui| {
                             ui.add_space(gutter);
-                            egui::TextEdit::multiline(&mut pad.editor).id(id).font(mono(13.5)).frame(Frame::NONE).desired_width(f32::INFINITY).desired_rows(rows).lock_focus(true).hint_text("Type here. It is kept by itself.").show(ui)
+                            let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
+                                let mut job = egui::text::LayoutJob::simple(buf.as_str().to_string(), mono(size), pal.text, if wrap { width } else { f32::INFINITY });
+                                job.keep_trailing_whitespace = true;
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
+                            egui::TextEdit::multiline(&mut pad.editor)
+                                .id(id)
+                                .font(mono(size))
+                                .frame(Frame::NONE)
+                                .desired_width(f32::INFINITY)
+                                .desired_rows(rows)
+                                .lock_focus(true)
+                                .layouter(&mut layouter)
+                                .hint_text("Type here. It is kept by itself.")
+                                .show(ui)
                         })
                         .inner;
                     let r = &out.response;
@@ -880,6 +931,10 @@ impl FileflopApp {
                     let finds = find.open && !find.hits.is_empty();
                     let clip = ui.clip_rect();
                     let p = ui.painter();
+                    if !wrap {
+                        // What scrolled sideways under the numbers is covered.
+                        p.rect_filled(Rect::from_min_max(Pos2::new(left, clip.top()), Pos2::new(left + gutter - 3.0, clip.bottom())), 0.0, pal.card);
+                    }
                     let (mut line, mut starts, mut chars) = (1usize, true, 0usize);
                     for row in &out.galley.rows {
                         let top = out.galley_pos.y + row.pos.y;
@@ -890,7 +945,7 @@ impl FileflopApp {
                         let n = row.row.glyphs.len();
                         if top + height >= clip.top() {
                             if starts {
-                                p.text(Pos2::new(left + gutter - 12.0, top + height / 2.0), Align2::RIGHT_CENTER, line.to_string(), mono(12.0), pal.faint);
+                                p.text(Pos2::new(left + gutter - 12.0, top + height / 2.0), Align2::RIGHT_CENTER, line.to_string(), number_font.clone(), pal.faint);
                             }
                             if finds {
                                 let from = find.hits.partition_point(|h| h + find.len <= chars);
@@ -980,6 +1035,14 @@ impl FileflopApp {
         }
         if fold {
             self.settings.pads_list = !list_shown;
+            self.save_settings();
+        }
+        match view {
+            Some(View::Wrap(on)) => self.settings.pads_wrap = on,
+            Some(View::Size(n)) => self.settings.pads_size = n,
+            None => {}
+        }
+        if view.is_some() {
             self.save_settings();
         }
         if new {
