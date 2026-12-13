@@ -534,8 +534,8 @@ pub(crate) mod tests {
     }
 
     /// A picture pasted or a file dropped into a pad goes into "Scratchpad" of the person's own files, made
-    /// when needed, never over a file there; only with the upload right, only into their own files, also
-    /// when uploading folders is switched off.
+    /// when needed, never over a file there; only into their own files, also when uploading folders is
+    /// switched off. (The upload right and the space left are the upload's own checks, tested there.)
     pub(crate) fn pasted_files_go_into_the_scratchpad_folder(port: u16, root: &std::path::Path, session: &str, home: &str) {
         let admin = [("Cookie", session), (CHANGE_HEADER, "admin-paste-page"), ("Content-Type", "application/json")];
         let up = |h: &[(&str, &str)], root_id: &str, extra: &str, bytes: &[u8]| ask(port, "POST", &format!("/api/upload?root={root_id}&dir=/&into=scratchpad&name=Pasted%20picture.png{extra}"), h, bytes);

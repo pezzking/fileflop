@@ -3214,6 +3214,7 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     };
     let works = |what: &str, (status, _, body): (u16, String, Vec<u8>)| assert_eq!(status, 200, "{what}: {}", text(&body));
     refused("upload", ask(port, "POST", &format!("/api/upload?root={riley_home}&dir=/&name=up.txt"), &riley, b"UP"), "may not upload");
+    refused("a picture put into a pad", ask(port, "POST", &format!("/api/upload?root={riley_home}&dir=/&into=scratchpad&name=up.png"), &riley, b"UP"), "may not upload");
     works("upload", ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=up.txt"), &casey, b"UP"));
     refused("new folder", op_as(&riley, &riley_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#), "may not upload");
     works("new folder", op_as(&casey, &casey_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#));

@@ -355,8 +355,10 @@ impl Pads {
             }
             // (A page's name is its person's: someone else naming the same one is another page.)
             let page_key = format!("{by}/{page}");
+            // A resend (its answer was lost) has the same counter and was made before the revision it gave;
+            // the same counter on a later revision is a new edit, from a page that opened the pad again.
             if let Some((counter, revision, _)) = s.seen.get(&page_key) {
-                if *counter == send.counter {
+                if *counter == send.counter && send.revision < *revision {
                     return Ok(*revision);
                 }
             }
@@ -610,6 +612,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.clone()));
         d
+    }
+
+    #[test]
+    fn a_page_that_opens_a_pad_again_is_heard() {
+        let root = scratch("again");
+        let pads = Pads::default();
+        let made = pads.create("alice01", "List", "milk\n").unwrap();
+        let mut page = PadClient::new(&pads.open("alice01", &made.id).unwrap(), "one");
+        page.typed("milk\neggs\n");
+        let first = page.to_send().unwrap();
+        assert_eq!(pads.edit("alice01", "alice01", "one", &first, |_| {}).unwrap(), 1);
+        // Sent again (its answer was lost): taken once.
+        assert_eq!(pads.edit("alice01", "alice01", "one", &first, |_| {}).unwrap(), 1);
+        // The same page opens the pad again: its counting starts anew, and its first edit is still taken.
+        let mut again = PadClient::new(&pads.open("alice01", &made.id).unwrap(), "one");
+        again.typed("milk\neggs\nbread\n");
+        let next = again.to_send().unwrap();
+        assert_eq!(next.counter, first.counter);
+        assert_eq!(pads.edit("alice01", "alice01", "one", &next, |_| {}).unwrap(), 2);
+        assert_eq!(pads.text("alice01", &made.id).unwrap().1, "milk\neggs\nbread\n");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
