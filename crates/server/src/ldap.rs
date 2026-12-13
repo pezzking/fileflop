@@ -187,9 +187,11 @@ pub fn escape_filter(value: &str) -> String {
     out
 }
 
-/// The groups that may sign in (`Settings::member_group`): DNs separated by `;`, each trimmed, none empty.
+/// The groups that may sign in (`Settings::member_group`), each trimmed, none empty: DNs separated by `;`
+/// ("cn=a,dc=example,dc=com;cn=b,…"), or plain names of groups separated by `,` or `;` ("staff, design"),
+/// which are looked up in the directory (`Directory::group_dn`). A part with a `=` is a DN, commas and all.
 pub fn member_groups(text: &str) -> Vec<&str> {
-    text.split(';').map(str::trim).filter(|g| !g.is_empty()).collect()
+    text.split(';').flat_map(|part| if part.contains('=') { vec![part] } else { part.split(',').collect() }).map(str::trim).filter(|g| !g.is_empty()).collect()
 }
 
 /// Whether someone is in at least one of `groups` (`member` asks the directory about one); true when no group
@@ -475,6 +477,39 @@ impl Directory {
 
     /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`. An empty `name`:
     /// by the DN only.
+    /// The DN of a group given as a DN (as it is) or by its plain name: the one group under the directory's
+    /// top whose `cn` (or, in Active Directory, `sAMAccountName`) is that name. None or several: said so.
+    fn group_dn(&mut self, s: &Settings, group: &str) -> Result<String, Failure> {
+        let group = group.trim();
+        if group.contains('=') {
+            return Ok(group.to_string());
+        }
+        let n = escape_filter(group);
+        let filter = format!("(&(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup))(|(cn={n})(sAMAccountName={n})))");
+        let r = self
+            .conn
+            .with_search_options(SearchOptions::new().sizelimit(2).timelimit(TIMEOUT.as_secs() as i32))
+            .with_timeout(TIMEOUT)
+            .search(&top_of(s.base.trim()), Scope::Subtree, &filter, vec!["1.1"])
+            .map_err(|e| step_failure(&e, "Looking for the group failed"))?;
+        // (4: more than the two asked for; the answers that came still tell there are several.)
+        if !matches!(r.1.rc, 0 | 4) {
+            return Err(Failure::Broken(format!("Looking for the group {group} failed (code {}).", r.1.rc)));
+        }
+        let mut dns = Vec::new();
+        for raw in r.0 {
+            let Ok(entry) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| SearchEntry::construct(raw))) else { continue };
+            if !entry.dn.trim().is_empty() {
+                dns.push(entry.dn);
+            }
+        }
+        match dns.len() {
+            0 => Err(Failure::Broken(format!("The group {group} isn't in the directory."))),
+            1 => Ok(dns.remove(0)),
+            _ => Err(Failure::Broken(format!("More than one group in the directory is called {group}. Give its full name (DN) instead."))),
+        }
+    }
+
     fn in_group(&mut self, group: &str, dn: &str, name: &str) -> Result<bool, Failure> {
         let (dn, name) = (escape_filter(dn), escape_filter(name));
         let filter = if name.is_empty() { format!("(|(member={dn})(uniqueMember={dn}))") } else { format!("(|(member={dn})(uniqueMember={dn})(memberUid={name}))") };
@@ -517,9 +552,13 @@ impl Directory {
 
     fn groups(&mut self, s: &Settings, person: &mut Person, name: &str) -> Result<bool, Failure> {
         let dn = person.dn.clone();
-        let member = in_any(&member_groups(&s.member_group), |g| self.in_group(g, &dn, name))?;
+        let member = in_any(&member_groups(&s.member_group), |g| {
+            let g = self.group_dn(s, g)?;
+            self.in_group(&g, &dn, name)
+        })?;
         if !s.admin_group.trim().is_empty() {
-            person.admin = Some(self.in_group(&s.admin_group, &person.dn, name)?);
+            let admins = self.group_dn(s, &s.admin_group)?;
+            person.admin = Some(self.in_group(&admins, &person.dn, name)?);
         }
         Ok(member)
     }
@@ -605,7 +644,11 @@ pub fn find_for_join(s: &Settings, value: &str) -> Result<Found, Failure> {
         let Found::One(person) = found else { return Ok(found) };
         // memberUid holds the sign-in name: the value only stands for it when the attribute is uid.
         let name = if s.join_attribute.trim().eq_ignore_ascii_case("uid") { value } else { "" };
-        if !in_any(&member_groups(&s.member_group), |g| d.in_group(g, &person.dn, name))? {
+        let member = in_any(&member_groups(&s.member_group), |g| {
+            let g = d.group_dn(s, g)?;
+            d.in_group(&g, &person.dn, name)
+        })?;
+        if !member {
             return Ok(Found::NotMember);
         }
         Ok(Found::One(person))
@@ -786,7 +829,8 @@ pub fn everyone(s: &Settings, want_groups: bool) -> Result<Everyone, Failure> {
             names = d.values(s.base.trim(), Scope::Subtree, &any, &attribute, "Listing the people of the directory failed")?;
         } else {
             for g in &groups {
-                let (dns, uids) = d.members_of(g)?;
+                let g = d.group_dn(s, g)?;
+                let (dns, uids) = d.members_of(&g)?;
                 names.extend(uids);
                 for dn in dns {
                     // The entry itself, if the sign-in filter takes it at all (a group inside the group doesn't).
@@ -1026,6 +1070,9 @@ mod tests {
         assert!(member_groups("").is_empty() && member_groups(" ; ;").is_empty());
         let one = "cn=fileflop,ou=groups,dc=example,dc=com";
         assert_eq!(member_groups(one), vec![one], "one group, commas and all, as before");
+        // Plain names of groups, with commas or semicolons; a DN beside them keeps its commas.
+        assert_eq!(member_groups("staff, design"), vec!["staff", "design"]);
+        assert_eq!(member_groups("staff; cn=b,dc=example,dc=com ;design,ops"), vec!["staff", "cn=b,dc=example,dc=com", "design", "ops"]);
         assert_eq!(member_groups(" cn=a,dc=example,dc=com ;cn=b,dc=example,dc=com; "), vec!["cn=a,dc=example,dc=com", "cn=b,dc=example,dc=com"]);
         // A made-up directory: the person is only in b.
         let mut asked: Vec<String> = Vec::new();

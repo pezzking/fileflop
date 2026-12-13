@@ -142,7 +142,7 @@ impl FileflopApp {
                 env_field(&mut cols[1], &env, LDAP_NAME_ATTRIBUTE, "Display name attribute", &mut f.settings.name_attribute, false, "cn", &pal);
             });
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, LDAP_MEMBER_GROUP, "Allowed groups (DNs, separated by ;)", &mut f.settings.member_group, false, "cn=fileflop,ou=groups,dc=example,dc=com", &pal);
+                env_field(&mut cols[0], &env, LDAP_MEMBER_GROUP, "Allowed groups (names with commas, or DNs with ;)", &mut f.settings.member_group, false, "cn=fileflop,ou=groups,dc=example,dc=com", &pal);
                 env_field(&mut cols[1], &env, LDAP_ADMIN_GROUP, "Admin group (DN)", &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal);
             });
             small(ui, "Both can stay empty: then everyone the filter finds may sign in, and admins are made by hand. Being in one of the groups that may sign in is enough. Signing in with a Fileflop password isn't affected.", &pal);
