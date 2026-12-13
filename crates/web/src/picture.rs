@@ -62,7 +62,8 @@
 //! the fixed rows and the collections each turned around). A row being moved: FILEFLOP_SHOT_DRAG on a side
 //! row with FILEFLOP_SHOT_DRAG_HOLD=1.
 //! FILEFLOP_SHOT_PADS=1: ten made-up pads (FILEFLOP_SHOT_PLACE=pads opens the newest, "Meeting notes", with
-//! Markdown, check lines and a long line); FILEFLOP_SHOT_PAD_VIEW="nowrap,small|large": how its text is shown.
+//! Markdown, check lines and a long line; "Packing for the trip" is pinned); FILEFLOP_SHOT_PAD_VIEW="nowrap,small|large":
+//! how its text is shown; FILEFLOP_SHOT_PAD_FILTER=<words>: the list filtered by them.
 //! FILEFLOP_SHOT_STORAGE=on: members may add external storage of their own (with FILEFLOP_SHOT_ENV=1 the
 //! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
 //! FTP", made up) while that was allowed, and it was switched off again. A member's External storage tab in My
@@ -247,9 +248,13 @@ fn sample_pads() -> Result<(), String> {
     ];
     for (title, text) in pads {
         let body = serde_json::to_string(&fileflop_shared::pad::PadNew { title: title.into(), text: text.into() }).map_err(|e| e.to_string())?;
-        match net::fetch_now("POST", "/api/pad/new", Body::Json(body))? {
-            (200..=299, _) => {}
+        let made: fileflop_shared::pad::PadInfo = match net::fetch_now("POST", "/api/pad/new", Body::Json(body))? {
+            (200..=299, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
             (status, bytes) => return Err(format!("The server refused a pad ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        };
+        // One older pad is pinned, so it shows at the top.
+        if title == "Packing for the trip" {
+            ask("/api/pad/pin", &fileflop_shared::pad::PadPin { pad: made.id, pinned: true })?;
         }
         // (A second apart, so they are listed in this order.)
         std::thread::sleep(Duration::from_millis(1100));
@@ -770,7 +775,10 @@ impl eframe::App for Taker {
             match std::env::var("FILEFLOP_SHOT_PLACE").as_deref() {
                 Ok("settings") => self.app.go(crate::app::Place::Settings),
                 Ok("sign-in-screen") => self.app.sign_out(),
-                Ok("pads") => self.app.go(crate::app::Place::Pads),
+                Ok("pads") => {
+                    self.app.go(crate::app::Place::Pads);
+                    self.app.pads.filter = std::env::var("FILEFLOP_SHOT_PAD_FILTER").unwrap_or_default();
+                }
                 Ok("shared") => self.app.go(crate::app::Place::Shared),
                 Ok("collection") => {
                     if let Some(c) = self.app.collections.list.first() {

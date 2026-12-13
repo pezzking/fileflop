@@ -57,6 +57,8 @@ pub enum Icon {
     /// A key: keys for other programs.
     Key,
     Calendar,
+    /// A pushpin: a pad kept at the top of the list.
+    Pin,
 }
 
 pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -318,6 +320,10 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Mail => {
             boxed(3.6, 6.0, 20.4, 18.0, 2.0);
             line(&[(4.4, 7.2), (12.0, 13.0), (19.6, 7.2)]);
+        }
+        Icon::Pin => {
+            closed(&[(8.6, 4.0), (15.4, 4.0), (14.2, 5.4), (14.2, 10.2), (17.6, 14.2), (6.4, 14.2), (9.8, 10.2), (9.8, 5.4)]);
+            line(&[(12.0, 14.2), (12.0, 20.6)]);
         }
         Icon::Stack => {
             boxed(4.0, 9.5, 20.0, 19.8, 2.2);

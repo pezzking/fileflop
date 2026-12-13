@@ -29,6 +29,21 @@ pub struct PadInfo {
     pub size: u64,
     /// The first few lines.
     pub preview: String,
+    /// Kept at the top of the list.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// The order of the list: pinned pads first, then the one changed last first.
+pub fn sort_pads(list: &mut [PadInfo]) {
+    list.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.changed.cmp(&a.changed)).then(a.id.cmp(&b.id)));
+}
+
+/// Whether a pad has `words` in its title or its first lines, whatever the capitals. Nothing typed: every pad.
+pub fn pad_matches(pad: &PadInfo, words: &str) -> bool {
+    let low = |t: &str| t.to_lowercase();
+    let words = low(words.trim());
+    words.is_empty() || low(&pad.title).contains(&words) || low(&pad.preview).contains(&words)
 }
 
 /// A pad, opened: its whole text and where it stands.
@@ -86,6 +101,13 @@ pub struct PadVersion {
 pub struct PadNew {
     pub title: String,
     pub text: String,
+}
+
+/// Pins a pad to the top of the list, or takes the pin away.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PadPin {
+    pub pad: String,
+    pub pinned: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -285,6 +307,32 @@ mod tests {
 
     fn open(text: &str) -> PadOpen {
         PadOpen { info: PadInfo { id: "p".into(), ..Default::default() }, text: text.into(), revision: 0, epoch: "e".into() }
+    }
+
+    fn pad(id: &str, title: &str, preview: &str, changed: u64, pinned: bool) -> PadInfo {
+        PadInfo { id: id.into(), title: title.into(), preview: preview.into(), changed, pinned, ..Default::default() }
+    }
+
+    #[test]
+    fn pinned_pads_come_first() {
+        let mut list = vec![pad("a", "Old", "", 10, false), pad("b", "New", "", 30, false), pad("c", "Pinned, old", "", 5, true), pad("d", "Pinned, new", "", 20, true), pad("e", "Same time", "", 30, false)];
+        sort_pads(&mut list);
+        let order: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(order, ["d", "c", "b", "e", "a"], "pinned first, each part the newest first, the same time by id");
+        // A list kept before there were pins reads as unpinned.
+        let old: PadInfo = serde_json::from_str(r#"{"id":"x","title":"T","changed":1,"size":0,"preview":""}"#).unwrap();
+        assert!(!old.pinned);
+    }
+
+    #[test]
+    fn pads_are_filtered_by_title_and_first_lines() {
+        let p = pad("a", "Shopping List", "Oat milk\nÉclairs", 1, false);
+        for words in ["", "  ", "shopping", "LIST", "oat", "milk\néc", "éclairs", " list "] {
+            assert!(pad_matches(&p, words), "{words:?}");
+        }
+        for words in ["bread", "shoppinglist", "x"] {
+            assert!(!pad_matches(&p, words), "{words:?}");
+        }
     }
 
     #[test]

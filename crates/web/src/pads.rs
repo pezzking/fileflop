@@ -35,7 +35,12 @@ pub struct PadsState {
     /// The pads removed in the last month, and whether their list is shown instead of the pads.
     removed: Vec<PadInfo>,
     show_removed: bool,
+    /// Words the list is filtered by (the field shows once there are more than `FILTER_FROM` pads).
+    pub(crate) filter: String,
 }
+
+/// With more pads than this, a field above the list filters them.
+const FILTER_FROM: usize = 8;
 
 /// A choice from the menu of how the text is shown.
 #[derive(Clone, Copy)]
@@ -328,6 +333,20 @@ impl FileflopApp {
         });
     }
 
+    /// Pins a pad to the top of the list, or takes the pin away. The list shows it at once.
+    fn pad_pin(&mut self, id: &str, pinned: bool) {
+        if let Some(p) = self.pads.list.iter_mut().find(|p| p.id == id) {
+            p.pinned = pinned;
+        }
+        sort_pads(&mut self.pads.list);
+        self.post("/api/pad/pin", &PadPin { pad: id.to_string(), pinned }, |app, r: Result<PadInfo, String>| {
+            if let Err(e) = r {
+                app.oops(e);
+            }
+            app.pads_load();
+        });
+    }
+
     fn pad_rename(&mut self) {
         let Some(p) = &mut self.pads.open else { return };
         if p.title.trim() == p.kept_title || p.title.trim().is_empty() {
@@ -584,6 +603,7 @@ impl FileflopApp {
 
     fn pads_list(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        let narrow = self.narrow;
         if self.pads.show_removed {
             return self.pads_removed(ui);
         }
@@ -602,6 +622,15 @@ impl FileflopApp {
             self.pad_new("", "");
         }
         ui.add_space(4.0);
+        // Many pads: a field to find one by its title or its first lines.
+        let filtering = self.pads.list.len() > FILTER_FROM;
+        if filtering {
+            ui.add_space(2.0);
+            ui.add(egui::TextEdit::singleline(&mut self.pads.filter).font(font(13.5)).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 5)).hint_text("Filter pads"));
+            ui.add_space(8.0);
+        } else if self.pads.loaded {
+            self.pads.filter.clear();
+        }
         let open = self.pads.open.as_ref().map(|p| p.id().to_string());
         // The open pad's card shows what is in the editor now, not what the list said when it was read.
         if let Some(p) = &self.pads.open {
@@ -614,21 +643,39 @@ impl FileflopApp {
             }
         }
         let mut chosen = None;
+        let mut pin = None;
+        let words = self.pads.filter.clone();
         // Room below the pads for the way to the removed ones.
         let foot = if self.pads.removed.is_empty() { 0.0 } else { 56.0 };
         ScrollArea::vertical().id_salt("pads").auto_shrink([false, false]).max_height((ui.available_height() - foot).max(60.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            for pad in &self.pads.list {
+            let mut shown = 0;
+            for pad in self.pads.list.iter().filter(|p| pad_matches(p, &words)) {
+                shown += 1;
                 let active = open.as_deref() == Some(pad.id.as_str());
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 78.0), Sense::click());
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
+                // The pin at the top right: shown on a pinned pad, and on the others while the pointer is over them.
+                let pin_rect = Rect::from_min_size(Pos2::new(rect.max.x - 32.0, rect.min.y + 5.0), egui::vec2(26.0, 26.0));
+                let pin_resp = ui.interact(pin_rect, egui::Id::unique(("pad-pin", &pad.id)), Sense::click());
                 let p = ui.painter();
-                let fill = if active { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.card };
+                let fill = if active { pal.accent_soft } else if resp.hovered() || pin_resp.hovered() { pal.hover } else { pal.card };
                 p.rect(rect, CornerRadius::same(11), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
+                // (A narrow window may have no pointer to hover with: the pin is always there.)
+                if pad.pinned || resp.hovered() || pin_resp.hovered() || narrow {
+                    if pin_resp.hovered() {
+                        p.rect_filled(pin_rect, CornerRadius::same(7), if active { pal.card } else { pal.raised });
+                    }
+                    let ink = if pad.pinned { pal.accent } else if pin_resp.hovered() { pal.text } else { pal.faint };
+                    icons::draw(p, pin_rect.shrink(5.0), Icon::Pin, ink);
+                }
+                if pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { "Unpin: back among the others" } else { "Pin to the top of the list" }).clicked() {
+                    pin = Some((pad.id.clone(), !pad.pinned));
+                }
                 let width = rect.width() - 24.0;
-                let g = elided(p, &pad.title, font(14.5), pal.text, width);
+                let g = elided(p, &pad.title, font(14.5), pal.text, width - 24.0);
                 p.galley(rect.min + egui::vec2(12.0, 9.0), g, pal.text);
                 let mut y = rect.min.y + 31.0;
                 for line in pad.preview.lines().take(1) {
@@ -642,7 +689,14 @@ impl FileflopApp {
                     chosen = Some(pad.id.clone());
                 }
             }
+            if shown == 0 && !words.trim().is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new("No pad has these words in its title or first lines.").font(font(13.0)).color(pal.subtle));
+            }
         });
+        if let Some((id, on)) = pin {
+            self.pad_pin(&id, on);
+        }
         if foot > 0.0 {
             ui.add_space(6.0);
             let n = self.pads.removed.len();

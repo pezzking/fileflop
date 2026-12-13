@@ -10,7 +10,7 @@
 //! of that person's open pages in order. The text is written a moment after typing stops.
 
 use crate::store;
-use fileflop_shared::pad::{diff, OperationSeq, PadEdit, PadInfo, PadOpen, PadSend, PadSince, PadVersion, MOST_TEXT, MOST_TITLE};
+use fileflop_shared::pad::{diff, sort_pads, OperationSeq, PadEdit, PadInfo, PadOpen, PadSend, PadSince, PadVersion, MOST_TEXT, MOST_TITLE};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -56,6 +56,9 @@ struct Kept {
     title: String,
     created: u64,
     changed: u64,
+    /// Kept at the top of the list (pads kept before there were pins have none).
+    #[serde(default)]
+    pinned: bool,
 }
 
 struct Session {
@@ -63,6 +66,7 @@ struct Session {
     title: String,
     created: u64,
     changed: u64,
+    pinned: bool,
     text: String,
     revision: usize,
     epoch: String,
@@ -134,8 +138,8 @@ fn preview(text: &str) -> String {
     lines.join("\n").chars().take(220).collect()
 }
 
-fn info(id: &str, title: &str, changed: u64, text: &str) -> PadInfo {
-    PadInfo { id: id.to_string(), title: title.to_string(), changed, size: text.len() as u64, preview: preview(text) }
+fn info(id: &str, title: &str, changed: u64, text: &str, pinned: bool) -> PadInfo {
+    PadInfo { id: id.to_string(), title: title.to_string(), changed, size: text.len() as u64, preview: preview(text), pinned }
 }
 
 // ───────────────────────── history ─────────────────────────
@@ -219,15 +223,15 @@ impl Session {
         let kept = read_kept(dir)?;
         let text = std::fs::read_to_string(dir.join("text.txt")).unwrap_or_default();
         let now = Instant::now();
-        Some(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
+        Some(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, pinned: kept.pinned, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
     }
 
     fn kept(&self) -> Kept {
-        Kept { title: self.title.clone(), created: self.created, changed: self.changed }
+        Kept { title: self.title.clone(), created: self.created, changed: self.changed, pinned: self.pinned }
     }
 
     fn opened(&self, id: &str) -> PadOpen {
-        PadOpen { info: info(id, &self.title, self.changed, &self.text), text: self.text.clone(), revision: self.revision, epoch: self.epoch.clone() }
+        PadOpen { info: info(id, &self.title, self.changed, &self.text, self.pinned), text: self.text.clone(), revision: self.revision, epoch: self.epoch.clone() }
     }
 
     /// Takes an edit made on `revision`: fits it over what came since, applies it, and gives it back as
@@ -285,7 +289,7 @@ impl Pads {
         Ok(f(s))
     }
 
-    /// The person's pads, the one changed last first.
+    /// The person's pads: the pinned ones first, then the one changed last first.
     pub fn list(&self, user: &str) -> Vec<PadInfo> {
         let Ok(dir) = person_dir(user) else { return Vec::new() };
         let mut pads = Vec::new();
@@ -296,16 +300,16 @@ impl Pads {
                 continue;
             }
             // What is in memory is newer than what is on disk.
-            let live = self.open.lock().unwrap().get(&(user.to_string(), id.clone())).map(|s| info(&id, &s.title, s.changed, &s.text));
+            let live = self.open.lock().unwrap().get(&(user.to_string(), id.clone())).map(|s| info(&id, &s.title, s.changed, &s.text, s.pinned));
             if let Some(p) = live {
                 pads.push(p);
             } else if let Some(kept) = read_kept(&item.path()) {
                 let size = std::fs::metadata(item.path().join("text.txt")).map(|m| m.len()).unwrap_or(0);
                 let start = read_start(&item.path().join("text.txt"));
-                pads.push(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&start) });
+                pads.push(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&start), pinned: kept.pinned });
             }
         }
-        pads.sort_by(|a, b| b.changed.cmp(&a.changed).then(a.id.cmp(&b.id)));
+        sort_pads(&mut pads);
         pads
     }
 
@@ -319,10 +323,10 @@ impl Pads {
         let id = crate::accounts::new_id("");
         let dir = pad_dir(user, &id)?;
         let now = crate::model::now();
-        let kept = Kept { title: clean_title(title), created: now, changed: now };
+        let kept = Kept { title: clean_title(title), created: now, changed: now, pinned: false };
         let _disk = self.disk.lock().unwrap();
         write_pad(&dir, &kept, text).map_err(|e| refused(format!("The pad couldn't be kept: {e}")))?;
-        Ok(info(&id, &kept.title, now, text))
+        Ok(info(&id, &kept.title, now, text, false))
     }
 
     pub fn open(&self, user: &str, pad: &str) -> Result<PadOpen, No> {
@@ -369,10 +373,21 @@ impl Pads {
     pub fn rename(&self, user: &str, pad: &str, title: &str) -> Result<PadInfo, No> {
         let (dir, kept, text, i) = self.with(user, pad, |s| {
             s.title = clean_title(title);
-            (s.dir.clone(), s.kept(), s.text.clone(), info(pad, &s.title, s.changed, &s.text))
+            (s.dir.clone(), s.kept(), s.text.clone(), info(pad, &s.title, s.changed, &s.text, s.pinned))
         })?;
         let _disk = self.disk.lock().unwrap();
         write_pad(&dir, &kept, &text).map_err(|e| refused(format!("The title couldn't be kept: {e}")))?;
+        Ok(i)
+    }
+
+    /// Pins a pad to the top of the list, or takes the pin away. (Not a change of the pad: its time stays.)
+    pub fn pin(&self, user: &str, pad: &str, pinned: bool) -> Result<PadInfo, No> {
+        let (dir, kept, text, i) = self.with(user, pad, |s| {
+            s.pinned = pinned;
+            (s.dir.clone(), s.kept(), s.text.clone(), info(pad, &s.title, s.changed, &s.text, s.pinned))
+        })?;
+        let _disk = self.disk.lock().unwrap();
+        write_pad(&dir, &kept, &text).map_err(|e| refused(format!("The pin couldn't be kept: {e}")))?;
         Ok(i)
     }
 
@@ -405,7 +420,7 @@ impl Pads {
             let Some(kept) = read_kept(&item.path()) else { continue };
             let size = std::fs::metadata(item.path().join("text.txt")).map(|m| m.len()).unwrap_or(0);
             let start = read_start(&item.path().join("text.txt"));
-            pads.push(PadInfo { id: name, title: kept.title, changed: when, size, preview: preview(&start) });
+            pads.push(PadInfo { id: name, title: kept.title, changed: when, size, preview: preview(&start), pinned: kept.pinned });
         }
         pads.sort_by(|a, b| b.changed.cmp(&a.changed).then(a.id.cmp(&b.id)));
         pads
@@ -429,7 +444,7 @@ impl Pads {
         std::fs::rename(&from, &to).map_err(|e| refused(format!("The pad couldn't be brought back: {e}")))?;
         let text = read_start(&to.join("text.txt"));
         let size = std::fs::metadata(to.join("text.txt")).map(|m| m.len()).unwrap_or(0);
-        Ok(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&text) })
+        Ok(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&text), pinned: kept.pinned })
     }
 
     /// The text as it is now.
@@ -695,6 +710,38 @@ mod tests {
         let back = pads.bring_back("alice01", &gone[0].id).unwrap();
         assert_ne!(back.id, made.id);
         assert_eq!(pads.open("alice01", &back.id).unwrap().text, "secret");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_pin_is_kept_with_the_pad() {
+        let root = scratch("pin");
+        let pads = Pads::default();
+        let old = pads.create("alice01", "Old", "a").unwrap();
+        // (A second later, so "New" is the one changed last.)
+        let dir = root.join("data/pads/alice01");
+        let kept = |id: &str| std::fs::read_to_string(dir.join(id).join("pad.json")).unwrap();
+        std::fs::write(dir.join(&old.id).join("pad.json"), kept(&old.id).replace(&format!("\"changed\": {}", old.changed), "\"changed\": 1")).unwrap();
+        let new = pads.create("alice01", "New", "b").unwrap();
+        let order = |pads: &Pads| pads.list("alice01").iter().map(|p| (p.title.clone(), p.pinned)).collect::<Vec<_>>();
+        assert_eq!(order(&pads), [("New".to_string(), false), ("Old".to_string(), false)]);
+        let pinned = pads.pin("alice01", &old.id, true).unwrap();
+        assert!(pinned.pinned);
+        assert_eq!(pinned.changed, 1, "pinning isn't a change of the pad");
+        assert_eq!(order(&pads), [("Old".to_string(), true), ("New".to_string(), false)]);
+        // Kept on disk: a server that starts later has it too, also after the text was written again.
+        pads.write_all();
+        let later = Pads::default();
+        assert_eq!(order(&later), [("Old".to_string(), true), ("New".to_string(), false)]);
+        assert!(later.open("alice01", &old.id).unwrap().info.pinned);
+        // Only the owner's, only a pad that is there.
+        assert_eq!(pads.pin("riley01", &old.id, false), Err(No::Gone));
+        assert_eq!(pads.pin("alice01", "../alice01", true), Err(No::Gone));
+        pads.pin("alice01", &old.id, false).unwrap();
+        assert_eq!(order(&Pads::default())[0], ("New".to_string(), false));
+        // A pad kept before there were pins still reads.
+        std::fs::write(dir.join(&new.id).join("pad.json"), r#"{"title":"Before pins","created":1,"changed":2}"#).unwrap();
+        assert!(Pads::default().list("alice01").iter().any(|p| p.title == "Before pins" && !p.pinned));
         let _ = std::fs::remove_dir_all(root);
     }
 
