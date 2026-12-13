@@ -424,7 +424,7 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, e.kind, "", &pal);
             ui.add_space(4.0);
-            let room = (ui.available_width() - 330.0).max(80.0);
+            let room = (ui.available_width() - 366.0).max(80.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
             ui.painter().galley(Pos2::new(r.min.x, r.center().y - g.size().y / 2.0), g, pal.text);
@@ -438,6 +438,11 @@ impl FileflopApp {
                 }
                 if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
                     self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
+                }
+                if let Some(editor) = self.editor_for(&e) {
+                    if icon_button(ui, Icon::Pencil, &format!("Edit in {} (opens in a new tab)", editor.name), &pal, false, true).clicked() {
+                        self.open_in_editor(&e);
+                    }
                 }
                 // (A thing of a collection is starred and shared where it is.)
                 let in_collection = self.shown_collection().is_some();
