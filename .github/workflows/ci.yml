@@ -1,5 +1,5 @@
 # Every push to main and every pull request: the tests. By hand ("Run workflow", with "image" ticked): also the
-# image, looked inside and tried, as scripts/release.sh --build-only does. Nothing is published.
+# image for both platforms, looked inside and tried, as scripts/release.sh --build-only does. Nothing is published.
 name: Checks
 
 on:
@@ -44,6 +44,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Room on the disk
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
       - uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/cargo-about
