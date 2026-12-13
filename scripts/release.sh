@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Makes a release of Fileflop: builds the Docker image for linux/amd64 and linux/arm64, tries it, pushes it to the
-# GitHub container registry and makes a release on GitHub.
+# Builds Fileflop's Docker image for linux/amd64 and linux/arm64 on this computer, tries it, and takes it where it
+# goes. No release is built on GitHub: the image that was tried is the image that is released.
 #
 #   scripts/release.sh --build-only  build and try only; nothing leaves this computer
-#   scripts/release.sh --ci          what GitHub Actions runs when the tag v<version> is pushed
-#                                    (.github/workflows/release.yml): build, try, push and release, no question
-#   scripts/release.sh               the same by hand on a computer: asks before it pushes, and makes the tag
+#   scripts/release.sh --lab         build, try, and push <version>-<commit> to a registry of your own for trying
+#                                    it out (FILEFLOP_LAB_IMAGE=<registry>/<name>, never written in this repository)
+#   scripts/release.sh               the release: copies that same image, as it lies in the registry of your own,
+#                                    to $IMAGE:<version> and :latest, makes the tag v<version> and the release on
+#                                    GitHub. Builds nothing; asks before it pushes.
 #
-# A release is made by pushing the tag: `git tag -a v<version> -m "Fileflop <version>" && git push origin v<version>`
-# on a commit of main. The version is the one in Cargo.toml. Source and image are in the same place on GitHub
-# ($GH_REPO, the remote "origin"); the image is $IMAGE:<version> and $IMAGE:latest; the release carries the notes
-# of docs/releases/<version>.md.
+# The version is the one in Cargo.toml. Source and image are in the same place on GitHub ($GH_REPO, the remote
+# "origin"); the release carries the notes of docs/releases/<version>.md.
 #
-# Needed by hand: Docker (buildx comes with it), gh, cargo install cargo-about --features cli
+# Needed: Docker (buildx comes with it), gh, crane, cargo install cargo-about --features cli
 #              gh auth refresh -s write:packages      (so gh's login may push images)
 # After the first push: on github.com, the package's settings > Change visibility > Public, and connect it to
 #              the repository (GitHub makes a new package private).
@@ -23,12 +23,14 @@ IMAGE="${FILEFLOP_IMAGE:-ghcr.io/pezzking/fileflop}"   # docker pull ghcr.io/pez
 PLATFORMS="linux/amd64,linux/arm64"
 BUILDER=fileflop                                       # a buildx builder of its own, so it can build both
 
+LAB_IMAGE="${FILEFLOP_LAB_IMAGE:-}"                    # the registry of your own: <registry>/<name>
+
 BUILD_ONLY=0
-CI_RUN=0
+LAB=0
 for a in "$@"; do
     case "$a" in
         --build-only) BUILD_ONLY=1 ;;
-        --ci) CI_RUN=1 ;;
+        --lab) LAB=1 ;;
         *) echo "unknown option: $a" >&2; exit 1 ;;
     esac
 done
@@ -44,33 +46,76 @@ V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 TAG="v$V"
 DIST="$ROOT/target/dist"
 
-for tool in cargo cargo-about docker gh shasum curl strings; do
+SHORT="$(git rev-parse --short HEAD)"
+if [ "$BUILD_ONLY" = 0 ]; then
+    [ -n "$LAB_IMAGE" ] || stop "FILEFLOP_LAB_IMAGE isn't set (the registry of your own, as <registry>/<name>)"
+fi
+LAB_REF="$LAB_IMAGE:$V-$SHORT"
+
+# The release: the image that was tried, copied. Nothing is built.
+if [ "$BUILD_ONLY" = 0 ] && [ "$LAB" = 0 ]; then
+    for tool in crane gh git; do
+        command -v "$tool" >/dev/null || stop "$tool isn't installed (see the top of this script)"
+    done
+    say "Fileflop $V: checks"
+    [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || stop "not on main"
+    [ -z "$(git status --porcelain)" ] || stop "there are changes that aren't committed"
+    git fetch -q origin
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "main here and on the server differ; push or pull first"
+    [ -s "docs/releases/$V.md" ] || stop "docs/releases/$V.md (the release notes) is missing"
+    git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && stop "the tag $TAG exists already; raise the version in Cargo.toml"
+    gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1 && stop "$GH_REPO has a release $TAG already"
+    crane digest "$LAB_REF" >/dev/null 2>&1 || stop "$LAB_REF isn't there: run scripts/release.sh --lab on this commit first"
+    FOUND="$(crane manifest "$LAB_REF" | tr -d ' \n' | grep -o '"architecture":"[a-z0-9]*"' | sort -u | tr '\n' ' ')"
+    case "$FOUND" in *amd64*arm64*) ;; *) stop "$LAB_REF isn't for both platforms ($FOUND)" ;; esac
+
+    echo
+    echo "Next: $LAB_REF is copied to $IMAGE:$V and :latest,"
+    echo "then: the tag $TAG and a release $TAG on github.com/$GH_REPO."
+    printf 'Type the version (%s) to go on, anything else to stop: ' "$V"
+    read -r answer
+    [ "$answer" = "$V" ] || stop "nothing was pushed"
+
+    say "Copy the image"
+    gh auth token | crane auth login ghcr.io -u "$(gh api user -q .login)" --password-stdin >/dev/null
+    crane copy "$LAB_REF" "$IMAGE:$V"
+    crane tag "$IMAGE:$V" latest
+    DIGEST="$(crane digest "$IMAGE:$V")"
+    [ -n "$DIGEST" ] || stop "the pushed image's digest wasn't found"
+
+    say "Tag and release"
+    git tag -a "$TAG" -m "Fileflop $V"
+    git push -q origin "$TAG"
+    WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+    NOTES="$WORK/notes.md"
+    cp "docs/releases/$V.md" "$NOTES"
+    cat >> "$NOTES" <<NOTES_END
+
+**Run it:**
+
+\`\`\`sh
+docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data $IMAGE:$V
+\`\`\`
+
+Then open http://localhost:8080. For linux/amd64 and linux/arm64. Image digest: \`$DIGEST\`. See the [README](https://github.com/$GH_REPO#run-it).
+NOTES_END
+    gh release create "$TAG" --repo "$GH_REPO" --verify-tag --title "Fileflop $V" --notes-file "$NOTES"
+    say "Done: https://github.com/$GH_REPO/releases/tag/$TAG"
+    echo "Try it: docker pull $IMAGE:$V"
+    exit 0
+fi
+
+for tool in cargo cargo-about docker shasum curl strings; do
     command -v "$tool" >/dev/null || stop "$tool isn't installed (see the top of this script)"
 done
+[ "$LAB" = 0 ] || command -v crane >/dev/null || stop "crane isn't installed (see the top of this script)"
 docker info >/dev/null 2>&1 || stop "Docker isn't running"
 [ -d crates/server ] && [ -d crates/web ] || stop "the web version (plan 001: crates/server, crates/web) isn't built yet"
 
 say "Fileflop $V: checks"
-if [ "$CI_RUN" = 1 ]; then
-    # Started by the tag: it must be this version's, and its commit must be on main.
-    [ "${GITHUB_REF_NAME:-}" = "$TAG" ] || stop "the tag pushed (${GITHUB_REF_NAME:-none}) isn't $TAG, the version in Cargo.toml"
-    git fetch -q origin main
-    git merge-base --is-ancestor HEAD origin/main || stop "the tag $TAG isn't on main"
-    [ -s "docs/releases/$V.md" ] || stop "docs/releases/$V.md (the release notes) is missing"
-else
-    [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || stop "not on main"
-fi
 if [ -n "$(git status --porcelain)" ]; then
-    [ "$BUILD_ONLY" = 1 ] || stop "there are changes that aren't committed"
+    [ "$LAB" = 0 ] || stop "there are changes that aren't committed (the image is named after the commit)"
     echo "Note: there are changes that aren't committed (fine for --build-only)."
-fi
-if [ "$CI_RUN" = 1 ]; then
-    gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1 && stop "$GH_REPO has a release $TAG already"
-elif [ "$BUILD_ONLY" = 0 ]; then
-    git fetch -q origin
-    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "main here and on the server differ; push or pull first"
-    git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && stop "the tag $TAG exists already; raise the version in Cargo.toml"
-    gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1 && stop "$GH_REPO has a release $TAG already"
 fi
 cargo test --workspace --quiet 2>&1 | grep -E "^test result|FAILED|panicked" || true
 cargo test --workspace --quiet >/dev/null 2>&1 || stop "the tests fail"
@@ -153,44 +198,10 @@ if [ "$BUILD_ONLY" = 1 ]; then
     exit 0
 fi
 
-echo
-echo "Next: the image $IMAGE:$V (and :latest) is pushed for $PLATFORMS,"
-echo "then: the tag $TAG and a release $TAG on github.com/$GH_REPO."
-if [ "$CI_RUN" = 0 ]; then
-    printf 'Type the version (%s) to go on, anything else to stop: ' "$V"
-    read -r answer
-    [ "$answer" = "$V" ] || stop "nothing was pushed"
-fi
-
-say "Push the image"
-# By hand: with gh's own login, which needs write:packages (see the top of this script). In Actions the
-# workflow has signed in to the registry already.
-if [ "$CI_RUN" = 0 ]; then
-    gh auth token | docker login ghcr.io -u "$(gh api user -q .login)" --password-stdin >/dev/null
-fi
-build --platform "$PLATFORMS" --push -t "$IMAGE:$V" -t "$IMAGE:latest"
-DIGEST="$(docker buildx imagetools inspect "$IMAGE:$V" | awk '/^Digest:/ { print $2; exit }')"
-[ -n "$DIGEST" ] || stop "the pushed image's digest wasn't found"
-
-say "Tag and release"
-if [ "$CI_RUN" = 0 ]; then
-    git tag -a "$TAG" -m "Fileflop $V"
-    git push -q origin "$TAG"
-fi
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
-NOTES="$WORK/notes.md"
-if [ -f "docs/releases/$V.md" ]; then cp "docs/releases/$V.md" "$NOTES"; else : > "$NOTES"; fi
-cat >> "$NOTES" <<NOTES_END
-
-**Run it:**
-
-\`\`\`sh
-docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data $IMAGE:$V
-\`\`\`
-
-Then open http://localhost:8080. For linux/amd64 and linux/arm64. Image digest: \`$DIGEST\`. See the [README](https://github.com/$GH_REPO#run-it).
-NOTES_END
-gh release create "$TAG" --repo "$GH_REPO" --verify-tag --title "Fileflop $V" --notes-file "$NOTES"
-
-say "Done: https://github.com/$GH_REPO/releases/tag/$TAG"
-echo "Try it: docker pull $IMAGE:$V"
+say "Push to the registry of your own"
+# With crane, from this computer itself: Docker's own network doesn't always reach a registry on the local network.
+LAYOUT="$DIST/layout"
+rm -rf "$LAYOUT"; mkdir -p "$LAYOUT"
+tar -xf "$DIST/fileflop-$V.oci.tar" -C "$LAYOUT"
+crane push --index "$LAYOUT" "$LAB_REF"
+say "Done: $LAB_REF ($(crane digest "$LAB_REF"))"
