@@ -289,9 +289,14 @@ impl FileflopApp {
                     ui.add_space(6.0);
                     // (Wrapped, so a narrow window shows it all rather than widen the page.)
                     ui.horizontal_wrapped(|ui| {
-                        let w = ui.available_width().min(260.0);
-                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
-                        if soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
+                        // Someone who signs in through the directory or the organisation has no password of
+                        // Fileflop's to change (an admin can still give one, on their page under Users).
+                        let own = me.has_password || !(me.directory || me.linked);
+                        if own {
+                            let w = ui.available_width().min(260.0);
+                            ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                        }
+                        if own && soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
                             let pw = std::mem::take(&mut self.forms.my_password);
                             self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw }, |app, r| {
                                 app.forms.my_note = Some(match r {

@@ -331,8 +331,10 @@ impl FileflopApp {
         if self.settings.side_order.is_empty() {
             return;
         }
-        ui.add_space(10.0);
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true), |ui| {
+        ui.add_space(8.0);
+        // (A wrapped row of its own height: a layout that takes all the room left a wide gap above and below.)
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
             ui.label(RichText::new("You put the side list in your own order.").font(font(13.0)).color(pal.subtle));
             if soft_button(ui, "Put back in the usual order", Some(Icon::Restore), &pal, false).clicked() {
                 self.settings.side_order.clear();

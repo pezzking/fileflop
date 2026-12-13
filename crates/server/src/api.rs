@@ -1526,6 +1526,11 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 if id != user.id {
                     only_admin()?;
                 }
+                // A member who signs in through the directory or the organisation doesn't give themselves a
+                // second way in that would outlive their account there; an admin can.
+                if !admin && user.password.is_none() && (user.has_ldap() || user.has_oidc()) {
+                    return Err(bad("You sign in through your organisation, so there is no Fileflop password to set. Ask an admin if you need one."));
+                }
                 a.set_password(&id, &password).map_err(bad)?;
             }
             AdminOp::SetRole { id, admin: make_admin } => {
