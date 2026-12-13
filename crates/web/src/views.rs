@@ -415,7 +415,7 @@ impl FileflopApp {
         }
         }
         ui.add_space(6.0);
-        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("People, authentication, shared sections, external storage, previews").clicked() {
+        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("Users, authentication, shared sections, external storage, previews").clicked() {
             // In a small window its list comes first.
             self.panel.show_list = true;
             self.actions.push(Action::Go(Place::Panel));

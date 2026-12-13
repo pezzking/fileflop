@@ -101,7 +101,7 @@ instead (Photos its tiles), and the choice is kept for the next folder.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
 directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server; an S3 bucket on AWS or another S3 store; a Windows or Samba share over SMB 2 or 3. Fileflop speaks FTP, S3 and SMB itself, so nothing is mounted into the container. When an admin allows it, a member may add an FTP server, bucket or share of their own), and 15 themes besides
-Fileflop's own two. Admins set up people, authentication, shared sections, external storage and previews in the control panel, at the foot
+Fileflop's own two. Admins set up users, authentication, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
 **My files for members.** An admin can switch off "My files" for everyone who is not an admin (control panel,
@@ -144,7 +144,7 @@ in (their DNs, separated by `;`; being in one is enough), and one whose members 
 name (and password) before you switch it on. People then sign in with their directory name and password on the
 usual screen; a Fileflop password is tried first, so an admin with one can always get in. Someone new gets an
 account only when you allow it, and joins an existing account of the same name only when you switch that on (or
-link them by hand under "Ways in" on the People page).
+link them by hand under "Linked sign-in" on the Users page).
 
 **One account for both ways in.** Someone who signs in through the OpenID Connect provider and also with their
 directory name gets two accounts, unless you switch on "One account for the directory and your organisation's sign-in"
@@ -163,12 +163,39 @@ wanted (names there, or a group filled at sign-in); switch that off on the same 
 scope. Signing in with a Fileflop password (accounts made by an admin, and the first admin) is affected by neither
 this nor the directory's groups. A refused sign-in is noted in the activity log, without the person's groups.
 
-**People** (control panel, People) is a table with a quick search; a click on a column sorts by it, a click on a
-person opens their form: full name, e-mail, company, a note and an expiry date, besides the password, the role and
-the linked sign-in. After the expiry date (by the server's clock) the person can't sign in and pages they have open stop
+**Users** (control panel, Users) is a table with a quick search; a click on a column sorts by it, a click on a
+person opens their page: where their files are, full name, e-mail, company, a note and an expiry date, besides the
+password, the role and the linked sign-in. After the expiry date (by the server's clock) the person can't sign in and pages they have open stop
 working. The time of their last sign-in is kept, whichever way they came in. The OpenID Connect provider and the directory
 (its `mail`) fill in a name and an e-mail address that are still empty, never over what an admin typed. E-mail
 addresses are shown only to admins and never written to the server's output.
+
+**Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups let
+in, before their first sign-in, so their folders, groups and sections can be prepared. Who is let in, and each new
+account (name, full name, e-mail, admin, groups, the directory's way in), is decided by the same code as a first
+sign-in, so a later sign-in through the directory, or through the OpenID Connect provider while "One account for the
+directory and your organisation's sign-in" is on, lands on that account. Accounts there already are left alone.
+Nobody is removed or switched off: people no longer in the groups are listed, to be disabled or deleted one by one.
+Long directories are read in pages (up to 20,000 people). The sign-in filter must compare the name with one
+attribute, like `(uid={name})`. With `FILEFLOP_LDAP_SYNC_HOURS=6` the same sync runs a minute after the start and
+then every 6 hours. Only a directory can list people: sign-in through OpenID Connect alone can't.
+
+**Where people's files are.** "My files" is kept in Fileflop's own storage (in `/data`), unless it is in a folder of a
+mounted source (a volume or NFS share mounted into the container; not FTP, S3 or SMB, which aren't folders on the
+server). On a user's page, "Choose a folder…" browses the mounted sources (with "New folder") and "Back to the
+default" undoes it. On the Users page, "Where new users' files go" sets a default for new accounts (made by a sync, a
+first sign-in or New user): a mounted source and a path like `users/{name}`, where `{name}` is the sign-in name before
+the "@" (`alice@example.com` gives `alice`) and `{login}` all of it; or `FILEFLOP_HOME_TEMPLATE=<mounted source's
+name>/users/{name}`. The folder above `{name}` must be there; each user's own folder is made, or taken when it is
+there already, also when it differs only in capitals (`Alice` for `alice`). People made before keep their place,
+unless an admin gives them the default from the list there. Nothing is ever moved or deleted when a place changes:
+the old files stay where they were and are back when switched back. Two people never get one folder, nor one inside
+another's, nor one around a shared section; a name that can't be a folder is refused (that account keeps Fileflop's
+own storage, and the sync's report says so). Fileflop keeps its hidden `.fileflop` folder (notes, stars, trash) in the
+chosen folder; folders the person shared with others stop being shared, their sharing links stay with the old place.
+When the mounted source isn't there (an empty mount point, an NFS share that is down), the person is told their files
+can't be reached, and nothing is written anywhere in their place. The image runs as user 10001: it must be able to
+write there. Give the mounted source to admins only, or every member who sees it sees everyone's folders.
 
 **Groups and what people may do** (control panel, Groups): a group has a name and people, ticked by hand, or filled
 at every sign-in when the directory or the OpenID Connect provider (its `groups` claim) names a group of the same
@@ -209,7 +236,7 @@ at once: the zip is made while it is sent.
 port 465, or STARTTLS, usually 587; no TLS only to a mail server on the same computer), the name and password
 Fileflop signs in with there, and the address and name mails come from. Links in mails start with
 `FILEFLOP_PUBLIC_URL` unless you type another address. "Send a test mail" sends one to your own address (set it on
-the People page) and says what happened: sent, nothing answers, wrong password, or no answer in time (it waits up to a minute).
+the Users page) and says what happened: sent, nothing answers, wrong password, or no answer in time (it waits up to a minute).
 The password is kept like the directory's: in `/data/config/accounts.json`, never shown again or written anywhere
 else. Fileflop then mails people when a folder is shared with them (also through a group), when someone else
 comments on something in their own files (comments in shared sections mail nobody), and a week before their
@@ -237,6 +264,8 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `0`: people who are not admins have no "My files" (their files stay where they are); `1` or not set: they do |
+| `FILEFLOP_HOME_TEMPLATE` | Where new users' "My files" are made: `<mounted source's name>/users/{name}` (`{name}`: the sign-in name before the "@"; `{login}`: all of it); not set: Fileflop's own storage |
+| `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `1`: people who are not admins may add an FTP server, S3 bucket or SMB share of their own; `0` or not set: only admins add external storage |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |

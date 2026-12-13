@@ -145,7 +145,7 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
 #[cfg(debug_assertions)]
 fn sample_people() -> crate::ldap::Everyone {
     let one = |name: &str, display: &str, admin: bool| {
-        let id = name.split('@').next().unwrap_or(name).to_string();
+        let id = name.replace('@', "-at-");
         (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), admin: Some(admin), groups: None, join_value: String::new() })
     };
     crate::ldap::Everyone { people: vec![one("robin@example.com", "Robin Example", true), one("quinn@example.com", "Quinn Example", false), one("quinn@example.org", "Quinn Other", false), one("drew@example.com", "Drew Example", false)], skipped: 1 }
