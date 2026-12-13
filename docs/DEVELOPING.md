@@ -90,17 +90,15 @@ both). The image is Debian (slim) with the helper programs Fileflop uses for thu
 
 ```sh
 scripts/release.sh --build-only   # both platforms, the programs looked inside, the image tried; nothing leaves this computer
-git tag -a v<version> -m "Fileflop <version>" && git push origin v<version>   # the release: GitHub Actions does the rest
+FILEFLOP_LAB_IMAGE=<registry>/<name> scripts/release.sh --lab   # the same, then pushed there as <version>-<commit>, to try it out
+FILEFLOP_LAB_IMAGE=<registry>/<name> scripts/release.sh         # the release: that same image copied to ghcr.io, the tag, the GitHub release
 ```
 
-Pushing the tag starts `.github/workflows/release.yml`, which runs `scripts/release.sh --ci`: the tests, the image for
-both platforms, the looks inside, the try, then the push of `ghcr.io/pezzking/fileflop:<version>` and `:latest` and
-the GitHub release. The version is the one in `Cargo.toml` (raise it first; the tag must be `v` plus that version and
-sit on a commit of main), and the notes are `docs/releases/<version>.md`, which must be there. Every push to main
-runs the tests (`.github/workflows/ci.yml`); the same workflow, started by hand with "image" ticked, also builds and
-tries the image without publishing anything. `scripts/release.sh` without an option does a release by hand from a
-computer, after a question. Names that must never appear in a program go, one per line, in
-`plans/never-publish.txt`; the script stops when it finds one (on a computer that has that file).
+No release is built on GitHub: the image is built on your own computer for linux/amd64 and linux/arm64, tried in a
+registry of your own, and the release copies exactly that image to `ghcr.io/pezzking/fileflop:<version>` and
+`:latest`, makes the tag `v<version>` and the GitHub release with `docs/releases/<version>.md`. The version is the
+one in `Cargo.toml` (raise it first). The release asks before it pushes, and stops when `--lab` wasn't run on the
+commit being released. GitHub Actions only run the tests (`.github/workflows/ci.yml`).
 
 ## How a request is kept safe
 

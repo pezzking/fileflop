@@ -203,5 +203,11 @@ say "Push to the registry of your own"
 LAYOUT="$DIST/layout"
 rm -rf "$LAYOUT"; mkdir -p "$LAYOUT"
 tar -xf "$DIST/fileflop-$V.oci.tar" -C "$LAYOUT"
-crane push --index "$LAYOUT" "$LAB_REF"
+crane push --index "$LAYOUT" "$LAB_REF" 2>&1 | tail -1
+# The archive's own index only points at the image's index (both platforms): the name goes to that one.
+INNER="$(tr -d ' \n' < "$LAYOUT/index.json" | grep -o '"digest":"sha256:[0-9a-f]*"' | head -1 | cut -d'"' -f4)"
+[ -n "$INNER" ] || stop "the image's index wasn't found in the archive"
+crane copy "$LAB_IMAGE@$INNER" "$LAB_REF" 2>&1 | tail -1
+FOUND="$(crane manifest "$LAB_REF" | tr -d ' \n' | grep -o '"architecture":"[a-z0-9]*"' | sort -u | tr '\n' ' ')"
+case "$FOUND" in *amd64*arm64*) ;; *) stop "$LAB_REF isn't for both platforms ($FOUND)" ;; esac
 say "Done: $LAB_REF ($(crane digest "$LAB_REF"))"
