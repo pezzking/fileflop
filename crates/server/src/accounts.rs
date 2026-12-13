@@ -649,7 +649,13 @@ impl Accounts {
                             joined = true;
                             Some(i)
                         }
-                        // Held by an account that can't be joined: no join; the plain rules below.
+                        // Held by an account that is switched off or ended: that person stays out, whichever
+                        // way they come (a fresh account here would be a way around the switch).
+                        Some(i) if !self.users[i].works() => {
+                            self.users[i].may_come_in()?;
+                            return Err(NO_ACCOUNT_YET.into());
+                        }
+                        // Held by an account that can't be joined otherwise: no join; the plain rules below.
                         Some(_) => None,
                         None if self.provider.create_accounts => {
                             let name = self.free_name(&identity.name);
@@ -738,17 +744,22 @@ impl Accounts {
     /// The account of someone of the provider the directory's person may be joined into (the join is on):
     /// the one account whose provider link (of the provider set now) remembers the same join value, whatever
     /// the capitals, and that may be joined. None when there is none, or more than one.
-    fn joinable_by_provider(&self, person: &crate::ldap::Person) -> Option<usize> {
+    fn joinable_by_provider(&self, person: &crate::ldap::Person) -> Result<Option<usize>, String> {
         let value = person.join_value.trim();
         if !self.join_on() || value.is_empty() {
-            return None;
+            return Ok(None);
         }
         let issuer = self.provider.config.issuer.trim().trim_end_matches('/');
         let remembers = |u: &User| u.links.iter().any(|l| matches!(l, Linked::Oidc { issuer: i, join: Some(j), .. } if i.trim_end_matches('/') == issuer && j.trim().to_lowercase() == value.to_lowercase()));
         let mut them = self.users.iter().enumerate().filter(|(_, u)| remembers(u));
         match (them.next(), them.next()) {
-            (Some((i, u)), None) if Self::may_join(u, true) => Some(i),
-            _ => None,
+            (Some((i, u)), None) if Self::may_join(u, true) => Ok(Some(i)),
+            // The one account of this person is switched off or ended: they stay out this way too.
+            (Some((_, u)), None) if !u.works() => {
+                u.may_come_in()?;
+                Err(NO_ACCOUNT_YET.into())
+            }
+            _ => Ok(None),
         }
     }
 
@@ -773,7 +784,7 @@ impl Accounts {
         let mut joined = false;
         let found = match self.users.iter().position(|u| u.links.iter().any(is_them)) {
             Some(i) => Some(i),
-            None => match self.joinable_by_provider(person) {
+            None => match self.joinable_by_provider(person)? {
                 Some(i) => {
                     self.users[i].links.push(Linked::Ldap { id: person.id.clone() });
                     joined = true;

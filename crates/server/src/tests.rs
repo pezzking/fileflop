@@ -1088,8 +1088,23 @@ mod join {
             let m = Mutex::new(a);
             let r = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d);
             assert!(r.is_err(), "{case}: no join, and the provider may not make accounts");
+            {
+                let a = m.lock().unwrap();
+                assert_eq!(links(a.user(&dir.id).unwrap()).0, if case == "linked" { 1 } else { 0 }, "{case}");
+            }
+            // Should the provider make accounts: someone switched off or ended stays out this way too, and
+            // gets no fresh account; the others get an account of their own.
+            m.lock().unwrap().provider.create_accounts = true;
+            let people = m.lock().unwrap().users.len();
+            let r = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d);
             let a = m.lock().unwrap();
-            assert_eq!(links(a.user(&dir.id).unwrap()).0, if case == "linked" { 1 } else { 0 }, "{case}");
+            if case == "switched off" || case == "ended" {
+                assert!(r.is_err() && a.users.len() == people, "{case}: refused, and nobody new");
+                assert_eq!(links(a.user(&dir.id).unwrap()).0, 0, "{case}");
+            } else {
+                let (u, joined) = r.unwrap();
+                assert!(!joined && u.id != dir.id, "{case}: an account of its own");
+            }
         }
         // The other way: a provider account with a password, switched off, ended, or already linked to the
         // directory, isn't joined.
@@ -1105,8 +1120,16 @@ mod join {
             }
             assert!(a.user_for_ldap_joined("alice", &alice, &d).is_err(), "{case}: no join, and the directory may not make accounts");
             a.ldap.create_accounts = true;
-            let (other, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
-            assert!(!joined && other.id != u.id, "{case}: an account of its own");
+            let people = a.users.len();
+            let r = a.user_for_ldap_joined("alice", &alice, &d);
+            if case == "switched off" || case == "ended" {
+                // Switched off or ended is for the person, whichever way they come: no fresh account.
+                assert!(r.is_err() && a.users.len() == people, "{case}: refused, and nobody new");
+                assert_eq!(links(a.user(&u.id).unwrap()).1, 0, "{case}");
+            } else {
+                let (other, joined) = r.unwrap();
+                assert!(!joined && other.id != u.id, "{case}: an account of its own");
+            }
         }
         // Two provider accounts remember the same value: no join.
         let mut a = joining();
