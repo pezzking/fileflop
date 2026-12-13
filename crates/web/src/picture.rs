@@ -363,7 +363,8 @@ fn person_id(name: &str) -> Result<String, String> {
 }
 
 /// Two made-up groups (one filled at sign-in, one with rights switched off), a section only for one of
-/// them and one for everyone, a mount of a folder for the groups and an FTP mount for everyone; with
+/// them and one for everyone, a mount of a folder for the groups, and an FTP server, an S3 bucket and an SMB
+/// share for everyone (made-up addresses: nothing is asked there until one is opened); with
 /// `share`, "Projects" is shared with a group too.
 fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
     use fileflop_shared::api::{AdminOp, Rights, SectionGroup, ShareOp};
@@ -403,6 +404,8 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
         ftp_user: String::new(),
         ftp_password: String::new(),
         ftp_dir: String::new(),
+        s3: Default::default(),
+        smb: Default::default(),
         writable: false,
         everyone,
         for_groups: !groups.is_empty(),
@@ -411,6 +414,10 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
     let for_groups = vec![SectionGroup { id: designers.clone(), writable: false }, SectionGroup { id: staff.clone(), writable: true }];
     ask("/api/admin", &AdminOp::AddMount(mount("Drawings", fileflop_shared::api::MountKind::Folder, drawings.to_string_lossy().to_string(), "", false, for_groups)))?;
     ask("/api/admin", &AdminOp::AddMount(mount("Old server", fileflop_shared::api::MountKind::Ftp, String::new(), "files.example.org", true, Vec::new())))?;
+    let s3 = fileflop_shared::api::S3Form { endpoint: "https://s3.example.org".into(), bucket: "team-files".into(), prefix: "office".into(), access_key: "made-up".into(), secret_key: "made-up".into(), path_style: true, ..Default::default() };
+    ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { s3, ..mount("Bucket", fileflop_shared::api::MountKind::S3, String::new(), "", true, Vec::new()) }))?;
+    let smb = fileflop_shared::api::SmbForm { server: "files.example.org".into(), share: "team".into(), user: "alice".into(), password: "made-up".into(), ..Default::default() };
+    ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { smb, ..mount("Windows share", fileflop_shared::api::MountKind::Smb, String::new(), "", true, Vec::new()) }))?;
     if share {
         ask("/api/share", &ShareOp::Give { path: "/Projects".into(), to: Vec::new(), writable: false, groups: vec![designers] })?;
     }

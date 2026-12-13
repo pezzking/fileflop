@@ -600,8 +600,10 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
             "" | "folder" => MountKind::Folder,
             "nfs" => MountKind::Nfs,
             "ftp" => MountKind::Ftp,
+            "s3" => MountKind::S3,
+            "smb" => MountKind::Smb,
             _ => {
-                wrong.push(format!("{p}_KIND is folder, nfs or ftp."));
+                wrong.push(format!("{p}_KIND is folder, nfs, ftp, s3 or smb."));
                 MountKind::Folder
             }
         };
@@ -618,7 +620,7 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         let id = covered.as_ref().map(|(_, m)| m.id.clone()).unwrap_or_else(|| id_from_name("m", &name));
         // Without `_GROUPS`: for everyone, as before.
         let everyone = everyone.unwrap_or(chosen.is_empty());
-        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), writable, everyone, owner: String::new(), groups: chosen };
+        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable, everyone, owner: String::new(), groups: chosen };
         // The same checks as for a mount added in the control panel.
         let made: Result<(), String> = match kind {
             MountKind::Folder if field("FOLDER").is_empty() => Err(format!("{p}_FOLDER is missing: a mount of a folder needs it.")),
@@ -633,6 +635,37 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
                 m.ftp = crate::ftp::Target { host: field("FTP_HOST"), port, user: field("FTP_USER"), password: field("FTP_PASSWORD"), dir: field("FTP_DIR") };
                 Ok(())
             }),
+            MountKind::S3 => {
+                // Path style unless told otherwise, for any store but AWS itself.
+                let path_style = match fields.get("S3_PATH_STYLE") {
+                    Some(v) => flag(v).map_err(|e| format!("{p}_S3_PATH_STYLE {e}")),
+                    None => Ok(!field("S3_ENDPOINT").is_empty()),
+                };
+                path_style.and_then(|path_style| {
+                    let form = fileflop_shared::api::S3Form {
+                        endpoint: field("S3_ENDPOINT"),
+                        region: field("S3_REGION"),
+                        bucket: field("S3_BUCKET"),
+                        prefix: field("S3_PREFIX"),
+                        access_key: field("S3_ACCESS_KEY"),
+                        secret_key: field("S3_SECRET_KEY"),
+                        path_style,
+                    };
+                    crate::s3::Target::from_form(&form).map(|t| m.s3 = t).map_err(|e| format!("{p}_S3_…: {e}"))
+                })
+            }
+            MountKind::Smb => {
+                let form = fileflop_shared::api::SmbForm {
+                    server: field("SMB_SERVER"),
+                    port: field("SMB_PORT"),
+                    share: field("SMB_SHARE"),
+                    dir: field("SMB_DIR"),
+                    domain: field("SMB_DOMAIN"),
+                    user: field("SMB_USER"),
+                    password: field("SMB_PASSWORD"),
+                };
+                crate::smb::Target::from_form(&form).map(|t| m.smb = t).map_err(|e| format!("{p}_SMB_…: {e}"))
+            }
         };
         match made {
             Err(e) => {
@@ -985,6 +1018,57 @@ mod tests {
     }
 
     #[test]
+    fn s3_buckets_and_smb_shares_come_from_the_environment() {
+        let (d, mut a) = start("env-s3-smb");
+        let key_file = d.join("s3-secret");
+        std::fs::write(&key_file, format!("{SECRET}\n")).unwrap();
+        let env = Env::of(&[
+            ("FILEFLOP_MOUNT_1_NAME", "Bucket"),
+            ("FILEFLOP_MOUNT_1_KIND", "S3"),
+            ("FILEFLOP_MOUNT_1_S3_ENDPOINT", "https://s3.example.com/"),
+            ("FILEFLOP_MOUNT_1_S3_BUCKET", "team-files"),
+            ("FILEFLOP_MOUNT_1_S3_PREFIX", "office"),
+            ("FILEFLOP_MOUNT_1_S3_ACCESS_KEY", "AKIAEXAMPLE"),
+            ("FILEFLOP_MOUNT_1_S3_SECRET_KEY_FILE", key_file.to_str().unwrap()),
+            ("FILEFLOP_MOUNT_1_WRITABLE", "1"),
+            ("FILEFLOP_MOUNT_2_NAME", "Windows share"),
+            ("FILEFLOP_MOUNT_2_KIND", "smb"),
+            ("FILEFLOP_MOUNT_2_SMB_SERVER", "files.example.com"),
+            ("FILEFLOP_MOUNT_2_SMB_SHARE", "team"),
+            ("FILEFLOP_MOUNT_2_SMB_DOMAIN", "EXAMPLE"),
+            ("FILEFLOP_MOUNT_2_SMB_USER", "alice"),
+            ("FILEFLOP_MOUNT_2_SMB_PASSWORD", SECRET),
+            ("FILEFLOP_MOUNT_3_NAME", "AWS"),
+            ("FILEFLOP_MOUNT_3_KIND", "s3"),
+            ("FILEFLOP_MOUNT_3_S3_BUCKET", "made-up"),
+            ("FILEFLOP_MOUNT_3_S3_ACCESS_KEY", "AKIAEXAMPLE"),
+            ("FILEFLOP_MOUNT_3_S3_SECRET_KEY", SECRET),
+            ("FILEFLOP_MOUNT_4_NAME", "No bucket"),
+            ("FILEFLOP_MOUNT_4_KIND", "s3"),
+            ("FILEFLOP_MOUNT_4_S3_SECRET_KEY", SECRET),
+        ]);
+        let r = apply(&mut a, &env);
+        let m = |name: &str| a.mounts.iter().find(|m| m.name == name).cloned();
+        let bucket = m("Bucket").expect("made");
+        assert_eq!(bucket.kind, MountKind::S3);
+        assert!(bucket.writable && bucket.s3.secret_key == SECRET && bucket.s3.prefix == "office/" && bucket.s3.endpoint == "https://s3.example.com", "{:?}", bucket.s3);
+        assert!(bucket.s3.path_style, "on by default for a store that isn't AWS");
+        assert!(!m("AWS").unwrap().s3.path_style, "off for AWS");
+        let share = m("Windows share").expect("made");
+        assert!(share.kind == MountKind::Smb && share.smb.password == SECRET && share.smb.domain == "EXAMPLE" && share.smb.port == crate::smb::DEFAULT_PORT);
+        assert!(m("No bucket").is_none() && joined(&r).contains("FILEFLOP_MOUNT_4_"), "{}", joined(&r));
+        assert!(!joined(&r).contains(SECRET));
+        // Seen like FTP servers: never one of a person's folders.
+        let alice = a.users[0].clone();
+        assert!(a.roots_for(&alice).iter().all(|r| r.id != bucket.id && r.id != share.id));
+        assert_eq!(a.remote_mounts_for(&alice).len(), 3);
+        a.save().unwrap();
+        let text = std::fs::read_to_string(store::accounts_path().unwrap()).unwrap();
+        assert!(!text.contains(SECRET), "no key or password of the environment is written");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
     fn mounts_for_groups_come_from_the_environment() {
         let (d, mut a) = start("env-mount-groups");
         for f in ["drawings", "archive", "other"] {
@@ -1037,7 +1121,7 @@ mod tests {
         let casey = a.add_user("casey", "", Some("a long password"), Role::Member, None, &homes).unwrap();
         a.set_members(&design.id, &[riley.id.clone()]).unwrap();
         let admin = a.users[0].clone();
-        let sees = |a: &Accounts, u: &crate::accounts::User| (a.roots_for(u).iter().find(|r| r.id == drawings.id).map(|r| r.writable), a.ftp_mounts_for(u).iter().find(|f| f.id == plotter.id).map(|f| f.writable));
+        let sees = |a: &Accounts, u: &crate::accounts::User| (a.roots_for(u).iter().find(|r| r.id == drawings.id).map(|r| r.writable), a.remote_mounts_for(u).iter().find(|f| f.id == plotter.id).map(|f| f.writable));
         assert_eq!(sees(&a, &riley), (Some(true), Some(false)));
         assert_eq!(sees(&a, &casey), (None, None));
         assert_eq!(sees(&a, &admin), (Some(true), Some(true)));

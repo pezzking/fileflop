@@ -108,12 +108,19 @@ pub struct ShareView {
     pub group: String,
 }
 
-/// An FTP server the person may look into.
+/// External storage the server speaks to itself (an FTP server, an S3 bucket, an SMB share) that the
+/// person may look into.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct FtpInfo {
+pub struct RemoteInfo {
     pub id: String,
     pub name: String,
     pub writable: bool,
+    #[serde(default = "ftp_kind")]
+    pub kind: MountKind,
+}
+
+fn ftp_kind() -> MountKind {
+    MountKind::Ftp
 }
 
 /// A helper program for thumbnails, and whether the server has it.
@@ -160,7 +167,7 @@ pub struct State {
     pub first_run: bool,
     pub me: Option<Me>,
     pub roots: Vec<RootInfo>,
-    pub ftp: Vec<FtpInfo>,
+    pub remotes: Vec<RemoteInfo>,
     pub prefs: Prefs,
     pub server: ServerSettings,
     pub helpers: Vec<HelperInfo>,
@@ -274,7 +281,7 @@ pub struct FolderSize {
 /// What a zip file holds: name, size, whether it is a folder.
 pub type ZipList = Vec<(String, u64, bool)>;
 
-/// One item on an FTP server.
+/// One item on external storage the server speaks to (FTP, S3, SMB).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemoteEntry {
     pub name: String,
@@ -368,6 +375,27 @@ pub enum MountKind {
     Folder,
     Nfs,
     Ftp,
+    S3,
+    Smb,
+}
+
+impl MountKind {
+    /// Spoken to by the server itself over the network (FTP, S3, SMB), never a folder on this computer:
+    /// looked into through `/api/remote/…`, never one of the person's roots.
+    pub fn is_remote(self) -> bool {
+        matches!(self, MountKind::Ftp | MountKind::S3 | MountKind::Smb)
+    }
+
+    /// The short word for the kind, as the side list and the control panel show it.
+    pub fn tag(self) -> &'static str {
+        match self {
+            MountKind::Folder => "Mounted source",
+            MountKind::Nfs => "NFS",
+            MountKind::Ftp => "FTP",
+            MountKind::S3 => "S3",
+            MountKind::Smb => "SMB",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -375,7 +403,8 @@ pub struct MountView {
     pub id: String,
     pub name: String,
     pub kind: MountKind,
-    /// Where it is: the folder, "server:/folder", or "ftp://host/folder". Never a password.
+    /// Where it is: the folder, "server:/folder", "ftp://host/folder", "s3://bucket/prefix" (with the endpoint
+    /// when it isn't AWS) or "smb://server/share/folder". Never a password or a key.
     pub place: String,
     pub writable: bool,
     pub everyone: bool,
@@ -441,6 +470,10 @@ pub struct NewMount {
     pub ftp_user: String,
     pub ftp_password: String,
     pub ftp_dir: String,
+    #[serde(default)]
+    pub s3: S3Form,
+    #[serde(default)]
+    pub smb: SmbForm,
     pub writable: bool,
     pub everyone: bool,
     /// Admins: for the `groups` only (not for everyone, and of no one person).
@@ -448,6 +481,39 @@ pub struct NewMount {
     pub for_groups: bool,
     #[serde(default)]
     pub groups: Vec<SectionGroup>,
+}
+
+/// An S3 bucket (AWS or any S3-compatible store), as typed in the form for new external storage.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct S3Form {
+    /// Empty: AWS. Else the address of the store, as https://s3.example.org.
+    pub endpoint: String,
+    /// Empty: us-east-1.
+    pub region: String,
+    pub bucket: String,
+    /// A folder inside the bucket that is the top of the mount; empty: the whole bucket.
+    pub prefix: String,
+    pub access_key: String,
+    pub secret_key: String,
+    /// The bucket in the path (https://host/bucket/key) instead of the host name (https://bucket.host/key).
+    pub path_style: bool,
+}
+
+/// A Windows or Samba share (SMB 2 or 3), as typed in the form for new external storage.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmbForm {
+    pub server: String,
+    /// Empty: 445.
+    pub port: String,
+    pub share: String,
+    /// A folder inside the share that is the top of the mount; empty: the whole share.
+    pub dir: String,
+    /// Domain or workgroup; often empty.
+    pub domain: String,
+    pub user: String,
+    pub password: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

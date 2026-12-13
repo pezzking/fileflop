@@ -1,4 +1,4 @@
-//! Signing in, and looking into an FTP mount. (The admins' screens are in `panel/`.)
+//! Signing in, and looking into an FTP, S3 or SMB mount. (The admins' screens are in `panel/`.)
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
@@ -150,7 +150,7 @@ impl FileflopApp {
     }
 
 
-    // ───────────────────────── looking into an FTP mount ─────────────────────────
+    // ───────────────────────── looking into an FTP, S3 or SMB mount ─────────────────────────
 
     pub fn remote_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;

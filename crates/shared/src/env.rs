@@ -51,11 +51,14 @@ pub const MAIL: &[&str] = &[MAIL_ENABLED, MAIL_HOST, MAIL_PORT, MAIL_SECURITY, M
 /// The fields of a numbered shared section (`FILEFLOP_SECTION_<n>_<field>`).
 pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS"];
 /// The fields of a numbered mount (`FILEFLOP_MOUNT_<n>_<field>`).
-pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASSWORD", "FTP_DIR", "WRITABLE", "EVERYONE", "GROUPS"];
+pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASSWORD", "FTP_DIR",
+    "S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_PREFIX", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_PATH_STYLE",
+    "SMB_SERVER", "SMB_PORT", "SMB_SHARE", "SMB_DIR", "SMB_DOMAIN", "SMB_USER", "SMB_PASSWORD",
+    "WRITABLE", "EVERYONE", "GROUPS"];
 
 /// Secrets: each also taken from a file named by `<name>_FILE`, and never written down or shown.
 pub fn is_secret(name: &str) -> bool {
-    matches!(name, OIDC_CLIENT_SECRET | LDAP_BIND_PASSWORD | MAIL_PASSWORD | "FILEFLOP_ADMIN_PASSWORD") || (name.starts_with("FILEFLOP_MOUNT_") && name.ends_with("_FTP_PASSWORD"))
+    matches!(name, OIDC_CLIENT_SECRET | LDAP_BIND_PASSWORD | MAIL_PASSWORD | "FILEFLOP_ADMIN_PASSWORD") || (name.starts_with("FILEFLOP_MOUNT_") && ["_FTP_PASSWORD", "_S3_SECRET_KEY", "_SMB_PASSWORD"].iter().any(|s| name.ends_with(s)))
 }
 
 /// What the environment gives, as an admin's page is told (no values: those are in the settings).

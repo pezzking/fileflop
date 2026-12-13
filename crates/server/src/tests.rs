@@ -372,9 +372,9 @@ fn people_see_only_their_own_folders() {
     assert!(a.check_password("sam", "").is_err());
 
     a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), writable: false, everyone: true, groups: Vec::new() });
-    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), writable: false, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
-    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: false, owner: sam.id.clone(), groups: Vec::new() });
-    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: false, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
 
     let sams: Vec<String> = a.roots_for(&sam).iter().map(|r| r.name.clone()).collect();
     assert_eq!(sams, ["My files", "Team", "Archive", "Sam only"]);
@@ -385,7 +385,7 @@ fn people_see_only_their_own_folders() {
     assert!(!rileys[1].writable, "a member only looks in a look-only section");
     assert!(a.roots_for(&sam)[1].writable, "an admin may always change a section");
     assert!(!rileys[2].writable && !a.roots_for(&sam)[2].writable, "a look-only mount is look-only for everyone");
-    assert_eq!(a.ftp_mounts_for(&riley).len(), 1);
+    assert_eq!(a.remote_mounts_for(&riley).len(), 1);
 
     // New sections and mounts can't be laid over someone's own files, or repeat another.
     assert!(a.folder_is_free(&sam.home).is_err());
@@ -633,14 +633,14 @@ fn mounts_for_groups_follow_the_rules_of_sections() {
     let look = a.add_group("Lookers").unwrap();
     let change = a.add_group("Changers").unwrap();
     a.set_members(&look.id, &[riley.id.clone(), casey.id.clone()]).unwrap();
-    let mount = |id: &str, kind: MountKind, everyone: bool, owner: &str, writable: bool, groups: Vec<SectionGroup>| Mount { id: id.into(), name: id.into(), kind, folder: d.join(id), nfs_source: String::new(), ftp: Default::default(), writable, everyone, owner: owner.into(), groups };
+    let mount = |id: &str, kind: MountKind, everyone: bool, owner: &str, writable: bool, groups: Vec<SectionGroup>| Mount { id: id.into(), name: id.into(), kind, folder: d.join(id), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable, everyone, owner: owner.into(), groups };
     let g = |id: &str, writable: bool| SectionGroup { id: id.into(), writable };
     a.mounts.push(mount("folder", MountKind::Folder, false, "", false, vec![g(&look.id, false), g(&change.id, true)]));
     a.mounts.push(mount("ftp", MountKind::Ftp, false, "", false, vec![g(&change.id, true)]));
     a.mounts.push(mount("all", MountKind::Folder, true, &sam.id, false, Vec::new()));
     a.mounts.push(mount("sams", MountKind::Ftp, false, &sam.id, true, Vec::new()));
     let root = |a: &Accounts, u: &crate::accounts::User, id: &str| a.roots_for(u).into_iter().find(|r| r.id == id).map(|r| r.writable);
-    let ftp = |a: &Accounts, u: &crate::accounts::User, id: &str| a.ftp_mounts_for(u).into_iter().find(|m| m.id == id).map(|m| m.writable);
+    let ftp = |a: &Accounts, u: &crate::accounts::User, id: &str| a.remote_mounts_for(u).into_iter().find(|m| m.id == id).map(|m| m.writable);
     assert_eq!(root(&a, &riley, "folder"), Some(false), "a member of a group that looks");
     assert_eq!(ftp(&a, &riley, "ftp"), None);
     assert_eq!((root(&a, &sam, "folder"), ftp(&a, &sam, "ftp")), (Some(true), Some(true)), "admins always, and may change");
@@ -1730,7 +1730,7 @@ fn the_server_lets_in_only_who_signed_in() {
     }
     // A member may mount an FTP server of their own, but never a folder of the server or a network folder.
     for kind in [fileflop_shared::api::MountKind::Folder, fileflop_shared::api::MountKind::Nfs] {
-        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), writable: true, everyone: true, for_groups: false, groups: Vec::new() };
+        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), writable: true, everyone: true, for_groups: false, groups: Vec::new() };
         let op = serde_json::to_string(&fileflop_shared::api::AdminOp::AddMount(n)).unwrap();
         assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
     }
@@ -2597,7 +2597,7 @@ fn sharing_with_people_reaches_only_the_folder(port: u16, root: &std::path::Path
 /// for a group is refused to everyone else, a folder shared with a group reaches its members, each right
 /// switched off is refused with a sentence (and works when on), and the space limit refuses what doesn't fit.
 fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session: &str, member: &str) {
-    use fileflop_shared::api::{AdminView, GroupName, RootKind, ShareView, State};
+    use fileflop_shared::api::{AdminView, GroupName, MountKind, RootKind, ShareView, State};
     let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
     let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
     let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
@@ -2709,7 +2709,7 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     let add = format!(r#"{{"AddMount":{{"name":"Plotter","kind":"Ftp","folder":"","nfs_source":"","ftp_host":"127.0.0.1","ftp_port":"1","ftp_user":"","ftp_password":"","ftp_dir":"","writable":true,"everyone":false,"for_groups":true,"groups":[{{"id":"{gid}","writable":false}}]}}}}"#);
     assert_eq!(admin_op(&add).0, 200);
     let fid = view().mounts.into_iter().find(|m| m.name == "Plotter").unwrap().id;
-    let ftp_of = |cookie: &str| state_of(cookie).ftp.into_iter().find(|f| f.id == fid).map(|f| f.writable);
+    let ftp_of = |cookie: &str| state_of(cookie).remotes.into_iter().find(|f| f.id == fid).map(|f| f.writable);
     assert_eq!((ftp_of(member), ftp_of(&casey_session), ftp_of(session)), (Some(false), None, Some(true)));
     let (status, _, body) = get_as(&casey_session, &format!("/api/remote/list?mount={fid}&path=/"));
     assert_eq!((status, text(&body)), { let n = get_as(&casey_session, "/api/remote/list?mount=mnothing&path=/"); (n.0, text(&n.2)) });
@@ -2720,6 +2720,27 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     assert_eq!(ask(port, "POST", &format!("/api/remote/upload?mount={fid}&path=/&name=x.txt"), &riley, b"X").0, 403, "riley only looks");
     assert_eq!(ask(port, "POST", "/api/remote/op", &riley, format!(r#"{{"mount":"{fid}","op":{{"NewFolder":{{"path":"/New"}}}}}}"#).as_bytes()).0, 403);
     assert_eq!(get_as(member, &format!("/api/remote/list?mount={fid}&path=/")).0, 502, "riley may ask; nothing answers there");
+    // An S3 bucket and an SMB share of riley's own, as an FTP server: only riley sees them, and no secret comes back.
+    let secret = "made-up-secret-3141";
+    let bucket = format!(r#"{{"AddMount":{{"name":"Riley's bucket","kind":"S3","folder":"","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","s3":{{"endpoint":"http://127.0.0.1:1","bucket":"files","access_key":"AKIAEXAMPLE","secret_key":"{secret}","path_style":true}},"writable":true,"everyone":true}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, bucket.as_bytes()).0, 200);
+    let share = format!(r#"{{"AddMount":{{"name":"Riley's share","kind":"Smb","folder":"","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","smb":{{"server":"127.0.0.1","port":"1","share":"team","user":"riley","password":"{secret}"}},"writable":true,"everyone":true}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, share.as_bytes()).0, 200);
+    let remotes = state_of(member).remotes;
+    let kinds: Vec<(String, MountKind)> = remotes.iter().filter(|r| r.name.starts_with("Riley's")).map(|r| (r.name.clone(), r.kind)).collect();
+    assert_eq!(kinds, vec![("Riley's bucket".to_string(), MountKind::S3), ("Riley's share".to_string(), MountKind::Smb)]);
+    assert!(state_of(&casey_session).remotes.iter().all(|r| !r.name.starts_with("Riley's")), "a member's own, never everyone's");
+    for cookie in [member, session] {
+        let (_, _, body) = get_as(cookie, "/api/admin");
+        assert!(text(&body).contains("s3://files/") && text(&body).contains("smb://127.0.0.1:1/team") && !text(&body).contains(secret));
+    }
+    for r in remotes.iter().filter(|r| r.name.starts_with("Riley's")) {
+        let (status, _, body) = get_as(member, &format!("/api/remote/list?mount={}&path=/", r.id));
+        assert_eq!(status, 502, "nothing answers there");
+        assert!(!text(&body).contains(secret) && !text(&body).contains("127.0.0.1"), "{}", text(&body));
+    }
+    let folder = r#"{"AddMount":{"name":"Riley's folder","kind":"Folder","folder":"/tmp","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","writable":true,"everyone":false}}"#;
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, folder.as_bytes()).0, 403, "a folder of the server stays the admins' to give");
 
     // A folder shared with the group: riley has it, casey doesn't; given to riley too, it is listed once.
     let me = state_of(session).me.unwrap();

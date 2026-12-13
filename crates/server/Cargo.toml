@@ -36,6 +36,10 @@ brotli = { version = "8", default-features = false, features = ["std"] }
 sha2 = "0.10"
 base64 = "0.22"
 suppaftp = "6"
+# S3 answers (XML): a small reader, no dependencies of its own.
+roxmltree = "0.21"
+# SMB 2 and 3 shares: a client in Rust, blocking (no async runtime on Linux), NTLM, signing and encryption.
+smb = { version = "0.13", default-features = false, features = ["multi_threaded", "sign", "encrypt"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 # Sign-in through an LDAP directory: its blocking connection, TLS by rustls with ring (as ureq), no OpenSSL.
 ldap3 = { version = "0.12", default-features = false, features = ["sync", "tls-rustls-ring"] }

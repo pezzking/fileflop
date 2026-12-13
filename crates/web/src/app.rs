@@ -36,7 +36,7 @@ pub enum Place {
     Trash,
     Search,
     Settings,
-    /// An FTP mount (what it shows is in `FileflopApp::remote`).
+    /// An FTP, S3 or SMB mount (what it shows is in `FileflopApp::remote`).
     Remote,
     /// The Scratchpad (what it shows is in `FileflopApp::pads`).
     Pads,
@@ -254,9 +254,9 @@ pub struct SignIn {
     pub waiting: bool,
 }
 
-/// An FTP mount being looked at.
+/// An FTP, S3 or SMB mount being looked at.
 pub struct Remote {
-    pub mount: FtpInfo,
+    pub mount: RemoteInfo,
     /// Where we are inside the mount ("" is the top, parts joined by '/').
     pub path: String,
     pub entries: Vec<RemoteEntry>,
@@ -308,6 +308,8 @@ pub struct Forms {
     pub ftp_user: String,
     pub ftp_password: String,
     pub ftp_dir: String,
+    pub s3: fileflop_shared::api::S3Form,
+    pub smb: fileflop_shared::api::SmbForm,
     pub mount_writable: bool,
     /// Who sees a new mount (admins choose): "everyone", "groups" (`groups.new_mount_groups`) or "me".
     pub mount_who: &'static str,
@@ -358,6 +360,8 @@ impl Default for Forms {
             ftp_user: String::new(),
             ftp_password: String::new(),
             ftp_dir: String::new(),
+            s3: fileflop_shared::api::S3Form { path_style: true, ..Default::default() },
+            smb: Default::default(),
             mount_writable: true,
             mount_who: "everyone",
             place_error: None,
@@ -640,7 +644,7 @@ pub struct FileflopApp {
     pub scroll_top: bool,
     pub roots: Vec<RootInfo>,
     pub root: usize,
-    pub ftp_mounts: Vec<FtpInfo>,
+    pub remotes: Vec<RemoteInfo>,
     pub sign_in: SignIn,
     pub remote: Option<Remote>,
     pub forms: Forms,
@@ -731,7 +735,7 @@ impl FileflopApp {
             scroll_top: false,
             roots: Vec::new(),
             root: 0,
-            ftp_mounts: Vec::new(),
+            remotes: Vec::new(),
             sign_in: SignIn::default(),
             remote: None,
             forms: Forms::default(),
@@ -834,7 +838,7 @@ impl FileflopApp {
         let entering = self.user.is_none() && s.me.is_some();
         self.user = s.me.clone();
         self.roots = s.roots.clone();
-        self.ftp_mounts = s.ftp.clone();
+        self.remotes = s.remotes.clone();
         if s.me.is_some() {
             self.settings = s.prefs.clone();
             let ctx = self.ctx.clone();
@@ -1016,7 +1020,7 @@ impl FileflopApp {
                 self.refresh_at = None;
                 self.looked_at = now;
                 if self.place == Place::Remote {
-                    // (FTP servers are only asked when the person does something there.)
+                    // (FTP servers, buckets and shares are only asked when the person does something there.)
                 } else {
                     self.reload_quietly();
                 }
@@ -1049,7 +1053,7 @@ impl FileflopApp {
         self.dialog = None;
         self.remote = None;
         self.roots.clear();
-        self.ftp_mounts.clear();
+        self.remotes.clear();
         self.items.clear();
         self.items_dir = None;
         self.index.clear();
@@ -1366,7 +1370,7 @@ impl FileflopApp {
             let Ok(s) = r else { return };
             let shown = app.roots.get(app.root).map(|r| r.id.clone());
             app.roots = s.roots.clone();
-            app.ftp_mounts = s.ftp.clone();
+            app.remotes = s.remotes.clone();
             app.user = s.me.clone();
             app.thumbs.kinds = s.thumb_kinds.clone();
             app.state = Some(s);
@@ -1379,7 +1383,7 @@ impl FileflopApp {
                 }
             }
             if let Some(r) = &app.remote {
-                if !app.ftp_mounts.iter().any(|m| m.id == r.mount.id) {
+                if !app.remotes.iter().any(|m| m.id == r.mount.id) {
                     app.remote = None;
                     app.root = usize::MAX;
                     app.show_root(0);
@@ -1459,10 +1463,10 @@ impl FileflopApp {
         });
     }
 
-    // ───────────────────────── FTP mounts ─────────────────────────
+    // ───────────────────────── FTP, S3 and SMB mounts ─────────────────────────
 
     fn open_remote(&mut self, id: &str) {
-        let Some(mount) = self.ftp_mounts.iter().find(|m| m.id == id).cloned() else { return };
+        let Some(mount) = self.remotes.iter().find(|m| m.id == id).cloned() else { return };
         self.viewer = None;
         self.remote = Some(Remote { mount, path: String::new(), entries: Vec::new(), loading: false, error: None, selected: None });
         self.selection.clear();
@@ -2157,7 +2161,7 @@ impl FileflopApp {
         self.op(Op::Notes { meta }, |_, _| {});
     }
 
-    /// Sends files from the person's computer into the folder being shown (or to the FTP server).
+    /// Sends files from the person's computer into the folder being shown (or to the FTP server, bucket or share).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // files are only picked in the browser
     pub fn upload(&mut self, files: Vec<(String, Body)>) {
         self.upload_into(files, None);

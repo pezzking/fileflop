@@ -10,7 +10,7 @@
 //! - An admin sees other people's links by an id made from the token and the token's first characters,
 //!   never the whole token, and ends one by that id.
 
-use crate::accounts::{Accounts, MountKind, User};
+use crate::accounts::{Accounts, User};
 use crate::http::{json, problem, respond, Answer, App};
 use crate::model;
 use crate::store::{self, Meta};
@@ -91,7 +91,7 @@ pub struct LinkPlace {
 pub fn link_places(a: &Accounts) -> Vec<LinkPlace> {
     let mut v: Vec<LinkPlace> = a.users.iter().map(|u| LinkPlace { folder: u.home.clone(), name: format!("{}'s files", u.name), owner: Some(u.id.clone()) }).collect();
     v.extend(a.sections.iter().map(|s| LinkPlace { folder: s.folder.clone(), name: s.name.clone(), owner: None }));
-    v.extend(a.mounts.iter().filter(|m| m.kind != MountKind::Ftp).map(|m| LinkPlace { folder: m.folder.clone(), name: m.name.clone(), owner: None }));
+    v.extend(a.mounts.iter().filter(|m| !m.kind.is_remote()).map(|m| LinkPlace { folder: m.folder.clone(), name: m.name.clone(), owner: None }));
     v
 }
 

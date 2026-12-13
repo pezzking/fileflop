@@ -2,7 +2,7 @@
 //! people give a file a set and type its values (kept with the file's other notes, `Meta::fields`, so they
 //! follow renames, moves and the trash like a rating). Every value is checked here (`fields::check_value`).
 
-use crate::accounts::{Accounts, MountKind, User};
+use crate::accounts::{Accounts, User};
 use crate::http::{problem, Answer, App};
 use crate::model::OWN_DIR;
 use crate::store;
@@ -68,7 +68,7 @@ pub fn remove_set(app: &App, user: &User, id: &str, accounts: &Accounts) -> Resu
 fn noted_folders(a: &Accounts) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = a.users.iter().map(|u| u.home.clone()).collect();
     all.extend(a.sections.iter().map(|s| s.folder.clone()));
-    all.extend(a.mounts.iter().filter(|m| m.kind != MountKind::Ftp).map(|m| m.folder.clone()));
+    all.extend(a.mounts.iter().filter(|m| !m.kind.is_remote()).map(|m| m.folder.clone()));
     let mut seen = Vec::new();
     for f in all {
         if !f.join(OWN_DIR).join("meta.json").is_file() {
