@@ -446,6 +446,24 @@ pub fn tick_row(ui: &mut Ui, label: &str, right: &str, on: bool, pal: &Pal) -> b
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// One of a few choices, of which exactly one is on: a round mark and the words. Returns true when clicked.
+pub fn choice_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> bool {
+    let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::click());
+    if on {
+        ui.painter().rect_filled(row, CornerRadius::same(7), pal.accent_soft);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(row, CornerRadius::same(7), pal.hover);
+    }
+    let centre = Pos2::new(row.min.x + 16.0, row.center().y);
+    ui.painter().circle(centre, 8.0, pal.card, Stroke::new(1.0, if on { pal.accent } else { pal.border }));
+    if on {
+        ui.painter().circle_filled(centre, 4.5, pal.accent);
+    }
+    let g = elided(ui.painter(), label, font(13.5), pal.text, row.width() - 40.0);
+    ui.painter().galley(Pos2::new(row.min.x + 32.0, row.center().y - g.size().y / 2.0), g, pal.text);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// A day to type ("2027-03-31") or to pick: the line to type in, and beside it a calendar that opens a month
 /// to click a day in, with a few usual choices under it. Empty means no day. True when the day was changed.
 pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal: &Pal) -> bool {

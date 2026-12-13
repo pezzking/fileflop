@@ -250,7 +250,10 @@ impl Pieces {
     /// download (and the connection) rather than keep a zip that ends too soon.
     fn fail(mut self) {
         self.buf.clear();
-        let _ = self.out.write_all(b"stop\r\n").and_then(|_| self.out.flush());
+        // (Without pieces nothing can be said: the connection simply ends.)
+        if self.framed {
+            let _ = self.out.write_all(b"stop\r\n").and_then(|_| self.out.flush());
+        }
     }
 }
 
@@ -320,5 +323,12 @@ mod tests {
         p.write_all(b"abc").unwrap();
         p.end();
         assert_eq!(&*out.lock().unwrap(), b"3\r\nabc\r\n0\r\n\r\n");
+        // Without pieces (HTTP/1.0) a failure adds nothing: the connection just ends.
+        out.lock().unwrap().clear();
+        let mut p = Pieces { out: Box::new(Into(out.clone())), buf: Vec::new(), framed: false };
+        p.write_all(b"abc").unwrap();
+        p.send().unwrap();
+        p.fail();
+        assert_eq!(&*out.lock().unwrap(), b"abc");
     }
 }

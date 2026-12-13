@@ -427,7 +427,7 @@ impl FileflopApp {
             ];
             ui.spacing_mut().item_spacing.y = 2.0;
             for (mode, label, _) in choices {
-                if tick_row(ui, label, "", self.settings.encrypt == mode, &pal) && self.settings.encrypt != mode {
+                if choice_row(ui, label, self.settings.encrypt == mode, &pal) && self.settings.encrypt != mode {
                     self.settings.encrypt = mode;
                     self.save_settings();
                 }
@@ -876,13 +876,13 @@ impl FileflopApp {
                         ui.add_space(4.0);
                         ui.label(RichText::new("Password").font(font(12.5)).color(pal.subtle));
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        if has_default && tick_row(ui, "My default password", "", *pick == PasswordPick::Mine, &pal) {
+                        if has_default && choice_row(ui, "My default password", *pick == PasswordPick::Mine, &pal) {
                             *pick = PasswordPick::Mine;
                         }
-                        if tick_row(ui, "Type one for this download", "", *pick == PasswordPick::Typed, &pal) {
+                        if choice_row(ui, "Type one for this download", *pick == PasswordPick::Typed, &pal) {
                             *pick = PasswordPick::Typed;
                         }
-                        if tick_row(ui, "Let Fileflop make one", "", *pick == PasswordPick::Made, &pal) {
+                        if choice_row(ui, "Let Fileflop make one", *pick == PasswordPick::Made, &pal) {
                             *pick = PasswordPick::Made;
                         }
                         ui.spacing_mut().item_spacing.y = 6.0;

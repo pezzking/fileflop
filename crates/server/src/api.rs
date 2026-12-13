@@ -1481,6 +1481,8 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     return Err(bad("You can't remove yourself."));
                 }
                 a.remove_user(&id).map_err(bad)?;
+                // Their default password for encrypted downloads goes with them.
+                let _ = store::set_zip_password(&id, None);
             }
             AdminOp::AddSection { name, folder, writable, everyone, groups } => {
                 only_admin()?;

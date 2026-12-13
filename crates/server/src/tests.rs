@@ -2044,6 +2044,12 @@ fn downloads_stream_and_encrypt(port: u16, root: &std::path::Path, home: &str, s
     assert_eq!(said(fetch(member, &t)).0, 404, "riley can't use the admin's ticket");
     assert_eq!(said(fetch(session, &t)).0, 404, "and it is gone once tried");
     assert_eq!(get(port, &format!("/api/ticket/{t}")).0, 401);
+    // The same person signed in a second time is another session: not there either.
+    let (_, head, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], br#"{"name":"admin","password":"a long test password"}"#);
+    let line = head.lines().find(|l| l.to_ascii_lowercase().starts_with("set-cookie:") && l.contains("ff_session=")).unwrap();
+    let second = line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_string();
+    let (_, r, _) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
+    assert_eq!(said(fetch(&second, &r.unwrap().ticket)).0, 404, "a ticket is for the session that asked");
     let (_, r, _) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
     crate::download::age_tickets(std::time::Duration::from_secs(61));
     assert_eq!(said(fetch(session, &r.unwrap().ticket)).0, 404, "a ticket ends after a minute");
