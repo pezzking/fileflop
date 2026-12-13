@@ -935,6 +935,11 @@ impl FileflopApp {
                     if icon_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal, false, true).clicked() {
                         self.actions.push(Action::Open(e.clone()));
                     }
+                    if let Some(editor) = self.editor_for(e) {
+                        if soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text(format!("Edit in {} (opens in a new tab)", editor.name)).clicked() {
+                            self.open_in_editor(e);
+                        }
+                    }
                     if self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
                         self.actions.push(Action::AskShare(e.path.clone()));
                     }
@@ -1468,9 +1473,32 @@ impl FileflopApp {
                 // The tick box sits on top of the row, so its click is its own.
                 let tick_rect = Rect::from_min_size(rect.min, egui::vec2(w_tick, rect.height()));
                 let tick = ui.interact(tick_rect, ui.scope_id().with(("tick", &e.path)), Sense::click());
+                // Look, edit, download: small buttons at the end of the name, on the row under the pointer
+                // (or the one row selected, for a screen without a pointer). Their clicks are their own.
+                let mut acts: Vec<(Icon, String, RowAct)> = vec![(Icon::Eye, if e.is_dir { "Open".to_string() } else { "Look at it".to_string() }, RowAct::Look)];
+                if let Some(editor) = self.editor_for(&e) {
+                    acts.push((Icon::Pencil, format!("Edit in {}", editor.name), RowAct::Edit));
+                }
+                if self.may().download {
+                    acts.push((Icon::Download, "Download".to_string(), RowAct::Download));
+                }
+                let acts_w = acts.len() as f32 * 28.0;
+                let only_selected = self.selection.len() == 1 && self.selection.contains(&e.path);
+                let show_acts = w_name > 300.0 && (ui.rect_contains_pointer(rect) || only_selected);
+                let act_resps: Vec<egui::Response> = if show_acts {
+                    let left = rect.min.x + w_tick + w_name - 10.0 - acts_w;
+                    (0..acts.len())
+                        .map(|k| {
+                            let r = Rect::from_min_size(Pos2::new(left + k as f32 * 28.0, rect.center().y - 13.0), egui::vec2(26.0, 26.0));
+                            ui.interact(r, ui.scope_id().with(("act", k, &e.path)), Sense::click())
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 if ui.is_rect_visible(rect) {
                     let selected = self.selection.contains(&e.path);
-                    let over = resp.hovered() || tick.hovered();
+                    let over = resp.hovered() || tick.hovered() || act_resps.iter().any(|r| r.hovered());
                     let p = ui.painter().clone();
                     if selected {
                         p.rect(rect, CornerRadius::same(9), pal.accent_soft, Stroke::new(1.0, pal.accent.gamma_multiply(0.6)), StrokeKind::Inside);
@@ -1500,7 +1528,8 @@ impl FileflopApp {
                         + if shared { 20.0 } else { 0.0 }
                         + if said > 0 { crate::comments::mark_width(&p, said) + 6.0 } else { 0.0 }
                         + badge.as_ref().map(|b| kind_badge_width(&p, b) + 8.0).unwrap_or(0.0)
-                        + if lately { LATELY_WIDTH + 8.0 } else { 0.0 };
+                        + if lately { LATELY_WIDTH + 8.0 } else { 0.0 }
+                        + if show_acts { acts_w + 6.0 } else { 0.0 };
                     let name_x = icon.max.x + 12.0;
                     let name_w = (rect.min.x + w_tick + w_name - name_x - 12.0 - marks).max(24.0);
                     let name = elided(&p, &e.name, font(14.0), pal.text, name_w);
@@ -1539,6 +1568,12 @@ impl FileflopApp {
                     if said > 0 {
                         crate::comments::count_mark(&p, mx, name_y, said, &pal, false);
                     }
+                    for (r, (icon, _, _)) in act_resps.iter().zip(&acts) {
+                        if r.hovered() {
+                            p.rect(r.rect, CornerRadius::same(7), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+                        }
+                        icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(16.0, 16.0)), *icon, if r.hovered() { pal.text } else { pal.subtle });
+                    }
                     let mut x = rect.min.x + w_tick + w_name;
                     let cell = |x: f32, text: String, w: f32| {
                         let g = elided(&p, &text, font(13.0), pal.subtle, w - 10.0);
@@ -1576,6 +1611,15 @@ impl FileflopApp {
                 }
                 self.tick_clicks(&tick, &e);
                 self.item_clicks(ui, &resp, &e);
+                for (r, (_, tip, act)) in act_resps.into_iter().zip(acts) {
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+                        match act {
+                            RowAct::Look => self.actions.push(Action::Open(e.clone())),
+                            RowAct::Edit => self.open_in_editor(&e),
+                            RowAct::Download => self.actions.push(Action::SaveCopy(vec![e.path.clone()])),
+                        }
+                    }
+                }
             }
             ui.add_space(6.0);
         });
@@ -1854,4 +1898,12 @@ impl FileflopApp {
             });
         }
     }
+}
+
+/// What a row's small buttons do.
+#[derive(Clone, Copy)]
+enum RowAct {
+    Look,
+    Edit,
+    Download,
 }

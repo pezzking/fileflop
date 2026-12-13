@@ -21,7 +21,7 @@ impl FileflopApp {
 
     /// Opens the file in its editor, in a new tab: named by its own place and path (a thing of a collection
     /// too), never by the collection.
-    fn open_in_editor(&self, e: &Entry) {
+    pub fn open_in_editor(&self, e: &Entry) {
         let (root, path) = match self.collection_item(&e.path) {
             Some(item) => (item.root.clone(), item.path.clone()),
             None => (self.place_root_id(), e.path.to_string_lossy().to_string()),
