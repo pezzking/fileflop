@@ -45,10 +45,11 @@ window.addEventListener("drop", (e) => {
   })();
 }, true);
 
-// In an open pad Ctrl+F (Cmd+F on a Mac) is Fileflop's own find: the browser's stays shut. The key
-// still reaches the page.
+// In an open pad, the text editor and a text file looked at, Ctrl+F (Cmd+F on a Mac) and F3 are Fileflop's
+// own find: the browser's stays shut. The key still reaches the page.
 window.addEventListener("keydown", (e) => {
-  if (window.fileflopOwnFind && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") e.preventDefault();
+  if (!window.fileflopOwnFind) return;
+  if (((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f") || e.key === "F3") e.preventDefault();
 }, true);
 
 // Uploads go with XMLHttpRequest, which (unlike fetch) tells how much has been sent. Called by the page

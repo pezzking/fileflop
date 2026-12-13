@@ -11,6 +11,7 @@ mod columns;
 mod comments;
 mod editors;
 mod fields;
+mod find;
 mod icons;
 mod inside;
 mod markdown;

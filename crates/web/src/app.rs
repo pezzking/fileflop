@@ -197,6 +197,8 @@ pub struct Viewer {
     pub content: ViewContent,
     pub zoom: f32,
     pub pan: egui::Vec2,
+    /// Finding words in a text file (`find.rs`).
+    pub find: crate::find::Find,
 }
 
 /// What is being dragged inside the page.
@@ -2715,7 +2717,7 @@ impl FileflopApp {
             Kind::Video | Kind::Audio | Kind::Pdf => ViewContent::InTab("Your browser shows this in a tab of its own.".into()),
             _ => ViewContent::Nothing("Fileflop can't show this kind of file itself.".into()),
         };
-        self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO });
+        self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default() });
     }
 
     /// A picture a Markdown file in `dir` shows, by the address written in it: only one beside it in the
@@ -2832,6 +2834,10 @@ impl FileflopApp {
         let typing = ctx.text_edit_focused();
         let (cmd, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
         let pressed = |k: Key| ctx.input(|i| i.key_pressed(k));
+        // A text file looked at: Ctrl+F finds in it, and Esc ends that first.
+        if self.viewer_find_keys(ctx) {
+            return;
+        }
         if cmd && pressed(Key::F) {
             self.viewer = None;
             self.focus_search = true;
@@ -2840,9 +2846,9 @@ impl FileflopApp {
         if self.viewer.is_some() {
             if pressed(Key::Escape) || (pressed(Key::Space) && !typing) {
                 self.viewer = None;
-            } else if pressed(Key::ArrowRight) {
+            } else if pressed(Key::ArrowRight) && !typing {
                 self.viewer_step(1);
-            } else if pressed(Key::ArrowLeft) {
+            } else if pressed(Key::ArrowLeft) && !typing {
                 self.viewer_step(-1);
             }
             return;
@@ -2987,7 +2993,9 @@ impl eframe::App for FileflopApp {
         self.keys(&ctx);
         self.apply_actions();
         self.pad_pump(&ctx);
-        let own_find = self.place == Place::Pads && self.pads.open.is_some() && self.dialog.is_none();
+        // (A pad, the text editor and a text file looked at have a find of their own.)
+        let text_shown = self.text_editor.is_some() || self.viewer.as_ref().is_some_and(|v| matches!(v.content, ViewContent::Text { .. }));
+        let own_find = (self.place == Place::Pads && self.pads.open.is_some() || text_shown) && self.dialog.is_none();
         if own_find != self.own_find {
             self.own_find = own_find;
             net::own_find(own_find);

@@ -79,7 +79,9 @@ window "Write | Preview"), and JSON and XML are checked as you type ("Not valid 
 "Format". Saving writes the file back; when someone changed it since you opened it, Fileflop says so and offers
 "Reload" or "Overwrite" (which asks, and puts what was there in the trash). Closing with changes that aren't saved
 asks first. Only in places you can edit, for files up to 2 MB; a file an office editor opens keeps "Edit in …"
-(`.csv` and `.tsv` open in GridCraft).
+(`.csv` and `.tsv` open in GridCraft). Looking at a text file and editing one, Ctrl+F (or the magnifier at the top)
+finds words in it: every match is marked, Enter and Shift+Enter (or F3) go from one to the next, "Aa" matches
+capitals. Markdown shown formatted switches to its text while you find.
 
 The rating is set with the five circles in the details panel (a click on the current one takes it away). The Sort
 menu sorts by it and can show only what is rated at least so much; in the search box, `rating:4` finds what is rated
