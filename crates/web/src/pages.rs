@@ -2,6 +2,7 @@
 
 use crate::theme::display;
 use crate::app::{Action, Dialog, FileflopApp, PasswordPick, ViewContent, TOAST_SECONDS};
+use crate::find::{Find, KeyDid};
 use crate::icons::{self, Icon};
 use crate::model::{self, Entry, Kind};
 use crate::theme::{self, font, mono};
@@ -509,6 +510,7 @@ impl FileflopApp {
         let e = v.entry.clone();
         let (mut close, mut step, mut edit) = (false, 0, false);
         let is_md = matches!(&v.content, ViewContent::Text { md: Some(_), .. });
+        let is_text = matches!(&v.content, ViewContent::Text { .. });
         let may_edit = self.may_edit_text(&e);
         // A narrow window has the switch on a line of its own, under the bar.
         let bar = ui.available_width();
@@ -530,7 +532,7 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, e.kind, "", &pal);
             ui.add_space(4.0);
-            let right = 220.0 + if may_edit { 36.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 };
+            let right = 220.0 + if may_edit { 36.0 } else { 0.0 } + if is_text && bar >= 480.0 { 36.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 };
             let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
@@ -542,7 +544,9 @@ impl FileflopApp {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
-                if icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                // (A text file in a narrow window: finding takes the place of opening it in a new tab.)
+                let tight = is_text && bar < 480.0;
+                if !tight && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
@@ -554,6 +558,14 @@ impl FileflopApp {
                     }
                 } else if may_edit && icon_button(ui, Icon::Pencil, "Edit", &pal, false, true).clicked() {
                     edit = true;
+                }
+                if is_text && icon_button(ui, Icon::Search, "Find in this file (Ctrl+F)", &pal, v.find.open, true).clicked() {
+                    if v.find.open {
+                        v.find.close();
+                    } else {
+                        let from = v.find.from;
+                        v.find.open_at(from);
+                    }
                 }
                 // (A thing of a collection is starred and shared where it is.)
                 let in_collection = self.shown_collection().is_some();
@@ -578,7 +590,7 @@ impl FileflopApp {
                 }
                 if is_md && !switch_below {
                     ui.add_space(10.0);
-                    self.md_switch(ui);
+                    self.md_switch(ui, &mut v.find);
                 }
             });
         });
@@ -587,12 +599,30 @@ impl FileflopApp {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
-                self.md_switch(ui);
+                self.md_switch(ui, &mut v.find);
             });
         }
 
-        let area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
+        let mut area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
+        // Finding words: the bar on top of the text, as wide as its sheet.
+        if let ViewContent::Text { cut, md, .. } = &v.content {
+            if v.find.open {
+                let width = area.width().min(940.0);
+                let bar = Rect::from_min_size(Pos2::new(area.center().x - width / 2.0, area.min.y), egui::vec2(width, 32.0));
+                let hint = if *cut {
+                    "Find in the part shown"
+                } else if md.is_some() {
+                    "Find in the text"
+                } else {
+                    "Find in this file"
+                };
+                v.find.bar(ui, bar, "look", hint, &pal);
+                area.min.y += crate::find::BAR;
+            }
+        }
         let stage = if pal.dark { Color32::from_rgb(11, 13, 18) } else { Color32::from_rgb(236, 239, 246) };
+        // (Markdown is shown as its text while finding: the formatted view has no one place for each find.)
+        let as_text = self.md_as_text || v.find.open;
         match &mut v.content {
             ViewContent::Loading => {
                 ui.painter().rect_filled(area, CornerRadius::same(14), stage);
@@ -626,7 +656,7 @@ impl FileflopApp {
                     p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  double-click to fit", v.zoom * 100.0), font(12.0), pal.subtle);
                 }
             }
-            ViewContent::Text { text, cut, md: Some(blocks) } if !self.md_as_text => {
+            ViewContent::Text { text, cut, md: Some(blocks) } if !as_text => {
                 let width = area.width().min(940.0);
                 let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
                 ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
@@ -658,18 +688,33 @@ impl FileflopApp {
                 let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
                 ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(egui::vec2(6.0, 8.0))));
+                let find = &mut v.find;
                 ScrollArea::both().id_salt("text").auto_shrink([false, false]).show(&mut child, |ui| {
                     Frame::new().inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
                         if text.is_empty() {
                             ui.label(RichText::new("This file is empty.").color(pal.faint));
                         }
-                        let rich = RichText::new(text.as_str()).font(if code { mono(13.0) } else { font(14.5) }).color(pal.text);
-                        if code && md.is_none() {
-                            ui.add(egui::Label::new(rich).extend());
+                        // Laid out here, not as a label, so what was found can be marked behind it.
+                        let wrap = if code && md.is_none() {
+                            f32::INFINITY
                         } else {
                             ui.set_max_width(width - 70.0);
-                            ui.add(egui::Label::new(rich).wrap());
+                            ui.available_width()
+                        };
+                        let galley = ui.painter().layout(text.clone(), if code { mono(13.0) } else { font(14.5) }, pal.text, wrap);
+                        let (at, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+                        if find.open {
+                            // (The text doesn't change while it is looked at: its length tells it.)
+                            find.refresh(text, text.len() as u64);
+                            ui.painter().extend(find.marks(&galley, at.min, ui.clip_rect(), &pal));
+                            if find.go {
+                                find.go = false;
+                                if let Some(p) = find.place(&galley, at.min) {
+                                    ui.scroll_to_rect(p.expand2(egui::vec2(40.0, 0.0)), Some(Align::Center));
+                                }
+                            }
                         }
+                        ui.painter().galley(at.min, galley, pal.text);
                         if *cut {
                             ui.add_space(10.0);
                             ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));
@@ -767,13 +812,25 @@ impl FileflopApp {
         }
     }
 
-    /// "Formatted | Text" for a Markdown file.
-    fn md_switch(&mut self, ui: &mut Ui) {
+    /// "Formatted | Text" for a Markdown file. (Finding words shows the text: back to Formatted ends it.)
+    fn md_switch(&mut self, ui: &mut Ui, find: &mut Find) {
         let pal = self.pal;
-        let current = if self.md_as_text { "text" } else { "formatted" };
+        let current = if self.md_as_text || find.open { "text" } else { "formatted" };
         if let Some(c) = segmented_line(ui, &[("formatted", "Formatted"), ("text", "Text")], current, &pal) {
             self.md_as_text = c == "text";
+            if !self.md_as_text {
+                find.close();
+            }
         }
+    }
+
+    /// The keys of finding in a text file looked at (Ctrl+F, Esc, Enter, F3). True when one was used.
+    pub fn viewer_find_keys(&mut self, ctx: &egui::Context) -> bool {
+        let Some(v) = self.viewer.as_mut() else { return false };
+        if !matches!(v.content, ViewContent::Text { .. }) {
+            return false;
+        }
+        v.find.keys(ctx, "look") != KeyDid::Nothing
     }
 
     // ───────────────────────── dialogs ─────────────────────────

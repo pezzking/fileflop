@@ -42,6 +42,9 @@
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
+//! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
+//! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;Enter;Escape", one after
+//! another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -545,6 +548,32 @@ impl eframe::App for Taker {
                     f if f == start + 12 && !hold => raw.events.push(button(to, false)),
                     f if f > start + 10 && hold => raw.events.push(egui::Event::PointerMoved(to + egui::vec2((f % 2) as f32, 0.0))),
                     _ => {}
+                }
+            }
+        }
+        // FILEFLOP_SHOT_FIND=<words>: Ctrl+F, the words typed, then the keys of FILEFLOP_SHOT_PRESS (before
+        // the clicks, which begin at frame 40).
+        if let Ok(words) = std::env::var("FILEFLOP_SHOT_FIND") {
+            let at = 28;
+            let key = |key, modifiers, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+            if self.frames == at || self.frames == at + 1 {
+                raw.events.push(key(egui::Key::F, egui::Modifiers::COMMAND, self.frames == at));
+            }
+            if self.frames == at + 4 {
+                raw.events.push(egui::Event::Text(words));
+            }
+            let presses = std::env::var("FILEFLOP_SHOT_PRESS").unwrap_or_default();
+            for (n, press) in presses.split(';').filter(|p| !p.trim().is_empty()).enumerate() {
+                let down = at + 10 + 6 * n as u32;
+                if self.frames != down && self.frames != down + 1 {
+                    continue;
+                }
+                let (shift, name) = match press.trim().strip_prefix("shift+") {
+                    Some(k) => (true, k),
+                    None => (false, press.trim()),
+                };
+                if let Some(k) = egui::Key::from_name(name) {
+                    raw.events.push(key(k, if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE }, self.frames == down));
                 }
             }
         }

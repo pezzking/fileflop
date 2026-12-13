@@ -1,10 +1,11 @@
 //! The page's own editor for text and code files: the whole file in a text area with line numbers and
 //! colours, Markdown with its formatted preview beside it (or behind a Write | Preview switch in a narrow
-//! window), buttons above it for Markdown's marks (`mdtools.rs`) and the two sides scrolling together, JSON and XML checked as they are typed and tidied on request. Saved through the server, which
+//! window), buttons above it for Markdown's marks (`mdtools.rs`) and the two sides scrolling together, JSON and XML checked as they are typed and tidied on request, words found with Ctrl+F (`find.rs`). Saved through the server, which
 //! refuses a file that changed since it was opened; overwriting it then asks first, and so does closing with
 //! changes that aren't saved.
 
 use crate::app::FileflopApp;
+use crate::find::{Find, KeyDid};
 use crate::icons::Icon;
 use crate::markdown::{self, Block};
 use crate::mdtools::{self, Tool};
@@ -78,6 +79,8 @@ pub struct TextEditor {
     /// every frame would be slow).
     colours: Option<((u64, u32, [u8; 8]), std::sync::Arc<egui::Galley>)>,
     focus: bool,
+    /// Finding words in the text (`find.rs`).
+    find: Find,
 }
 
 /// Markdown's text and its formatted view scrolling together: how far each is scrolled, how long each is,
@@ -140,6 +143,13 @@ impl TextEditor {
 
     fn is_markdown(&self) -> bool {
         self.lang == Lang::Markdown
+    }
+
+    /// Finding opens from the cursor, in the text (not the preview).
+    fn open_find(&mut self) {
+        self.find.open_at(self.chosen.0.min(self.chosen.1));
+        self.focus = false;
+        self.pane = Pane::Write;
     }
 
     /// The text as the file has it (line ends as they were).
@@ -225,6 +235,7 @@ impl FileflopApp {
             together: Together::default(),
             colours: None,
             focus: true,
+            find: Find::default(),
         });
         self.text_load();
     }
@@ -324,6 +335,21 @@ impl FileflopApp {
         let Some(ed) = self.text_editor.as_mut() else { return };
         // (Esc closes an open menu first, such as the table's: that one takes the key itself.)
         let menu = egui::Popup::is_any_open(ctx);
+        // Finding words takes its keys first: Ctrl+F opens it, Esc ends it before it closes the editor.
+        if !menu && ed.ask.is_none() && !ed.loading && ed.failed.is_none() {
+            match ed.find.keys(ctx, "edit") {
+                KeyDid::Nothing => {}
+                KeyDid::Opened => {
+                    ed.open_find();
+                    return;
+                }
+                KeyDid::Closed => {
+                    ed.focus = true;
+                    return;
+                }
+                KeyDid::Stepped => return,
+            }
+        }
         let (esc, save) = ctx.input_mut(|i| (!menu && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape), i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)));
         if ed.is_markdown() && ed.may_save && ed.ask.is_none() && !ed.loading {
             let (bold, italic) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND, egui::Key::B), i.consume_key(egui::Modifiers::COMMAND, egui::Key::I)));
@@ -362,8 +388,8 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, ed.entry.kind, "", &pal);
             ui.add_space(2.0);
-            // Room for the buttons on the right: Save, and Format for JSON and XML.
-            let buttons = 90.0 + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 };
+            // Room for the buttons on the right: Save, finding, and Format for JSON and XML.
+            let buttons = 130.0 + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 };
             let room = (ui.available_width() - buttons - 110.0).max(60.0);
             let g = elided(ui.painter(), &ed.entry.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
@@ -392,6 +418,14 @@ impl FileflopApp {
                 }
                 if syntax::format(&ed.ext, "").is_some() && !ed.loading && ed.failed.is_none() && soft_button(ui, "Format", None, &pal, false).on_hover_text("Lay it out again, two spaces a level").clicked() {
                     format = true;
+                }
+                if !ed.loading && ed.failed.is_none() && icon_button(ui, Icon::Search, "Find in the text (Ctrl+F)", &pal, ed.find.open, true).clicked() {
+                    if ed.find.open {
+                        ed.find.close();
+                        ed.focus = true;
+                    } else {
+                        ed.open_find();
+                    }
                 }
             });
         });
@@ -438,6 +472,14 @@ impl FileflopApp {
 
         // ── the text ──
         let mut area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 12.0));
+        // Finding words: the bar on top of the text.
+        if ed.find.open && !ed.loading && ed.failed.is_none() {
+            let bar = Rect::from_min_size(area.min, egui::vec2(area.width(), 32.0));
+            if ed.find.bar(ui, bar, "edit", "Find in the text", &pal) {
+                ed.focus = true;
+            }
+            area.min.y += crate::find::BAR;
+        }
         if ed.loading {
             ui.put(Rect::from_center_size(area.center(), egui::vec2(30.0, 30.0)), egui::Spinner::new().size(26.0).color(pal.accent));
         } else if let Some(why) = ed.failed.clone() {
@@ -632,6 +674,8 @@ impl FileflopApp {
                     }
                 };
                 let height = (r.height() - 20.0).max(60.0);
+                // (What was found is marked here, behind the text, once the text is laid out.)
+                let behind = ui.painter().add(egui::Shape::Noop);
                 let out = egui::TextEdit::multiline(text)
                     .code_editor()
                     .frame(egui::Frame::NONE)
@@ -651,6 +695,28 @@ impl FileflopApp {
                 ed.text_id = Some(out.response.id);
                 if let Some(c) = out.cursor_range {
                     ed.chosen = (c.secondary.index.0, c.primary.index.0);
+                }
+                if ed.find.open {
+                    // Typed in the text: the finds follow, and looking goes on from the cursor.
+                    if out.response.changed() {
+                        ed.find.from = ed.chosen.0.min(ed.chosen.1);
+                    }
+                    ed.find.refresh(&ed.text, hash(&ed.text));
+                    ui.painter().set(behind, ed.find.marks(&out.galley, out.galley_pos, ui.clip_rect(), &pal));
+                    // The find shown is chosen in the text (typing replaces it) and scrolled to.
+                    if ed.find.go {
+                        ed.find.go = false;
+                        if let Some((a, b)) = ed.find.current() {
+                            use egui::text::{CCursor, CCursorRange};
+                            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), out.response.id).unwrap_or_default();
+                            state.cursor.set_char_range(Some(CCursorRange { primary: CCursor::new(b), secondary: CCursor::new(a), h_pos: None }));
+                            state.store(ui.ctx(), out.response.id);
+                            ed.chosen = (a, b);
+                        }
+                        if let Some(p) = ed.find.place(&out.galley, out.galley_pos) {
+                            ui.scroll_to_rect(p.expand2(egui::vec2(40.0, 0.0)), Some(Align::Center));
+                        }
+                    }
                 }
                 // Where the lines asked about begin (the first row of each).
                 if !marks.is_empty() {

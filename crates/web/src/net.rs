@@ -158,8 +158,8 @@ mod browser {
         Some((at.get(0).as_f64()? as f32, at.get(1).as_f64()? as f32))
     }
 
-    /// Says whether Ctrl+F is the page's own just now (a pad is open): `start.js` then keeps the
-    /// browser's own find from opening as well.
+    /// Says whether Ctrl+F is the page's own just now (a pad, the text editor or a text file looked
+    /// at): `start.js` then keeps the browser's own find from opening as well.
     pub fn own_find(on: bool) {
         if let Some(w) = window() {
             let _ = js_sys::Reflect::set(&w.into(), &JsValue::from_str("fileflopOwnFind"), &JsValue::from_bool(on));
