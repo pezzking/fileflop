@@ -50,6 +50,7 @@ FILEFLOP_SHOT_FIELDS=1 FILEFLOP_SHOT_PLACE="search:invoice" FILEFLOP_SHOT_CLICK=
 FILEFLOP_SHOT_ENV=1 FILEFLOP_SHOT_PLACE=panel:sign-in cargo run -- --screenshot shots/env.png   # made-up settings from the environment, shown locked
 FILEFLOP_SHOT_PLACE=search FILEFLOP_SHOT_SEARCH=shelves cargo run -- --screenshot shots/search.png   # a search, with what was found inside files
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_HOMES=off cargo run -- --screenshot shots/no-home.png   # My files off for members (=nowhere: riley has no place at all; with FILEFLOP_SHOT_ENV=1 and panel:features, locked)
+FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_CLICK="400,122" FILEFLOP_SHOT_STORAGE=earlier cargo run -- --screenshot shots/storage.png   # a member's External storage tab: =on members may add (with FILEFLOP_SHOT_ENV=1 and panel:features, locked); =earlier riley added an FTP server, then it was switched off
 FILEFLOP_SHOT_ORDER=1 FILEFLOP_SHOT_CLICK="r:100,264" cargo run -- --screenshot shots/order.png   # the side list in a made-up order of one's own, a row's menu opened by a right click ("r:x,y")
 FILEFLOP_SHOT_DRAG="100,336;100,218" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/move-row.png   # a side row being moved, the line where it goes
 FILEFLOP_SHOT_SIZE=640x520 FILEFLOP_SHOT_CLICK="34,29" FILEFLOP_SHOT_SCROLL=600 FILEFLOP_SHOT_SCROLL_AT="180,190" cargo run -- --screenshot shots/side.png   # the side list, scrolled
@@ -73,6 +74,7 @@ What the server reads from its environment:
 | `FILEFLOP_LOG_DAYS` | `90` | Days the activity log (`<data>/log/<day>.jsonl`) is kept |
 | `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |
+| `FILEFLOP_MEMBERS_ADD_STORAGE` | `0` | `1`: people who are not admins may add FTP, S3 or SMB storage of their own (`Accounts::members_add_storage`, checked at `AdminOp::AddMount`) |
 | `FILEFLOP_OIDC_…`, `FILEFLOP_LDAP_…`, `FILEFLOP_MAIL_…`, `FILEFLOP_SECTION_<n>_…`, `FILEFLOP_MOUNT_<n>_…` | not set | Sign-in, e-mail, sections and mounts (the README has the table). Read by `env.rs` at every start; the names are in `crates/shared/src/env.rs` |
 
 Settings from the environment (`env.rs`): `http::start` takes them as an `env::Env` (`serve` the process's own; tests

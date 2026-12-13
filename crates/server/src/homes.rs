@@ -102,12 +102,12 @@ fn as_on_disk(base: &Path, rel: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     for part in rel.split('/') {
         let mut name = part.to_string();
-        if !at.join(part).exists() {
-            if let Ok(rd) = std::fs::read_dir(&at) {
-                let same: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.to_lowercase() == part.to_lowercase()).collect();
-                if same.len() == 1 {
-                    name = same[0].clone();
-                }
+        // The names as listed (a file system that ignores capitals would say "users" is there for "Users").
+        let listed: Vec<String> = std::fs::read_dir(&at).map(|rd| rd.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).collect()).unwrap_or_default();
+        if !listed.iter().any(|n| n == part) {
+            let same: Vec<&String> = listed.iter().filter(|n| n.to_lowercase() == part.to_lowercase()).collect();
+            if same.len() == 1 {
+                name = same[0].clone();
             }
         }
         at.push(&name);
@@ -436,6 +436,9 @@ mod tests {
         assert_eq!(as_on_disk(&d, "users/casey"), "Users/casey", "a new one as it is written");
         std::fs::create_dir_all(d.join("Users/CASEY")).unwrap();
         std::fs::create_dir_all(d.join("Users/Casey")).unwrap();
-        assert_eq!(as_on_disk(&d, "users/casey"), "Users/casey", "two that differ in capitals: none is taken");
+        // (Only where the file system tells capitals apart, as Linux does; a Mac's doesn't.)
+        if !d.join("users").exists() {
+            assert_eq!(as_on_disk(&d, "users/casey"), "Users/casey", "two that differ in capitals: none is taken");
+        }
     }
 }

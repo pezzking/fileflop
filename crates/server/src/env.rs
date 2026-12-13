@@ -146,6 +146,8 @@ pub struct State {
     /// The default place of new users' files as the accounts file has it (written back while the
     /// environment sets it: `FILEFLOP_HOME_TEMPLATE`).
     file_home_template: crate::homes::Template,
+    /// Whether members may add external storage, as the accounts file has it (the same).
+    file_members_add_storage: bool,
     pub places: Vec<Place>,
     /// Sections and mounts made in the control panel that have the name of one of the environment's:
     /// set aside while it is there, written back as they were (with where they were in the list).
@@ -370,6 +372,20 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
         Err(e) => {
             out.push(e);
             out.push("Whether members have My files stays as it was.".into());
+        }
+    }
+    // Whether members may add external storage of their own: one switch.
+    match env.value(MEMBERS_ADD_STORAGE).and_then(|v| v.map(|v| flag(&v).map_err(|e| format!("{MEMBERS_ADD_STORAGE} {e}"))).transpose()) {
+        Ok(Some(on)) => {
+            state.file_members_add_storage = a.members_add_storage;
+            a.members_add_storage = on;
+            state.set.push(MEMBERS_ADD_STORAGE.to_string());
+            used.push(if on { "members add external storage" } else { "only admins add external storage" });
+        }
+        Ok(None) => {}
+        Err(e) => {
+            out.push(e);
+            out.push("Whether members may add external storage stays as it was.".into());
         }
     }
     let tried_sections = sections(a, env, &mut state, &mut out);
@@ -756,6 +772,9 @@ pub fn for_disk(a: &Accounts) -> Accounts {
     if s.locked(HOME_TEMPLATE) {
         d.home_template = s.file_home_template.clone();
     }
+    if s.locked(MEMBERS_ADD_STORAGE) {
+        d.members_add_storage = s.file_members_add_storage;
+    }
     d.sections.retain(|x| s.place(&x.id).is_none());
     d.mounts.retain(|x| s.place(&x.id).is_none());
     for (i, x) in &s.covered_sections {
@@ -909,6 +928,34 @@ mod tests {
         let r = apply(&mut b, &Env::of(&[(MY_FILES_FOR_MEMBERS, "maybe")]));
         assert!(!b.no_member_homes && joined(&r).contains("FILEFLOP_MY_FILES_FOR_MEMBERS is 1 or 0") && !b.env.view().locked(MY_FILES_FOR_MEMBERS), "{}", joined(&r));
         assert!(not_set_by_it(&b, MY_FILES_FOR_MEMBERS).is_ok());
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn members_add_storage_is_one_locked_switch() {
+        let (_d, mut a) = start("env-add-storage");
+        assert!(!a.members_add_storage, "off unless switched on");
+        let r = apply(&mut a, &Env::of(&[(MEMBERS_ADD_STORAGE, "1")]));
+        assert!(a.members_add_storage && joined(&r).contains("members add external storage"), "{}", joined(&r));
+        assert!(a.env.view().locked(MEMBERS_ADD_STORAGE) && !a.env.view().locked(MY_FILES_FOR_MEMBERS));
+        assert!(not_set_by_it(&a, MEMBERS_ADD_STORAGE).unwrap_err().contains(MEMBERS_ADD_STORAGE));
+        // Written down: the file's own value (off).
+        a.save().unwrap();
+        assert!(!Accounts::load().members_add_storage);
+        // Switched on in the file, the environment can still say no.
+        let mut b = Accounts::load();
+        b.members_add_storage = true;
+        b.save().unwrap();
+        let mut b = Accounts::load();
+        let r = apply(&mut b, &Env::of(&[(MEMBERS_ADD_STORAGE, "0")]));
+        assert!(!b.members_add_storage && joined(&r).contains("only admins add external storage"), "{}", joined(&r));
+        b.save().unwrap();
+        assert!(Accounts::load().members_add_storage, "the file keeps its own");
+        // A wrong value: said by its name, and the switch stays as it was.
+        let mut c = Accounts::load();
+        let r = apply(&mut c, &Env::of(&[(MEMBERS_ADD_STORAGE, "maybe")]));
+        assert!(c.members_add_storage && joined(&r).contains("FILEFLOP_MEMBERS_ADD_STORAGE is 1 or 0") && !c.env.view().locked(MEMBERS_ADD_STORAGE), "{}", joined(&r));
+        assert!(not_set_by_it(&c, MEMBERS_ADD_STORAGE).is_ok());
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 

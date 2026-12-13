@@ -407,6 +407,10 @@ pub struct Accounts {
     pub last_sync: Option<fileflop_shared::users::SyncReport>,
     #[serde(skip)]
     pub syncing: bool,
+    /// People who are not admins may add external storage of their own (an FTP server, an S3 bucket, an SMB
+    /// share), so the server connects where they say. False (the default, and for accounts files of before):
+    /// only admins add any; what a member added earlier still works for them, and they may remove it.
+    pub members_add_storage: bool,
     /// What the environment sets at this start; never written as it is (`env::for_disk`).
     #[serde(skip)]
     pub env: crate::env::State,

@@ -465,6 +465,10 @@ pub struct AdminView {
     /// Admins only: people who are not admins have no own files ("My files") now.
     #[serde(default)]
     pub no_member_homes: bool,
+    /// For everyone (it decides whether a member is offered "New external storage"): people who are not
+    /// admins may add an FTP server, an S3 bucket or an SMB share of their own. Off unless an admin says so.
+    #[serde(default)]
+    pub members_add_storage: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -603,6 +607,9 @@ pub enum AdminOp {
     /// People who are not admins have their own files ("My files"), or not (`on` false). Nothing in their
     /// homes is touched either way.
     SetMemberHomes { on: bool },
+    /// People who are not admins may add external storage of their own (FTP, S3, SMB), or not (`on` false).
+    /// What they added before stays theirs either way.
+    SetMembersAddStorage { on: bool },
     /// Reads every file again for searching inside them.
     RebuildSearch,
 }
