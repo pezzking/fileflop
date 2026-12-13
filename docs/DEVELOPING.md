@@ -34,6 +34,7 @@ FILEFLOP_SHOT_PLACE=panel FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot s
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings cargo run -- --screenshot shots/member.png   # signed in as a member (riley)
 FILEFLOP_SHOT_DRAG="518,395;315,200" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/drag.png   # a drag, still held
 FILEFLOP_SHOT_TILES=1 cargo run -- --screenshot shots/tiles.png # the files as tiles instead of a list
+FILEFLOP_SHOT_COLUMNS=1 FILEFLOP_SHOT_PLACE=folder:/Projects/Website cargo run -- --screenshot shots/columns.png   # as columns, three folders deep (folder:<path> opens any folder; /Music is empty)
 FILEFLOP_SHOT_MAIL=1 FILEFLOP_SHOT_PLACE=panel:mail cargo run -- --screenshot shots/mail.png   # made-up mail settings and mail log
 FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --screenshot shots/comments.png   # made-up comments; a file's Comments tab
 FILEFLOP_SHOT_ENCRYPT=ask,password FILEFLOP_SHOT_DIALOG=encrypt cargo run -- --screenshot shots/encrypt.png   # when downloads are encrypted, a made-up default password, and the "Download encrypted…" dialog (ask: the one "Ask me every time" shows; made: a made password)
@@ -183,6 +184,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |
 | `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
 | `crates/web/src/views.rs` | The main screen: side list, top bar, tiles and rows, details panel |
+| `crates/web/src/columns.rs` | The files as columns: one per folder from the top down to the one shown (whose column is the page's own list); the earlier folders' listings, asked with `/api/list` (without the page's name, so the folder watched for the page stays the shown one) and asked again whenever the page reads again |
 | `crates/web/src/markdown.rs`, `crates/web/src/mdtools.rs`, `crates/web/src/syntax.rs`, `crates/web/src/textedit.rs` | Markdown read with pulldown-cmark into blocks and drawn formatted (links only http, https, mailto; HTML as text; pictures beside the file through `/api/preview`); colours for code and data, checking and tidying JSON and XML; the page's own editor for text and code files (`GET /api/text/open`, `POST /api/text/save` in `crates/server/src/editors.rs`: the whole file with its stamp, saved beside it and renamed over it, refused when it changed unless overwriting, at most 2 MB, only in places the person can edit) |
 | `crates/web/src/pages.rs` | Shared by me (folders and sharing links), sharing with people, trash, settings (a person's own), one file, dialogs |
 | `crates/web/src/admin.rs` | Signing in, looking into an FTP mount |

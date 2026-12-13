@@ -1,6 +1,6 @@
 # Fileflop
 
-A file manager you run as a Docker image and open in the browser: folders shown as tiles or a list, with
+A file manager you run as a Docker image and open in the browser: folders shown as a list, tiles or columns, with
 thumbnails (pictures, 3D models, and with the helper programs in the image also videos, PDFs and office
 documents), previews, search by name, tag and the words inside files, stars, tags and notes, a rating of one to five, fields of your own, a trash, zip and
 unzip, uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
@@ -91,6 +91,11 @@ list's heading selects everything or nothing. The buttons above the files choose
 rating, changed, fields of one's own; kept for each person; a narrow window still leaves some out) and read the folder again. Without the
 type column, names get a small badge with the ending (MD, PNG). Text files show their first lines as their picture,
 and a small dot marks files changed in the last day. The last part of the path at the top opens the folder's menu.
+
+As columns, each folder from the top down to the one you are in has a column of its own, side by side: a click on a
+folder goes into it (its things fill the next column), a click on a file selects it, a double click opens it, Left and
+Right go out of and into folders. Columns are for folders: search, Recent, Starred and collections show the list
+instead (Photos its tiles), and the choice is kept for the next folder.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
 directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server), and 15 themes besides

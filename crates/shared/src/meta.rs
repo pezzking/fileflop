@@ -15,7 +15,11 @@ use std::path::{Path, PathBuf};
 pub struct Prefs {
     /// "auto", "fileflop-night", "fileflop-day", or the id of one of the fifteen themes.
     pub theme: String,
+    /// The files as tiles (`view()` says which of the three ways is chosen).
     pub grid: bool,
+    /// The files as columns, one per folder along the way (wins over `grid`; kept apart from it so that
+    /// choices stored before there were columns still read as they were).
+    pub columns: bool,
     pub sort_key: SortKey,
     pub sort_ascending: bool,
     pub show_hidden: bool,
@@ -84,7 +88,34 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: false, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: false, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false }
+    }
+}
+
+/// The three ways of showing the files of a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilesView {
+    List,
+    Tiles,
+    Columns,
+}
+
+impl Prefs {
+    /// How the person chose to see the files.
+    pub fn view(&self) -> FilesView {
+        if self.columns {
+            FilesView::Columns
+        } else if self.grid {
+            FilesView::Tiles
+        } else {
+            FilesView::List
+        }
+    }
+
+    /// Chooses how the files are shown (only one of the two switches is ever on).
+    pub fn set_view(&mut self, view: FilesView) {
+        self.grid = view == FilesView::Tiles;
+        self.columns = view == FilesView::Columns;
     }
 }
 
@@ -363,6 +394,27 @@ mod tests {
         assert!(p.col_size && p.col_kind && p.col_changed && !p.col_rating, "the columns of before; rating off");
         let back: Prefs = serde_json::from_str(&serde_json::to_string(&Prefs { col_kind: false, col_rating: true, ..p }).unwrap()).unwrap();
         assert!(!back.col_kind && back.col_rating);
+    }
+
+    #[test]
+    fn choices_kept_before_there_was_a_column_view_still_load() {
+        let list: Prefs = serde_json::from_str(r#"{"theme":"moss","grid":false}"#).unwrap();
+        let tiles: Prefs = serde_json::from_str(r#"{"theme":"moss","grid":true}"#).unwrap();
+        assert_eq!((list.view(), tiles.view()), (FilesView::List, FilesView::Tiles));
+        let both: Prefs = serde_json::from_str(r#"{"grid":true,"columns":true}"#).unwrap();
+        assert_eq!(both.view(), FilesView::Columns, "columns win");
+        for v in [FilesView::Columns, FilesView::Tiles, FilesView::List] {
+            let mut p = Prefs::default();
+            p.set_view(v);
+            let back: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+            assert_eq!(back.view(), v);
+        }
+        // Back from columns to tiles and to the list: the other switch goes off.
+        let mut p = Prefs::default();
+        p.set_view(FilesView::Columns);
+        assert!(p.columns && !p.grid);
+        p.set_view(FilesView::Tiles);
+        assert!(p.grid && !p.columns);
     }
 
     #[test]

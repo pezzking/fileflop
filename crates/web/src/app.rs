@@ -659,6 +659,8 @@ pub struct FileflopApp {
     pub collections: crate::collections::CollectionsState,
     /// Fields of one's own being typed in the details panel.
     pub own_fields: crate::fields::FieldsState,
+    /// The listings of the folders along the way, for the files shown as columns (`columns.rs`).
+    pub columns: crate::columns::ColumnsState,
 }
 
 impl FileflopApp {
@@ -744,6 +746,7 @@ impl FileflopApp {
             wanted: fileflop_shared::api::open_link(&crate::net::fragment()),
             collections: Default::default(),
             own_fields: Default::default(),
+            columns: Default::default(),
         };
         theme::install_fonts(ctx);
         app.apply_theme(ctx);
@@ -1628,6 +1631,7 @@ impl FileflopApp {
         if self.user.is_none() || self.roots.is_empty() {
             return;
         }
+        self.columns.stale();
         let generation = self.generation;
         let root = self.place_root_id();
         let hidden = if self.settings.show_hidden { "1" } else { "0" };
@@ -1690,6 +1694,7 @@ impl FileflopApp {
             match r {
                 Ok(mut items) => {
                     app.sort_items(&mut items);
+                    app.columns_heard(&dir, &items);
                     let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
                     folders.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
                     app.tree_cache.insert(dir.clone(), folders);
@@ -1789,7 +1794,7 @@ impl FileflopApp {
     }
 
     /// Sorts by the chosen column; by rating, with the notes about files.
-    fn sort_items(&self, items: &mut [Entry]) {
+    pub(crate) fn sort_items(&self, items: &mut [Entry]) {
         let (meta, home) = (&self.meta, &self.home);
         model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| meta.rating(&model::rel(home, &e.path)));
     }
@@ -2572,7 +2577,9 @@ impl FileflopApp {
         match (&self.drop_at, &self.held_over) {
             (Some(at), Some((held, since))) if at == held => {
                 if let DropAt::Folder(p) = at {
-                    if since.elapsed() > Duration::from_millis(1100) && self.place != Place::Files(p.clone()) {
+                    // (In columns, a folder on the way to the one shown is already open beside it.)
+                    let on_way = self.columns_shown() && self.current_dir().starts_with(p);
+                    if since.elapsed() > Duration::from_millis(1100) && self.place != Place::Files(p.clone()) && !on_way {
                         let p = p.clone();
                         self.held_over = None;
                         self.go(Place::Files(p));
@@ -2879,6 +2886,10 @@ impl FileflopApp {
             if pressed(Key::F2) {
                 self.actions.push(Action::AskRename(e.path.clone()));
             }
+        }
+        // In columns, Left and Right go out of and into folders (`columns.rs`).
+        if self.columns_shown() && self.columns_keys(ctx) {
+            return;
         }
         // Arrow keys walk through the list.
         let step = if pressed(Key::ArrowRight) || pressed(Key::ArrowDown) {

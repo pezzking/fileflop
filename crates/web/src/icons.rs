@@ -14,6 +14,8 @@ pub enum Icon {
     Search,
     Grid,
     List,
+    /// Three panes side by side: the files as columns.
+    Columns,
     Plus,
     Minus,
     Palette,
@@ -148,6 +150,11 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             boxed(13.6, 4.2, 19.8, 10.4, 1.6);
             boxed(4.2, 13.6, 10.4, 19.8, 1.6);
             boxed(13.6, 13.6, 19.8, 19.8, 1.6);
+        }
+        Icon::Columns => {
+            boxed(3.5, 5.0, 20.5, 19.0, 2.0);
+            line(&[(9.2, 5.0), (9.2, 19.0)]);
+            line(&[(14.8, 5.0), (14.8, 19.0)]);
         }
         Icon::List => {
             for y in [6.5, 12.0, 17.5] {
