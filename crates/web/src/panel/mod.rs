@@ -8,6 +8,8 @@ mod keys;
 mod log;
 mod mail;
 mod people;
+// The Users page beyond its table: syncing with the directory, where people's files are.
+mod users;
 mod search;
 mod sections;
 mod sign_in;
@@ -107,6 +109,8 @@ impl FileflopApp {
 
     fn panel_page(&mut self, id: &'static str) {
         self.panel.page = id;
+        // (The Users page asks again for what it shows besides the table.)
+        self.forms.people.users.asked = false;
         self.panel.show_list = false;
         self.load_admin();
     }

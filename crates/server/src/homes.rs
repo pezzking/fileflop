@@ -255,7 +255,7 @@ pub fn place_new(a: &mut Accounts, id: &str) -> Option<String> {
         }
         Err(e) => {
             let u = &a.users[i];
-            let words = format!("{}: the default place for files wasn't used ({e}) Their files are in Fileflop's own storage until an admin sets a place on their page.", u.name);
+            let words = format!("{}: the default place for files wasn't used: {e} Their files are in Fileflop's own storage until an admin sets a place on their page.", u.name);
             eprintln!("fileflop: {words}");
             Some(words)
         }

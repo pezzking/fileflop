@@ -264,6 +264,8 @@ impl FileflopApp {
                 Place::Pads => self.pads_page(ui),
                 Place::Remote => self.remote_page(ui),
                 _ if self.nothing_to_browse() => self.no_places_page(ui),
+                // (Their own files, on storage that can't be reached now: homes.rs on the server.)
+                _ if self.home_away().is_some() => self.home_away_page(ui),
                 _ => self.browser(ui),
             });
         }

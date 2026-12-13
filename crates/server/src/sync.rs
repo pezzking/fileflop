@@ -61,6 +61,9 @@ pub fn run(app: &App, by: Option<&crate::accounts::User>) -> SyncReport {
         (a.ldap.clone(), a.groups.iter().any(|g| g.directory))
     };
     let found = crate::ldap::everyone(&settings, want_groups);
+    // (Pictures of the Users page: made-up people, without a directory. Debug builds only: picture.rs.)
+    #[cfg(debug_assertions)]
+    let found = if std::env::var("FILEFLOP_SHOT_USERS").as_deref() == Ok("synced") { Ok(sample_people()) } else { found };
     let report = take_in(app, by, found, &crate::store::homes_dir());
     let mut a = app.accounts.lock().unwrap();
     a.syncing = false;
@@ -102,7 +105,7 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
             match a.new_ldap_account(name, person, homes) {
                 Ok(u) => {
                     if let (false, None, Err(e)) = (a.home_template.mount.is_empty(), &u.home_in, crate::homes::by_default(&a, &u)) {
-                        r.home_notes.push(format!("{}: their files are in Fileflop's own storage, because the default place can't be used ({e}). Set a place on their page.", u.name));
+                        r.home_notes.push(format!("{}: their files are in Fileflop's own storage, as the default place can't be used. {e} Set a place on their page.", u.name));
                     }
                     r.added.push(SyncAdded { id: u.id.clone(), name: u.name.clone(), display: u.display.clone(), admin: u.is_admin() });
                     made.push(u);
@@ -136,6 +139,16 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
         r.home_notes.push(if away == 1 { "1 new user's files can't be reached now: their mounted source is away. Their folder is made when it is back.".into() } else { format!("{away} new users' files can't be reached now: their mounted source is away. Their folders are made when it is back.") });
     }
     r
+}
+
+/// Made-up people of a directory, for pictures (FILEFLOP_SHOT_USERS=synced).
+#[cfg(debug_assertions)]
+fn sample_people() -> crate::ldap::Everyone {
+    let one = |name: &str, display: &str, admin: bool| {
+        let id = name.split('@').next().unwrap_or(name).to_string();
+        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), admin: Some(admin), groups: None, join_value: String::new() })
+    };
+    crate::ldap::Everyone { people: vec![one("robin@example.com", "Robin Example", true), one("quinn@example.com", "Quinn Example", false), one("quinn@example.org", "Quinn Other", false), one("drew@example.com", "Drew Example", false)], skipped: 1 }
 }
 
 /// The activity log's line of a sync.

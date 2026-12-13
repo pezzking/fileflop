@@ -48,6 +48,9 @@ fn picture_of_a_private_server(scratch: &Path, file: &Path) -> Result<(), String
 /// sign-in through an organisation wholly, a directory and e-mail partly (with their passwords, so the
 /// fields beside them are held), a shared section and a mount. Otherwise none.
 fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
+    if let Ok(how) = std::env::var("FILEFLOP_SHOT_USERS") {
+        return users_env(scratch, &how);
+    }
     if std::env::var("FILEFLOP_SHOT_ENV").is_err() {
         return Ok(crate::env::Env::default());
     }
@@ -81,6 +84,38 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
         ("FILEFLOP_SECTION_1_FOLDER", &handbook),
         ("FILEFLOP_MOUNT_1_NAME", "Archive"),
         ("FILEFLOP_MOUNT_1_FOLDER", &archive),
+    ]))
+}
+
+/// FILEFLOP_SHOT_USERS=1: for the Users page, a made-up directory (that nothing answers at) and a mounted source
+/// "Home folders" holding the folders of an older file server ("users/Alice", "users/casey"), given as the
+/// place of new users' files (`users/{name}`); =synced: "Sync users now" then takes in made-up people instead of
+/// asking the directory (sync.rs, debug builds only); =away: the mounted source is an empty folder, as when its
+/// volume isn't there; =open: it is for everyone, so members see all its folders; =template: only the default.
+fn users_env(scratch: &Path, how: &str) -> Result<crate::env::Env, String> {
+    let nas = scratch.join("nas");
+    let made = |p: &Path| std::fs::create_dir_all(p).map_err(|e| format!("a scratch folder can't be made: {e}"));
+    made(&nas)?;
+    if how != "away" {
+        for f in ["users/Alice/Projects", "users/casey", "archive"] {
+            made(&nas.join(f))?;
+        }
+        std::fs::write(nas.join("users/Alice/Projects/plan.txt"), "The plan, from the old file server.\n").map_err(|e| e.to_string())?;
+    }
+    let nas = nas.to_string_lossy().to_string();
+    Ok(crate::env::Env::of(&[
+        ("FILEFLOP_LDAP_ADDRESS", "ldap://127.0.0.1:1"),
+        ("FILEFLOP_LDAP_BIND_DN", "cn=fileflop,ou=services,dc=example,dc=com"),
+        ("FILEFLOP_LDAP_BIND_PASSWORD", "made-up-password"),
+        ("FILEFLOP_LDAP_BASE", "ou=people,dc=example,dc=com"),
+        ("FILEFLOP_LDAP_FILTER", "(mail={name})"),
+        ("FILEFLOP_LDAP_MEMBER_GROUP", "cn=fileflop-users,ou=groups,dc=example,dc=com"),
+        ("FILEFLOP_MOUNT_1_NAME", "Home folders"),
+        ("FILEFLOP_MOUNT_1_FOLDER", &nas),
+        ("FILEFLOP_MOUNT_1_WRITABLE", "1"),
+        ("FILEFLOP_MOUNT_1_EVERYONE", if how == "open" { "1" } else { "0" }),
+        // (=1 leaves the default to be set on the page.)
+        ("FILEFLOP_HOME_TEMPLATE", if how == "1" { "" } else { "Home folders/users/{name}" }),
     ]))
 }
 
