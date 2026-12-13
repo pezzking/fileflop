@@ -2910,3 +2910,21 @@ impl eframe::App for FileflopApp {
         self.apply_actions();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::picture_path;
+    use std::path::Path;
+
+    #[test]
+    fn markdown_pictures_are_only_ones_inside_the_place() {
+        let dir = Path::new("/Notes/2026");
+        assert_eq!(picture_path(dir, "cat.png").as_deref(), Some("/Notes/2026/cat.png"));
+        assert_eq!(picture_path(dir, "./pics/My%20cat.png?v=2#top").as_deref(), Some("/Notes/2026/pics/My cat.png"));
+        assert_eq!(picture_path(dir, "../../Photos/Dunes.jpg").as_deref(), Some("/Photos/Dunes.jpg"));
+        assert_eq!(picture_path(dir, "/Photos/Dunes.jpg").as_deref(), Some("/Photos/Dunes.jpg"));
+        for refused in ["../../../outside.png", "https://example.com/a.png", "//example.com/a.png", "data:image/png;base64,xx", "javascript:x", "", "../../..", "bad%zz.png"] {
+            assert_eq!(picture_path(dir, refused), None, "{refused}");
+        }
+    }
+}

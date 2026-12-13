@@ -69,6 +69,16 @@ and keeps them away from the rest of the page as far as a browser allows. An edi
 download (a hundred megabytes and more), so its big files are packed: those in the image when it was built, an own
 build's once, in the background, into `/data/cache/editors`. A browser then fetches about a quarter, once, and keeps it.
 
+**Markdown and text files.** A Markdown file (`.md`) opens formatted: headings, lists and task lists, tables,
+quotes, code, links and pictures from the same place; "Formatted | Text" at the top shows its text instead. HTML
+written in it is shown as text, and only web and mail links open (in a new tab). Text and code files (`.txt`, `.md`,
+`.json`, `.xml`, `.yaml`, `.toml`, `.csv`, `.html`, `.css`, `.js`, `.py`, `.rs`, `.sql` and more) have "Edit": the
+file opens in the page with line numbers and colours, Markdown with its formatted preview beside it (in a narrow
+window "Write | Preview"), and JSON and XML are checked as you type ("Not valid JSON: line 4…") and tidied with
+"Format". Saving writes the file back; when someone changed it since you opened it, Fileflop says so and offers
+"Reload" or "Overwrite" (which asks, and puts what was there in the trash). Closing with changes that aren't saved
+asks first. Only in places you can edit, for files up to 2 MB; a file an office editor opens keeps "Edit in …".
+
 The rating is set with the five circles in the details panel (a click on the current one takes it away). The Sort
 menu sorts by it and can show only what is rated at least so much; in the search box, `rating:4` finds what is rated
 four or more. For a folder, the details panel works out its size when you click "Work it out": links inside are not
