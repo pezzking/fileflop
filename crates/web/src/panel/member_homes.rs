@@ -11,8 +11,8 @@ use fileflop_shared::api::AdminOp;
 use fileflop_shared::env::MY_FILES_FOR_MEMBERS;
 
 const NAME: &str = "My files for members";
-const WHAT: &str = "Each person's own space for their files. Admins always keep theirs.";
-const OFF: &str = "Off: members work only in the shared sections and external storage they were given. Their own files stay where they are, nothing is deleted or moved, but their sharing links and the folders they shared stop working. Switched on again, everything is back.";
+const WHAT: &str = "Each person's own space for their files. Admins always keep theirs. Switching it off deletes and moves nothing: switched on again, everything is back.";
+const OFF: &str = "Off: members work only in the shared sections and external storage they were given. Their own files stay where they are, but their sharing links and the folders they shared stop working until it is on again.";
 
 impl FileflopApp {
     /// Its own card, under the switches that bind admins too.

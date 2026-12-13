@@ -1943,6 +1943,8 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
         ("/api/collection", format!(r#"{{"Make":{{"name":"Two","things":[{{"root":"{home}","path":"/Aside"}}]}}}}"#)),
         ("/api/pad/from-file", format!(r#"{{"root":"{home}","path":"/Aside/mine.txt"}}"#)),
         ("/api/text/save", format!(r#"{{"root":"{home}","path":"/Aside/mine.txt","text":"X","stamp":"","overwrite":true}}"#)),
+        ("/api/pad/to-file", format!(r#"{{"pad":"none","root":"{home}","path":"/","name":"x.md"}}"#)),
+        ("/api/edit/save?root=HOME&dir=/Aside&name=copy.docx&how=keep&stamp=&editor=samplecraft", "DOC".to_string()),
     ] {
         let route = route.replace("HOME", &home);
         let (status, _, answer) = ask(port, "POST", &route, &riley, body.as_bytes());

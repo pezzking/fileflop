@@ -63,7 +63,7 @@ right there; it is used instead of the one in the image, and the control panel's
 own, with a slim bar above it (the file, saved or not, "Back to Fileflop"). Saving there writes the file back in its
 folder; when it was changed by someone else since it was opened, or a new name is taken, the page asks. The old
 version goes to the trash. Saving needs the same right as uploading and counts towards the space limit; a file in a
-look-only place is kept as a copy in "Edited copies", in your own files. **An editor runs at Fileflop's own address with
+look-only place is kept as a copy in "Edited copies", in your own files (when you have them). **An editor runs at Fileflop's own address with
 the rights of whoever uses it, so only put builds there that you trust**: whoever can write in `/data/editors` can act
 as anyone who opens a file in it. Fileflop serves those files only to people signed in, never lists or searches them,
 and keeps them away from the rest of the page as far as a browser allows. An editor is a big

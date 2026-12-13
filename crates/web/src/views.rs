@@ -210,7 +210,8 @@ impl FileflopApp {
                 // In a tiny window the list closes again once something in it is chosen.
                 // (Not when a menu was opened there, or a row moved from its menu: it stays for the next step.)
                 let chose = ctx.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| side.response.rect.contains(p)));
-                if self.tiny && chose && !std::mem::take(&mut self.side.keep_open) {
+                let kept = std::mem::take(&mut self.side.keep_open);
+                if self.tiny && chose && !kept {
                     self.side_open = false;
                 }
             }
