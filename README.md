@@ -56,7 +56,8 @@ the index) or rebuilds it in the control panel, Full-text search.
 `.odt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.ods`, `.csv`, …), DeckCraft 0.20.0 (`.pptx`, …) and PdfCraft 0.23.2
 (`.pdf`), each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
 what they hold, in `/usr/share/doc/fileflop/editors/`). Files with their endings have "Edit in …" in their menu and in
-the details panel, with nothing to set up; an admin switches it off on the control panel's Office editors page. To use
+the details panel, with nothing to set up, and the eye on such a file opens it there to look at (marked "Viewing":
+nothing is saved until you press "Edit"); an admin switches it off on the control panel's Office editors page. To use
 another build of an editor, an admin unpacks its web zip into `/data/editors/<its name>/`, so that its `index.html` is
 right there; it is used instead of the one in the image, and the control panel's Office editors page says which is used. It opens in a tab of its
 own, with a slim bar above it (the file, saved or not, "Back to Fileflop"). Saving there writes the file back in its

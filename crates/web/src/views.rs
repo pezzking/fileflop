@@ -1648,7 +1648,11 @@ impl FileflopApp {
                 for (r, (_, tip, act)) in act_resps.into_iter().zip(acts) {
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
                         match act {
-                            RowAct::Look => self.actions.push(Action::Open(e.clone())),
+                            RowAct::Look => {
+                                if !self.look_in_editor(&e) {
+                                    self.actions.push(Action::Open(e.clone()));
+                                }
+                            }
                             RowAct::Edit if self.editor_for(&e).is_some() => self.open_in_editor(&e),
                             RowAct::Edit => self.open_text_editor(&e),
                             RowAct::Download => self.actions.push(Action::SaveCopy(vec![e.path.clone()])),

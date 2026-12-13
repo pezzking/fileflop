@@ -16,6 +16,8 @@
   let info = null;
   /** Saving over the file is allowed (else copies go to the home, or nothing can be saved). */
   let maySave = false;
+  /** Opened to look at (`&view=1`, the eye in Fileflop): nothing is saved until the person chooses to edit. */
+  let viewing = params.get('view') === '1';
   let editorDirty = false;
   let saving = 0;
   let failed = false;
@@ -48,6 +50,9 @@
     } else if (failed) {
       state = 'failed';
       text = 'Not saved';
+    } else if (viewing && opened) {
+      state = 'look';
+      text = 'Viewing';
     } else if (editorDirty) {
       state = 'unsaved';
       text = 'Unsaved changes';
@@ -61,6 +66,20 @@
     $('state').dataset.state = state;
     $('state').title = text;
     $('state-text').textContent = text;
+  }
+
+  /** From looking to editing: the same file stays open, and what the place allows is said as for any edit. */
+  function stopViewing() {
+    if (!viewing) return;
+    viewing = false;
+    $('edit').hidden = true;
+    if (info && !maySave) {
+      $('note').textContent = info.copies
+        ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
+        : 'You can look at this file, but changes can\'t be saved. ' + info.why;
+      $('note').hidden = false;
+    }
+    setState();
   }
 
   function where(i) {
@@ -252,6 +271,15 @@
     let how;
     let root = current.root;
     let dir = current.dir;
+    if (viewing) {
+      // Opened to look at: a save is a change of mind, so it is asked about once.
+      const pick = await ask('You are viewing this file', 'Nothing is saved while viewing. Switch to editing to save this change?', [
+        { key: 'cancel', text: 'Keep viewing' },
+        { key: 'edit', text: 'Edit and save', main: true },
+      ]);
+      if (pick !== 'edit') return;
+      stopViewing();
+    }
     if (!maySave) {
       if (!info.copies) {
         const pick = await ask('This can\'t be saved here', info.why || 'You can look at this file, but not save it.', [
@@ -389,7 +417,10 @@
     current = { root: info.root, path: info.path, dir: info.dir, name: info.name, stamp: info.stamp, place: info.place };
     maySave = info.may_save;
     showFile();
-    if (!maySave) {
+    if (viewing) {
+      $('edit').hidden = false;
+      $('edit').addEventListener('click', stopViewing);
+    } else if (!maySave) {
       $('note').textContent = info.copies
         ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
         : 'You can look at this file, but changes can\'t be saved. ' + info.why;
@@ -402,7 +433,8 @@
     f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox');
     f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen');
     f.title = info.editor_name;
-    f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams({ host: 'parent', author: info.author });
+    // (`mode=view` is for an editor that knows a look-only way of showing a file; one that doesn't ignores it.)
+    f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams(viewing ? { host: 'parent', author: info.author, mode: 'view' } : { host: 'parent', author: info.author });
     startTimer = setTimeout(() => {
       message(info.editor_name + ' didn\'t start', 'It didn\'t answer within a minute. Reload to try again; if it stays like this, an admin can check its files in the control panel, under Editors.', [
         button('Reload', true, () => location.reload()),
@@ -412,7 +444,7 @@
   }
 
   window.addEventListener('beforeunload', (e) => {
-    if (editorDirty || saving > 0 || failed) {
+    if ((editorDirty && !viewing) || saving > 0 || failed) {
       e.preventDefault();
       e.returnValue = '';
     }

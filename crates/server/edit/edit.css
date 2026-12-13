@@ -27,6 +27,9 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 .back { flex: none; color: var(--text); text-decoration: none; font-size: 13px; padding: 6px 12px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--raised); white-space: nowrap; }
 .back:hover { border-color: var(--subtle); }
+button.back { font: inherit; font-size: 13px; cursor: pointer; }
+.back.edit { border-color: var(--accent); color: var(--accent); }
+.back[hidden] { display: none; }
 .back:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .note { flex: none; padding: 7px 14px; font-size: 12.5px; color: var(--subtle); background: var(--raised);

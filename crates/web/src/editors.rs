@@ -29,6 +29,21 @@ impl FileflopApp {
         net::open_tab(&net::url("/edit", &[("root", &root), ("path", &path)]));
     }
 
+    /// The eye on a Word, Excel, PowerPoint or PDF file: its editor, opened to look at (nothing is saved
+    /// until the person chooses "Edit" there). False when no editor takes the file: the built-in viewer then.
+    pub fn look_in_editor(&self, e: &Entry) -> bool {
+        // (Tables of plain text are quicker to look at as they are.)
+        if matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv") || self.editor_for(e).is_none() {
+            return false;
+        }
+        let (root, path) = match self.collection_item(&e.path) {
+            Some(item) => (item.root.clone(), item.path.clone()),
+            None => (self.place_root_id(), e.path.to_string_lossy().to_string()),
+        };
+        net::open_tab(&net::url("/edit", &[("root", &root), ("path", &path), ("view", "1")]));
+        true
+    }
+
     /// "Edit in …" in a file's menu, for a file an editor opens.
     pub fn edit_menu_row(&mut self, ui: &mut Ui, e: &Entry) {
         let pal = self.pal;
