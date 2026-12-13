@@ -16,7 +16,7 @@ const WHAT: &str = "Each person's own space for their files. Admins always keep 
 const OFF: &str = "Off: members work only in the shared sections and external storage they were given. Their own files stay where they are, but their sharing links and the folders they shared stop working until it is on again.";
 
 const STORAGE_NAME: &str = "Members add external storage";
-const STORAGE_WHAT: &str = "Members may connect an FTP server, an S3 bucket or an SMB share of their own, in My settings. Admins always may.";
+const STORAGE_WHAT: &str = "Lets members connect an FTP server, an S3 bucket or an SMB share of their own, in My settings. Admins always can.";
 const STORAGE_ON: &str = "On: the server connects to any address a member types, also to computers inside your own network. Allow it only if you trust your members with that.";
 const STORAGE_OFF: &str = "Off: only admins add external storage. What a member added before still works for them, so the server still connects there; they can remove it in My settings, an admin on External storage.";
 

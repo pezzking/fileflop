@@ -2969,6 +2969,8 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     assert_eq!(ask(port, "POST", "/api/admin", &riley, bucket.as_bytes()).0, 200);
     let share = format!(r#"{{"AddMount":{{"name":"Riley's share","kind":"Smb","folder":"","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","smb":{{"server":"127.0.0.1","port":"1","share":"team","user":"riley","password":"{secret}"}},"writable":true,"everyone":true}}}}"#);
     assert_eq!(ask(port, "POST", "/api/admin", &riley, share.as_bytes()).0, 200);
+    // Switched off again: the bucket and the share riley added stay theirs (and are asked as before, below).
+    assert_eq!(admin_op(r#"{"SetMembersAddStorage":{"on":false}}"#).0, 200);
     let remotes = state_of(member).remotes;
     let kinds: Vec<(String, MountKind)> = remotes.iter().filter(|r| r.name.starts_with("Riley's")).map(|r| (r.name.clone(), r.kind)).collect();
     assert_eq!(kinds, vec![("Riley's bucket".to_string(), MountKind::S3), ("Riley's share".to_string(), MountKind::Smb)]);
