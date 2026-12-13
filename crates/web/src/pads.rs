@@ -152,6 +152,17 @@ fn toggle_box(text: &str, at: usize) -> Option<String> {
     Some(out)
 }
 
+/// How many words a text has, and how many characters (line breaks not counted).
+fn counts(text: &str) -> (usize, usize) {
+    (text.split_whitespace().count(), text.chars().filter(|c| !matches!(c, '\n' | '\r')).count())
+}
+
+/// "128 words · 742 characters".
+fn counts_words(words: usize, chars: usize) -> String {
+    let many = |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
+    format!("{} · {}", many(words, "word", "words"), many(chars, "character", "characters"))
+}
+
 fn mark_of(text: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -187,6 +198,8 @@ pub struct OpenPad {
     preview: Option<(u64, Vec<crate::markdown::Block>)>,
     /// The boxes of the check lines (`check_boxes`), and the mark of the text they were found in.
     boxes: Option<(u64, Vec<(usize, bool)>)>,
+    /// The words and characters of the text (`counts`), and the mark of the text they were counted in.
+    counted: Option<(u64, (usize, usize))>,
 }
 
 impl OpenPad {
@@ -209,6 +222,7 @@ impl OpenPad {
             focus_title: true,
             preview: None,
             boxes: None,
+            counted: None,
         }
     }
 
@@ -923,6 +937,11 @@ impl FileflopApp {
         let body = ui.available_rect_before_wrap();
         let history_width = if !pad.history_open { 0.0 } else if narrow { body.width() } else { HISTORY_WIDTH };
         let text_rect = Rect::from_min_max(body.min, Pos2::new(body.max.x - if history_width > 0.0 { history_width + 12.0 } else { 0.0 }, body.max.y));
+        // A quiet line under the text with its count of words (always there, so nothing moves when it changes).
+        let foot = (pad.looking.is_none() && text_rect.width() > 60.0).then(|| Rect::from_min_max(Pos2::new(text_rect.min.x, text_rect.max.y - 16.0), text_rect.max));
+        let text_rect = if foot.is_some() { Rect::from_min_max(text_rect.min, Pos2::new(text_rect.max.x, text_rect.max.y - 22.0)) } else { text_rect };
+        // What is selected in the text: its words and characters.
+        let mut selected: Option<(usize, usize)> = None;
         // The Markdown preview: on the right half, or in place of the text when there is no room for both.
         let preview_on = preview && pad.looking.is_none() && text_rect.width() > 60.0;
         let both = preview_on && text_rect.width() >= BOTH_FROM;
@@ -1063,6 +1082,12 @@ impl FileflopApp {
                         })
                         .inner;
                     let r = &out.response;
+                    // (A cursor range is only given while the text has the cursor.)
+                    if let Some(range) = out.cursor_range.filter(|c| !c.is_empty()) {
+                        let span = range.as_sorted_char_range();
+                        let part: String = pad.editor.chars().skip(span.start.0).take(span.end.0 - span.start.0).collect();
+                        selected = Some(counts(&part));
+                    }
                     if pad.focus {
                         pad.focus = false;
                         r.request_focus();
@@ -1156,6 +1181,19 @@ impl FileflopApp {
         if let Some(new) = tick.and_then(|at| toggle_box(&pad.editor, at)) {
             pad.editor = new;
             pad.client.typed(&pad.editor);
+        }
+        if let Some(foot) = foot {
+            let mark = mark_of(&pad.editor);
+            if pad.counted.map(|(m, _)| m) != Some(mark) {
+                pad.counted = Some((mark, counts(&pad.editor)));
+            }
+            let words = match (selected, pad.counted) {
+                (Some((w, c)), _) => format!("Selected: {}", counts_words(w, c)),
+                (None, Some((_, (w, c)))) => counts_words(w, c),
+                (None, None) => String::new(),
+            };
+            let g = elided(ui.painter(), &words, font(11.5), pal.faint, foot.width());
+            ui.painter().galley(Pos2::new(foot.max.x - g.size().x, foot.center().y - g.size().y / 2.0), g, pal.faint);
         }
         if history_width > 0.0 {
             let rect = Rect::from_min_max(Pos2::new(body.max.x - history_width, body.min.y), body.max);
@@ -1306,6 +1344,17 @@ mod tests {
             assert_eq!(changed, vec![at + 1]);
             assert_eq!(check_boxes(&new).iter().find(|b| b.0 == at).map(|b| b.1), Some(!done));
         }
+    }
+
+    #[test]
+    fn words_and_characters_are_counted() {
+        assert_eq!(counts(""), (0, 0));
+        assert_eq!(counts("one"), (1, 3));
+        assert_eq!(counts("  two  words\n"), (2, 12), "spaces count as characters, the line break doesn't");
+        assert_eq!(counts("é ü\r\n- [ ] milk\tand  eggs"), (8, 23));
+        assert_eq!(counts_words(1, 1), "1 word · 1 character");
+        assert_eq!(counts_words(128, 742), "128 words · 742 characters");
+        assert_eq!(counts_words(0, 0), "0 words · 0 characters");
     }
 
     #[test]
