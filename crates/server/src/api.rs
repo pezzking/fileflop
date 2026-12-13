@@ -1000,7 +1000,11 @@ fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
     for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
         let next = dir.join(part.trim());
         if !next.exists() {
-            std::fs::create_dir(&next).map_err(|e| problem(500, &format!("The folder \"{}\" couldn't be made: {e}", part.trim())))?;
+            // (The files of one folder arrive side by side: another of them may have made it just now.)
+            match std::fs::create_dir(&next) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(problem(500, &format!("The folder \"{}\" couldn't be made: {e}", part.trim()))),
+                _ => {}
+            }
         }
         dir = inside(&p.folder, &next).filter(|d| d.is_dir()).ok_or_else(|| bad(format!("\"{}\" is a file here, not a folder.", part.trim())))?;
     }

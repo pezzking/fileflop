@@ -10,6 +10,41 @@ for (const kind of ["dragover", "drop"]) {
   window.addEventListener(kind, (e) => { window.fileflopDragAt = [e.clientX, e.clientY]; }, true);
 }
 
+// A folder dragged in from the computer: the browser hands the page only the folder itself, not what is in
+// it. So a drop that holds a folder is read here (every file with its path, "Trip/Day 1/a.jpg") and handed
+// to the page whole (window.fileflopFolderDropped, set by the page); the page's own handling of the drop is
+// skipped, so nothing is uploaded twice. A drop of files only is left to the page.
+window.addEventListener("drop", (e) => {
+  const items = e.dataTransfer ? Array.from(e.dataTransfer.items || []) : [];
+  const entries = items.filter((i) => i.kind === "file" && i.webkitGetAsEntry).map((i) => i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.some((en) => en.isDirectory) || typeof window.fileflopFolderDropped !== "function") return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  // (The page was shown files hovering; it never sees this drop, so it is told they left.)
+  const canvas = document.getElementById("fileflop");
+  if (canvas) canvas.dispatchEvent(new DragEvent("dragleave", { bubbles: true }));
+  const found = [];
+  const read = async (entry, under) => {
+    if (entry.isFile) {
+      found.push([under + entry.name, await new Promise((ok, no) => entry.file(ok, no))]);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const some = await new Promise((ok, no) => reader.readEntries(ok, no));
+        if (!some.length) break;
+        for (const inside of some) await read(inside, under + entry.name + "/");
+      }
+    }
+  };
+  (async () => {
+    let unread = 0;
+    for (const entry of entries) {
+      try { await read(entry, ""); } catch (_) { unread += 1; }
+    }
+    window.fileflopFolderDropped(found.map((f) => f[0]), found.map((f) => f[1]), unread);
+  })();
+}, true);
+
 // In an open pad Ctrl+F (Cmd+F on a Mac) is Fileflop's own find: the browser's stays shut. The key
 // still reaches the page.
 window.addEventListener("keydown", (e) => {

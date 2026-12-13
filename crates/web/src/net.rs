@@ -256,6 +256,25 @@ mod browser {
         input.click();
     }
 
+    /// Sets what happens when a folder is dropped onto the page from the computer: `dropped` gets its files,
+    /// each with its path ("Trip/Day 1/a.jpg"), and how many things couldn't be read. The page's start script
+    /// reads the folder (static/start.js) and calls this; a drop of files only never comes here.
+    pub fn on_folder_drop(dropped: impl Fn(Vec<(String, Body)>, usize) + 'static) {
+        let Some(window) = window() else { return };
+        let heard = Closure::<dyn Fn(js_sys::Array, js_sys::Array, f64)>::new(move |paths: js_sys::Array, files: js_sys::Array, unread: f64| {
+            let mut all = Vec::new();
+            for i in 0..paths.length().min(files.length()) {
+                if let (Some(path), Ok(file)) = (paths.get(i).as_string(), files.get(i).dyn_into::<web_sys::File>()) {
+                    all.push((path, Body::File(file)));
+                }
+            }
+            dropped(all, unread as usize);
+        });
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("fileflopFolderDropped"), heard.as_ref());
+        // (It lives as long as the page.)
+        heard.forget();
+    }
+
     /// What a file chosen on the computer holds.
     pub async fn read_file(file: &web_sys::File) -> Result<Vec<u8>, String> {
         let buffer = JsFuture::from(file.array_buffer()).await.map_err(|_| "That file can't be read.".to_string())?;

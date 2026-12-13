@@ -660,6 +660,7 @@ impl FileflopApp {
         theme::install_fonts(ctx);
         app.apply_theme(ctx);
         app.load_state();
+        app.hear_folder_drops();
         app
     }
 
@@ -1147,6 +1148,34 @@ impl FileflopApp {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn choose_folder_upload(&mut self) {}
+
+    /// A folder dropped onto the page from the computer is uploaded with what is inside it, as "Upload a
+    /// folder…" does, into the folder shown.
+    #[cfg(target_arch = "wasm32")]
+    fn hear_folder_drops(&self) {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        net::on_folder_drop(move |files, unread| {
+            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
+                if app.user.is_none() || app.dialog.is_some() {
+                    return;
+                }
+                if unread > 0 {
+                    app.oops("Part of what was dropped couldn't be read by the browser. The rest is uploaded.");
+                }
+                if files.is_empty() {
+                    if unread == 0 {
+                        app.toast("That folder is empty: nothing to upload");
+                    }
+                    return;
+                }
+                app.upload_folder(files);
+            }));
+            ctx.request_repaint();
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn hear_folder_drops(&self) {}
 
     /// Sends the files of a folder chosen on the computer ("Trip/Day 1/a.jpg") into the folder shown; the
     /// server makes the folders.
