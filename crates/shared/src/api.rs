@@ -548,6 +548,8 @@ pub enum AdminOp {
     },
     AddMount(NewMount),
     RemovePlace { id: String, section: bool },
+    /// Another name for a shared section or a mount; its folder, files and who sees it stay as they are.
+    RenamePlace { id: String, section: bool, name: String },
     Disconnect { id: String },
     /// `client_secret` None: keep the one there is.
     SaveProvider {

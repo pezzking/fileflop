@@ -418,6 +418,7 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::AddSection { name, .. } => (LogKind::Settings, name.trim().to_string(), "Added a shared section".into()),
         AdminOp::AddMount(n) => (LogKind::Settings, n.name.trim().to_string(), "Added external storage".into()),
         AdminOp::RemovePlace { id, section } => (LogKind::Settings, place(id), if *section { "Removed a shared section".into() } else { "Removed external storage".into() }),
+        AdminOp::RenamePlace { name, section, .. } => (LogKind::Settings, name.trim().to_string(), if *section { "Renamed a shared section".into() } else { "Renamed external storage".into() }),
         AdminOp::Disconnect { id } => (LogKind::Settings, place(id), "Disconnected an NFS share".into()),
         AdminOp::SaveProvider { enabled, .. } => (LogKind::Settings, String::new(), format!("Saved OIDC settings ({})", if *enabled { "on" } else { "off" })),
         AdminOp::SaveDirectory(s) => (LogKind::Settings, String::new(), format!("Saved LDAP settings ({})", if s.enabled { "on" } else { "off" })),

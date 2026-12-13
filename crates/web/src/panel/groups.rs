@@ -41,12 +41,42 @@ pub struct RightsDraft {
     pub id: String,
     pub rights: Rights,
     pub space: String,
+    /// The quota is typed in GB (else in MB).
+    pub gb: bool,
     pub error: Option<String>,
+}
+
+/// A quota as typed, in MB: a whole number of MB, or GB with up to a few decimals ("1.5" is 1536 MB).
+/// Empty: no limit (0). None: not a number, or less than 1 MB.
+pub fn quota_mb(typed: &str, gb: bool) -> Option<u64> {
+    let t = typed.trim().replace(',', ".");
+    if t.is_empty() {
+        return Some(0);
+    }
+    if !gb {
+        return t.parse::<u64>().ok();
+    }
+    let n = t.parse::<f64>().ok()?;
+    let mb = (n * 1024.0).round();
+    (n.is_finite() && mb >= 1.0 && mb < 1e12).then_some(mb as u64)
+}
+
+/// A quota of so many MB as it is shown in the field: in GB when that is a round number of them.
+pub fn quota_typed(mb: u64) -> (String, bool) {
+    if mb == 0 {
+        // (Nothing set yet: GB, the unit quotas are mostly given in.)
+        (String::new(), true)
+    } else if mb % 1024 == 0 {
+        ((mb / 1024).to_string(), true)
+    } else {
+        (mb.to_string(), false)
+    }
 }
 
 impl RightsDraft {
     fn of(id: &str, r: &Rights) -> RightsDraft {
-        RightsDraft { id: id.to_string(), rights: r.clone(), space: if r.space_mb == 0 { String::new() } else { r.space_mb.to_string() }, error: None }
+        let (space, gb) = quota_typed(r.space_mb);
+        RightsDraft { id: id.to_string(), rights: r.clone(), space, gb, error: None }
     }
 }
 
@@ -80,7 +110,8 @@ pub fn rights_words(r: &Rights) -> String {
         }
     }
     if r.space_mb > 0 {
-        off.push(format!("at most {} MB", r.space_mb));
+        let (n, gb) = quota_typed(r.space_mb);
+        off.push(format!("at most {n} {}", if gb { "GB" } else { "MB" }));
     }
     off.join(", ")
 }
@@ -322,9 +353,12 @@ impl FileflopApp {
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Storage quota (MB)").font(font(13.0)).color(pal.text));
+                ui.label(RichText::new("Storage quota").font(font(13.0)).color(pal.text));
                 ui.add(egui::TextEdit::singleline(&mut d.space).hint_text("no limit").desired_width(90.0).font(font(13.5)).margin(egui::Margin::symmetric(8, 5)));
-                ui.label(RichText::new("MB").font(font(13.0)).color(pal.subtle));
+                // (The number stays as typed when the unit changes: "500" MB becomes "500" GB only by choosing so.)
+                if let Some(unit) = segmented_line(ui, &[("mb", "MB"), ("gb", "GB")], if d.gb { "gb" } else { "mb" }, &pal) {
+                    d.gb = unit == "gb";
+                }
             });
             small(ui, "Empty means no limit. Uploads, copies and unzips past it are refused. The trash counts too.", &pal);
             if let Some(e) = &d.error {
@@ -332,14 +366,13 @@ impl FileflopApp {
             }
             ui.add_space(6.0);
             if primary_button(ui, "Save", None, None).clicked() {
-                let space = d.space.trim();
-                match if space.is_empty() { Ok(0) } else { space.parse::<u64>() } {
+                match quota_mb(&d.space, d.gb).ok_or(()) {
                     Ok(mb) => {
                         let mut r = d.rights.clone();
                         r.space_mb = mb;
                         save = Some(r);
                     }
-                    Err(_) => d.error = Some("Enter a whole number of MB, or leave it empty.".into()),
+                    Err(_) => d.error = Some(if d.gb { "Enter a number of GB (like 20 or 1.5), or leave it empty." } else { "Enter a whole number of MB, or leave it empty." }.into()),
                 }
             }
         });
@@ -471,3 +504,26 @@ impl FileflopApp {
     }
 }
 
+#[cfg(test)]
+mod quota_tests {
+    use super::{quota_mb, quota_typed};
+
+    #[test]
+    fn a_quota_is_typed_in_mb_or_gb_and_kept_in_mb() {
+        assert_eq!(quota_mb("", true), Some(0));
+        assert_eq!(quota_mb(" 500 ", false), Some(500));
+        assert_eq!(quota_mb("20", true), Some(20480));
+        assert_eq!(quota_mb("1.5", true), Some(1536));
+        assert_eq!(quota_mb("1,5", true), Some(1536));
+        for no in ["1.5", "-3", "lots"] {
+            assert_eq!(quota_mb(no, false), None, "{no}");
+        }
+        for no in ["-1", "0", "0.0001", "lots", "inf"] {
+            assert_eq!(quota_mb(no, true), None, "{no}");
+        }
+        assert_eq!(quota_typed(0), (String::new(), true));
+        assert_eq!(quota_typed(500), ("500".into(), false));
+        assert_eq!(quota_typed(20480), ("20".into(), true));
+        assert_eq!(quota_typed(1536), ("1536".into(), false));
+    }
+}

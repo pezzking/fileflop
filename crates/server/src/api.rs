@@ -1638,6 +1638,27 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     a.mounts.retain(|x| x.id != id);
                 }
             }
+            AdminOp::RenamePlace { id, section, name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+                    return Err(bad("Give it a name of 1 to 80 characters."));
+                }
+                crate::env::not_a_place_of_it(&a, &id).map_err(bad)?;
+                if section {
+                    only_admin()?;
+                    crate::env::name_free(&a, &name).map_err(bad)?;
+                    if a.sections.iter().any(|s| s.id != id && s.name.to_lowercase() == name.to_lowercase()) {
+                        return Err(bad("A shared section with that name is there already."));
+                    }
+                    a.sections.iter_mut().find(|s| s.id == id).ok_or_else(gone)?.name = name;
+                } else {
+                    let m = a.mounts.iter_mut().find(|m| m.id == id).ok_or_else(gone)?;
+                    if !admin && m.owner != user.id {
+                        return Err(refused());
+                    }
+                    m.name = name;
+                }
+            }
             AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts, groups, groups_scope } => {
                 only_admin()?;
                 // (What the environment sets is refused here, and kept: env.rs.)

@@ -1731,6 +1731,7 @@ fn the_server_lets_in_only_who_signed_in() {
         r#"{"LinkDirectory":{"id":"x","name":"alice"}}"#,
         r#"{"Unlink":{"id":"x","directory":true}}"#,
         r#"{"RemovePlace":{"id":"x","section":true}}"#,
+        r#"{"RenamePlace":{"id":"x","section":true,"name":"Mine now"}}"#,
     ] {
         assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
     }
@@ -1882,6 +1883,16 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
     let add = format!(r#"{{"AddSection":{{"name":"Handbook","folder":"{}","writable":true}}}}"#, team.display());
     assert_eq!(ask(port, "POST", "/api/admin", &admin, add.as_bytes()).0, 200);
     let section = state_of(member).roots.into_iter().find(|r| r.name == "Handbook").expect("riley sees the section").id;
+    // Another name: the same section (its id, folder and files), under the new name; no empty or taken name.
+    let rename = |name: &str| ask(port, "POST", "/api/admin", &admin, format!(r#"{{"RenamePlace":{{"id":"{section}","section":true,"name":"{name}"}}}}"#).as_bytes()).0;
+    assert_eq!(rename("  Rules of the house "), 200);
+    assert_eq!(state_of(member).roots.into_iter().find(|r| r.id == section).expect("still there").name, "Rules of the house");
+    assert_eq!(get_as(member, &format!("/api/file?root={section}&path=/rules.txt&mode=raw")).0, 200);
+    assert_eq!(rename("  "), 400);
+    let other = r#"{"AddSection":{"name":"Other","folder":"","writable":true}}"#;
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, other.as_bytes()).0, 200);
+    assert_eq!(rename("other"), 400);
+    assert_eq!(rename("Handbook"), 200);
     let op_as = |place: &str, op: &str| ask(port, "POST", "/api/op", &riley, format!(r#"{{"root":"{place}","op":{op}}}"#).as_bytes()).0;
     assert_eq!(op_as(&home, r#"{"Link":{"path":"/Aside/mine.txt","days":null}}"#), 200);
     let meta: Meta = serde_json::from_slice(&get_as(member, &format!("/api/meta?root={home}")).2).unwrap();

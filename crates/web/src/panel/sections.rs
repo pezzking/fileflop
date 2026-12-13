@@ -19,6 +19,8 @@ struct Row<'a> {
     /// Set by the environment: the variable's name, shown on hover of "from environment" instead of buttons.
     env: Option<&'a str>,
     access: bool,
+    /// The pencil: another name.
+    rename: bool,
     /// The bin, with this on hover.
     remove: Option<&'a str>,
     disconnect: bool,
@@ -30,6 +32,7 @@ struct Row<'a> {
 #[derive(Default)]
 struct Pressed {
     access: bool,
+    rename: bool,
     remove: bool,
     disconnect: bool,
 }
@@ -46,6 +49,9 @@ fn place_row(ui: &mut Ui, pal: &Pal, row: &Row) -> Pressed {
                 None => {
                     if let Some(tip) = row.remove {
                         out.remove = icon_button(ui, Icon::Trash, tip, pal, false, true).clicked();
+                    }
+                    if row.rename {
+                        out.rename = icon_button(ui, Icon::Pencil, "Rename", pal, false, true).clicked();
                     }
                     if row.access {
                         out.access = soft_button(ui, "Access…", None, pal, false).clicked();
@@ -135,6 +141,7 @@ impl FileflopApp {
                     tags: vec![if own { "Fileflop storage" } else { "Server folder" }],
                     env: (admin && env.is_place(&s.id)).then_some("Set by the environment: FILEFLOP_SECTION_…"),
                     access: admin && !self.access_open(&s.id),
+                    rename: admin && !self.renaming(&s.id),
                     remove: admin.then_some("Remove (files are kept)"),
                     disconnect: false,
                     below: below(&who, if own { "" } else { &s.folder }),
@@ -143,6 +150,10 @@ impl FileflopApp {
                 if pressed.access {
                     self.open_access(&s.id, s.everyone, &s.groups);
                 }
+                if pressed.rename {
+                    self.forms.renaming = Some((s.id.clone(), s.name.clone(), None, true));
+                }
+                self.rename_place(ui, &s.id, true);
                 if pressed.remove {
                     self.dialog = Some(Dialog::RemovePlace { id: s.id.clone(), name: s.name.clone(), section: true });
                 }
@@ -291,6 +302,7 @@ impl FileflopApp {
                     tags,
                     env: (admin && env.is_place(&m.id)).then_some("Set by the environment: FILEFLOP_MOUNT_…"),
                     access: admin && shared && !self.access_open(&m.id),
+                    rename: (admin || mine) && !self.renaming(&m.id),
                     remove: (admin || mine).then_some("Remove (files are kept)"),
                     disconnect: m.managed && m.connected && (admin || mine),
                     below: below(&who, &m.place),
@@ -299,6 +311,10 @@ impl FileflopApp {
                 if pressed.access {
                     self.open_access(&m.id, m.everyone, &m.groups);
                 }
+                if pressed.rename {
+                    self.forms.renaming = Some((m.id.clone(), m.name.clone(), None, true));
+                }
+                self.rename_place(ui, &m.id, false);
                 if pressed.remove {
                     self.dialog = Some(Dialog::RemovePlace { id: m.id.clone(), name: m.name.clone(), section: false });
                 }
@@ -506,6 +522,54 @@ impl FileflopApp {
         let start = String::new();
         self.dialog = Some(Dialog::PickFolder { section, list: None, error: None });
         self.pick_folder_at(start);
+    }
+
+    /// This shared section or mount is being renamed.
+    fn renaming(&self, id: &str) -> bool {
+        self.forms.renaming.as_ref().is_some_and(|r| r.0 == id)
+    }
+
+    /// Under the row being renamed: the name, Save and Cancel (Enter saves, Escape leaves it).
+    fn rename_place(&mut self, ui: &mut Ui, id: &str, section: bool) {
+        if !self.renaming(id) {
+            return;
+        }
+        let pal = self.pal;
+        let (mut save, mut cancel) = (false, false);
+        ui.indent(("rename", id), |ui| {
+            ui.add_space(4.0);
+            let Some((_, name, error, focus)) = self.forms.renaming.as_mut() else { return };
+            ui.horizontal(|ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - 170.0).clamp(120.0, 360.0));
+                    let r = field(ui, "", name, false, "Name", &pal);
+                    if std::mem::take(focus) {
+                        r.request_focus();
+                    }
+                    save = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    cancel = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+                });
+                save |= soft_button(ui, "Save", None, &pal, false).clicked();
+                cancel |= soft_button(ui, "Cancel", None, &pal, false).clicked();
+            });
+            if let Some(e) = error {
+                ui.label(RichText::new(e.as_str()).font(font(12.5)).color(pal.danger));
+            }
+            ui.add_space(2.0);
+        });
+        if cancel {
+            self.forms.renaming = None;
+        } else if save {
+            let name = self.forms.renaming.as_ref().map(|r| r.1.clone()).unwrap_or_default();
+            self.admin_op(AdminOp::RenamePlace { id: id.to_string(), section, name }, |app, r| match r {
+                Ok(()) => app.forms.renaming = None,
+                Err(e) => {
+                    if let Some(f) = app.forms.renaming.as_mut() {
+                        f.2 = Some(e);
+                    }
+                }
+            });
+        }
     }
 
     /// Takes a shared section or a mount out of Fileflop. Files are never deleted by this.

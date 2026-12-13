@@ -320,6 +320,9 @@ pub struct Forms {
     /// Who sees a new mount (admins choose): "everyone", "groups" (`groups.new_mount_groups`) or "me".
     pub mount_who: &'static str,
     pub place_error: Option<String>,
+    /// A shared section or a mount being renamed: its id, the name typed, what the server said, and whether
+    /// the field still has to take the cursor.
+    pub renaming: Option<(String, String, Option<String>, bool)>,
     /// The page whose form to add something is open ("people", "groups", "sections", "mounts").
     pub adding: Option<&'static str>,
     pub directory: crate::panel::DirectoryForm,
@@ -371,6 +374,7 @@ impl Default for Forms {
             mount_writable: true,
             mount_who: "everyone",
             place_error: None,
+            renaming: None,
             adding: None,
             directory: Default::default(),
             people: Default::default(),
