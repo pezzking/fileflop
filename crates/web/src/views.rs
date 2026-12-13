@@ -576,32 +576,9 @@ impl FileflopApp {
                     ui.add_space(6.0);
                 }
                 if tools {
-                let shown = if self.narrow { self.details_open } else { self.settings.details };
-                let info = icon_button(ui, Icon::Info, if self.narrow { if shown { "Hide details" } else { "Show details" } } else { "Details panel" }, &pal, shown, true);
+                // (In a wide window the details button is in the line above the files, beside the panel it shows.)
                 if self.narrow {
-                    if info.clicked() {
-                        self.details_open = !self.details_open;
-                    }
-                } else {
-                    // When the panel on the right shows: always, only for what is selected, or never.
-                    let now = (self.settings.details, self.settings.details_auto);
-                    let mut pick = None;
-                    egui::Popup::menu(&info).show(|ui| {
-                        if menu_choice(ui, now == (true, false), "Always show details", &pal) {
-                            pick = Some((true, false));
-                        }
-                        if menu_choice(ui, now == (true, true), "Only when something is selected", &pal) {
-                            pick = Some((true, true));
-                        }
-                        if menu_choice(ui, !now.0, "Hide details", &pal) {
-                            pick = Some((false, now.1));
-                        }
-                    });
-                    if let Some((details, auto)) = pick {
-                        self.settings.details = details;
-                        self.settings.details_auto = auto;
-                        self.save_settings();
-                    }
+                    self.details_button(ui);
                 }
                 // List, tiles or columns. Columns are for folders: elsewhere (search, Recent, a collection…)
                 // the list stands in for them, and the choice is kept for the next folder.
@@ -932,6 +909,9 @@ impl FileflopApp {
                 let list_shown = !(self.settings.grid || self.place == Place::Photos || self.columns_shown()) && !self.items.is_empty();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    if !self.narrow {
+                        self.details_button(ui);
+                    }
                     if icon_button(ui, Icon::Restore, "Read again", &pal, false, true).clicked() {
                         self.read_again();
                     }
@@ -945,6 +925,14 @@ impl FileflopApp {
                 });
             } else {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                if !self.narrow {
+                    // The details button keeps its place at the right end while things are selected.
+                    let row = ui.max_rect();
+                    let at = Rect::from_min_max(Pos2::new(row.max.x - 40.0, row.min.y), row.max);
+                    // (A child of its own: it takes no room from the row, whose buttons start at the left.)
+                    let mut end = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::right_to_left(Align::Center)));
+                    self.details_button(&mut end);
+                }
                 if icon_button(ui, Icon::Close, "Clear the selection (Esc)", &pal, false, true).clicked() {
                     self.selection.clear();
                 }
@@ -1098,6 +1086,39 @@ impl FileflopApp {
     fn read_again(&mut self) {
         self.reload();
         self.toast("Read again");
+    }
+
+    /// The (i) button: when the details panel on the right shows. In a small window it opens and closes it.
+    fn details_button(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let shown = if self.narrow { self.details_open } else { self.settings.details };
+        let info = icon_button(ui, Icon::Info, if self.narrow { if shown { "Hide details" } else { "Show details" } } else { "Details panel" }, &pal, shown, true);
+        if self.narrow {
+            if info.clicked() {
+                self.details_open = !self.details_open;
+            }
+            return;
+        }
+        // Always, only for what is selected, or never.
+        let now = (self.settings.details, self.settings.details_auto);
+        let mut pick = None;
+        egui::Popup::menu(&info).align(egui::RectAlign::BOTTOM_END).show(|ui| {
+            ui.set_width(250.0);
+            if menu_choice(ui, now == (true, true), "Only when something is selected", &pal) {
+                pick = Some((true, true));
+            }
+            if menu_choice(ui, now == (true, false), "Always show details", &pal) {
+                pick = Some((true, false));
+            }
+            if menu_choice(ui, !now.0, "Hide details", &pal) {
+                pick = Some((false, now.1));
+            }
+        });
+        if let Some((details, auto)) = pick {
+            self.settings.details = details;
+            self.settings.details_auto = auto;
+            self.save_settings();
+        }
     }
 
     /// Which columns the list shows: switched on and off here, kept with the person's choices.
