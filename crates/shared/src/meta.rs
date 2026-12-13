@@ -84,6 +84,8 @@ pub struct ServerSettings {
     pub folder_uploads: bool,
     /// Opening files in a web editor, "Edit in …" (plans 002 and 026).
     pub editing: bool,
+    /// Asking the registry the image comes from, once a day, whether there is a newer version.
+    pub updates: bool,
     /// This Fileflop's name, on the sign-in page and at the head of the side list; empty: "Fileflop".
     pub name: String,
     /// The theme of people who haven't chosen one (their choice is "auto"); empty: like the system.
@@ -98,7 +100,7 @@ pub struct ServerSettings {
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true }
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true }
     }
 }
 
@@ -303,7 +305,7 @@ mod tests {
         let old = r#"{"sharing":false,"helpers":{"ffmpeg":false}}"#;
         let s: ServerSettings = serde_json::from_str(old).unwrap();
         assert!(!s.sharing && !s.helper_allowed("ffmpeg"));
-        assert!(s.pads && s.comments && s.folder_uploads && s.editing, "a switch that wasn't kept is on");
+        assert!(s.pads && s.comments && s.folder_uploads && s.editing && s.updates, "a switch that wasn't kept is on");
         assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), (DEFAULT_NAME, "", 0));
     }
 

@@ -29,6 +29,7 @@ mod live;
 mod ldap;
 mod log;
 mod mail;
+mod newer;
 mod nfs;
 mod oidc;
 mod ops;

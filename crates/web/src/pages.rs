@@ -341,6 +341,34 @@ impl FileflopApp {
                         ui.label(RichText::new("Fileflop").font(display(18.0)).color(pal.text));
                         let server_version = self.state.as_ref().map(|s| s.version.clone()).unwrap_or_default();
                         ui.label(RichText::new(format!("Version {server_version}  ·  your files, tidy and close at hand")).font(font(12.5)).color(pal.subtle));
+                        // Where Fileflop comes from; and for admins, whether a newer version is out.
+                        let newest = self.state.as_ref().and_then(|s| s.newest.clone());
+                        let admin = self.state.as_ref().and_then(|s| s.me.as_ref()).map(|m| m.admin).unwrap_or(false);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            let link = |ui: &mut Ui, text: &str, to: &str| {
+                                let r = ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(pal.accent)).sense(Sense::click()));
+                                if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(to).clicked() {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(to));
+                                }
+                            };
+                            link(ui, "github.com/pezzking/fileflop", "https://github.com/pezzking/fileflop");
+                            if admin {
+                                let dot = |ui: &mut Ui| ui.label(RichText::new("·").font(font(12.5)).color(pal.subtle));
+                                dot(ui);
+                                match newest {
+                                    Some(v) if v != server_version => {
+                                        link(ui, &format!("Version {v} is out: what is new"), &format!("https://github.com/pezzking/fileflop/releases/tag/v{v}"));
+                                    }
+                                    Some(_) => {
+                                        ui.label(RichText::new("This is the newest version").font(font(12.5)).color(pal.subtle));
+                                    }
+                                    None => {
+                                        ui.label(RichText::new("Newest version: not known").font(font(12.5)).color(pal.subtle));
+                                    }
+                                }
+                            }
+                        });
                     });
                 });
             });

@@ -1,5 +1,5 @@
 //! The control panel's page of whole features: sharing links, the Scratchpad, comments, uploading folders,
-//! editing in the browser, each switched on or off for everyone, admins too. The server refuses what is off; the page then hides it.
+//! editing in the browser, looking for a newer version, each switched on or off for everyone, admins too. The server refuses what is off; the page then hides it.
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
@@ -11,29 +11,31 @@ use fileflop_shared::api::{AdminOp, Features};
 pub const PAGE: super::Page = super::Page { id: "features", title: "Features", line: "Switch whole features on or off, for everyone here.", icon: Icon::Gear, draw: FileflopApp::features_page };
 
 /// Each switch: its name, what it is, and what happens while it is off.
-const SWITCHES: [(&str, &str, &str); 5] = [
+const SWITCHES: [(&str, &str, &str); 6] = [
     ("Sharing links", "Links anyone can use to download a file or folder, without signing in.", "Off: no new links are made, and the links there are stop working. None is deleted: they work again when it is on."),
     ("Scratchpad", "Notes people keep and edit in Fileflop, with their history.", "Off: nobody can open or make pads. The pads are kept."),
     ("Comments", "What people write about files and folders.", "Off: comments are neither shown nor written. They are kept."),
     ("Uploading folders", "Choosing a whole folder on the computer and uploading it with what is inside.", "Off: files can still be uploaded, one or many at a time."),
     ("Editing in the browser", "\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop.", "Off: files can't be opened in an editor here. Downloading them still works."),
+    ("Looking for a newer version", "Once a day Fileflop asks the registry its image comes from (ghcr.io) which versions there are. Nothing about this Fileflop is sent. Admins see the answer in My settings.", "Off: nothing is asked, and the newest version is not known."),
 ];
 
 /// What is said after a switch: which feature, and how it stands now.
-const SAID: [(&str, &str); 5] = [
+const SAID: [(&str, &str); 6] = [
     ("Sharing links are on", "Sharing links are off"),
     ("The Scratchpad is on", "The Scratchpad is off"),
     ("Comments are on", "Comments are off"),
     ("Uploading folders is on", "Uploading folders is off"),
     ("Editing in the browser is on", "Editing in the browser is off"),
+    ("Looking for a newer version is on", "Looking for a newer version is off"),
 ];
 
 fn get(f: &Features, i: usize) -> bool {
-    [f.sharing, f.pads, f.comments, f.folder_uploads, f.editing][i]
+    [f.sharing, f.pads, f.comments, f.folder_uploads, f.editing, f.updates][i]
 }
 
 fn set(f: &mut Features, i: usize, on: bool) {
-    *[&mut f.sharing, &mut f.pads, &mut f.comments, &mut f.folder_uploads, &mut f.editing][i] = on;
+    *[&mut f.sharing, &mut f.pads, &mut f.comments, &mut f.folder_uploads, &mut f.editing, &mut f.updates][i] = on;
 }
 
 impl FileflopApp {

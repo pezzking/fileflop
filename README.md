@@ -251,6 +251,11 @@ one address in a minute make that address wait a minute. Behind a proxy, set `FI
 address the proxy saw (the last one in `X-Forwarded-For`) is used; without it every sign-in seems to come from the
 proxy, and one person's wrong tries make everyone wait. Set it only when nobody can reach Fileflop but through the proxy.
 
+**A newer version.** Once a day Fileflop asks the registry its image comes from (ghcr.io) which versions there
+are, and admins see in My settings whether a newer one is out, with a link to what is new. Only that question leaves
+the server; nothing about your Fileflop is sent. Switch it off on the Features page of the control panel ("Looking
+for a newer version"); on a server without a way out the newest version is simply "not known".
+
 **Keys for other programs.** A script can use Fileflop as you with a key, made in My settings ("Keys for other
 programs": a name, look only or look and change, an optional last day). The key is shown once and kept only
 scrambled; it is sent as `Authorization: Bearer ffk_…`. It can do what you may, never more, and only with files,

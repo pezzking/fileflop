@@ -258,6 +258,7 @@ pub fn admin_op(app: &App, user: &User, op: &AdminOp) -> Option<Result<(), Answe
                 s.comments = f.comments;
                 s.folder_uploads = f.folder_uploads;
                 s.editing = f.editing;
+                s.updates = f.updates;
             })
         }),
         AdminOp::SetLooks { name, theme } => only_admin().and_then(|_| {
@@ -301,14 +302,15 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
     e.who = user.name.clone();
     e.who_id = user.id.clone();
     match op {
-        AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing }) => {
+        AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing, updates }) => {
             e.detail = format!(
-                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder uploads {}, editing in the browser {}",
+                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder uploads {}, editing in the browser {}, looking for a newer version {}",
                 on_off(*sharing),
                 on_off(*pads),
                 on_off(*comments),
                 on_off(*folder_uploads),
-                on_off(*editing)
+                on_off(*editing),
+                on_off(*updates)
             );
         }
         AdminOp::SetLooks { name, theme } => {
@@ -430,7 +432,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(store::config_dir()).unwrap();
         std::fs::write(store::settings_path(), r#"{"sharing":true,"helpers":{}}"#).unwrap();
         let s = store::load_settings();
-        assert!(s.sharing && s.pads && s.comments && s.folder_uploads && s.editing);
+        assert!(s.sharing && s.pads && s.comments && s.folder_uploads && s.editing && s.updates);
         assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), ("Fileflop", "", 0));
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }

@@ -305,6 +305,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
     let all = [Kind::Image, Kind::ImageExtra, Kind::Video, Kind::Pdf, Kind::Doc, Kind::Sheet, Kind::Slides, Kind::Model3d];
     State {
         version: env!("CARGO_PKG_VERSION").into(),
+        newest: user.filter(|u| u.is_admin()).and_then(|_| crate::newer::newest(app)),
         first_run,
         me: user.map(me),
         roots,

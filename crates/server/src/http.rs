@@ -172,6 +172,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     crate::editors::pack_all();
     if !alone {
         crate::mail::watch(app.clone());
+        crate::newer::watch(app.clone());
     }
     let mut workers = Vec::new();
     for _ in 0..WORKERS {

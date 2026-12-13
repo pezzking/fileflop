@@ -152,6 +152,10 @@ pub enum EditorFrom {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct State {
     pub version: String,
+    /// For admins: the newest version known (this one when none is newer); absent while it isn't known
+    /// or the check is off.
+    #[serde(default)]
+    pub newest: Option<String>,
     /// Nobody has an account yet: the page asks for the first admin.
     pub first_run: bool,
     pub me: Option<Me>,
@@ -1046,6 +1050,9 @@ pub struct Features {
     /// "Edit in …" (plan 026); on when a request doesn't name it.
     #[serde(default = "on")]
     pub editing: bool,
+    /// Looking for a newer version once a day; on when a request doesn't name it.
+    #[serde(default = "on")]
+    pub updates: bool,
 }
 
 fn on() -> bool {
@@ -1054,7 +1061,7 @@ fn on() -> bool {
 
 impl Features {
     pub fn of(s: &ServerSettings) -> Features {
-        Features { sharing: s.sharing, pads: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing: s.editing }
+        Features { sharing: s.sharing, pads: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing: s.editing, updates: s.updates }
     }
 }
 
