@@ -397,7 +397,7 @@ impl FileflopApp {
             }
             {
                 let (company, ends_on) = (&mut f.company, &mut f.ends_on);
-                pair(ui, &mut |ui| _ = field(ui, "Company", company, false, "", &pal), &mut |ui| _ = field(ui, "Last day, like 2027-03-31", ends_on, false, "No end", &pal));
+                pair(ui, &mut |ui| _ = field(ui, "Company", company, false, "", &pal), &mut |ui| _ = date_field(ui, "Last day", ends_on, "No end", &pal));
             }
             ui.label(RichText::new("Note").font(font(12.5)).color(pal.subtle));
             ui.add(egui::TextEdit::multiline(&mut f.note).desired_rows(3).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));

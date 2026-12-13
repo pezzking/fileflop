@@ -10,6 +10,7 @@ repository.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+chrono.workspace = true
 fileflop-shared.workspace = true
 serde.workspace = true
 serde_json.workspace = true

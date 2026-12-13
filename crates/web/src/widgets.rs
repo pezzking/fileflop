@@ -386,3 +386,113 @@ pub fn tick_row(ui: &mut Ui, label: &str, right: &str, on: bool, pal: &Pal) -> b
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
+
+/// A day to type ("2027-03-31") or to pick: the line to type in, and beside it a calendar that opens a month
+/// to click a day in, with a few usual choices under it. Empty means no day. True when the day was changed.
+pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal: &Pal) -> bool {
+    use chrono::{Datelike, Days, Months, NaiveDate};
+    if !label.is_empty() {
+        ui.label(RichText::new(label).font(font(12.5)).color(pal.subtle));
+    }
+    let before = value.clone();
+    let today = chrono::DateTime::from_timestamp(fileflop_shared::model::now() as i64, 0).map(|t| t.date_naive()).unwrap_or_default();
+    let chosen = NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok();
+    let odd = !value.trim().is_empty() && chosen.is_none();
+    let id = ui.next_auto_id();
+    let button = ui
+        .allocate_ui_with_layout(egui::vec2(ui.available_width(), 34.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let button = icon_button(ui, Icon::Calendar, "Pick a day", pal, false, true);
+            ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)).text_color_opt(odd.then_some(pal.danger)));
+            button
+        })
+        .inner;
+    if odd {
+        ui.label(RichText::new("A day is written like 2027-03-31.").font(font(12.0)).color(pal.danger));
+    } else if let Some(d) = chosen {
+        // What was typed, read back in words, so a slip shows.
+        let words = d.format("%A %-d %B %Y").to_string();
+        ui.label(RichText::new(if d < today { format!("{words}, which has passed") } else { words }).font(font(12.0)).color(if d < today { pal.danger } else { pal.subtle }));
+    }
+    egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(7.0 * 34.0);
+        ui.spacing_mut().item_spacing = egui::vec2(0.0, 2.0);
+        // The month shown: kept while the calendar is open; first the chosen day's, or this month.
+        let month_id = id.with("month");
+        let start = chosen.filter(|d| *d >= today).unwrap_or(today).with_day(1).unwrap_or(today);
+        let mut month: NaiveDate = ui.memory(|m| m.data.get_temp(month_id)).unwrap_or(start);
+        ui.horizontal(|ui| {
+            if icon_button(ui, Icon::Left, "The month before", pal, false, true).clicked() {
+                month = month.checked_sub_months(Months::new(1)).unwrap_or(month);
+            }
+            let (r, _) = ui.allocate_exact_size(egui::vec2(7.0 * 34.0 - 64.0, 32.0), Sense::hover());
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, month.format("%B %Y").to_string(), font(14.0), pal.text);
+            if icon_button(ui, Icon::Right, "The month after", pal, false, true).clicked() {
+                month = month.checked_add_months(Months::new(1)).unwrap_or(month);
+            }
+        });
+        ui.horizontal(|ui| {
+            for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(34.0, 22.0), Sense::hover());
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, name, font(11.5), pal.faint);
+            }
+        });
+        let mut picked: Option<Option<NaiveDate>> = None;
+        let mut day = month.checked_sub_days(Days::new(month.weekday().num_days_from_monday() as u64)).unwrap_or(month);
+        for week in 0..6 {
+            // (A sixth row that is wholly next month isn't drawn.)
+            if week > 3 && day.month() != month.month() {
+                break;
+            }
+            ui.horizontal(|ui| {
+                for _ in 0..7 {
+                    let inside = day.month() == month.month();
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(34.0, 30.0), if inside { Sense::click() } else { Sense::hover() });
+                    let cell = r.shrink(1.5);
+                    let is_chosen = chosen == Some(day);
+                    if is_chosen {
+                        ui.painter().rect_filled(cell, CornerRadius::same(8), pal.accent);
+                    } else if inside && resp.hovered() {
+                        ui.painter().rect_filled(cell, CornerRadius::same(8), pal.hover);
+                    }
+                    if day == today && !is_chosen {
+                        ui.painter().rect_stroke(cell, CornerRadius::same(8), Stroke::new(1.0, pal.accent), StrokeKind::Inside);
+                    }
+                    let ink = if is_chosen {
+                        pal.on_accent
+                    } else if !inside {
+                        pal.faint.gamma_multiply(0.45)
+                    } else if day < today {
+                        pal.faint
+                    } else {
+                        pal.text
+                    };
+                    ui.painter().text(cell.center(), Align2::CENTER_CENTER, day.day().to_string(), font(13.0), ink);
+                    if inside && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        picked = Some(Some(day));
+                    }
+                    day = day.succ_opt().unwrap_or(day);
+                }
+            });
+        }
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            for (words, months) in [("In a month", 1), ("In 3 months", 3), ("In a year", 12)] {
+                if soft_button(ui, words, None, pal, false).clicked() {
+                    picked = Some(today.checked_add_months(Months::new(months)));
+                }
+            }
+            if soft_button(ui, "No end", None, pal, false).clicked() {
+                picked = Some(None);
+            }
+        });
+        ui.memory_mut(|m| m.data.insert_temp(month_id, month));
+        if let Some(day) = picked {
+            *value = day.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
+            ui.memory_mut(|m| m.data.remove::<NaiveDate>(month_id));
+            ui.close();
+        }
+    });
+    *value != before
+}

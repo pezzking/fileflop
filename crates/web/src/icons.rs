@@ -54,6 +54,7 @@ pub enum Icon {
     Person,
     /// A key: keys for other programs.
     Key,
+    Calendar,
 }
 
 pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -113,6 +114,12 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             boxed(3.5, 5.0, 20.5, 19.0, 2.5);
             dot(8.5, 9.8, 1.5);
             line(&[(4.5, 17.5), (9.5, 12.8), (13.0, 16.0), (16.0, 13.4), (19.8, 17.2)]);
+        }
+        Icon::Calendar => {
+            boxed(4.0, 5.5, 20.0, 20.0, 2.4);
+            line(&[(4.0, 10.0), (20.0, 10.0)]);
+            line(&[(8.5, 3.5), (8.5, 7.0)]);
+            line(&[(15.5, 3.5), (15.5, 7.0)]);
         }
         Icon::Clock => {
             circle(12.0, 12.0, 8.3);

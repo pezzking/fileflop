@@ -991,6 +991,7 @@ dependencies = [
 name = "fileflop-web"
 version = "0.2.0"
 dependencies = [
+ "chrono",
  "eframe",
  "egui",
  "fileflop-shared",

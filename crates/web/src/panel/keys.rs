@@ -225,7 +225,7 @@ impl FileflopApp {
                     v.change = pick == "change";
                 }
                 ui.add_space(6.0);
-                field(ui, "Last day", &mut v.last_day, false, "2027-03-31, or empty for no end", &pal);
+                date_field(ui, "Last day", &mut v.last_day, "No end", &pal);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
