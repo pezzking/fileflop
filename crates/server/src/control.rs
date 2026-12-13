@@ -234,7 +234,30 @@ pub fn looks(app: &App) -> Looks {
     let (light, dark) = first_themes();
     looks.auto_light = light.clone();
     looks.auto_dark = dark.clone();
+    looks.sign_in_background = sign_in_background().to_string();
     looks
+}
+
+/// `FILEFLOP_SIGN_IN_BACKGROUND`: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted
+/// sky over hills in the theme's colours). Read once; another word is said once and taken as `solid`.
+fn sign_in_background() -> &'static str {
+    static CHOSEN: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    CHOSEN.get_or_init(|| match std::env::var("FILEFLOP_SIGN_IN_BACKGROUND") {
+        Ok(v) => background_named(&v).unwrap_or_else(|why| {
+            eprintln!("fileflop: {why}");
+            ""
+        }),
+        Err(_) => "",
+    })
+}
+
+/// What a value of `FILEFLOP_SIGN_IN_BACKGROUND` means for the page: "" (plain) or "scenic".
+fn background_named(value: &str) -> Result<&'static str, String> {
+    match value.trim().to_lowercase().as_str() {
+        "" | "solid" => Ok(""),
+        "scenic" => Ok("scenic"),
+        other => Err(format!("FILEFLOP_SIGN_IN_BACKGROUND is \"{other}\", which isn't a background: use solid or scenic. The plain one is used.")),
+    }
 }
 
 /// `FILEFLOP_THEME_LIGHT` and `FILEFLOP_THEME_DARK`: the themes people start with who haven't chosen one,
@@ -469,6 +492,8 @@ pub(crate) mod tests {
         // The first themes from the environment: a theme's id, however it is written; anything else is said.
         assert_eq!(first_theme("FILEFLOP_THEME_DARK", " Indigo "), Ok("indigo".to_string()));
         assert_eq!(first_theme("FILEFLOP_THEME_LIGHT", ""), Ok(String::new()));
+        assert_eq!((background_named(" Scenic "), background_named("solid"), background_named("")), (Ok("scenic"), Ok(""), Ok("")));
+        assert!(background_named("beach").unwrap_err().contains("solid or scenic"));
         for odd in ["auto", "pink", "sand; drop"] {
             let said = first_theme("FILEFLOP_THEME_LIGHT", odd).unwrap_err();
             assert!(said.starts_with("FILEFLOP_THEME_LIGHT") && said.contains("isn't a theme") && said.contains("harbour"), "{said}");
@@ -503,7 +528,7 @@ pub(crate) mod tests {
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["auto_dark", "auto_light", "name", "picture", "theme"]);
+        assert_eq!(keys, ["auto_dark", "auto_light", "name", "picture", "sign_in_background", "theme"]);
         assert_eq!((v["name"].as_str(), v["theme"].as_str(), v["picture"].as_u64()), (Some("<b>Team</b> files"), Some("moss"), Some(0)));
         let out: State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[], b"").2).unwrap();
         assert_eq!(out.looks.name, "<b>Team</b> files", "the sign-in page knows the name");

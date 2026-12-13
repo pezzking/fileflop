@@ -15,12 +15,17 @@ impl FileflopApp {
     pub fn sign_in_screen(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let area = ui.max_rect();
-        let width = 380.0;
-        let card_rect = Rect::from_center_size(area.center() - egui::vec2(0.0, 20.0), egui::vec2(width, 10.0));
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(card_rect.min.x, (area.center().y - 230.0).max(area.min.y + 20.0)), egui::vec2(width, area.height()))));
+        let (provider, directory) = self.state.as_ref().map(|s| (s.provider, s.directory)).unwrap_or((false, false));
+        // Two tiles side by side when there are two ways in and the window has room; else one under the other.
+        let beside = provider && area.width() >= 760.0;
+        let width = if beside { 720.0 } else { 380.0_f32.min(area.width() - 24.0) };
+        let tall = if provider && !beside { 620.0 } else { 460.0 };
+        let top = (area.center().y - tall / 2.0 - 20.0).max(area.min.y + 20.0);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(area.center().x - width / 2.0, top), egui::vec2(width, area.height()))));
         let ui = &mut child;
         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(18)).inner_margin(Margin::same(26)).show(ui, |ui| {
-            ui.set_width(width - 52.0);
+            let inner = width - 52.0;
+            ui.set_width(inner);
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.vertical_centered(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
@@ -28,8 +33,8 @@ impl FileflopApp {
                 ui.add_space(6.0);
                 ui.label(RichText::new(format!("Sign in to {}", self.site_looks().name)).font(display(20.0)).color(pal.text));
             });
-            ui.add_space(10.0);
-            let Some(state) = &self.state else {
+            ui.add_space(12.0);
+            if self.state.is_none() {
                 ui.vertical_centered(|ui| {
                     match &self.load_error {
                         Some(e) => note(ui, e, true, &pal),
@@ -39,43 +44,109 @@ impl FileflopApp {
                     };
                 });
                 return;
+            }
+            if !provider {
+                self.sign_in_with_a_password(ui, directory, inner);
+                return;
+            }
+            let tile = |ui: &mut Ui, w: f32, least: f32, add: &mut dyn FnMut(&mut Ui, f32)| -> f32 {
+                Frame::new()
+                    .fill(pal.raised)
+                    .stroke(Stroke::new(1.0, pal.border))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::same(18))
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(w - 36.0);
+                            ui.set_min_height(least);
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            add(ui, w - 36.0);
+                        });
+                    })
+                    .response
+                    .rect
+                    .height()
             };
-            let provider = state.provider;
-            if state.directory {
-                // The same two fields take a directory name: said before anyone types.
-                ui.vertical_centered(|ui| ui.label(RichText::new("Your organisation's name and password work here too.").font(font(12.5)).color(pal.subtle)));
-                ui.add_space(4.0);
-            }
-            let first = ui.memory(|m| m.data.get_temp::<bool>(egui::Id::unique("signin-shown")).is_none());
-            let r = field(ui, "Name", &mut self.sign_in.name, false, "", &pal);
-            if first {
-                ui.memory_mut(|m| m.data.insert_temp(egui::Id::unique("signin-shown"), true));
-                r.request_focus();
-            }
-            ui.add_space(2.0);
-            let p = field(ui, "Password", &mut self.sign_in.password, true, "", &pal);
-            let go = (r.lost_focus() || p.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if let Some(e) = &self.sign_in.error {
-                ui.add_space(2.0);
-                note(ui, e, true, &pal);
-            }
-            ui.add_space(8.0);
-            if self.sign_in.waiting {
-                ui.vertical_centered(|ui| ui.spinner());
-            } else if primary_button(ui, "Sign in", None, Some(ui.available_width())).clicked() || go {
-                self.try_sign_in();
-            }
-            if provider {
-                ui.add_space(6.0);
-                let w = ui.available_width();
-                let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 36.0), Sense::click());
-                ui.painter().rect(r, CornerRadius::same(10), if resp.hovered() { pal.hover } else { pal.raised }, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, "Sign in with your organisation", font(14.0), pal.text);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !self.sign_in.waiting {
-                    self.provider_sign_in();
-                }
+            if beside {
+                // The second tile is as tall as the first was a moment ago, so the two stand level.
+                let id = egui::Id::unique("signin-tile-height");
+                let level = ui.memory(|m| m.data.get_temp::<f32>(id)).unwrap_or(0.0);
+                let w = (inner - 16.0) / 2.0;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    let h = tile(ui, w, 0.0, &mut |ui, w| self.sign_in_with_a_password(ui, directory, w));
+                    tile(ui, w, (level - 36.0).max(0.0), &mut |ui, w| self.sign_in_at_the_provider(ui, w, (level - 36.0).max(0.0)));
+                    if (h - level).abs() > 0.5 {
+                        ui.memory_mut(|m| m.data.insert_temp(id, h));
+                        ui.ctx().request_repaint();
+                    }
+                });
+            } else {
+                tile(ui, inner, 0.0, &mut |ui, w| self.sign_in_with_a_password(ui, directory, w));
+                ui.add_space(8.0);
+                tile(ui, inner, 0.0, &mut |ui, w| self.sign_in_at_the_provider(ui, w, 0.0));
             }
         });
+    }
+
+    /// The heading of one way in: what it is, then one line about it.
+    fn way_in_heading(ui: &mut Ui, icon: Icon, title: &str, about: &str, pal: &theme::Pal) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 22.0), Sense::hover());
+            icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(18.0, 18.0)), icon, pal.accent);
+            ui.label(RichText::new(title).font(display(15.5)).color(pal.text));
+        });
+        ui.add(egui::Label::new(RichText::new(about).font(font(12.5)).color(pal.subtle)).wrap());
+        ui.add_space(6.0);
+    }
+
+    /// Name and password: a Fileflop password, and the directory's when that way in is on.
+    fn sign_in_with_a_password(&mut self, ui: &mut Ui, directory: bool, width: f32) {
+        let pal = self.pal;
+        if directory {
+            Self::way_in_heading(ui, Icon::People, "Sign in with LDAP/AD", "Your directory name and password. A Fileflop name and password work here too.", &pal);
+        } else {
+            Self::way_in_heading(ui, Icon::Lock, "Sign in with a password", "Your Fileflop name and password.", &pal);
+        }
+        let first = ui.memory(|m| m.data.get_temp::<bool>(egui::Id::unique("signin-shown")).is_none());
+        let r = field(ui, "Name", &mut self.sign_in.name, false, "", &pal);
+        if first {
+            ui.memory_mut(|m| m.data.insert_temp(egui::Id::unique("signin-shown"), true));
+            r.request_focus();
+        }
+        ui.add_space(2.0);
+        let p = field(ui, "Password", &mut self.sign_in.password, true, "", &pal);
+        let go = (r.lost_focus() || p.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if let Some(e) = &self.sign_in.error {
+            ui.add_space(2.0);
+            note(ui, e, true, &pal);
+        }
+        ui.add_space(8.0);
+        if self.sign_in.waiting {
+            ui.vertical_centered(|ui| ui.spinner());
+        } else if primary_button(ui, "Sign in", None, Some(width)).clicked() || go {
+            self.try_sign_in();
+        }
+    }
+
+    /// The organisation's own sign-in (OpenID Connect): one button, at the foot of its tile.
+    fn sign_in_at_the_provider(&mut self, ui: &mut Ui, width: f32, least: f32) {
+        let pal = self.pal;
+        let from = ui.cursor().min.y;
+        Self::way_in_heading(ui, Icon::Key, "Single sign-on (SSO)", "Sign in with your organisation. You go to its sign-in page and come back here signed in.", &pal);
+        let used = ui.cursor().min.y - from;
+        ui.add_space((least - used - 38.0).max(4.0));
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(width, 38.0), Sense::click());
+        ui.painter().rect(r, CornerRadius::same(10), if resp.hovered() { pal.hover } else { pal.card }, Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border }), StrokeKind::Inside);
+        let label = "SSO login";
+        let tw = text_width(ui.painter(), label, font(14.5));
+        let start = r.center().x - (tw + 24.0) / 2.0;
+        icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(start + 8.0, r.center().y), egui::vec2(16.0, 16.0)), Icon::Open, pal.text);
+        ui.painter().text(Pos2::new(start + 24.0, r.center().y), Align2::LEFT_CENTER, label, font(14.5), pal.text);
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !self.sign_in.waiting {
+            self.provider_sign_in();
+        }
     }
 
 

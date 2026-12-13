@@ -167,6 +167,9 @@ impl FileflopApp {
             // Nobody is signed in: the sign-in screen, or (at the very first start) just the welcome question.
             let first_start = matches!(self.dialog, Some(Dialog::Welcome { .. }));
             egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| {
+                if self.site_looks().sign_in_background == "scenic" {
+                    crate::scene::paint(ui.painter(), ui.max_rect(), &pal);
+                }
                 if !first_start {
                     self.sign_in_screen(ui);
                 }

@@ -16,6 +16,7 @@ mod net;
 mod pads;
 mod pages;
 mod panel;
+mod scene;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod picture;
 mod theme;

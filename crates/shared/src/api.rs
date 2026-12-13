@@ -1121,17 +1121,21 @@ pub struct Looks {
     /// `FILEFLOP_THEME_DARK`); empty: Fileflop's own, Sand and Ember.
     pub auto_light: String,
     pub auto_dark: String,
+    /// What is behind the sign-in screen (`FILEFLOP_SIGN_IN_BACKGROUND`): empty is the theme's plain colour,
+    /// "scenic" a painted sky over hills in the theme's colours.
+    #[serde(default)]
+    pub sign_in_background: String,
 }
 
 impl Default for Looks {
     fn default() -> Self {
-        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new() }
+        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new() }
     }
 }
 
 impl Looks {
     pub fn of(s: &ServerSettings) -> Looks {
-        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), auto_light: String::new(), auto_dark: String::new() }
+        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new() }
     }
 }
 

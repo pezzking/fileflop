@@ -21,6 +21,8 @@
 //! group. FILEFLOP_SHOT_RIGHTS=off: riley may not upload, download, make links, share, use the Scratchpad or
 //! empty the trash. FILEFLOP_SHOT_KEYS=1: a few made-up keys for other programs (Settings, panel:keys);
 //! FILEFLOP_SHOT_KEYS=shown: also the box of a new key, with a made-up key.
+//! FILEFLOP_SHOT_PLACE=sign-in-screen: signed out again, to see the sign-in screen (with FILEFLOP_SHOT_ENV=1 both
+//! ways in; FILEFLOP_SIGN_IN_BACKGROUND=scenic for the painted background).
 //! FILEFLOP_SHOT_PLACE=collection: the first of the sample collections, open.
 //! FILEFLOP_SHOT_LINKS=1: the admin makes two sharing links first (for panel:links).
 //! FILEFLOP_SHOT_LOOKS=1: this Fileflop is called "Team files" and has a made-up picture of its own.
@@ -497,6 +499,7 @@ impl eframe::App for Taker {
             self.place_set = true;
             match std::env::var("FILEFLOP_SHOT_PLACE").as_deref() {
                 Ok("settings") => self.app.go(crate::app::Place::Settings),
+                Ok("sign-in-screen") => self.app.sign_out(),
                 Ok("pads") => self.app.go(crate::app::Place::Pads),
                 Ok("shared") => self.app.go(crate::app::Place::Shared),
                 Ok("collection") => {
