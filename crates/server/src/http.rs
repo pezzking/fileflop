@@ -332,12 +332,13 @@ fn page_file(req: Request, app: &App, name: &str) {
 }
 
 fn logo(req: Request) {
-    let (n, px) = crate::logo::rgba(192);
-    let mut png = Vec::new();
-    if let Some(img) = image::RgbaImage::from_raw(n, n, px) {
-        let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
-    }
-    respond(req, Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "max-age=86400")));
+    // (Outside the page nobody's theme is known: Fileflop Night's tile, and the one small icon for a tab.)
+    let (bytes, kind): (&[u8], &str) = match req.url().split('?').next().unwrap_or("") {
+        "/favicon.ico" => (include_bytes!("../../../assets/brand/favicon.ico"), "image/x-icon"),
+        "/favicon.svg" => (include_bytes!("../../../assets/brand/favicon.svg"), "image/svg+xml"),
+        _ => (include_bytes!("../../../assets/brand/fileflop-night/app-icon-192.png"), "image/png"),
+    };
+    respond(req, Response::from_data(bytes).with_header(header("Content-Type", kind)).with_header(header("Cache-Control", "max-age=86400")));
 }
 
 // ───────────────────────── signing in at the provider ─────────────────────────
@@ -480,7 +481,7 @@ fn handle(req: Request, app: &Arc<App>) {
     }
     match path.as_str() {
         "/" | "/index.html" => page_file(req, app, "index.html"),
-        "/logo.png" | "/favicon.ico" => logo(req),
+        "/logo.png" | "/favicon.ico" | "/favicon.svg" => logo(req),
         "/oidc/start" => provider_start(req, app),
         "/oidc/callback" => provider_back(req, app),
         // "Edit in …": the framing page and the editors' own files (editors.rs).

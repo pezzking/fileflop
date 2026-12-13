@@ -385,7 +385,8 @@ Project Authors). Rust crates: see the `Cargo.toml` files (eframe/egui, image, z
 their MIT/Apache licences). The image carries the WordCraft, GridCraft, DeckCraft and PdfCraft web editors under their
 own licences (see [THIRD-PARTY.md](THIRD-PARTY.md)).
 
-The logo is drawn in code (`crates/shared/src/logo.rs`); `assets/fileflop-logo.png` is a saved copy.
+The logo is a picture for each theme (`assets/brand/<theme>/app-icon-192.png`, shown in the colours of the theme
+in use); `assets/fileflop-logo.png` is a copy of Fileflop Night's.
 
 ## Licence
 

@@ -193,7 +193,8 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/forgood_tests.rs` | Tests of deleting for good at once, without the trash |
 | `crates/shared/src/api.rs` | The messages between page and server |
 | `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting, wording; notes about files, choices, settings |
-| `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; the logo |
+| `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; Fileflop's own gradient |
+| `assets/brand/`, `crates/web/src/brand.rs` | The logo: a tile for each theme, and the icons for a browser tab |
 | `crates/web/src/lib.rs` | Starts the page in the browser |
 | `crates/web/src/app.rs` | The page's state and what happens on a click |
 | `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |

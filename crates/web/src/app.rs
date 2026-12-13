@@ -622,6 +622,8 @@ pub struct FileflopApp {
     pub logo: egui::TextureHandle,
     /// Which of this Fileflop's pictures `logo` shows (`Looks::picture`; 0: Fileflop's own).
     pub logo_for: u64,
+    /// The theme whose tile `logo` shows while it is Fileflop's own.
+    pub logo_theme: String,
     pub search: String,
     pub focus_search: bool,
     /// What the server found inside files for the search (`inside.rs`).
@@ -679,9 +681,9 @@ pub struct FileflopApp {
 
 impl FileflopApp {
     pub fn new(ctx: &egui::Context) -> Self {
-        let (n, px) = crate::logo::rgba(192);
-        let logo = ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([n as usize, n as usize], &px), egui::TextureOptions::LINEAR);
         let dark = ctx.input(|i| i.raw.system_theme.map(|t| t == egui::Theme::Dark)).unwrap_or(true);
+        let logo_theme = crate::brand::theme_of("auto", dark).to_string();
+        let logo = crate::brand::texture(ctx, &logo_theme);
         let mut app = Self {
             ctx: ctx.clone(),
             inbox: Rc::new(RefCell::new(Vec::new())),
@@ -725,6 +727,7 @@ impl FileflopApp {
             thumbs: Thumbs::new(),
             logo,
             logo_for: 0,
+            logo_theme,
             search: String::new(),
             focus_search: false,
             inside: Default::default(),
@@ -1097,8 +1100,15 @@ impl FileflopApp {
     // ───────────────────────── looks ─────────────────────────
 
     pub fn apply_theme(&mut self, ctx: &egui::Context) {
-        self.pal = Pal::named(&self.theme_shown(), self.system_dark);
+        let shown = self.theme_shown();
+        self.pal = Pal::named(&shown, self.system_dark);
         theme::apply(ctx, &self.pal);
+        // Fileflop's own logo comes in the colours of the theme.
+        let tile = crate::brand::theme_of(&shown, self.system_dark);
+        if self.logo_for == 0 && self.logo_theme != tile {
+            self.logo_theme = tile.to_string();
+            self.logo = crate::brand::texture(ctx, tile);
+        }
         self.apply_zoom(ctx);
     }
 
@@ -1188,8 +1198,8 @@ impl FileflopApp {
         }
         self.logo_for = want;
         if want == 0 {
-            let (n, px) = crate::logo::rgba(192);
-            self.logo = ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([n as usize, n as usize], &px), egui::TextureOptions::LINEAR);
+            self.logo_theme = crate::brand::theme_of(&self.theme_shown(), self.system_dark).to_string();
+            self.logo = crate::brand::texture(&ctx, &self.logo_theme);
             return;
         }
         let url = net::url(PICTURE_ROUTE, &[("v", &want.to_string())]);

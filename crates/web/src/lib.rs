@@ -6,6 +6,7 @@
 
 mod admin;
 mod app;
+mod brand;
 mod collections;
 mod columns;
 mod comments;
