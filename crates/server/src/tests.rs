@@ -487,12 +487,18 @@ fn accounts_files_of_before_still_load() {
     {{ "id": "u3", "name": "casey", "display": "", "role": "Member", "password": "{hash}", "home": "/tmp/h/u3" }}
   ],
   "sections": [],
-  "mounts": [],
+  "mounts": [ {{ "id": "m1", "name": "Casey's FTP", "kind": "Ftp", "ftp": {{ "host": "192.0.2.7", "port": 21, "user": "casey", "password": "made-up", "dir": "" }}, "writable": true, "everyone": false, "owner": "u3" }} ],
   "provider": {{ "enabled": true, "config": {{ "issuer": "https://login.example.org", "client_id": "fileflop", "client_secret": "" }}, "create_accounts": false }}
 }}"#
     );
     let mut a: Accounts = serde_json::from_str(&text).expect("an accounts file of before loads");
     assert_eq!(a.users.len(), 3);
+    // Written before members could be kept from adding external storage: now they can't, but what a member
+    // added then is still theirs (`members_add_storage_is_a_switch` removes one).
+    assert!(!a.members_add_storage && !a.no_member_homes);
+    let casey = a.user("u3").unwrap().clone();
+    assert_eq!(a.remote_mounts_for(&casey).iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Casey's FTP"]);
+    assert!(a.remote_mounts_for(a.user("u2").unwrap()).is_empty());
     assert!(a.check_password("sam", "a long password").is_ok());
     assert!(a.check_password("casey", "a long password").is_ok());
     let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Someone Else".into(), email: String::new(), groups: None, join_value: None };
@@ -1728,7 +1734,8 @@ fn the_server_lets_in_only_who_signed_in() {
     ] {
         assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
     }
-    // A member may mount an FTP server of their own, but never a folder of the server or a network folder.
+    // A member never mounts a folder of the server or a network folder (nor, unless an admin allows it, their
+    // own FTP, S3 or SMB: `members_add_storage_is_a_switch`).
     for kind in [fileflop_shared::api::MountKind::Folder, fileflop_shared::api::MountKind::Nfs] {
         let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), writable: true, everyone: true, for_groups: false, groups: Vec::new() };
         let op = serde_json::to_string(&fileflop_shared::api::AdminOp::AddMount(n)).unwrap();
@@ -1744,6 +1751,8 @@ fn the_server_lets_in_only_who_signed_in() {
     the_log_holds_what_happened_and_no_secret(port, &root, home_id, &session, &member);
 
     member_homes_can_be_switched_off(port, &root, &session, &member);
+
+    members_add_storage_is_a_switch(port, &session, &member);
 
     // The order of a person's side list: kept with their choices, tidied, and given back.
     {
@@ -1983,6 +1992,67 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
     assert_eq!(ask(port, "POST", "/api/collection", &riley, format!(r#"{{"Remove":{{"id":"{collection}"}}}}"#).as_bytes()).0, 200);
     assert_eq!(ask(port, "POST", "/api/admin", &admin, format!(r#"{{"RemovePlace":{{"id":"{section}","section":true}}}}"#).as_bytes()).0, 200);
     std::fs::remove_dir_all(disk.join("Aside")).unwrap();
+}
+
+/// Whether members may add external storage (`the_server_lets_in_only_who_signed_in`): off at first, so a
+/// member's FTP server, bucket or share is refused with a plain sentence and an admin's is not; switched on,
+/// the member adds one; switched off again, what they added still lists and works for them, they may remove
+/// it, but they can't add another. Only an admin switches it. Left off.
+fn members_add_storage_is_a_switch(port: u16, session: &str, member: &str) {
+    use fileflop_shared::api::{AdminView, State};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
+    let view_of = |cookie: &str| serde_json::from_slice::<AdminView>(&get_as(cookie, "/api/admin").2).unwrap();
+    let remotes_of = |cookie: &str| serde_json::from_slice::<State>(&get_as(cookie, "/api/state").2).unwrap().remotes.into_iter().map(|r| (r.name, r.id)).collect::<Vec<_>>();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let switch = |who: &[(&str, &str)], on: bool| ask(port, "POST", "/api/admin", who, format!(r#"{{"SetMembersAddStorage":{{"on":{on}}}}}"#).as_bytes()).0;
+    // (Nothing answers at 127.0.0.1:1, so asking it fails at once.)
+    let ftp = |name: &str| format!(r#"{{"AddMount":{{"name":"{name}","kind":"Ftp","folder":"","nfs_source":"","ftp_host":"127.0.0.1","ftp_port":"1","ftp_user":"","ftp_password":"","ftp_dir":"","writable":true,"everyone":false}}}}"#);
+    let s3 = r#"{"AddMount":{"name":"Bucket","kind":"S3","folder":"","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","s3":{"endpoint":"https://s3.example.com","bucket":"files","access_key":"AKIAEXAMPLE","secret_key":"made-up","path_style":true},"writable":true,"everyone":false}}"#;
+    let smb = r#"{"AddMount":{"name":"Share","kind":"Smb","folder":"","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","smb":{"server":"192.0.2.9","port":"","share":"team","user":"riley","password":"made-up"},"writable":true,"everyone":false}}"#;
+    let remove = |who: &[(&str, &str)], id: &str| ask(port, "POST", "/api/admin", who, format!(r#"{{"RemovePlace":{{"id":"{id}","section":false}}}}"#).as_bytes()).0;
+    let before = remotes_of(member);
+
+    // Off at first: everyone is told so, a member's add of any kind is refused and nothing is kept.
+    assert!(!view_of(session).members_add_storage && !view_of(member).members_add_storage);
+    for op in [ftp("Riley's FTP").as_str(), s3, smb] {
+        let (status, _, body) = ask(port, "POST", "/api/admin", &riley, op.as_bytes());
+        assert_eq!(status, 403, "{op}");
+        assert!(text(&body).contains("Only admins add external storage here"), "{}", text(&body));
+    }
+    assert_eq!(remotes_of(member), before);
+    // An admin always may.
+    let (status, _, body) = ask(port, "POST", "/api/admin", &admin, ftp("Admin's FTP").as_bytes());
+    assert_eq!(status, 200, "{}", text(&body));
+    let theirs = view_of(session).mounts.into_iter().find(|m| m.name == "Admin's FTP").unwrap().id;
+    assert_eq!(remove(&admin, &theirs), 200);
+    // Only an admin switches it.
+    assert_eq!(switch(&riley, true), 403);
+    assert!(!view_of(session).members_add_storage);
+
+    // On: riley adds an FTP server of their own, and the page is told.
+    assert_eq!(switch(&admin, true), 200);
+    assert!(view_of(member).members_add_storage);
+    let (status, _, body) = ask(port, "POST", "/api/admin", &riley, ftp("Riley's FTP").as_bytes());
+    assert_eq!(status, 200, "{}", text(&body));
+    let (status, _, body) = ask(port, "POST", "/api/admin", &riley, ftp("Riley's second FTP").as_bytes());
+    assert_eq!(status, 200, "{}", text(&body));
+    let id_of = |name: &str| remotes_of(member).into_iter().find(|(n, _)| n == name).map(|(_, id)| id);
+    let (first, second) = (id_of("Riley's FTP").unwrap(), id_of("Riley's second FTP").unwrap());
+
+    // Off again: what riley added stays theirs, listed and asked as before, and removable; nothing new.
+    assert_eq!(switch(&admin, false), 200);
+    assert!(!view_of(member).members_add_storage);
+    assert!(id_of("Riley's FTP").is_some() && id_of("Riley's second FTP").is_some());
+    assert!(view_of(member).mounts.iter().any(|m| m.id == first), "listed on their External storage page");
+    assert_eq!(get_as(member, &format!("/api/remote/list?mount={first}&path=/")).0, 502, "still asked; nothing answers there");
+    let (status, _, body) = ask(port, "POST", "/api/admin", &riley, ftp("Riley's third FTP").as_bytes());
+    assert!(status == 403 && text(&body).contains("Only admins add external storage here"), "{status} {}", text(&body));
+    assert_eq!(remove(&riley, &first), 200, "riley removes their own");
+    assert!(id_of("Riley's FTP").is_none());
+    assert_eq!(remove(&admin, &second), 200, "an admin removes anyone's");
+    assert_eq!(remotes_of(member), before);
 }
 
 /// Mail settings from the environment (`the_server_lets_in_only_who_signed_in`): the admin's page is told
@@ -2893,6 +2963,7 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     assert_eq!(ask(port, "POST", "/api/remote/op", &riley, format!(r#"{{"mount":"{fid}","op":{{"NewFolder":{{"path":"/New"}}}}}}"#).as_bytes()).0, 403);
     assert_eq!(get_as(member, &format!("/api/remote/list?mount={fid}&path=/")).0, 502, "riley may ask; nothing answers there");
     // An S3 bucket and an SMB share of riley's own, as an FTP server: only riley sees them, and no secret comes back.
+    assert_eq!(admin_op(r#"{"SetMembersAddStorage":{"on":true}}"#).0, 200, "members may add their own");
     let secret = "made-up-secret-3141";
     let bucket = format!(r#"{{"AddMount":{{"name":"Riley's bucket","kind":"S3","folder":"","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","s3":{{"endpoint":"http://127.0.0.1:1","bucket":"files","access_key":"AKIAEXAMPLE","secret_key":"{secret}","path_style":true}},"writable":true,"everyone":true}}}}"#);
     assert_eq!(ask(port, "POST", "/api/admin", &riley, bucket.as_bytes()).0, 200);

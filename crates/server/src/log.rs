@@ -438,6 +438,7 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SetSearch { on } => (LogKind::Settings, String::new(), if *on { "Switched full-text search on".into() } else { "Switched full-text search off".into() }),
         AdminOp::RebuildSearch => (LogKind::Settings, String::new(), "Rebuilt the search index".into()),
         AdminOp::SetMemberHomes { on } => (LogKind::Settings, String::new(), if *on { "Switched My files on for members".into() } else { "Switched My files off for members".into() }),
+        AdminOp::SetMembersAddStorage { on } => (LogKind::Settings, String::new(), if *on { "Members may add external storage".into() } else { "Only admins add external storage".into() }),
     };
     let mut e = by(kind, user);
     e.to = to;
