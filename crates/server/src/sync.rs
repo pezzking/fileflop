@@ -34,6 +34,11 @@ pub fn off(a: &crate::accounts::Accounts) -> Option<String> {
     if let Err(crate::ldap::Failure::Broken(e)) = crate::ldap::sign_in_attribute(&a.ldap.filter) {
         return Some(e);
     }
+    // (Without a group the directory lets everyone it holds in: a sync would then make an account for each
+    // of them, which nobody means by pressing one button.)
+    if crate::ldap::member_groups(&a.ldap.member_group).is_empty() {
+        return Some("No group of the directory is set, so a sync would make an account for everyone the directory holds. Set the group or groups that may sign in (Authentication page, or FILEFLOP_LDAP_MEMBER_GROUP), then sync.".into());
+    }
     None
 }
 
@@ -263,6 +268,23 @@ mod tests {
     fn sync(app: &App, people: Vec<(&str, Person)>) -> SyncReport {
         let found = Ok(Everyone { people: people.into_iter().map(|(n, p)| (n.to_string(), p)).collect(), skipped: 2 });
         take_in(app, None, found, &store::homes_dir())
+    }
+
+    #[test]
+    fn no_sync_without_a_group_of_the_directory() {
+        let (_d, mut a, _) = start("sync-no-group");
+        a.ldap.enabled = true;
+        a.ldap.address = "ldaps://ldap.example.com".into();
+        a.ldap.base = "dc=example,dc=com".into();
+        a.ldap.filter = "(&(objectClass=person)(uid={name}))".into();
+        let why = off(&a).unwrap_or_default();
+        if crate::ldap::check(&a.ldap).is_ok() {
+            assert!(why.contains("everyone the directory holds"), "{why}");
+            a.ldap.member_group = "cn=staff,dc=example,dc=com".into();
+            assert_eq!(off(&a), None);
+        } else {
+            assert!(!why.is_empty());
+        }
     }
 
     #[test]
