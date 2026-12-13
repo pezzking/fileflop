@@ -43,8 +43,8 @@
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
-//! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;Enter;Escape", one after
-//! another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
+//! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;Enter;Escape;type:XX" (the
+//! last types "XX"), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};

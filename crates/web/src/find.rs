@@ -228,15 +228,23 @@ impl Find {
         let (slot, _) = ui.allocate_exact_size(egui::vec2(count_width, 30.0), Sense::hover());
         ui.painter().text(Pos2::new(slot.min.x, slot.center().y), Align2::LEFT_CENTER, words, count_font, ink);
         let some = !self.hits.is_empty();
+        // (After a button, the field has the focus again, so Enter goes on to the next.)
+        let mut pressed = false;
         if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", pal, false, some).clicked() {
             self.step(-1);
+            pressed = true;
         }
         if icon_button(ui, Icon::Down, "The next one (Enter)", pal, false, some).clicked() {
             self.step(1);
+            pressed = true;
         }
         ui.add_space(6.0);
         if case_button(ui, self.case, pal).clicked() {
             self.case = !self.case;
+            pressed = true;
+        }
+        if pressed {
+            r.request_focus();
         }
         ui.add_space(6.0);
         if icon_button(ui, Icon::Close, "Stop finding (Esc)", pal, false, true).clicked() {
@@ -270,6 +278,10 @@ impl Find {
                     let b = (start + self.len).min(chars + n) - chars;
                     let x = |c: usize| at.x + row.pos.x + row.row.x_offset(egui::text::CharIndex(c));
                     let r = Rect::from_min_max(Pos2::new(x(a), top), Pos2::new(x(b).max(x(a) + 3.0), top + height)).expand2(egui::vec2(1.0, 0.0));
+                    // (A long line: only the ones that can be seen.)
+                    if r.max.x < clip.min.x || r.min.x > clip.max.x {
+                        continue;
+                    }
                     if i == self.at {
                         out.push(Shape::rect_filled(r, CornerRadius::same(3), strong));
                         out.push(Shape::rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0, pal.accent), StrokeKind::Outside));

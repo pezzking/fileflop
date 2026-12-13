@@ -101,6 +101,8 @@ struct Together {
     set_write: Option<f32>,
     /// The formatted view was scrolled and the text isn't where it belongs yet.
     follows: bool,
+    /// The text jumped (to a find): the formatted view follows it for this many more frames.
+    after_jump: u32,
 }
 
 /// Where `x` of one side is on the other, between the places both know (`pairs`, growing on both sides).
@@ -157,9 +159,10 @@ impl TextEditor {
 
     /// Finding ends (it is closed already when `find.open` is false): the text has the focus back, with what
     /// was found chosen, so typing replaces it.
+    /// (When the person chose elsewhere in the text meanwhile, that stays.)
     fn close_find(&mut self) {
         self.find.close();
-        self.choose = self.find.current();
+        self.choose = self.find.current().filter(|m| *m == self.chosen);
         self.focus = true;
     }
 
@@ -540,7 +543,7 @@ impl FileflopApp {
                 let t = &ed.together;
                 // (Only the side under the mouse leads: else each would answer the other's answer.)
                 let over = ui.rect_contains_pointer(r);
-                let leads = both && !led && !over && (t.write - was).abs() > 0.5;
+                let leads = both && !led && !over && ((t.write - was).abs() > 0.5 || t.after_jump > 0);
                 if leads {
                     let to = if t.write >= t.write_most - 1.0 { t.preview_most } else { across(t.write, &pairs(&begins, &t.tops, t.write_long, t.preview_long)) };
                     scroll = scroll.vertical_scroll_offset(to.clamp(0.0, t.preview_most));
@@ -557,6 +560,10 @@ impl FileflopApp {
                     });
                 });
                 let t = &mut ed.together;
+                if t.after_jump > 0 {
+                    t.after_jump -= 1;
+                    ui.ctx().request_repaint();
+                }
                 let top = shown.inner_rect.min.y - shown.state.clamped_offset().y;
                 t.tops = tops.iter().map(|y| y - top).collect();
                 t.preview_long = shown.content_size.y;
@@ -670,7 +677,7 @@ impl FileflopApp {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(gutter + 8.0);
-                let TextEditor { text, colours, .. } = &mut *ed;
+                let TextEditor { text, colours, path, .. } = &mut *ed;
                 let (t, a) = (pal.text.to_array(), pal.accent.to_array());
                 let theme_key = [t[0], t[1], t[2], t[3], a[0], a[1], a[2], a[3]];
                 let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
@@ -689,7 +696,7 @@ impl FileflopApp {
                 let behind = ui.painter().add(egui::Shape::Noop);
                 // (Its own id: the find bar above it doesn't change it, so its cursor stays.)
                 let out = egui::TextEdit::multiline(text)
-                    .id(egui::Id::unique("text-editor-text"))
+                    .id(egui::Id::unique(("text-editor-text", path.as_str())))
                     .code_editor()
                     .frame(egui::Frame::NONE)
                     .margin(Margin::symmetric(4, 10))
@@ -735,6 +742,8 @@ impl FileflopApp {
                         }
                         if let Some(p) = ed.find.place(&out.galley, out.galley_pos) {
                             ui.scroll_to_rect(p.expand2(egui::vec2(40.0, 0.0)), Some(Align::Center));
+                            // (The formatted view beside it follows for a moment, till its far blocks are measured.)
+                            ed.together.after_jump = 30;
                         }
                     }
                 }
