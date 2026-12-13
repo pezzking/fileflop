@@ -1124,8 +1124,13 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemoteDelete { name, is_dir } => {
-                    title(ui, "Remove from the server?");
-                    body(ui, &if *is_dir { format!("The folder \"{name}\" will be removed from the server, if it is empty. This can't be undone.") } else { format!("\"{name}\" will be deleted on the server. There is no trash there, so this can't be undone.") });
+                    let there = match self.remote.as_ref().map(|r| r.mount.kind) {
+                        Some(fileflop_shared::api::MountKind::S3) => "the bucket",
+                        Some(fileflop_shared::api::MountKind::Smb) => "the share",
+                        _ => "the server",
+                    };
+                    title(ui, &format!("Remove from {there}?"));
+                    body(ui, &if *is_dir { format!("The folder \"{name}\" will be removed from {there}, if it is empty. This can't be undone.") } else { format!("\"{name}\" will be deleted in {there}. There is no trash there, so this can't be undone.") });
                     let (ok, cancel) = buttons(ui, "Remove", true);
                     if ok {
                         self.remote_delete(name, *is_dir);

@@ -366,9 +366,17 @@ pub fn rename(t: &Target, from: &str, to: &str) -> Result<(), String> {
                 return Err(TOO_BIG_TO_COPY.into());
             }
             // A folder known only by the files in it gets no marker of its own; the files carry it over.
+            // On a failed copy the copies made so far are removed again: the old folder is still whole.
+            let mut made: Vec<String> = Vec::new();
             for (key, _) in &keys {
-                let rest = &key[folder.len()..];
-                s.copy(key, &format!("{new}/{rest}"))?;
+                let to = format!("{new}/{}", &key[folder.len()..]);
+                if let Err(e) = s.copy(key, &to) {
+                    for m in &made {
+                        let _ = s.send("DELETE", m, &[], &[], None);
+                    }
+                    return Err(e);
+                }
+                made.push(to);
             }
             for (key, _) in &keys {
                 s.send("DELETE", key, &[], &[], None)?;

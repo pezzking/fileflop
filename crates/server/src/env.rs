@@ -564,7 +564,7 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         let mut wrong: Vec<String> = Vec::new();
         let mut get = |field: &str| -> Option<String> {
             match env.value(&format!("{p}_{field}")) {
-                Ok(v) => v.map(|v| if field == "FTP_PASSWORD" { v } else { v.trim().to_string() }),
+                Ok(v) => v.map(|v| if field == "FTP_PASSWORD" || field == "SMB_PASSWORD" { v } else { v.trim().to_string() }),
                 Err(e) => {
                     wrong.push(e);
                     None

@@ -1103,6 +1103,15 @@ fn remote_mount(req: &Request, app: &App, user: &User) -> Result<Mount, Answer> 
     app.accounts.lock().unwrap().remote_mounts_for(user).into_iter().find(|m| m.id == id).ok_or_else(|| problem(404, "That server isn't one of yours."))
 }
 
+/// What a remote mount is called in a sentence.
+fn there(m: &Mount) -> &'static str {
+    match m.kind {
+        AMount::S3 => "the bucket",
+        AMount::Smb => "the share",
+        _ => "the server",
+    }
+}
+
 fn join(path: &str, name: &str) -> String {
     if path.trim_matches('/').is_empty() {
         name.to_string()
@@ -1170,7 +1179,7 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
             RemoteOp::Remove { path, is_dir } => {
                 change(&m)?;
                 remote::remove(&m, &path, is_dir).map_err(|e| problem(502, &e))?;
-                format!("Removed \"{}\" from the server", remote::clean_name(&path).unwrap_or_default())
+                format!("Removed \"{}\" from {}", remote::clean_name(&path).unwrap_or_default(), there(&m))
             }
             RemoteOp::ToHome { path } => {
                 need(rights(app, user).upload, NO_UPLOAD)?;
@@ -1204,7 +1213,7 @@ fn remote_upload(mut req: Request, app: &App, user: &User) {
         save_body(&mut req, &tmp)?;
         remote::upload(&m, &tmp, &join(&q(&req, "path"), &name)).map_err(|e| problem(502, &e))?;
         crate::log::file(user, crate::log::Kind::Upload, &m.name, &join(&q(&req, "path"), &name));
-        Ok(OpResult { text: format!("Sent \"{name}\" to the server"), problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
+        Ok(OpResult { text: format!("Sent \"{name}\" to {}", there(&m)), problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
     })();
     reply(req, r);
 }
