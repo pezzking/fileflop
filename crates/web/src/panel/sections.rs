@@ -1,4 +1,4 @@
-//! The control panel's page of shared sections and mounts. A member sees the mounts part of it in
+//! The control panel's two pages of shared sections and of mounts. A member sees the mounts page in
 //! Settings, for FTP mounts of their own.
 
 use crate::app::{Dialog, FileflopApp};
@@ -8,23 +8,20 @@ use crate::widgets::*;
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, MountKind, NewMount};
 
-pub const PAGE: super::Page = super::Page { id: "sections", title: "Sections and mounts", line: "Folders people see in the side list, and files brought in from elsewhere.", icon: Icon::Server, draw: FileflopApp::sections_and_mounts };
+pub const PAGE: super::Page = super::Page { id: "sections", title: "Shared sections", line: "Folders everyone, or the groups you choose, see in the side list.", icon: Icon::Folder, draw: FileflopApp::shared_sections };
+pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "Mounts", line: "Files brought in from elsewhere: another folder of the server, a network folder, an FTP server.", icon: Icon::Server, draw: FileflopApp::mounts };
 
 impl FileflopApp {
-
-    pub fn sections_and_mounts(&mut self, ui: &mut Ui) {
+    /// The page of shared sections: folders an admin puts in everyone's (or some groups') side list.
+    pub fn shared_sections(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let admin = self.is_admin();
-        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
-        let my_name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
 
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Shared sections", &pal);
-            small(ui, "A shared section is a folder people see in the side list: everyone, or only the groups you choose.", &pal);
             let env = self.admin.env.clone();
             if admin && self.admin.sections.iter().any(|s| env.is_place(&s.id)) {
-                env_line(ui, "Sections", &pal);
+                env_line(ui, "Shared sections", &pal);
             }
             ui.add_space(4.0);
             if self.admin.sections.is_empty() {
@@ -77,12 +74,15 @@ impl FileflopApp {
                 if !self.forms.groups.new_section_groups_only {
                     ui.checkbox(&mut self.forms.section_writable, "Members may change what's in it (admins always may)");
                 }
+                if let Some(e) = &self.forms.place_error {
+                    note(ui, e, true, &pal);
+                }
                 ui.add_space(4.0);
-                if soft_button(ui, "Add section", Some(Icon::Plus), &pal, false).clicked() {
+                if soft_button(ui, "Add shared section", Some(Icon::Plus), &pal, false).clicked() {
                     let name = self.forms.section_name.trim().to_string();
                     match (&self.forms.section_folder, name.is_empty()) {
-                        (_, true) => self.forms.place_error = Some("Give the section a name.".into()),
-                        (None, _) => self.forms.place_error = Some("Choose the section's folder.".into()),
+                        (_, true) => self.forms.place_error = Some("Give the shared section a name.".into()),
+                        (None, _) => self.forms.place_error = Some("Choose the shared section's folder.".into()),
                         (Some(f), _) => {
                             let g = &self.forms.groups;
                             let op = AdminOp::AddSection { name, folder: f.clone(), writable: self.forms.section_writable, everyone: !g.new_section_groups_only, groups: if g.new_section_groups_only { g.new_section_groups.clone() } else { Vec::new() } };
@@ -101,12 +101,23 @@ impl FileflopApp {
                 }
             }
         });
-        ui.add_space(10.0);
+    }
+
+    /// The page of mounts: files brought in from elsewhere. A member sees it in their settings, for FTP
+    /// mounts of their own.
+    pub fn mounts(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let admin = self.is_admin();
+        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
+        let my_name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
 
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Mounts", &pal);
-            small(ui, if admin { "A mount brings files from elsewhere into the side list: another folder of the server, a network folder, or an FTP server." } else { "A mount brings the files of an FTP server into your side list." }, &pal);
+            // (In the control panel the page's own heading says this; a member sees it in their settings.)
+            if !admin {
+                caption(ui, "Mounts", &pal);
+                small(ui, "A mount brings the files of an FTP server into your side list.", &pal);
+            }
             let env = self.admin.env.clone();
             if admin && self.admin.mounts.iter().any(|m| env.is_place(&m.id)) {
                 env_line(ui, "Mounts", &pal);

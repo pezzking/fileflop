@@ -137,7 +137,7 @@ addresses are shown only to admins and never written to the server's output.
 **Groups and what people may do** (control panel, Groups): a group has a name and people, ticked by hand, or filled
 at every sign-in when the directory or the OpenID Connect provider (its `groups` claim) names a group of the same
 name. A shared section, and a mount an admin adds, is for everyone or only for chosen groups, each to look or to
-change (Sections, "Who sees it…"); a folder can be shared with a group. On a person's form and a group's form, rights can be switched off:
+change (Shared sections and Mounts, "Who sees it…"); a folder can be shared with a group. On a person's form and a group's form, rights can be switched off:
 uploading (and new folders, and saving pads as files), downloading (looking stays), making sharing links (which
 needs downloading too), sharing with people, the Scratchpad, and emptying the trash; and a space limit in MB for
 the person's own files, the trash included. A right is off when it is off for the person or for any group they are

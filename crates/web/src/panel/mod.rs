@@ -51,6 +51,7 @@ pub const PAGES: &[Page] = &[
     keys::PAGE,
     // What they find there.
     sections::PAGE,
+    sections::MOUNTS,
     links::PAGE,
     field_sets::PAGE,
     search::PAGE,

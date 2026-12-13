@@ -307,13 +307,13 @@ fn page_file(req: Request, app: &App, name: &str) {
             if name == "index.html" {
                 r = r.with_header(header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
             }
-            let _ = req.respond(hardened(r));
+            respond(req, r);
         }
         _ if name == "index.html" => {
-            let _ = req.respond(hardened(problem(503, "The page isn't here: build it first (see docs/DEVELOPING.md), or set FILEFLOP_WEB.")));
+            respond(req, problem(503, "The page isn't here: build it first (see docs/DEVELOPING.md), or set FILEFLOP_WEB."));
         }
         _ => {
-            let _ = req.respond(hardened(problem(404, "Not found.")));
+            respond(req, problem(404, "Not found."));
         }
     }
 }
@@ -324,7 +324,7 @@ fn logo(req: Request) {
     if let Some(img) = image::RgbaImage::from_raw(n, n, px) {
         let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
     }
-    let _ = req.respond(hardened(Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "max-age=86400"))));
+    respond(req, Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "max-age=86400")));
 }
 
 // ───────────────────────── signing in at the provider ─────────────────────────
@@ -353,11 +353,11 @@ fn provider_start(req: Request, app: &App) {
         Ok(s) => {
             let to = s.address.clone();
             pending.insert(key, Pending { started: s, expires: t + PROVIDER_SECONDS, error: None });
-            let _ = req.respond(hardened(redirect(&to).with_header(cookie)));
+            respond(req, redirect(&to).with_header(cookie));
         }
         Err(e) => {
             pending.insert(key, Pending { started: crate::oidc::Started::default(), expires: t + PROVIDER_SECONDS, error: Some(e) });
-            let _ = req.respond(hardened(redirect("/").with_header(cookie)));
+            respond(req, redirect("/").with_header(cookie));
         }
     }
 }
@@ -381,12 +381,12 @@ fn provider_back(req: Request, app: &App) {
         Ok(user) => {
             crate::log::signed_in(&user, &from, "at the organisation");
             let c = start_session(app, &user.id);
-            let _ = req.respond(hardened(redirect("/").with_header(c)));
+            respond(req, redirect("/").with_header(c));
         }
         Err(e) => {
             crate::log::refused(&Accounts::default(), "", &from, &crate::log::refusal_detail(&e, "at the organisation"));
             app.pending.lock().unwrap().insert(key, Pending { started: crate::oidc::Started::default(), expires: now() + PROVIDER_SECONDS, error: Some(e) });
-            let _ = req.respond(hardened(redirect("/")));
+            respond(req, redirect("/"));
         }
     }
 }
@@ -427,7 +427,7 @@ fn handle(req: Request, app: &Arc<App>) {
     if path.starts_with("/api/") {
         // A change must carry the header that a page of another site can't add.
         if method != Method::Get && method != Method::Head && !has_header(&req, CHANGE_HEADER) {
-            let _ = req.respond(hardened(problem(403, "Refused.")));
+            respond(req, problem(403, "Refused."));
             return;
         }
         let route = path.trim_start_matches("/api/").to_string();
@@ -462,7 +462,7 @@ fn handle(req: Request, app: &Arc<App>) {
         return;
     }
     if method != Method::Get && method != Method::Head {
-        let _ = req.respond(hardened(problem(405, "Not here.")));
+        respond(req, problem(405, "Not here."));
         return;
     }
     match path.as_str() {

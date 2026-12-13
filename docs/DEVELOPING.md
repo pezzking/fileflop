@@ -71,7 +71,7 @@ them and leaves out its sections and mounts (only their ids and names are kept, 
 next start which are gone). The page learns what is set from `AdminView::env` and draws it with
 `widgets::env_field`/`env_check`; the server refuses a change in `env::guard` and `env::not_a_place_of_it`.
 `FILEFLOP_SHOT_ENV=1` gives the picture program made-up ones (`FILEFLOP_SHOT_PLACE=panel:sign-in`, `panel:mail`,
-`panel:sections`).
+`panel:sections`, `panel:mounts`).
 
 ## The image
 

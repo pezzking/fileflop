@@ -189,8 +189,9 @@ pub fn chip(ui: &mut Ui, text: &str, pal: &Pal, removable: bool) -> bool {
 /// Several choices in one rounded bar; returns the one pressed.
 pub fn segmented(ui: &mut Ui, choices: &[(&str, &str)], current: &str, pal: &Pal) -> Option<String> {
     let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
+    // (Wrapped: in a narrow window the choices go on to a second line instead of off the edge.)
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         for (key, label) in choices {
             let f = font(13.5);
             let w = text_width(ui.painter(), label, f.clone()) + 28.0;

@@ -271,7 +271,7 @@ impl FileflopApp {
                 }
                 ui.add_space(10.0);
                 if self.forms.tab == 1 {
-                    self.sections_and_mounts(ui);
+                    self.mounts(ui);
                     ui.add_space(18.0);
                     return;
                 }
@@ -889,7 +889,7 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemovePlace { id, name, section } => {
-                    title(ui, if *section { "Stop sharing this section?" } else { "Take this mount away?" });
+                    title(ui, if *section { "Remove this shared section?" } else { "Take this mount away?" });
                     body(ui, &format!("\"{name}\" leaves the side list for everyone who saw it. The files themselves stay where they are."));
                     let (ok, cancel) = buttons(ui, "Take away", true);
                     if ok {
@@ -1023,7 +1023,7 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::PickFolder { section, list, error } => {
-                    title(ui, if *section { "The folder of the section" } else { "The folder of the mount" });
+                    title(ui, if *section { "The folder of the shared section" } else { "The folder of the mount" });
                     body(ui, "A folder of the server. In a container, that is a volume given to it.");
                     ui.add_space(2.0);
                     let mut open: Option<String> = None;

@@ -227,7 +227,7 @@ impl FileflopApp {
                 }
             });
             if self.forms.groups.removing {
-                small(ui, "Its people lose the sections and folders given to the group. A section only for groups stays closed to the others. Nobody's files are deleted.", &pal);
+                small(ui, "Its people lose the shared sections and folders given to the group. A shared section only for groups stays closed to the others. Nobody's files are deleted.", &pal);
             }
         });
         ui.add_space(10.0);
