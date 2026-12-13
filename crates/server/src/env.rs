@@ -143,6 +143,9 @@ pub struct State {
     /// Whether members have no own files, as the accounts file has it (written back while the environment
     /// sets it).
     file_no_member_homes: bool,
+    /// The default place of new users' files as the accounts file has it (written back while the
+    /// environment sets it: `FILEFLOP_HOME_TEMPLATE`).
+    file_home_template: crate::homes::Template,
     pub places: Vec<Place>,
     /// Sections and mounts made in the control panel that have the name of one of the environment's:
     /// set aside while it is there, written back as they were (with where they were in the list).
@@ -371,6 +374,17 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
     }
     let tried_sections = sections(a, env, &mut state, &mut out);
     let tried_mounts = mounts(a, env, &mut state, &mut out);
+    // Where new users' files are made: after the mounts, whose names it gives.
+    match env.value(HOME_TEMPLATE).map(|v| v.map(|v| crate::homes::from_env_value(a, &v))) {
+        Ok(Some(Ok(t))) => {
+            state.file_home_template = std::mem::replace(&mut a.home_template, t);
+            state.set.push(HOME_TEMPLATE.to_string());
+            used.push("the place of new users' files");
+        }
+        Ok(Some(Err(e))) => out.push(format!("{HOME_TEMPLATE} {e} New users' files stay where they were made before.")),
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
     let (s, m) = (state.places.iter().filter(|p| p.section).count(), state.places.iter().filter(|p| !p.section).count());
     if s > 0 {
         used.push(if s == 1 { "1 shared section" } else { "shared sections" });
@@ -400,6 +414,10 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
 /// Is this a variable Fileflop reads? Only the parts read here are looked at: the others are read elsewhere.
 fn known(name: &str) -> bool {
     let plain = name.strip_suffix("_FILE").filter(|n| is_secret(n)).unwrap_or(name);
+    // (Read by sync.rs, not part of the directory's sign-in settings.)
+    if plain == LDAP_SYNC_HOURS {
+        return true;
+    }
     if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_"].iter().any(|p| plain.starts_with(p)) {
         return OIDC.contains(&plain) || LDAP.contains(&plain) || MAIL.contains(&plain);
     }
@@ -641,8 +659,8 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         // The same checks as for a mount added in the control panel.
         let made: Result<(), String> = match kind {
             MountKind::Folder if field("FOLDER").is_empty() => Err(format!("{p}_FOLDER is missing: a mount of a folder needs it.")),
-            MountKind::Folder => crate::api::free_folder(a, &field("FOLDER")).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
-            MountKind::Nfs if !field("FOLDER").is_empty() => crate::api::free_folder(a, &field("FOLDER")).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
+            MountKind::Folder => crate::api::free_folder_for(a, &field("FOLDER"), &id).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
+            MountKind::Nfs if !field("FOLDER").is_empty() => crate::api::free_folder_for(a, &field("FOLDER"), &id).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
             MountKind::Nfs => crate::nfs::valid_source(&field("NFS_SOURCE")).map(|()| {
                 m.nfs_source = field("NFS_SOURCE");
                 m.folder = crate::store::data_dir().join("mounts").join(&id);
@@ -734,6 +752,9 @@ pub fn for_disk(a: &Accounts) -> Accounts {
     parts.put(&mut d);
     if s.locked(MY_FILES_FOR_MEMBERS) {
         d.no_member_homes = s.file_no_member_homes;
+    }
+    if s.locked(HOME_TEMPLATE) {
+        d.home_template = s.file_home_template.clone();
     }
     d.sections.retain(|x| s.place(&x.id).is_none());
     d.mounts.retain(|x| s.place(&x.id).is_none());

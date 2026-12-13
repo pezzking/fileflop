@@ -46,6 +46,12 @@ pub const MAIL_PUBLIC_URL: &str = "FILEFLOP_MAIL_PUBLIC_URL";
 
 /// Whether people who are not admins have their own files ("My files"): 1 (the default) or 0.
 pub const MY_FILES_FOR_MEMBERS: &str = "FILEFLOP_MY_FILES_FOR_MEMBERS";
+/// Where new users' "My files" are made: "<mounted source's name>/users/{name}" ({name}: the sign-in name
+/// before the "@"; {login}: the whole sign-in name). Not set: in Fileflop's own storage.
+pub const HOME_TEMPLATE: &str = "FILEFLOP_HOME_TEMPLATE";
+/// Every how many hours the accounts of the directory's groups are made (as "Sync users now" does), and
+/// once at the start; not set or 0: only by the button.
+pub const LDAP_SYNC_HOURS: &str = "FILEFLOP_LDAP_SYNC_HOURS";
 
 pub const OIDC: &[&str] = &[OIDC_ENABLED, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_CREATE_ACCOUNTS, OIDC_GROUPS, OIDC_GROUPS_SCOPE];
 pub const LDAP: &[&str] = &[LDAP_ENABLED, LDAP_ADDRESS, LDAP_STARTTLS, LDAP_BIND_DN, LDAP_BIND_PASSWORD, LDAP_BASE, LDAP_FILTER, LDAP_ID_ATTRIBUTE, LDAP_NAME_ATTRIBUTE, LDAP_MEMBER_GROUP, LDAP_ADMIN_GROUP, LDAP_JOIN_BY_NAME, LDAP_CREATE_ACCOUNTS, LDAP_JOIN_PROVIDER, LDAP_JOIN_CLAIM, LDAP_JOIN_ATTRIBUTE, LDAP_CA_CERT];

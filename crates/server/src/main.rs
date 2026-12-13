@@ -24,6 +24,7 @@ mod editor_names;
 mod editors;
 mod fields;
 mod ftp;
+mod homes;
 mod http;
 mod keys;
 mod live;
@@ -44,7 +45,9 @@ mod share;
 mod sharing;
 mod smb;
 mod store;
+mod sync;
 mod thumbs;
+mod users;
 
 #[cfg(test)]
 mod forgood_tests;
