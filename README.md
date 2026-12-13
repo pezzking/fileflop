@@ -111,7 +111,7 @@ account only when you allow it, and joins an existing account of the same name o
 link them by hand under "Ways in" on the People page).
 
 **One account for both ways in.** Someone who signs in through the OpenID Connect provider and also with their
-directory name gets two accounts, unless you switch on "One account for sign-in here and through your organisation"
+directory name gets two accounts, unless you switch on "One account for the directory and your organisation's sign-in"
 on the directory's card (off by default). Fileflop then looks the provider's claim (`preferred_username`) up in the
 directory's attribute (`uid`; `userPrincipalName` in Active Directory), and both ways in lead to that entry's
 account, whichever comes first. Only switch it on when the provider signs people in from this same directory. It

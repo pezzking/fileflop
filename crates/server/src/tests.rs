@@ -934,15 +934,17 @@ mod join {
             let a = m.lock().unwrap();
             assert_eq!(links(a.user(&dir.id).unwrap()).0, if case == "linked" { 1 } else { 0 }, "{case}");
         }
-        // The other way: a provider account with a password, or already linked to the directory, isn't joined.
-        for case in ["password", "linked"] {
+        // The other way: a provider account with a password, switched off, ended, or already linked to the
+        // directory, isn't joined.
+        for case in ["password", "switched off", "ended", "linked"] {
             let mut a = joining();
             a.provider.create_accounts = true;
             let (u, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
-            if case == "password" {
-                a.set_password(&u.id, "a long password").unwrap();
-            } else {
-                a.users.iter_mut().find(|x| x.id == u.id).unwrap().links.push(Linked::Ldap { id: "entryuuid:9".into() });
+            match case {
+                "password" => a.set_password(&u.id, "a long password").unwrap(),
+                "switched off" => a.set_disabled(&u.id, true).unwrap(),
+                "ended" => a.users.iter_mut().find(|x| x.id == u.id).unwrap().ends_on = "2000-01-01".into(),
+                _ => a.users.iter_mut().find(|x| x.id == u.id).unwrap().links.push(Linked::Ldap { id: "entryuuid:9".into() }),
             }
             assert!(a.user_for_ldap_joined("alice", &alice, &d).is_err(), "{case}: no join, and the directory may not make accounts");
             a.ldap.create_accounts = true;
@@ -1014,6 +1016,43 @@ mod join {
         a.ldap.join_provider = false;
         let (dir, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
         assert!(!joined && dir.id != u.id);
+    }
+
+    #[test]
+    fn the_servers_sign_ins_join_save_and_note_it_once() {
+        let d = scratch("join-server");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        let homes = crate::store::homes_dir();
+        let mut a = joining();
+        a.ldap.create_accounts = true;
+        a.provider.create_accounts = true;
+        let m = Mutex::new(a);
+        let notes = |words: &str| crate::log::read(&crate::log::Filter::default(), None, 100).events.iter().filter(|e| e.detail == words).count();
+        // Directory first, then the provider.
+        let alice = entry("entryuuid:1", "alice");
+        let dir = crate::ldap::directory_sign_in(&m, "alice", &alice, &homes).unwrap();
+        let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(alice.clone()));
+        let u = crate::ldap::provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &homes).unwrap();
+        assert_eq!(u.id, dir.id);
+        crate::ldap::provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &homes).unwrap();
+        assert_eq!(notes("Joined to the directory's account"), 1, "one line for the join, none for the next sign-in");
+        let saved = Accounts::load();
+        assert_eq!(links(saved.user(&dir.id).expect("saved")), (1, 1));
+        assert!(homes.join(&dir.id).is_dir());
+        // The provider first (the directory away then), then the directory.
+        let away = |_: &crate::ldap::Settings, _: &str| Err(Failure::Unreachable);
+        let bob = crate::ldap::provider_sign_in(&m, &Identity { name: "Bob".into(), ..who("sub-2", Some("bob")) }, &away, &homes).unwrap();
+        assert_eq!(notes("Joined to the organisation's account"), 0);
+        let bob_entry = Person { id: "entryuuid:2".into(), ..entry("", "Bob") };
+        let again = crate::ldap::directory_sign_in(&m, "bob", &bob_entry, &homes).unwrap();
+        assert_eq!(again.id, bob.id);
+        crate::ldap::directory_sign_in(&m, "bob", &bob_entry, &homes).unwrap();
+        assert_eq!(notes("Joined to the organisation's account"), 1);
+        assert_eq!(Accounts::load().users.len(), 3, "sam, alice, bob");
+        // Signing in plainly notes no join.
+        let carol = crate::ldap::provider_sign_in(&m, &Identity { name: "Carol".into(), ..who("sub-3", Some("carol")) }, &|_, _| Ok(Found::Nobody), &homes).unwrap();
+        assert!(links(&carol) == (1, 0) && notes("Joined to the directory's account") == 1);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
     #[test]

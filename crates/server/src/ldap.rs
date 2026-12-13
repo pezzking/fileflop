@@ -616,6 +616,22 @@ pub fn entry_for_provider(accounts: &std::sync::Mutex<crate::accounts::Accounts>
     }
 }
 
+/// A sign-in through the provider, once it vouched for `identity`: the directory is asked (through `look`)
+/// for an entry to join without holding the accounts, then the account is found, joined or made, saved,
+/// and a join is noted in the activity log.
+pub fn provider_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup, homes: &Path) -> Result<crate::accounts::User, String> {
+    let entry = entry_for_provider(accounts, identity, look);
+    let mut a = accounts.lock().unwrap();
+    crate::env::first_admin_made(&a)?;
+    let (user, joined) = a.user_for_identity_joined(identity, entry.as_ref(), homes)?;
+    a.save()?;
+    let _ = std::fs::create_dir_all(&user.home);
+    if joined {
+        crate::log::joined(&user, "Joined to the directory's account");
+    }
+    Ok(user)
+}
+
 // ───────────────────────── the server's side ─────────────────────────
 
 use fileflop_shared::api::{DirectorySettings, DirectoryView};
@@ -688,16 +704,22 @@ pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: 
         }
         f.text()
     })?;
-    let mut a = app.accounts.lock().unwrap();
+    directory_sign_in(&app.accounts, name, &person, &crate::store::homes_dir())
+}
+
+/// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account
+/// is found, joined or made, saved, and a join is noted in the activity log.
+pub fn directory_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, name: &str, person: &Person, homes: &Path) -> Result<crate::accounts::User, String> {
+    let mut a = accounts.lock().unwrap();
     if !a.ldap.enabled {
         return Err(crate::accounts::WRONG.into());
     }
     crate::env::first_admin_made(&a)?;
-    let (user, joined) = a.user_for_ldap_joined(name, &person, &crate::store::homes_dir())?;
+    let (user, joined) = a.user_for_ldap_joined(name, person, homes)?;
     a.save()?;
     let _ = std::fs::create_dir_all(&user.home);
     if joined {
-        crate::log::joined(&user, "Joined: also signs in through the directory (the same person as at the organisation)");
+        crate::log::joined(&user, "Joined to the organisation's account");
     }
     Ok(user)
 }

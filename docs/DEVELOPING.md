@@ -152,9 +152,9 @@ computer, after a question. Names that must never appear in a program go, one pe
 | `crates/shared/src/pad.rs` | The Scratchpad's messages, and how a page keeps its text in step (tested here, without a browser) |
 | `crates/web/src/pads.rs` | The Scratchpad's page: the list, removed pads, the editor with line numbers and find, the history |
 | `crates/server/src/store.rs` | Where things are kept under `FILEFLOP_DATA` |
-| `crates/server/src/accounts.rs` | People, groups, shared sections, mounts; who sees which section, what each person may do (`rights_of`); passwords (argon2); finding the account of someone the provider or the directory vouches for |
+| `crates/server/src/accounts.rs` | People, groups, shared sections, mounts; who sees which section, what each person may do (`rights_of`); passwords (argon2); finding the account of someone the provider or the directory vouches for, and joining the two into one account when that is on (`user_for_identity_joined`, `user_for_ldap_joined`) |
 | `crates/server/src/oidc.rs` | Sign-in through an OpenID Connect provider |
-| `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Try it" button |
+| `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Try it" button; the join with the provider's sign-in (`find_for_join`, asked without holding the accounts; tests give it a made-up directory) |
 | `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip |
 | `crates/server/src/thumbs.rs` | Thumbnails and previews, with the helper programs |
 | `crates/server/src/share.rs` | Sharing links (`/s/...`) |
