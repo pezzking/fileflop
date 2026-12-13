@@ -6,7 +6,7 @@
 //! (default: Ember, the dark look of "Like the system"), FILEFLOP_SHOT_ZOOM=1.5,
 //! FILEFLOP_SHOT_PLACE=settings, pads, panel (the control panel's list, in a small window) or panel:<page>
 //! (a page of it: people, sign-in, sections, files) (the page to show), and FILEFLOP_SHOT_CLICK="x,y;x,y" (places clicked one
-//! after the other before the picture, in the page's own measure, to open a menu or a panel; "r:x,y" is a
+//! after the other before the picture, up to eight, in the page's own measure, to open a menu or a panel; "r:x,y" is a
 //! right click), and
 //! FILEFLOP_SHOT_SCROLL=600 (scrolls the page down that far after the clicks, to show what is lower), and
 //! FILEFLOP_SHOT_DRAG="x,y;x,y" (drags from the first place to the second after the clicks; with
@@ -589,7 +589,7 @@ fn clicks() -> Vec<(egui::Pos2, egui::PointerButton)> {
             let (x, y) = c.split_once(',')?;
             Some((egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button))
         })
-        .take(3)
+        .take(8)
         .collect()
 }
 
@@ -806,7 +806,13 @@ impl eframe::App for Taker {
             }
             return;
         }
-        if self.frames >= FRAMES && (self.app.settled() || self.started.elapsed() > WAIT_FOR_SERVER) {
+        // (More than three clicks: the picture waits for the last of them.)
+        // (And a scroll, which comes a little after the last click.)
+        let mut after_clicks = self.clicks.len().checked_sub(1).map(|n| click_frame(n) + 20).unwrap_or(0);
+        if std::env::var("FILEFLOP_SHOT_SCROLL").is_ok() {
+            after_clicks = after_clicks.max(click_frame(self.clicks.len()) + 20);
+        }
+        if self.frames >= FRAMES.max(after_clicks) && (self.app.settled() || self.started.elapsed() > WAIT_FOR_SERVER) {
             self.asked = true;
             let (file, outcome, wake) = (self.file.clone(), self.outcome.clone(), ctx.clone());
             ctx.request_screenshot(move |image| {

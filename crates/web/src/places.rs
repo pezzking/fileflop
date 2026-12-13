@@ -60,21 +60,43 @@ impl FileflopApp {
         self.no_places() && matches!(self.place, Place::Files(_) | Place::Photos | Place::Recent | Place::Starred | Place::Search | Place::Collection(_))
     }
 
+    /// The person's own files are kept on storage that can't be reached now (their place in the side list
+    /// is shown): what to tell them. None: they can be reached, or something else is shown.
+    pub fn home_away(&self) -> Option<String> {
+        if !matches!(self.place, Place::Files(_)) || self.collections.shown.is_some() {
+            return None;
+        }
+        self.roots.get(self.root).map(|r| r.away.clone()).filter(|a| !a.is_empty())
+    }
+
+    /// The page of someone whose own files can't be reached now: calm, and what to do.
+    pub fn home_away_page(&mut self, ui: &mut Ui) {
+        let words = self.home_away().unwrap_or_default();
+        // "Your files aren't reachable right now. <why and what to do>"
+        let (head, rest) = words.split_once(". ").map(|(h, r)| (h.to_string(), r.to_string())).unwrap_or((words.clone(), String::new()));
+        self.calm_page(ui, Icon::Folder, &head, &rest);
+    }
+
     /// The page of someone who has no place: calm, and what to do.
     pub fn no_places_page(&mut self, ui: &mut Ui) {
+        self.calm_page(ui, Icon::People, "Nothing has been shared with you yet", "Here, people work in places an administrator shares with them. Ask an administrator for one.");
+    }
+
+    /// A page with one picture in a circle, a heading and a few words under it.
+    fn calm_page(&mut self, ui: &mut Ui, icon: Icon, head: &str, line: &str) {
         let pal = self.pal;
         let rect = ui.available_rect_before_wrap();
         let c = Pos2::new(rect.center().x, rect.min.y + (rect.height() * 0.34).max(110.0));
         let p = ui.painter();
         p.circle_filled(c, 46.0, pal.card);
         p.circle_stroke(c, 46.0, Stroke::new(1.0, pal.border));
-        crate::icons::draw(p, Rect::from_center_size(c, egui::vec2(40.0, 40.0)), Icon::People, pal.accent);
+        crate::icons::draw(p, Rect::from_center_size(c, egui::vec2(40.0, 40.0)), icon, pal.accent);
         let width = (rect.width() - 32.0).clamp(120.0, 420.0);
         let words = Rect::from_center_size(Pos2::new(c.x, c.y + 60.0 + 60.0), egui::vec2(width, 120.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(words).layout(egui::Layout::top_down(egui::Align::Center)), |ui| {
-            ui.add(egui::Label::new(RichText::new("Nothing has been shared with you yet").font(font(17.0)).color(pal.text)).wrap().halign(egui::Align::Center));
+            ui.add(egui::Label::new(RichText::new(head).font(font(17.0)).color(pal.text)).wrap().halign(egui::Align::Center));
             ui.add_space(6.0);
-            ui.add(egui::Label::new(RichText::new("Here, people work in places an administrator shares with them. Ask an administrator for one.").font(font(13.5)).color(pal.subtle)).wrap().halign(egui::Align::Center));
+            ui.add(egui::Label::new(RichText::new(line).font(font(13.5)).color(pal.subtle)).wrap().halign(egui::Align::Center));
         });
     }
 

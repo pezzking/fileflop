@@ -125,6 +125,9 @@ pub struct User {
     /// The last day (`ends_on`) the person was mailed about ("your account ends soon"); once per last day.
     #[serde(default)]
     pub ending_mailed: String,
+    /// Where `home` was chosen (homes.rs); None: Fileflop's own storage, as when the account was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_in: Option<crate::homes::HomeIn>,
 }
 
 /// Today, as the server's clock and time zone have it: the day an end date is compared with.
@@ -397,6 +400,13 @@ pub struct Accounts {
     /// what lives in it (sharing links, folders they shared) stops working. Nothing in it is touched;
     /// switched back, everything is there again. False (the default): everyone has their own files.
     pub no_member_homes: bool,
+    /// Where new users' files are made (homes.rs); the default: Fileflop's own storage.
+    pub home_template: crate::homes::Template,
+    /// The last "Sync users now" since the start, and whether one runs now (sync.rs).
+    #[serde(skip)]
+    pub last_sync: Option<fileflop_shared::users::SyncReport>,
+    #[serde(skip)]
+    pub syncing: bool,
     /// People who are not admins may add external storage of their own (an FTP server, an S3 bucket, an SMB
     /// share), so the server connects where they say. False (the default, and for accounts files of before):
     /// only admins add any; what a member added earlier still works for them, and they may remove it.
@@ -477,7 +487,7 @@ pub fn valid_user_name(name: &str) -> Result<String, String> {
 
 /// Where a path really is, with links followed. For something that doesn't exist yet, the nearest
 /// folder above it that does exist decides.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     if let Ok(p) = path.canonicalize() {
         return p;
     }
@@ -535,6 +545,7 @@ impl Accounts {
             _ => None,
         };
         let id = new_id("u");
+        let home_given = home.is_some();
         let user = User {
             home: home.unwrap_or_else(|| homes.join(&id)),
             id,
@@ -552,9 +563,15 @@ impl Accounts {
             ends_on: String::new(),
             rights: Rights::default(),
             ending_mailed: String::new(),
+            home_in: None,
         };
         self.users.push(user.clone());
-        Ok(user)
+        // A new account (not the first admin, not a home given here): where the default for new users says.
+        if home_given || self.users.len() == 1 || self.home_template.mount.is_empty() {
+            return Ok(user);
+        }
+        crate::homes::place_new(self, &user.id);
+        Ok(self.user(&user.id).cloned().unwrap_or(user))
     }
 
     /// A person an admin adds by hand. They always get a password: someone who signs in through the
@@ -835,7 +852,11 @@ impl Accounts {
         // The files first: when they can't be moved, nothing is changed.
         let mut moved = String::new();
         let has_files = std::fs::read_dir(&other.home).map(|mut d| d.next().is_some()).unwrap_or(false);
-        if has_files {
+        // Files in a mounted source (homes.rs) stay where they are: they may be another disk, read by other software too.
+        let elsewhere = [&kept, &other].iter().any(|u| u.home_in.as_ref().is_some_and(|h| !h.mount.is_empty()));
+        if has_files && elsewhere {
+            moved = format!("; its files stay in {}", crate::homes::shown(self, other.home_in.as_ref()));
+        } else if has_files {
             std::fs::create_dir_all(&kept.home).map_err(|e| format!("The home folder can't be made: {e}"))?;
             let mut name = format!("From {}", other.name);
             let mut n = 2;
@@ -845,7 +866,7 @@ impl Accounts {
             }
             std::fs::rename(&other.home, kept.home.join(&name)).map_err(|e| format!("The files of the second account can't be moved: {e}"))?;
             moved = format!("; its files are in the folder \"{name}\"");
-        } else {
+        } else if !elsewhere {
             let _ = std::fs::remove_dir(&other.home);
         }
         self.users[keep].links.extend(other.links.iter().cloned());
@@ -932,13 +953,32 @@ impl Accounts {
         if !self.ldap.create_accounts {
             return Err(NO_ACCOUNT_YET.into());
         }
-        let name = self.free_name(&typed);
+        Ok((self.new_ldap_account(&typed, person, homes)?, false))
+    }
+
+    /// The account someone of the directory gets at their first sign-in (and from "Sync users now"): a free
+    /// name made from the typed one, the directory's full name, e-mail, admin when in the admin group, its
+    /// groups, and the directory's way in (by its id, which a later sign-in, or the join with the provider, finds).
+    pub fn new_ldap_account(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> Result<User, String> {
+        let email = valid_email(&person.email).unwrap_or_default();
+        let name = self.free_name(&typed.trim().to_lowercase());
         let role = if person.admin == Some(true) { Role::Admin } else { Role::Member };
         let user = self.add_linked(&name, &person.display, role, Linked::Ldap { id: person.id.clone() }, homes)?;
         if let Some(names) = &person.groups {
             self.fill_groups(&user.id, names);
         }
-        Ok((self.fill_in_new(&user.id, &email).unwrap_or(user), false))
+        Ok(self.fill_in_new(&user.id, &email).unwrap_or(user))
+    }
+
+    /// The account this person of the directory would sign in to now, without changing anything: the one
+    /// with their directory way in, or one a sign-in would join them into (the provider's, or by name).
+    pub fn ldap_account_of(&self, typed: &str, person: &crate::ldap::Person) -> Option<usize> {
+        let typed = typed.trim().to_lowercase();
+        self.users
+            .iter()
+            .position(|u| u.links.iter().any(|l| matches!(l, Linked::Ldap { id } if *id == person.id)))
+            .or_else(|| self.joinable_by_provider(person).ok().flatten())
+            .or_else(|| if self.ldap.join_by_name { self.users.iter().position(|u| u.name == typed && !u.has_ldap()) } else { None })
     }
 
     /// Links an account to a person of the directory by hand (an admin found them there).
@@ -1357,8 +1397,15 @@ impl Accounts {
 
     /// A new section or mount may not be someone's home, or sit inside or around one, or repeat another.
     pub fn folder_is_free(&self, folder: &Path) -> Result<(), String> {
+        self.folder_is_free_for(folder, "")
+    }
+
+    /// The same for the mount `mount` (made again at a start by the environment): the homes that were put in
+    /// that very mount (homes.rs) may be inside it.
+    pub fn folder_is_free_for(&self, folder: &Path, mount: &str) -> Result<(), String> {
         let f = real(folder);
-        for u in &self.users {
+        let placed_in_it = |u: &User| !mount.is_empty() && u.home_in.as_ref().is_some_and(|h| h.mount == mount);
+        for u in self.users.iter().filter(|u| !placed_in_it(u)) {
             let h = real(&u.home);
             if f.starts_with(&h) || h.starts_with(&f) {
                 return Err(format!("That folder holds {}'s own files (or lies inside them).", u.shown_name()));

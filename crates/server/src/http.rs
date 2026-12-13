@@ -135,6 +135,8 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     }
     // Sign-in, e-mail, sections and mounts from the environment: it wins at every start.
     let applied = crate::env::apply(&mut accounts, env);
+    // People's files in mounted sources, where the environment's mounts are now (homes.rs).
+    crate::homes::settle(&mut accounts);
     for line in &applied.lines {
         eprintln!("{line}");
     }
@@ -168,6 +170,12 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     crate::live::watch(app.clone());
     crate::pads::watch(app.clone());
     crate::search::start(app.clone());
+    // `FILEFLOP_LDAP_SYNC_HOURS` (sync.rs).
+    if !alone {
+        let hours = crate::sync::hours(env);
+        crate::users::SYNC_HOURS.store(hours, std::sync::atomic::Ordering::Relaxed);
+        crate::sync::schedule(app.clone(), hours);
+    }
     // The web editors' big files, packed once so browsers fetch a quarter of them.
     crate::editors::pack_all();
     if !alone {

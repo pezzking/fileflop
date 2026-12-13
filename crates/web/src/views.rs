@@ -264,6 +264,8 @@ impl FileflopApp {
                 Place::Pads => self.pads_page(ui),
                 Place::Remote => self.remote_page(ui),
                 _ if self.nothing_to_browse() => self.no_places_page(ui),
+                // (Their own files, on storage that can't be reached now: homes.rs on the server.)
+                _ if self.home_away().is_some() => self.home_away_page(ui),
                 _ => self.browser(ui),
             });
         }
@@ -401,7 +403,8 @@ impl FileflopApp {
         ui.add_space(8.0);
         if !self.no_places() {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
-        let line = if self.index_ready { format!("{} {} · {}", self.file_count(), if self.file_count() == 1 { "file" } else { "files" }, model::human_size(self.total_size())) } else { "Reading your files…".to_string() };
+        let away = self.roots.get(self.root).is_some_and(|r| !r.away.is_empty());
+        let line = if away { "Can't be reached right now".to_string() } else if self.index_ready { format!("{} {} · {}", self.file_count(), if self.file_count() == 1 { "file" } else { "files" }, model::human_size(self.total_size())) } else { "Reading your files…".to_string() };
         ui.painter().text(Pos2::new(rect.min.x + 10.0, rect.min.y + 8.0), Align2::LEFT_CENTER, line, font(12.0), pal.subtle);
         let bar = Rect::from_min_size(Pos2::new(rect.min.x + 10.0, rect.min.y + 21.0), egui::vec2(rect.width() - 20.0, 4.0));
         ui.painter().rect_filled(bar, CornerRadius::same(2), pal.border);
@@ -413,7 +416,7 @@ impl FileflopApp {
         }
         }
         ui.add_space(6.0);
-        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("People, authentication, shared sections, external storage, previews").clicked() {
+        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("Users, authentication, shared sections, external storage, previews").clicked() {
             // In a small window its list comes first.
             self.panel.show_list = true;
             self.actions.push(Action::Go(Place::Panel));

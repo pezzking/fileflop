@@ -314,6 +314,8 @@ fn taken(book: &Book, name: &str, except: &str) -> bool {
 /// Makes, renames, removes, adds to or takes out of one of the person's own collections.
 pub(crate) fn change(app: &App, user: &User, op: CollectionOp) -> Result<CollectionDone, Answer> {
     let bad = |text: String| problem(400, &text);
+    // (Kept in the person's own files: never written under a mounted source that is away, homes.rs.)
+    crate::homes::ready(&app.accounts, user).map_err(|e| problem(503, &e))?;
     // Things are found before the collections are locked (finding them can wait for the accounts).
     let found = |things: &[Thing]| -> Result<Vec<(String, String)>, Answer> {
         if things.len() > MOST_THINGS {

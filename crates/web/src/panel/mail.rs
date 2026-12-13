@@ -144,7 +144,7 @@ impl FileflopApp {
             ui.add_space(8.0);
             caption(ui, "Send a test mail", &pal);
             if my_address.is_empty() {
-                small(ui, "With the settings above, saved or not, to your own address. You have none yet: add yours under People.", &pal);
+                small(ui, "With the settings above, saved or not, to your own address. You have none yet: add yours under Users.", &pal);
             } else {
                 small(ui, &format!("With the settings above, saved or not, to your own address ({my_address}). It can take up to a minute: some mail servers are slow to answer."), &pal);
             }

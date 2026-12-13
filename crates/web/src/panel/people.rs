@@ -1,5 +1,6 @@
-//! The control panel's page of people: a table of who has an account (with a quick search and sorting),
-//! the form of one person (their details, last day, password, role, ways in), and adding a person.
+//! The control panel's Users page: a table of who has an account (with a quick search and sorting),
+//! the form of one person (their details, last day, password, role, ways in, where their files are), and
+//! adding a person. Syncing with the directory and the places of files: users.rs.
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::Icon;
@@ -9,7 +10,7 @@ use eframe::egui::{self, Align2, CornerRadius, Margin, Pos2, Rect, RichText, Sen
 use fileflop_shared::api::{AdminOp, UserView};
 use std::cmp::Ordering;
 
-pub const PAGE: super::Page = super::Page { id: "people", title: "People", line: "Accounts that can sign in, their role, and when they expire.", icon: Icon::Person, draw: FileflopApp::people_page };
+pub const PAGE: super::Page = super::Page { id: "people", title: "Users", line: "Accounts that can sign in, their role, where their files are, and when they expire.", icon: Icon::Person, draw: FileflopApp::people_page };
 
 /// A column of the table.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -58,7 +59,7 @@ const LEAVE_FIRST: [Column; 6] = [Column::Role, Column::Company, Column::Made, C
 const NAME_AT_LEAST: f32 = 180.0;
 const ROW: f32 = 46.0;
 
-/// The People page's own state: the quick search, the order, and the person whose form is open.
+/// The Users page's own state: the quick search, the order, and the person whose form is open.
 #[derive(Default)]
 pub struct PeopleForm {
     pub search: String,
@@ -66,6 +67,8 @@ pub struct PeopleForm {
     /// Biggest or latest first.
     pub down: bool,
     pub open: Option<PersonForm>,
+    /// Syncing with the directory, where people's files are (users.rs).
+    pub users: super::users::UsersState,
 }
 
 /// One person's details as typed in their form, not saved yet.
@@ -81,7 +84,7 @@ pub struct PersonForm {
 }
 
 impl PersonForm {
-    fn of(u: &UserView) -> PersonForm {
+    pub(super) fn of(u: &UserView) -> PersonForm {
         PersonForm { id: u.id.clone(), display: u.display.clone(), email: u.email.clone(), company: u.company.clone(), note: u.note.clone(), ends_on: u.ends_on.clone(), error: None }
     }
 }
@@ -171,17 +174,18 @@ impl FileflopApp {
             self.add_person_card(ui);
             ui.add_space(10.0);
         }
+        self.users_cards(ui);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 let count = self.admin.users.len();
-                let words = if count == 1 { "1 person".to_string() } else { format!("{count} people") };
-                let button = if adding { 0.0 } else { text_width(ui.painter(), "New person", font(14.5)) + 62.0 };
+                let words = if count == 1 { "1 user".to_string() } else { format!("{count} users") };
+                let button = if adding { 0.0 } else { text_width(ui.painter(), "New user", font(14.5)) + 62.0 };
                 let words_w = text_width(ui.painter(), &words, font(12.5)) + 12.0;
-                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a person").desired_width((ui.available_width() - words_w - button - 8.0).clamp(110.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a user").desired_width((ui.available_width() - words_w - button - 8.0).clamp(110.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !adding && primary_button(ui, "New person", Some(Icon::Plus), None).clicked() {
+                    if !adding && primary_button(ui, "New user", Some(Icon::Plus), None).clicked() {
                         self.forms.adding = Some("people");
                         self.forms.user_error = None;
                     }
@@ -245,7 +249,7 @@ impl FileflopApp {
         let list = sorted(&self.admin.users, &self.forms.people.search, self.forms.people.sort, self.forms.people.down);
         if list.is_empty() {
             ui.add_space(6.0);
-            small(ui, if self.admin.users.is_empty() { "No people yet." } else { "Nobody matches that." }, &pal);
+            small(ui, if self.admin.users.is_empty() { "No users yet." } else { "Nobody matches that." }, &pal);
             return;
         }
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -307,7 +311,7 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "New person", &pal);
+            caption(ui, "New user", &pal);
             ui.add_space(4.0);
             ui.columns(2, |cols| {
                 field(&mut cols[0], "Username", &mut self.forms.user_name, false, "riley", &pal);
@@ -320,7 +324,7 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            let (ok, cancel) = form_buttons(ui, "Add person", &pal);
+            let (ok, cancel) = form_buttons(ui, "Add user", &pal);
             if cancel {
                 self.forms.adding = None;
                 self.forms.user_error = None;
@@ -350,8 +354,9 @@ impl FileflopApp {
         let pal = self.pal;
         let me = self.user.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         let mut ops: Vec<AdminOp> = Vec::new();
-        if soft_button(ui, "All people", Some(Icon::Left), &pal, false).clicked() {
+        if soft_button(ui, "All users", Some(Icon::Left), &pal, false).clicked() {
             self.forms.people.open = None;
+            self.forms.people.users.chooser = None;
             return;
         }
         ui.add_space(10.0);
@@ -386,6 +391,8 @@ impl FileflopApp {
                 note(ui, &format!("Expired on {}: they can't sign in. Choose a later date, or Never, to let them in again.", last_day(&u.ends_on)), true, &pal);
             }
         });
+        // Where their files are (users.rs).
+        self.person_home_card(ui, u);
         ui.add_space(10.0);
 
         card(ui, &pal, |ui| {

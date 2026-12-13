@@ -143,6 +143,9 @@ pub struct State {
     /// Whether members have no own files, as the accounts file has it (written back while the environment
     /// sets it).
     file_no_member_homes: bool,
+    /// The default place of new users' files as the accounts file has it (written back while the
+    /// environment sets it: `FILEFLOP_HOME_TEMPLATE`).
+    file_home_template: crate::homes::Template,
     /// Whether members may add external storage, as the accounts file has it (the same).
     file_members_add_storage: bool,
     pub places: Vec<Place>,
@@ -387,6 +390,17 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
     }
     let tried_sections = sections(a, env, &mut state, &mut out);
     let tried_mounts = mounts(a, env, &mut state, &mut out);
+    // Where new users' files are made: after the mounts, whose names it gives.
+    match env.value(HOME_TEMPLATE).map(|v| v.map(|v| crate::homes::from_env_value(a, &v))) {
+        Ok(Some(Ok(t))) => {
+            state.file_home_template = std::mem::replace(&mut a.home_template, t);
+            state.set.push(HOME_TEMPLATE.to_string());
+            used.push("the place of new users' files");
+        }
+        Ok(Some(Err(e))) => out.push(format!("{HOME_TEMPLATE} {e} New users' files stay where they were made before.")),
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
     let (s, m) = (state.places.iter().filter(|p| p.section).count(), state.places.iter().filter(|p| !p.section).count());
     if s > 0 {
         used.push(if s == 1 { "1 shared section" } else { "shared sections" });
@@ -416,6 +430,10 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
 /// Is this a variable Fileflop reads? Only the parts read here are looked at: the others are read elsewhere.
 fn known(name: &str) -> bool {
     let plain = name.strip_suffix("_FILE").filter(|n| is_secret(n)).unwrap_or(name);
+    // (Read by sync.rs, not part of the directory's sign-in settings.)
+    if plain == LDAP_SYNC_HOURS {
+        return true;
+    }
     if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_"].iter().any(|p| plain.starts_with(p)) {
         return OIDC.contains(&plain) || LDAP.contains(&plain) || MAIL.contains(&plain);
     }
@@ -657,8 +675,8 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         // The same checks as for a mount added in the control panel.
         let made: Result<(), String> = match kind {
             MountKind::Folder if field("FOLDER").is_empty() => Err(format!("{p}_FOLDER is missing: a mount of a folder needs it.")),
-            MountKind::Folder => crate::api::free_folder(a, &field("FOLDER")).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
-            MountKind::Nfs if !field("FOLDER").is_empty() => crate::api::free_folder(a, &field("FOLDER")).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
+            MountKind::Folder => crate::api::free_folder_for(a, &field("FOLDER"), &id).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
+            MountKind::Nfs if !field("FOLDER").is_empty() => crate::api::free_folder_for(a, &field("FOLDER"), &id).map(|f| m.folder = f).map_err(|e| format!("{p}_FOLDER: {e}")),
             MountKind::Nfs => crate::nfs::valid_source(&field("NFS_SOURCE")).map(|()| {
                 m.nfs_source = field("NFS_SOURCE");
                 m.folder = crate::store::data_dir().join("mounts").join(&id);
@@ -750,6 +768,9 @@ pub fn for_disk(a: &Accounts) -> Accounts {
     parts.put(&mut d);
     if s.locked(MY_FILES_FOR_MEMBERS) {
         d.no_member_homes = s.file_no_member_homes;
+    }
+    if s.locked(HOME_TEMPLATE) {
+        d.home_template = s.file_home_template.clone();
     }
     if s.locked(MEMBERS_ADD_STORAGE) {
         d.members_add_storage = s.file_members_add_storage;
@@ -907,6 +928,41 @@ mod tests {
         let r = apply(&mut b, &Env::of(&[(MY_FILES_FOR_MEMBERS, "maybe")]));
         assert!(!b.no_member_homes && joined(&r).contains("FILEFLOP_MY_FILES_FOR_MEMBERS is 1 or 0") && !b.env.view().locked(MY_FILES_FOR_MEMBERS), "{}", joined(&r));
         assert!(not_set_by_it(&b, MY_FILES_FOR_MEMBERS).is_ok());
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_default_place_of_new_users_files_comes_from_the_environment() {
+        let (d, mut a) = start("env-home-template");
+        std::fs::create_dir_all(d.join("nas/users")).unwrap();
+        std::fs::write(d.join("nas/readme.txt"), "the old file server").unwrap();
+        let nas = d.join("nas").to_string_lossy().to_string();
+        let env = Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Home folders"), ("FILEFLOP_MOUNT_1_FOLDER", &nas), (HOME_TEMPLATE, "home FOLDERS/users/{name}")]);
+        let r = apply(&mut a, &env);
+        assert!(joined(&r).contains("the place of new users' files"), "{}", joined(&r));
+        assert_eq!(a.home_template.pattern, "users/{name}", "the mounted source's name whatever its capitals");
+        assert!(a.env.view().locked(HOME_TEMPLATE));
+        assert!(not_set_by_it(&a, HOME_TEMPLATE).unwrap_err().contains(HOME_TEMPLATE));
+        // A new account gets its files there; the first admin had theirs already.
+        let riley = a.add_user("riley@example.com", "", Some("a long password"), Role::Member, None, &store::homes_dir()).unwrap();
+        let on_nas = d.join("nas/users").canonicalize().unwrap().join("riley");
+        assert_eq!(riley.home, on_nas);
+        assert!(a.users[0].home_in.is_none());
+        // Written down: the file's own value (Fileflop's own storage); the person's place stays.
+        a.save().unwrap();
+        let mut b = Accounts::load();
+        assert!(b.home_template.mount.is_empty());
+        // At the next start the mounted source, holding riley's files, is made again all the same.
+        let r = apply(&mut b, &env);
+        crate::homes::settle(&mut b);
+        assert!(!joined(&r).contains("FOLDER"), "{}", joined(&r));
+        assert_eq!(b.user(&riley.id).unwrap().home, on_nas);
+        // Wrong values: said by name, and nothing is locked.
+        for (value, says) in [("Nowhere/users/{name}", "names no mounted source"), ("Home folders/users", "{name}"), ("Home folders/../{name}", "can't be a folder")] {
+            let mut c = Accounts::load();
+            let r = apply(&mut c, &Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Home folders"), ("FILEFLOP_MOUNT_1_FOLDER", &nas), (HOME_TEMPLATE, value)]));
+            assert!(joined(&r).contains(HOME_TEMPLATE) && joined(&r).contains(says) && !c.env.view().locked(HOME_TEMPLATE), "{value}: {}", joined(&r));
+        }
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 

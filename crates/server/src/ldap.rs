@@ -647,13 +647,189 @@ pub fn provider_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, 
     crate::env::first_admin_made(&a)?;
     let (user, joined) = a.user_for_identity_joined(identity, entry.as_ref(), homes)?;
     a.save()?;
-    let _ = std::fs::create_dir_all(&user.home);
+    let _ = crate::homes::reach(&a, &user).make();
     match a.merged_note.take() {
         Some(note) => crate::log::joined(&user, &note),
         None if joined => crate::log::joined(&user, "Joined to the directory's account"),
         None => {}
     }
     Ok(user)
+}
+
+// ───────────────────────── everyone of the groups ("Sync users now") ─────────────────────────
+
+/// At most this many entries are looked at in one sync: a directory with more needs a stricter filter or groups.
+pub const MOST_PEOPLE: usize = 20_000;
+/// Entries asked for per page of a long answer (paged results, RFC 2696).
+const PAGE: i32 = 500;
+
+/// The people sign-in would let in, as the sync found them: each with the name they sign in with.
+#[derive(Debug, Default)]
+pub struct Everyone {
+    pub people: Vec<(String, Person)>,
+    /// Entries of the groups (or found by the filter) that sign-in would not let in: not found by the
+    /// sign-in filter under the base, a group inside a group, or not in a group that may sign in.
+    pub skipped: usize,
+}
+
+/// The attribute the sign-in filter compares the typed name with: `uid` in `(uid={name})`. Only one place
+/// for the name, written `(attribute={name})`: else nobody can tell which value a person signs in with.
+pub fn sign_in_attribute(filter: &str) -> Result<String, Failure> {
+    let f = filter.trim();
+    let wrong = || Failure::Broken("To sync, the sign-in filter must compare the name with one attribute, like (uid={name}) or (&(objectClass=person)(userPrincipalName={name})).".into());
+    if f.matches("{name}").count() != 1 {
+        return Err(wrong());
+    }
+    let at = f.find("={name})").ok_or_else(wrong)?;
+    let open = f[..at].rfind('(').ok_or_else(wrong)?;
+    let attribute = &f[open + 1..at];
+    if !valid_attribute(attribute) {
+        return Err(wrong());
+    }
+    Ok(attribute.to_string())
+}
+
+impl Directory {
+    /// The first text value of `attribute` of every entry `filter` finds (`scope` at `base`), page by page.
+    fn values(&mut self, base: &str, scope: Scope, filter: &str, attribute: &str, what: &str) -> Result<Vec<String>, Failure> {
+        use ldap3::adapters::{Adapter, EntriesOnly, PagedResults};
+        let adapters: Vec<Box<dyn Adapter<_, _>>> = vec![Box::new(EntriesOnly::new()), Box::new(PagedResults::new(PAGE))];
+        let mut stream = self.conn.with_timeout(TIMEOUT).streaming_search_with(adapters, base, scope, filter, vec![attribute]).map_err(|e| step_failure(&e, what))?;
+        let mut out = Vec::new();
+        loop {
+            match stream.next() {
+                Ok(Some(raw)) => {
+                    let Ok(entry) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| SearchEntry::construct(raw))) else { continue };
+                    if let Some(v) = entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(attribute)).and_then(|(_, v)| v.first()) {
+                        out.push(v.trim().to_string());
+                    }
+                    if out.len() > MOST_PEOPLE {
+                        let _ = stream.result();
+                        return Err(Failure::Broken(format!("The directory has more than {MOST_PEOPLE} people for this sync. Narrow the filter, or let only groups sign in.")));
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => return Err(step_failure(&e, what)),
+            }
+        }
+        let r = stream.result();
+        match r.rc {
+            0 => Ok(out),
+            // A search for one entry by its DN that finds nothing.
+            32 if scope == Scope::Base => Ok(Vec::new()),
+            32 => Err(Failure::Broken("The base isn't in the directory.".into())),
+            4 => Err(Failure::Broken(format!("The directory stopped after {} entries (its size limit), so not everyone could be read. Raise the service account's size limit, or use groups.", out.len()))),
+            3 => Err(Failure::Broken("The directory took too long to list everyone (its time limit). Nothing was changed.".into())),
+            rc => Err(Failure::Broken(format!("{what} (code {rc})."))),
+        }
+    }
+
+    /// The members of a group as its entry names them: DNs (`member`, `uniqueMember`) and names (`memberUid`).
+    /// A big Active Directory group gives `member` in ranges ("member;range=0-1499"): every range is read.
+    fn members_of(&mut self, group: &str) -> Result<(Vec<String>, Vec<String>), Failure> {
+        let (mut dns, mut uids) = (Vec::new(), Vec::new());
+        let mut asked: Vec<String> = vec!["member".into(), "uniqueMember".into(), "memberUid".into()];
+        for _ in 0..1000 {
+            let r = self
+                .conn
+                .with_timeout(TIMEOUT)
+                .search(group.trim(), Scope::Base, "(objectClass=*)", asked.clone())
+                .map_err(|e| step_failure(&e, "Reading the group failed"))?;
+            match r.1.rc {
+                0 => {}
+                32 => return Err(Failure::Broken(format!("The group {} isn't in the directory.", group.trim()))),
+                rc => return Err(Failure::Broken(format!("Reading the group {} failed (code {rc}).", group.trim()))),
+            }
+            let Some(raw) = r.0.into_iter().next() else { return Err(Failure::Broken(format!("The group {} isn't in the directory.", group.trim()))) };
+            let entry = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| SearchEntry::construct(raw))).map_err(|_| Failure::Broken("The directory's answer can't be read.".into()))?;
+            let mut next: Option<String> = None;
+            for (k, v) in &entry.attrs {
+                let lower = k.to_lowercase();
+                if lower == "memberuid" {
+                    uids.extend(v.iter().map(|x| x.trim().to_string()));
+                } else if lower == "member" || lower == "uniquemember" {
+                    dns.extend(v.iter().map(|x| x.trim().to_string()));
+                } else if let Some(range) = lower.strip_prefix("member;range=") {
+                    dns.extend(v.iter().map(|x| x.trim().to_string()));
+                    // "0-1499": more from 1500; "1500-*": the last.
+                    if let Some((_, end)) = range.split_once('-') {
+                        if let Ok(end) = end.parse::<u64>() {
+                            next = Some(format!("member;range={}-*", end + 1));
+                        }
+                    }
+                }
+            }
+            match next {
+                Some(n) => asked = vec![n],
+                None => return Ok((dns, uids)),
+            }
+        }
+        Err(Failure::Broken(format!("The group {} has too many members to read.", group.trim())))
+    }
+}
+
+/// Everyone sign-in would let in now, asked as the service account: with groups that may sign in, their
+/// members; without, everyone the sign-in filter finds under the base. Each one is then looked up and
+/// checked exactly as a sign-in does (`Directory::find`, `Directory::groups`), so the sync and sign-in
+/// never disagree (groups inside groups count as they do there: not at all). `want_groups`: also the names
+/// of each person's groups, as a sign-in reads them when a Fileflop group is filled by the directory.
+pub fn everyone(s: &Settings, want_groups: bool) -> Result<Everyone, Failure> {
+    let attribute = sign_in_attribute(&s.filter)?;
+    let mut d = Directory::open(s)?;
+    let result = (|| {
+        d.service_bind(s)?;
+        let any = s.filter.trim().replace("{name}", "*");
+        let groups = member_groups(&s.member_group);
+        let mut names: Vec<String> = Vec::new();
+        let mut skipped = 0;
+        if groups.is_empty() {
+            names = d.values(s.base.trim(), Scope::Subtree, &any, &attribute, "Listing the people of the directory failed")?;
+        } else {
+            for g in &groups {
+                let (dns, uids) = d.members_of(g)?;
+                names.extend(uids);
+                for dn in dns {
+                    // The entry itself, if the sign-in filter takes it at all (a group inside the group doesn't).
+                    match d.values(&dn, Scope::Base, &any, &attribute, "Reading a member of a group failed")?.into_iter().next() {
+                        Some(n) => names.push(n),
+                        None => skipped += 1,
+                    }
+                    if names.len() > MOST_PEOPLE {
+                        return Err(Failure::Broken(format!("The groups have more than {MOST_PEOPLE} people for this sync.")));
+                    }
+                }
+            }
+        }
+        let mut seen: Vec<String> = Vec::new();
+        let mut people = Vec::new();
+        for name in names {
+            let n = name.trim().to_string();
+            if n.is_empty() || seen.contains(&n.to_lowercase()) {
+                continue;
+            }
+            seen.push(n.to_lowercase());
+            // As `Directory::find` at sign-in: not found under the base by the filter, or found twice, and
+            // sign-in wouldn't let them in either.
+            let mut person = match d.search_one(s, &filter_for(s.filter.trim(), &n))? {
+                Found::One(p) => p,
+                Found::Nobody | Found::Many | Found::NotMember => {
+                    skipped += 1;
+                    continue;
+                }
+            };
+            if !d.groups(s, &mut person, &n)? {
+                skipped += 1;
+                continue;
+            }
+            if want_groups {
+                person.groups = Some(d.group_names(s, &person.dn, &n)?);
+            }
+            people.push((n, person));
+        }
+        Ok(Everyone { people, skipped })
+    })();
+    d.close();
+    result
 }
 
 // ───────────────────────── the server's side ─────────────────────────
@@ -741,7 +917,7 @@ pub fn directory_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>,
     crate::env::first_admin_made(&a)?;
     let (user, joined) = a.user_for_ldap_joined(name, person, homes)?;
     a.save()?;
-    let _ = std::fs::create_dir_all(&user.home);
+    let _ = crate::homes::reach(&a, &user).make();
     match a.merged_note.take() {
         Some(note) => crate::log::joined(&user, &note),
         None if joined => crate::log::joined(&user, "Joined to the organisation's account"),

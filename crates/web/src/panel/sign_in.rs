@@ -150,7 +150,7 @@ impl FileflopApp {
             ui.add_space(2.0);
             env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, "Create an account on first sign-in (as a member)", &pal);
             env_check(ui, &env, LDAP_JOIN_BY_NAME, &mut f.settings.join_by_name, "Match existing accounts by username", &pal);
-            small(ui, "Without this, someone called \"alice\" in the directory gets an account of their own (\"alice2\") when Fileflop already has an \"alice\". With it, they get into that account: only switch it on when the names mean the same people. Accounts can also be linked by hand, under \"Linked sign-in\" on the People page.", &pal);
+            small(ui, "Without this, someone called \"alice\" in the directory gets an account of their own (\"alice2\") when Fileflop already has an \"alice\". With it, they get into that account: only switch it on when the names mean the same people. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
             ui.add_space(2.0);
             env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, "Link OIDC and LDAP accounts", &pal);
             ui.columns(2, |cols| {

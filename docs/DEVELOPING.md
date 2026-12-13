@@ -167,6 +167,9 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/store.rs` | Where things are kept under `FILEFLOP_DATA` |
 | `crates/server/src/accounts.rs` | People, groups, shared sections, mounts; who sees which section, what each person may do (`rights_of`); passwords (argon2); finding the account of someone the provider or the directory vouches for, and joining the two into one account when that is on (`user_for_identity_joined`, `user_for_ldap_joined`) |
 | `crates/server/src/oidc.rs` | Sign-in through an OpenID Connect provider |
+| `crates/server/src/sync.rs` | "Sync users now": the accounts of everyone the directory's groups let in (`ldap::everyone`, the same checks as sign-in), made as a first sign-in would; `FILEFLOP_LDAP_SYNC_HOURS` |
+| `crates/server/src/homes.rs` | Where a person's "My files" are: Fileflop's own storage or a folder of a mounted source (`User::home_in`), the default for new users (`FILEFLOP_HOME_TEMPLATE`), the checks (`is_free`), and never writing under a mounted source that is away (`Reach`) |
+| `crates/server/src/users.rs` | The Users page's requests (`/api/users/…`): the sync, a person's place, the default, the folder chooser of the mounted sources |
 | `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Test sign-in" button; the join with the provider's sign-in (`find_for_join`, asked without holding the accounts; tests give it a made-up directory) |
 | `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip |
 | `crates/server/src/thumbs.rs` | Thumbnails and previews (the Previews page), with the helper programs |
@@ -203,7 +206,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/pages.rs` | Shared by me (folders and sharing links), sharing with people, trash, settings (a person's own), one file, dialogs |
 | `crates/web/src/admin.rs` | Signing in, looking into an FTP mount |
 | `crates/web/src/panel/mod.rs` | The control panel for admins: its frame, the list of pages (`PAGES`) and which one is shown |
-| `crates/web/src/panel/*.rs` | One page each: `people.rs`, `groups.rs` (groups, and the rights of people and groups), `sign_in.rs` (OpenID Connect and LDAP), `sections.rs` (shared sections and mounts; a member's mounts in Settings too), `files.rs` (thumbnails), `field_sets.rs` (fields on files), `mail.rs` (e-mail), `log.rs` (the activity log; a person's own sign-ins in Settings) |
+| `crates/web/src/panel/*.rs` | One page each: `people.rs` (Users; with `users.rs`: the sync, where people's files are), `groups.rs` (groups, and the rights of people and groups), `sign_in.rs` (OpenID Connect and LDAP), `sections.rs` (shared sections and mounts; a member's mounts in Settings too), `files.rs` (thumbnails), `field_sets.rs` (fields on files), `mail.rs` (e-mail), `log.rs` (the activity log; a person's own sign-ins in Settings) |
 | `crates/web/src/widgets.rs`, `theme.rs`, `themes.rs`, `icons.rs` | Drawing: controls, colours and sizes, the 15 extra themes, icons |
 | `crates/web/static/` | `index.html` and `start.js`, which load the page (and send uploads, and ask before leaving during one) |
 | `Dockerfile`, `scripts/release.sh`, `scripts/web.sh` | The image, its release, the page for local runs |

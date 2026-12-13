@@ -223,7 +223,8 @@ pub(crate) fn place(app: &App, user: &User, id: &str) -> Result<Place, Answer> {
         (root, managed)
     };
     if root.kind == accounts::RootKind::Home {
-        let _ = std::fs::create_dir_all(&root.folder);
+        // (Never made under a mounted source that is away: homes.rs.)
+        crate::homes::ready(&app.accounts, user).map_err(|e| problem(503, &e))?;
     }
     // A network folder that Fileflop connects itself is connected when it is first opened.
     if let Some(source) = managed {
@@ -309,12 +310,18 @@ fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u6
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
-    let (first_run, provider, directory, roots, remotes) = {
+    let (first_run, provider, directory, mut roots, remotes, reach) = {
         let a = app.accounts.lock().unwrap();
-        let roots = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
+        let roots: Vec<RootInfo> = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { away: String::new(), id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
         let remotes = user.map(|u| a.remote_mounts_for(u).into_iter().map(|m| RemoteInfo { id: m.id, name: m.name, writable: m.writable, kind: shared_kind(m.kind) }).collect()).unwrap_or_default();
-        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, remotes)
+        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, remotes, user.map(|u| crate::homes::reach(&a, u)))
     };
+    // Whether the person's own files can be reached, looked at without holding the accounts (homes.rs).
+    if let (Some(u), Some(reach)) = (user, reach) {
+        if let Some(r) = roots.iter_mut().find(|r| r.id == format!("home-{}", u.id)) {
+            r.away = reach.away().unwrap_or_default();
+        }
+    }
     let allowed = app.helpers();
     let all = [Kind::Image, Kind::ImageExtra, Kind::Video, Kind::Pdf, Kind::Doc, Kind::Sheet, Kind::Slides, Kind::Model3d];
     State {
@@ -377,7 +384,7 @@ fn first_run(mut req: Request, app: &App) {
         Ok(u) => u,
         Err(a) => return respond(req, a),
     };
-    let _ = std::fs::create_dir_all(&user.home);
+    let _ = crate::homes::ready(&app.accounts, &user);
     crate::log::signed_in(&user, &crate::log::address(&req), "made the first admin");
     if body.samples {
         let mut meta = crate::demo::seed(&user.home);
@@ -1386,6 +1393,11 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
 /// A folder of this server that may become a shared section or a mount: it exists, and it is
 /// none of Fileflop's own folders, nobody's home, and not shared or mounted already.
 pub(crate) fn free_folder(a: &accounts::Accounts, folder: &str) -> Result<PathBuf, String> {
+    free_folder_for(a, folder, "")
+}
+
+/// The same for the mount `mount` the environment makes again at a start: homes put in it may be inside.
+pub(crate) fn free_folder_for(a: &accounts::Accounts, folder: &str, mount: &str) -> Result<PathBuf, String> {
     let f = Path::new(folder.trim());
     if !f.is_absolute() {
         return Err("Choose a folder on the server.".into());
@@ -1403,7 +1415,7 @@ pub(crate) fn free_folder(a: &accounts::Accounts, folder: &str) -> Result<PathBu
             return Err("That folder holds Fileflop's own files (or lies inside them).".into());
         }
     }
-    a.folder_is_free(&f)?;
+    a.folder_is_free_for(&f, mount)?;
     Ok(f)
 }
 
@@ -1507,7 +1519,8 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
             AdminOp::AddPerson { name, display, password, admin: make_admin } => {
                 only_admin()?;
                 let u = a.add_person(&name, &display, &password, if make_admin { Role::Admin } else { Role::Member }, &store::homes_dir()).map_err(bad)?;
-                let _ = std::fs::create_dir_all(&u.home);
+                // (Under a mounted source only when it is there: homes.rs.)
+                let _ = crate::homes::reach(&a, &u).make();
             }
             AdminOp::SetPassword { id, password } => {
                 if id != user.id {
@@ -1869,6 +1882,8 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("admin", false) => admin_get(req, app, &user),
         ("admin", true) => admin_post(req, app, &user),
         ("folders", false) => folders(req, &user),
+        // The Users page: syncing with the directory, where people's files are (users.rs).
+        (r, post) if r.starts_with("users/") => crate::users::route(req, app, &user, r, post),
         ("pads", false) => reply(req, Ok(app.pads.list(&user.id))),
         ("pads/removed", false) => reply(req, Ok(app.pads.removed(&user.id))),
         ("pad", false) => {

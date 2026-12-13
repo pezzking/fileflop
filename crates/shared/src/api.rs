@@ -57,6 +57,9 @@ pub struct RootInfo {
     /// Shared: whose folder it is (the name as shown).
     #[serde(default)]
     pub owner: String,
+    /// The person's own files, kept on a mounted source that can't be reached now: what to tell them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub away: String,
 }
 
 /// Another person of this Fileflop, as anyone may see them when sharing: the name to sign in with, and the

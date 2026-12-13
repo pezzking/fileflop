@@ -675,7 +675,7 @@ pub fn try_it(app: &App, admin: &User, n: MailSettings) -> String {
         return e;
     }
     if to.is_empty() {
-        return "You have no e-mail address in Fileflop. Add yours on the People page first.".into();
+        return "You have no e-mail address in Fileflop. Add yours on the Users page first.".into();
     }
     if app.mail.silent {
         return "This server only draws pictures and sends no mail.".into();
