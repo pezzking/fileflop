@@ -140,6 +140,9 @@ pub struct State {
     dropped: Vec<String>,
     /// Sign-in and e-mail as the accounts file has them: what is written back.
     file: Parts,
+    /// Whether members have no own files, as the accounts file has it (written back while the environment
+    /// sets it).
+    file_no_member_homes: bool,
     pub places: Vec<Place>,
     /// Sections and mounts made in the control panel that have the name of one of the environment's:
     /// set aside while it is there, written back as they were (with where they were in the list).
@@ -350,6 +353,20 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             if !state.set.iter().any(|x| x == b) && !state.held.iter().any(|x| x == b) {
                 state.held.push(b.to_string());
             }
+        }
+    }
+    // Whether members have their own files: one switch.
+    match env.value(MY_FILES_FOR_MEMBERS).and_then(|v| v.map(|v| flag(&v).map_err(|e| format!("{MY_FILES_FOR_MEMBERS} {e}"))).transpose()) {
+        Ok(Some(on)) => {
+            state.file_no_member_homes = a.no_member_homes;
+            a.no_member_homes = !on;
+            state.set.push(MY_FILES_FOR_MEMBERS.to_string());
+            used.push(if on { "My files for members" } else { "no My files for members" });
+        }
+        Ok(None) => {}
+        Err(e) => {
+            out.push(e);
+            out.push("Whether members have My files stays as it was.".into());
         }
     }
     let tried_sections = sections(a, env, &mut state, &mut out);
@@ -715,6 +732,9 @@ pub fn for_disk(a: &Accounts) -> Accounts {
         }
     }
     parts.put(&mut d);
+    if s.locked(MY_FILES_FOR_MEMBERS) {
+        d.no_member_homes = s.file_no_member_homes;
+    }
     d.sections.retain(|x| s.place(&x.id).is_none());
     d.mounts.retain(|x| s.place(&x.id).is_none());
     for (i, x) in &s.covered_sections {
@@ -755,6 +775,15 @@ pub fn guard(a: &Accounts, names: &[&str], next: &mut Parts, secret_typed: bool)
         copy_field(next, &now, name);
     }
     Ok(())
+}
+
+/// A single switch the environment sets can't be changed in the control panel.
+pub fn not_set_by_it(a: &Accounts, name: &str) -> Result<(), String> {
+    if a.env.locked(name) {
+        Err(format!("That is set by the environment ({name}), so it can't be changed here."))
+    } else {
+        Ok(())
+    }
 }
 
 /// A shared section or mount made from the environment can't be changed or removed in the control panel.
@@ -835,6 +864,30 @@ mod tests {
         let back = Accounts::load();
         assert!(!back.provider.enabled && !back.mail.enabled);
         assert!(!format!("{:?}", a.env).contains(SECRET));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn my_files_for_members_is_one_locked_switch() {
+        let (_d, mut a) = start("env-my-files");
+        let riley = a.add_user("riley", "", Some("a long password"), Role::Member, None, &store::homes_dir()).unwrap();
+        let alice = a.users[0].clone();
+        assert!(a.roots_for(&riley).iter().any(|r| r.kind == crate::accounts::RootKind::Home), "on unless switched off");
+        let r = apply(&mut a, &Env::of(&[(MY_FILES_FOR_MEMBERS, "0")]));
+        assert!(a.no_member_homes && joined(&r).contains("no My files for members"), "{}", joined(&r));
+        assert!(a.env.view().locked(MY_FILES_FOR_MEMBERS));
+        assert!(a.roots_for(&riley).iter().all(|r| r.kind != crate::accounts::RootKind::Home));
+        assert!(a.roots_for(&alice).iter().any(|r| r.kind == crate::accounts::RootKind::Home), "an admin keeps theirs");
+        assert!(a.home_put_aside(&riley, &format!("home-{}", riley.id)) && !a.home_put_aside(&alice, &format!("home-{}", alice.id)));
+        assert!(not_set_by_it(&a, MY_FILES_FOR_MEMBERS).unwrap_err().contains(MY_FILES_FOR_MEMBERS));
+        // Written down: the file's own value (on).
+        a.save().unwrap();
+        assert!(!Accounts::load().no_member_homes);
+        // A wrong value: said by its name, and the switch stays as it was.
+        let mut b = Accounts::load();
+        let r = apply(&mut b, &Env::of(&[(MY_FILES_FOR_MEMBERS, "maybe")]));
+        assert!(!b.no_member_homes && joined(&r).contains("FILEFLOP_MY_FILES_FOR_MEMBERS is 1 or 0") && !b.env.view().locked(MY_FILES_FOR_MEMBERS), "{}", joined(&r));
+        assert!(not_set_by_it(&b, MY_FILES_FOR_MEMBERS).is_ok());
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 

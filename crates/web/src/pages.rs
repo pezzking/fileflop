@@ -143,7 +143,7 @@ impl FileflopApp {
                 ui.horizontal(|ui| {
                     let (icon, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::hover());
                     icons::draw(ui.painter(), icon.shrink(4.0), Icon::People, pal.accent);
-                    ui.add(egui::Label::new(RichText::new("No folder is shared with people yet. Right-click a folder in My files and choose \"Share with people…\".").font(font(13.5)).color(pal.subtle)).wrap());
+                    ui.add(egui::Label::new(RichText::new(if self.roots.iter().any(|r| r.kind == fileflop_shared::api::RootKind::Home) { "No folder is shared with people yet. Right-click a folder in My files and choose \"Share with people…\"." } else { "No folder is shared with people: only folders of one's own files can be, and My files is switched off here." }).font(font(13.5)).color(pal.subtle)).wrap());
                 });
             });
             return;
@@ -322,6 +322,7 @@ impl FileflopApp {
                     self.save_settings();
                     self.reload();
                 }
+                self.order_reset_line(ui);
             });
             ui.add_space(10.0);
 

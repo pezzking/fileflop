@@ -49,6 +49,9 @@ pub struct Prefs {
     /// The person has a default password for encrypted downloads. Only the server sets this: the password
     /// itself is never sent to the page (it is set and removed with `POST /api/prefs/zip-password`).
     pub zip_password_set: bool,
+    /// The order the person put the rows of their side list in: ids of places, collections and the fixed
+    /// rows (see `crate::order`). What isn't named keeps its usual place after the rows that are.
+    pub side_order: Vec<String>,
 }
 
 /// When a person's downloads are encrypted: delivered as a zip file whose files are AES-256 encrypted.
@@ -88,7 +91,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: false, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: false, show_hidden: false, details: true, side: true, pads_list: true, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, side_order: Vec::new() }
     }
 }
 

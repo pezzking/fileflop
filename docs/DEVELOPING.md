@@ -49,6 +49,9 @@ FILEFLOP_SHOT_LINKS=1 FILEFLOP_SHOT_LOOKS=1 FILEFLOP_SHOT_PLACE=panel:links carg
 FILEFLOP_SHOT_FIELDS=1 FILEFLOP_SHOT_PLACE="search:invoice" FILEFLOP_SHOT_CLICK="335,170" cargo run -- --screenshot shots/fields.png   # made-up sets of fields and values (=columns: two as list columns; panel:fields)
 FILEFLOP_SHOT_ENV=1 FILEFLOP_SHOT_PLACE=panel:sign-in cargo run -- --screenshot shots/env.png   # made-up settings from the environment, shown locked
 FILEFLOP_SHOT_PLACE=search FILEFLOP_SHOT_SEARCH=shelves cargo run -- --screenshot shots/search.png   # a search, with what was found inside files
+FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_HOMES=off cargo run -- --screenshot shots/no-home.png   # My files off for members (=nowhere: riley has no place at all; with FILEFLOP_SHOT_ENV=1 and panel:features, locked)
+FILEFLOP_SHOT_ORDER=1 FILEFLOP_SHOT_CLICK="r:100,264" cargo run -- --screenshot shots/order.png   # the side list in a made-up order of one's own, a row's menu opened by a right click ("r:x,y")
+FILEFLOP_SHOT_DRAG="100,336;100,218" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/move-row.png   # a side row being moved, the line where it goes
 FILEFLOP_SHOT_SIZE=640x520 FILEFLOP_SHOT_CLICK="34,29" FILEFLOP_SHOT_SCROLL=600 FILEFLOP_SHOT_SCROLL_AT="180,190" cargo run -- --screenshot shots/side.png   # the side list, scrolled
 ```
 
@@ -69,6 +72,7 @@ What the server reads from its environment:
 | `FILEFLOP_ADMIN_PASSWORD` | not set | Only on a first start with no accounts: makes an admin called `admin` with this password |
 | `FILEFLOP_LOG_DAYS` | `90` | Days the activity log (`<data>/log/<day>.jsonl`) is kept |
 | `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
+| `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |
 | `FILEFLOP_OIDC_…`, `FILEFLOP_LDAP_…`, `FILEFLOP_MAIL_…`, `FILEFLOP_SECTION_<n>_…`, `FILEFLOP_MOUNT_<n>_…` | not set | Sign-in, e-mail, sections and mounts (the README has the table). Read by `env.rs` at every start; the names are in `crates/shared/src/env.rs` |
 
 Settings from the environment (`env.rs`): `http::start` takes them as an `env::Env` (`serve` the process's own; tests
@@ -191,6 +195,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/uploads.rs` | Uploads, a few files at a time with an XMLHttpRequest (`fileflopSend` in `start.js`) for their progress, and the card that shows it |
 | `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
 | `crates/web/src/views.rs` | The main screen: side list, top bar, tiles and rows, details panel |
+| `crates/web/src/places.rs`, `crates/shared/src/order.rs` | The side list's places in each person's own order (`Prefs::side_order`): dragging a row, its menu, starting in the first place; the page for someone with no place |
 | `crates/web/src/columns.rs` | The files as columns: one per folder from the top down to the one shown (whose column is the page's own list); the earlier folders' listings, asked with `/api/list` (without the page's name, so the folder watched for the page stays the shown one) and asked again whenever the page reads again |
 | `crates/web/src/markdown.rs`, `crates/web/src/mdtools.rs`, `crates/web/src/syntax.rs`, `crates/web/src/textedit.rs` | Markdown read with pulldown-cmark into blocks and drawn formatted (links only http, https, mailto; HTML as text; pictures beside the file through `/api/preview`); colours for code and data, checking and tidying JSON and XML; the page's own editor for text and code files (`GET /api/text/open`, `POST /api/text/save` in `crates/server/src/editors.rs`: the whole file with its stamp, saved beside it and renamed over it, refused when it changed unless overwriting, at most 2 MB, only in places the person can edit) |
 | `crates/web/src/pages.rs` | Shared by me (folders and sharing links), sharing with people, trash, settings (a person's own), one file, dialogs |

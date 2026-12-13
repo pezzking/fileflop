@@ -143,7 +143,12 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, 
 
 /// A row of the side list: icon, words, and a number at the end.
 pub fn nav_row(ui: &mut Ui, icon: Icon, label: &str, count: Option<String>, active: bool, pal: &Pal) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), Sense::click());
+    nav_row_sensed(ui, Sense::click(), icon, label, count, active, pal)
+}
+
+/// The same, answering as `sense` says (a row that can also be dragged to another place in its list).
+pub fn nav_row_sensed(ui: &mut Ui, sense: Sense, icon: Icon, label: &str, count: Option<String>, active: bool, pal: &Pal) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), sense);
     let p = ui.painter();
     if active {
         p.rect_filled(rect, CornerRadius::same(9), pal.accent_soft);

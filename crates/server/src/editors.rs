@@ -638,8 +638,16 @@ pub fn info(req: Request, app: &App, user: &User) {
         let editor = for_name(&name).ok_or_else(|| problem(404, &format!("No editor for {} files is set up here. An admin can add one in the control panel, under Editors.", ending_words(&name))))?;
         let rights = api::rights(app, user);
         let may_save = p.root.writable && rights.upload;
-        let copies = (!p.root.writable && rights.upload).then(|| format!("{COPIES}, in My files"));
-        let why = if may_save || copies.is_some() { String::new() } else { api::NO_UPLOAD.to_string() };
+        // (A copy goes into the person's own files: not for someone who has none now.)
+        let has_home = app.accounts.lock().unwrap().has_home(user);
+        let copies = (!p.root.writable && rights.upload && has_home).then(|| format!("{COPIES}, in My files"));
+        let why = if may_save || copies.is_some() {
+            String::new()
+        } else if !p.root.writable && rights.upload {
+            api::LOOK_ONLY.to_string()
+        } else {
+            api::NO_UPLOAD.to_string()
+        };
         let path = p.virt(&real);
         let dir = path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
         Ok(EditInfo {

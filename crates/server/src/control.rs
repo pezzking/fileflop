@@ -95,6 +95,12 @@ pub fn link_places(a: &Accounts) -> Vec<LinkPlace> {
     v
 }
 
+/// The folders whose links work now (`/s/`): every one of `link_places` but the homes of people who have no
+/// own files at the moment (their links are kept, listed for admins, and work again when that is back).
+pub fn link_places_in_use(a: &Accounts) -> Vec<PathBuf> {
+    link_places(a).into_iter().filter(|p| p.owner.as_deref().and_then(|id| a.user(id)).is_none_or(|u| a.has_home(u))).map(|p| p.folder).collect()
+}
+
 /// A link's id: made from its token, one way, so links of before need nothing new kept and the id can't
 /// be turned back into the token.
 pub fn link_id(token: &str) -> String {

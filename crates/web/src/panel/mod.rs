@@ -15,6 +15,7 @@ mod sign_in;
 mod features;
 mod links;
 mod looks;
+mod member_homes;
 // Plan 002: "Edit in …".
 mod editors;
 

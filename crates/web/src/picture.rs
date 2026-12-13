@@ -6,7 +6,8 @@
 //! (default: Ember, the dark look of "Like the system"), FILEFLOP_SHOT_ZOOM=1.5,
 //! FILEFLOP_SHOT_PLACE=settings, pads, panel (the control panel's list, in a small window) or panel:<page>
 //! (a page of it: people, sign-in, sections, files) (the page to show), and FILEFLOP_SHOT_CLICK="x,y;x,y" (places clicked one
-//! after the other before the picture, in the page's own measure, to open a menu or a panel), and
+//! after the other before the picture, in the page's own measure, to open a menu or a panel; "r:x,y" is a
+//! right click), and
 //! FILEFLOP_SHOT_SCROLL=600 (scrolls the page down that far after the clicks, to show what is lower), and
 //! FILEFLOP_SHOT_DRAG="x,y;x,y" (drags from the first place to the second after the clicks; with
 //! FILEFLOP_SHOT_DRAG_HOLD=1 it isn't let go, so the picture shows the drag), and FILEFLOP_SHOT_AS=member (signed
@@ -53,6 +54,12 @@
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
 //! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;Enter;Escape;type:XX" (the
 //! last types "XX"), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
+//! FILEFLOP_SHOT_HOMES=off: "My files" is switched off for members (with FILEFLOP_SHOT_AS=member: riley starts
+//! in a section; with FILEFLOP_SHOT_ENV=1 the environment switches it off, locked on panel:features);
+//! =nowhere: also every place for everyone becomes one for groups, and riley is in no group, so riley has
+//! no place at all. FILEFLOP_SHOT_ORDER=1: the side list in a made-up order of the person's own (the places,
+//! the fixed rows and the collections each turned around). A row being moved: FILEFLOP_SHOT_DRAG on a side
+//! row with FILEFLOP_SHOT_DRAG_HOLD=1.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -110,6 +117,13 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) || member || share {
         sample_groups(&picture, share)?;
     }
+    let homes = std::env::var("FILEFLOP_SHOT_HOMES").unwrap_or_default();
+    if (homes == "off" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || homes == "nowhere" {
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SetMemberHomes { on: false })?;
+    }
+    if member && homes == "nowhere" {
+        sample_nowhere()?;
+    }
     if member && std::env::var("FILEFLOP_SHOT_RIGHTS").as_deref() == Ok("off") {
         use fileflop_shared::api::{AdminOp, Rights};
         let id = person_id("riley")?;
@@ -150,7 +164,8 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if encrypt.contains("password") {
         ask("/api/prefs/zip-password", &fileflop_shared::api::ZipPasswordSet { password: Some(format!("{password}-zip")) })?;
     }
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, ..Prefs::default() })?;
+    let side_order = if std::env::var("FILEFLOP_SHOT_ORDER").is_ok() { sample_order()? } else { Vec::new() };
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
@@ -374,6 +389,46 @@ fn person_id(name: &str) -> Result<String, String> {
     view.users.iter().find(|u| u.name == name).map(|u| u.id.clone()).ok_or_else(|| format!("{name} isn't there"))
 }
 
+/// FILEFLOP_SHOT_HOMES=nowhere: no place is for everyone any more (only for groups), and riley is in no group.
+fn sample_nowhere() -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, AdminView};
+    let view: AdminView = match net::fetch_now("GET", "/api/admin", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused the admin's view ({status})")),
+    };
+    for s in view.sections.iter().filter(|s| s.everyone) {
+        ask("/api/admin", &AdminOp::SetSectionAccess { id: s.id.clone(), everyone: false, groups: Vec::new() })?;
+    }
+    for m in view.mounts.iter().filter(|m| m.everyone) {
+        ask("/api/admin", &AdminOp::SetMountAccess { id: m.id.clone(), everyone: false, groups: Vec::new() })?;
+    }
+    let riley = view.users.iter().find(|u| u.name == "riley").map(|u| u.id.clone()).unwrap_or_default();
+    for g in &view.groups {
+        ask("/api/admin", &AdminOp::SetMembers { id: g.id.clone(), members: g.members.iter().filter(|m| **m != riley).cloned().collect() })?;
+    }
+    Ok(())
+}
+
+/// FILEFLOP_SHOT_ORDER=1: an order of the side list of the person drawn: their places, the fixed rows and their
+/// collections each turned around.
+fn sample_order() -> Result<Vec<String>, String> {
+    use fileflop_shared::api::{RootKind, State};
+    use fileflop_shared::order::*;
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let collections: Vec<fileflop_shared::collections::CollectionView> = match net::fetch_now("GET", "/api/collections", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        _ => Vec::new(),
+    };
+    let mut order: Vec<String> = state.roots.iter().filter(|r| r.kind != RootKind::Shared).map(|r| r.id.clone()).chain(state.remotes.iter().map(|m| m.id.clone())).collect();
+    order.reverse();
+    order.extend([TRASH, STARRED, PHOTOS, RECENT, SHARED].map(String::from));
+    order.extend(collections.into_iter().rev().map(|c| c.id));
+    Ok(order)
+}
+
 /// Two made-up groups (one filled at sign-in, one with rights switched off), a section only for one of
 /// them and one for everyone, a mount of a folder for the groups, and an FTP server, an S3 bucket and an SMB
 /// share for everyone (made-up addresses: nothing is asked there until one is opened); with
@@ -500,13 +555,17 @@ fn window_size() -> [f32; 2] {
         .unwrap_or([1280.0, 800.0])
 }
 
-/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture.
-fn clicks() -> Vec<egui::Pos2> {
+/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture ("r:x,y": a right click there).
+fn clicks() -> Vec<(egui::Pos2, egui::PointerButton)> {
     let text = std::env::var("FILEFLOP_SHOT_CLICK").unwrap_or_default();
     text.split(';')
         .filter_map(|c| {
+            let (button, c) = match c.trim().strip_prefix("r:") {
+                Some(rest) => (egui::PointerButton::Secondary, rest),
+                None => (egui::PointerButton::Primary, c),
+            };
             let (x, y) = c.split_once(',')?;
-            Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
+            Some((egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button))
         })
         .take(3)
         .collect()
@@ -525,7 +584,7 @@ struct Taker {
     asked: bool,
     file: PathBuf,
     outcome: Outcome,
-    clicks: Vec<egui::Pos2>,
+    clicks: Vec<(egui::Pos2, egui::PointerButton)>,
     place_set: bool,
     /// FILEFLOP_SHOT_STALE: the file was changed behind the editor.
     staled: bool,
@@ -564,13 +623,13 @@ impl Taker {
 
 impl eframe::App for Taker {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        for (n, pos) in self.clicks.iter().enumerate() {
+        for (n, (pos, button)) in self.clicks.iter().enumerate() {
             let down = click_frame(n);
             if self.frames + 1 == down {
                 raw.events.push(egui::Event::PointerMoved(*pos));
             }
             if self.frames == down || self.frames == down + 1 {
-                raw.events.push(egui::Event::PointerButton { pos: *pos, button: egui::PointerButton::Primary, pressed: self.frames == down, modifiers: Default::default() });
+                raw.events.push(egui::Event::PointerButton { pos: *pos, button: *button, pressed: self.frames == down, modifiers: Default::default() });
             }
         }
         // FILEFLOP_SHOT_DRAG="x,y;x,y": pressed at the first place, moved to the second over some frames,

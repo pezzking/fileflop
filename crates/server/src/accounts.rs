@@ -393,6 +393,10 @@ pub struct Accounts {
     pub mail: crate::mail::Settings,
     /// The shared sections and mounts the environment made at the last start: ids and names only (env.rs).
     pub env_places: Vec<crate::env::Before>,
+    /// People who are not admins have no "My files": their home is no place of theirs (`roots_for`), and
+    /// what lives in it (sharing links, folders they shared) stops working. Nothing in it is touched;
+    /// switched back, everything is there again. False (the default): everyone has their own files.
+    pub no_member_homes: bool,
     /// What the environment sets at this start; never written as it is (`env::for_disk`).
     #[serde(skip)]
     pub env: crate::env::State,
@@ -1032,11 +1036,15 @@ impl Accounts {
 
     /// The folders this person works in, in the order the side list shows them: their own first,
     /// then the shared sections, then the folder mounts they may see. (FTP, S3 and SMB mounts: `remote_mounts_for`.)
+    /// Without their own files (`has_home`), the home is left out: no request reaches it.
     pub fn roots_for(&self, user: &User) -> Vec<Root> {
-        let mut home = Root::plain(format!("home-{}", user.id), "My files".into(), RootKind::Home, user.home.clone(), true);
-        home.owner = user.id.clone();
-        home.owner_home = user.home.clone();
-        let mut roots = vec![home];
+        let mut roots = Vec::new();
+        if self.has_home(user) {
+            let mut home = Root::plain(format!("home-{}", user.id), "My files".into(), RootKind::Home, user.home.clone(), true);
+            home.owner = user.id.clone();
+            home.owner_home = user.home.clone();
+            roots.push(home);
+        }
         for s in &self.sections {
             if let Some(writable) = self.section_for(s, user) {
                 roots.push(Root::plain(s.id.clone(), s.name.clone(), RootKind::Section, s.folder.clone(), writable));
@@ -1049,6 +1057,22 @@ impl Accounts {
         }
         roots.extend(self.shared_with(user));
         roots
+    }
+
+    /// Whether this person has their own files ("My files") now: admins always; others unless an admin
+    /// switched that off for everyone who is not an admin (as the accounts have them now).
+    pub fn has_home(&self, user: &User) -> bool {
+        !self.no_member_homes || self.user(&user.id).unwrap_or(user).is_admin()
+    }
+
+    /// Whether the place `root` of this person is only away while own files are switched off: their own
+    /// home, or a share (reaching them) from someone who has no own files now. What is kept of it (in a
+    /// collection, say) is then kept, not tidied away.
+    pub fn home_put_aside(&self, user: &User, root: &str) -> bool {
+        if root == format!("home-{}", user.id) {
+            return !self.has_home(user);
+        }
+        self.shares.iter().any(|s| s.id == root && self.reaches(s, &user.id) && self.user(&s.owner).is_some_and(|o| !self.has_home(o)))
     }
 
     /// Whether this person sees a section, and if so whether they may change it: admins always (and may);
@@ -1222,7 +1246,8 @@ impl Accounts {
         let mut out: Vec<Root> = Vec::new();
         let mut seen: Vec<(String, String)> = Vec::new();
         for s in self.shares.iter().filter(|s| self.reaches(s, &user.id) && s.owner != user.id && !s.path.is_empty()) {
-            let Some(owner) = self.user(&s.owner).filter(|o| o.works()) else { continue };
+            // (A folder of someone who has no own files now is not given while that lasts.)
+            let Some(owner) = self.user(&s.owner).filter(|o| o.works() && self.has_home(o)) else { continue };
             let key = (s.owner.clone(), s.path.clone());
             if let Some(i) = seen.iter().position(|k| *k == key) {
                 if s.writable && !out[i].writable {

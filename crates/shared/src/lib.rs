@@ -9,6 +9,7 @@ pub mod fields;
 pub mod logo;
 pub mod meta;
 pub mod model;
+pub mod order;
 pub mod pad;
 pub mod search;
 pub mod stl;

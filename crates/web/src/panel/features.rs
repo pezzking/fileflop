@@ -58,6 +58,7 @@ impl FileflopApp {
                 self.feature_switch(ui, i, true);
             }
         });
+        self.member_homes_card(ui);
     }
 
     /// One feature's switch: its name and On / Off, what it is (`with_what`), and, while it is off, what
