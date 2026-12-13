@@ -18,6 +18,7 @@ mod mdtools;
 mod net;
 mod pads;
 mod pages;
+mod places;
 mod panel;
 mod scene;
 mod syntax;

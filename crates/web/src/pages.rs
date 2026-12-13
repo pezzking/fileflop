@@ -321,6 +321,7 @@ impl FileflopApp {
                     self.save_settings();
                     self.reload();
                 }
+                self.order_reset_line(ui);
             });
             ui.add_space(10.0);
 

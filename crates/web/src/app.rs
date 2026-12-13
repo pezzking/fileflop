@@ -572,6 +572,8 @@ pub struct FileflopApp {
     /// Whether the browser was told that Ctrl+F is the page's own.
     own_find: bool,
     pub drag: Option<Drag>,
+    /// The side list's order: a row being moved, and how (places.rs).
+    pub side: crate::places::Side,
     /// What the pointer (with the things dragged, or with files from the computer) is over in this frame.
     pub drop_at: Option<DropAt>,
     /// Every place something could be dropped in this frame, for files that arrive from the computer.
@@ -683,6 +685,7 @@ impl FileflopApp {
             pads: Default::default(),
             panel: Default::default(),
             drag: None,
+            side: Default::default(),
             drop_at: None,
             drop_spots: Vec::new(),
             held_over: None,
@@ -863,8 +866,7 @@ impl FileflopApp {
         self.follow_looks();
         if entering {
             self.sign_in = SignIn::default();
-            self.root = usize::MAX;
-            self.show_root(0);
+            self.show_start();
             self.load_shares();
             if let Some((root, path)) = self.wanted.take() {
                 if let Some(i) = self.roots.iter().position(|r| r.id == root) {
@@ -1380,16 +1382,14 @@ impl FileflopApp {
             app.follow_looks();
             match shown.and_then(|id| app.roots.iter().position(|r| r.id == id)) {
                 Some(i) => app.root = i,
-                None => {
-                    app.root = usize::MAX;
-                    app.show_root(0);
-                }
+                // (Gone, or there is none: the first place there is, or the page for no places.)
+                None if app.place != Place::Remote => app.show_start(),
+                None => app.root = usize::MAX,
             }
             if let Some(r) = &app.remote {
                 if !app.remotes.iter().any(|m| m.id == r.mount.id) {
                     app.remote = None;
-                    app.root = usize::MAX;
-                    app.show_root(0);
+                    app.show_start();
                 }
             }
         });

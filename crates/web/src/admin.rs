@@ -195,7 +195,9 @@ impl FileflopApp {
                         if icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
                             self.remote_fetch(&e.name, false);
                         }
-                        if icon_button(ui, Icon::Home, "Copy to My files (to work on it there)", &pal, false, true).clicked() {
+                        // (Not for someone without My files: there is nowhere to copy it to.)
+                        let home = self.roots.iter().any(|r| r.kind == fileflop_shared::api::RootKind::Home);
+                        if home && icon_button(ui, Icon::Home, "Copy to My files (to work on it there)", &pal, false, true).clicked() {
                             self.remote_fetch(&e.name, true);
                         }
                     }

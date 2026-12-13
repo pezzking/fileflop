@@ -208,8 +208,9 @@ impl FileflopApp {
                     .frame(Frame::new().fill(pal.side).inner_margin(Margin::symmetric(12, 12)))
                     .show(ui, |ui| self.sidebar(ui));
                 // In a tiny window the list closes again once something in it is chosen.
-                let chose = ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| side.response.rect.contains(p)));
-                if self.tiny && chose {
+                // (Not when a menu was opened there, or a row moved from its menu: it stays for the next step.)
+                let chose = ctx.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos().is_some_and(|p| side.response.rect.contains(p)));
+                if self.tiny && chose && !std::mem::take(&mut self.side.keep_open) {
                     self.side_open = false;
                 }
             }
@@ -218,7 +219,7 @@ impl FileflopApp {
                 .show_separator_line(false)
                 .frame(Frame::new().fill(pal.bg).inner_margin(Margin::symmetric(18, 0)))
                 .show(ui, |ui| self.topbar(ui));
-            let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel);
+            let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel) && !self.nothing_to_browse();
             // (Shown always, only while something is selected, or not at all: the person's choice.)
             let wanted = if self.narrow { self.details_open } else { self.settings.details && (!self.settings.details_auto || !self.selection.is_empty()) };
             if browsing && wanted {
@@ -251,6 +252,7 @@ impl FileflopApp {
                 Place::Settings => self.settings_page(ui),
                 Place::Pads => self.pads_page(ui),
                 Place::Remote => self.remote_page(ui),
+                _ if self.nothing_to_browse() => self.no_places_page(ui),
                 _ => self.browser(ui),
             });
         }
@@ -297,7 +299,9 @@ impl FileflopApp {
 
         let remote = self.place == Place::Remote;
         let may = self.may();
-        if !remote && !self.writable() {
+        if self.no_places() && !remote {
+            // Nothing to add anything to, and nothing to say about it here (the page says it).
+        } else if !remote && !self.writable() {
             // Nothing can be added here: say so where the "New" button would be.
             let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), Sense::hover());
             ui.painter().rect(r, CornerRadius::same(10), pal.raised, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
@@ -327,28 +331,8 @@ impl FileflopApp {
         // mounts) the folders other people shared with them, with whose each one is.
         let roots = self.roots.clone();
         let shared_with_me = roots.iter().any(|r| r.kind == RootKind::Shared);
-        for (i, root) in roots.iter().enumerate().filter(|(_, r)| r.kind != RootKind::Shared) {
-            let icon = match root.kind {
-                RootKind::Home => Icon::Home,
-                RootKind::Section => Icon::People,
-                RootKind::Mount => Icon::Server,
-                RootKind::Shared => Icon::Folder,
-            };
-            let active = i == self.root && at_home;
-            let note = if root.writable { None } else { Some("view only".to_string()) };
-            let row = nav_row(ui, icon, &root.name, note, active, &pal);
-            if row.clicked() {
-                self.actions.push(Action::OpenRoot(i));
-            }
-            // Onto the place being shown: to its top. Onto another place: a copy to its top.
-            self.drop_spot(ui, row.rect, if i == self.root { DropAt::Folder(home.clone()) } else { DropAt::Root(i) });
-        }
-        for m in self.remotes.clone() {
-            let active = self.place == Place::Remote && self.remote.as_ref().map(|r| r.mount.id == m.id).unwrap_or(false);
-            if nav_row(ui, Icon::Server, &m.name, Some(m.kind.tag().to_string()), active, &pal).clicked() {
-                self.actions.push(Action::OpenRemote(m.id.clone()));
-            }
-        }
+        // (Each group in the order the person put it: places.rs.)
+        self.side_places(ui, at_home);
         if shared_with_me {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
@@ -356,40 +340,17 @@ impl FileflopApp {
                 caption(ui, "Shared with me", &pal);
             });
             ui.add_space(2.0);
-            for (i, root) in roots.iter().enumerate().filter(|(_, r)| r.kind == RootKind::Shared) {
-                let active = i == self.root && at_home;
-                let row = nav_row(ui, Icon::Folder, &root.name, Some(root.owner.clone()), active, &pal).on_hover_text(if root.writable { format!("{}'s folder: you can view and edit", root.owner) } else { format!("{}'s folder: you can view", root.owner) });
-                if row.clicked() {
-                    self.actions.push(Action::OpenRoot(i));
-                }
-                self.drop_spot(ui, row.rect, if i == self.root { DropAt::Folder(home.clone()) } else { DropAt::Root(i) });
-            }
+            self.side_shared_with_me(ui, at_home);
         }
+        // Without any place, what follows (of the place shown) has nothing to show.
+        if !self.no_places() {
         if roots.len() + self.remotes.len() > 1 {
             ui.add_space(5.0);
             let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
             ui.painter().rect_filled(line.shrink2(egui::vec2(8.0, 0.0)), 0.0, pal.border);
             ui.add_space(5.0);
         }
-        let rows: [(Icon, &str, Place, Option<String>); 5] = [
-            (Icon::Picture, "Photos", Place::Photos, None),
-            (Icon::Clock, "Recent", Place::Recent, None),
-            (Icon::Star, "Starred", Place::Starred, Some(self.meta.stars.len()).filter(|n| *n > 0).map(|n| n.to_string())),
-            (Icon::Link, "Shared by me", Place::Shared, Some(self.meta.links.len() + self.my_shares.len()).filter(|n| *n > 0).map(|n| n.to_string())),
-            (Icon::Trash, "Trash", Place::Trash, Some(self.meta.trash.len()).filter(|n| *n > 0).map(|n| n.to_string())),
-        ];
-        // (In someone else's folder the trash is theirs: it isn't shown here.)
-        let in_shared = self.in_shared();
-        for (icon, label, place, count) in rows.into_iter().filter(|r| !(in_shared && r.2 == Place::Trash)) {
-            let active = self.place == place;
-            let row = nav_row(ui, icon, label, count, active, &pal);
-            if place == Place::Trash {
-                self.drop_spot(ui, row.rect, DropAt::Trash);
-            }
-            if row.clicked() {
-                self.actions.push(Action::Go(place));
-            }
-        }
+        self.side_views(ui);
 
         self.collections_side(ui);
 
@@ -408,6 +369,7 @@ impl FileflopApp {
                 ui.label(RichText::new("No folders yet").font(font(12.5)).color(pal.faint));
             });
         }
+        }
         });
         // More below than fits: the list fades out at the bottom, so a row is never cut with a hard edge.
         let view = scrolled.inner_rect;
@@ -425,6 +387,7 @@ impl FileflopApp {
         }
 
         ui.add_space(8.0);
+        if !self.no_places() {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
         let line = if self.index_ready { format!("{} {} · {}", self.file_count(), if self.file_count() == 1 { "file" } else { "files" }, model::human_size(self.total_size())) } else { "Reading your files…".to_string() };
         ui.painter().text(Pos2::new(rect.min.x + 10.0, rect.min.y + 8.0), Align2::LEFT_CENTER, line, font(12.0), pal.subtle);
@@ -435,6 +398,7 @@ impl FileflopApp {
         let share = if self.total_size() > 0 { pictures as f32 / self.total_size() as f32 } else { 0.0 };
         if share > 0.0 {
             gradient_rect(ui.painter(), Rect::from_min_size(bar.min, egui::vec2((bar.width() * share).max(6.0), 4.0)), 2.0, 1.0);
+        }
         }
         ui.add_space(6.0);
         if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("People, authentication, shared sections, external storage, previews").clicked() {
@@ -563,7 +527,7 @@ impl FileflopApp {
             let views_width = if self.narrow { 36.0 } else { 108.0 };
             // (Measured: the search box ends up about 14 narrower than asked.)
             // Sort, tiles or list and the details panel belong to lists of files: not shown where there is none.
-            let tools = !matches!(self.place, Place::Pads | Place::Settings);
+            let tools = !matches!(self.place, Place::Pads | Place::Settings) && !self.nothing_to_browse();
             let fixed = 36.0 + 8.0 - 14.0 + if tools { 36.0 + views_width + 8.0 + sort_width + 8.0 } else { 0.0 };
             let full_extra = self.chip_width(ui, true) + Self::ZOOM_BUTTONS_WIDTH + 14.0;
             let crumbs_least = 220.0;
@@ -575,7 +539,9 @@ impl FileflopApp {
             let crumbs_width = (room - fixed - search_width).max(48.0);
             ui.allocate_ui_with_layout(egui::vec2(crumbs_width, TOP_HEIGHT), Layout::left_to_right(Align::Center), |ui| {
                 ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                self.crumbs(ui);
+                if !self.nothing_to_browse() {
+                    self.crumbs(ui);
+                }
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -692,6 +658,9 @@ impl FileflopApp {
                 ui.add_space(4.0);
                 }
 
+                if self.nothing_to_browse() {
+                    return;
+                }
                 let edit = egui::TextEdit::singleline(&mut self.search)
                     .hint_text(RichText::new("Search files and tags").color(pal.faint))
                     .desired_width(search_width)

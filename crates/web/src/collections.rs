@@ -6,6 +6,7 @@ use crate::app::{Action, Dialog, DropAt, FileflopApp, Place};
 use crate::icons::Icon;
 use crate::model::Entry;
 use crate::net;
+use crate::places::{Group, Row};
 use crate::theme::{display, font};
 use crate::widgets::*;
 use eframe::egui::{self, Align, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea, Stroke, Ui};
@@ -220,20 +221,27 @@ impl FileflopApp {
             caption(ui, "Collections", &pal);
         });
         ui.add_space(2.0);
-        for c in self.collections.list.clone() {
-            let active = self.shown_collection() == Some(c.id.as_str());
-            let row = nav_row(ui, Icon::Stack, &c.name, Some(c.count.to_string()), active, &pal);
+        // (In the order the person put them: places.rs.)
+        let list = self.collections.list.clone();
+        let rows: Vec<Row> = list.iter().map(|c| Row { id: c.id.clone(), icon: Icon::Stack, label: c.name.clone(), note: Some(c.count.to_string()), tip: None, active: self.shown_collection() == Some(c.id.as_str()) }).collect();
+        for (k, row) in self.order_rows(ui, Group::Collections, &rows) {
+            let c = &list[k];
             if row.clicked() {
                 self.actions.push(Action::Go(Place::Collection(c.id.clone())));
             }
             self.drop_spot(ui, row.rect, DropAt::Collection(c.id.clone()));
             row.context_menu(|ui| {
+                ui.set_width(230.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 if menu_row(ui, Icon::Pencil, "Rename…", &pal, false) {
                     self.dialog = Some(Dialog::Collection(Ask::Rename { id: c.id.clone(), name: c.name.clone(), error: None }));
                 }
                 if menu_row(ui, Icon::Trash, "Remove…", &pal, true) {
                     self.dialog = Some(Dialog::Collection(Ask::Remove { id: c.id.clone(), name: c.name.clone() }));
+                }
+                if rows.len() > 1 {
+                    menu_line(ui, &pal);
+                    self.order_menu(ui, &rows, k);
                 }
             });
         }
