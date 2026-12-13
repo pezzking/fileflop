@@ -1745,6 +1745,20 @@ fn the_server_lets_in_only_who_signed_in() {
 
     member_homes_can_be_switched_off(port, &root, &session, &member);
 
+    // The order of a person's side list: kept with their choices, tidied, and given back.
+    {
+        let riley = [("Cookie", member.as_str()), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+        let state = || serde_json::from_slice::<fileflop_shared::api::State>(&ask(port, "GET", "/api/state", &[("Cookie", member.as_str())], b"").2).unwrap();
+        let mut prefs = state().prefs;
+        assert!(prefs.side_order.is_empty(), "no order of one's own at first");
+        prefs.side_order = ["view:trash", "s-gone", "view:photos", "view:trash", &"x".repeat(500)].map(String::from).to_vec();
+        assert_eq!(ask(port, "POST", "/api/prefs", &riley, serde_json::to_string(&prefs).unwrap().as_bytes()).0, 200);
+        assert_eq!(state().prefs.side_order, ["s-gone", "view:photos", "view:trash"], "no id twice, none too long");
+        let old = br#"{"theme":"auto","grid":false}"#;
+        assert_eq!(ask(port, "POST", "/api/prefs", &riley, old).0, 200, "choices stored before there was an order still load");
+        assert!(state().prefs.side_order.is_empty());
+    }
+
     settings_from_the_environment_hold(port, &root, &session);
 
     // A rating: kept from the page's notes, told to the other open pages, and a folder's size worked out on

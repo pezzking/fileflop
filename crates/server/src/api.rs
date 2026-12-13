@@ -1007,7 +1007,10 @@ fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
 }
 
 fn prefs(mut req: Request, user: &User) {
-    let r = read_json::<Prefs>(&mut req).and_then(|p| store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| store::load_prefs(&user.id)));
+    let r = read_json::<Prefs>(&mut req).and_then(|mut p| {
+        p.side_order = fileflop_shared::order::cleaned(&p.side_order);
+        store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| store::load_prefs(&user.id))
+    });
     reply(req, r);
 }
 
