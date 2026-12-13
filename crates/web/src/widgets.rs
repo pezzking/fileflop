@@ -91,6 +91,16 @@ pub fn button_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add).inner
 }
 
+/// Words that act as a button: in `ink`, underlined while the pointer is on them.
+pub fn quiet_link(ui: &mut Ui, label: &str, ink: Color32) -> Response {
+    let probe = ui.add(egui::Label::new(RichText::new(label).font(font(13.5)).color(ink)).sense(Sense::click()));
+    if probe.hovered() {
+        let y = probe.rect.bottom() - 1.0;
+        ui.painter().hline(probe.rect.x_range(), y, Stroke::new(1.0, ink));
+    }
+    probe.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// A quiet button with an optional icon; `danger` turns it red.
 pub fn soft_button(ui: &mut Ui, label: &str, icon: Option<Icon>, pal: &Pal, danger: bool) -> Response {
     let f = font(13.5);

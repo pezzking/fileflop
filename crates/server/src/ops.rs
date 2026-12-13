@@ -257,6 +257,18 @@ pub fn purge(home: &Path, meta: &mut Meta, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Deletes a file or folder for good, without the trash, and the pictures kept of it. A link inside a
+/// folder is removed itself; what it leads to is left alone.
+pub fn delete(path: &Path) -> Result<(), String> {
+    crate::thumbs::forget(path, crate::store::cache_path().as_deref());
+    let md = std::fs::symlink_metadata(path).map_err(err)?;
+    if md.is_dir() {
+        std::fs::remove_dir_all(path).map_err(err)
+    } else {
+        std::fs::remove_file(path).map_err(err)
+    }
+}
+
 /// Adds a file or folder to a zip file. A link to a folder is left out (it could lead round in a circle);
 /// a link to a file only goes in when that file is inside `within`. Fileflop's own folder never goes in.
 /// `password`: each file is encrypted with AES-256 (WinZip AE-2).

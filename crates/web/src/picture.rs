@@ -36,7 +36,10 @@
 //! "Edit in Samplecraft" and panel:editors has one found.
 //! FILEFLOP_SHOT_ENCRYPT=never|ask|zips|all (when downloads are encrypted), with ",password" a made-up default
 //! password too. FILEFLOP_SHOT_DIALOG=encrypt|ask|made: the dialog of "Download encrypted…" (for "Photos"), the
-//! one "Ask me every time" shows, or a made-up password made for a download.
+//! one "Ask me every time" shows, or a made-up password made for a download; =delete|delete-many (move to the
+//! trash, for one or three things), for-good|for-good-many (the second question before deleting for good),
+//! rename, new-folder, zip, empty-trash, move ("Move to…"). FILEFLOP_SHOT_DIALOG_FIRST=<one of those>: that
+//! dialog is shown first and FILEFLOP_SHOT_DIALOG takes its place a few frames later (a short dialog after a tall one).
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
@@ -525,6 +528,8 @@ fn shot_dialog(app: &FileflopApp, name: &str) -> Option<crate::app::Dialog> {
         "made" => Dialog::MadePassword { password: "Tq7mWzKe4hRbXa9sVnPd3cLf".into(), name: "Photos.zip".into() },
         "delete" => Dialog::Delete { paths: one() },
         "delete-many" => Dialog::Delete { paths: three() },
+        "for-good" => Dialog::DeleteForGood { paths: one() },
+        "for-good-many" => Dialog::DeleteForGood { paths: three() },
         "rename" => Dialog::Rename { path: one()[0].clone(), name: "Dunes.jpg".into() },
         "new-folder" => Dialog::NewFolder { name: "New folder".into() },
         "zip" => Dialog::ZipName { paths: three(), name: "Archive".into() },

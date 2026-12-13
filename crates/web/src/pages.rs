@@ -1039,9 +1039,36 @@ impl FileflopApp {
                         Some(owner) => body(ui, &format!("{what} will wait in {owner}'s trash. Only {owner} can put it back.")),
                         None => body(ui, &format!("{what} will wait in the trash, from where you can put it back.")),
                     }
-                    let (ok, cancel) = buttons(ui, "Move to the trash", true);
+                    // (Moving to the trash stays what Enter does; deleting for good is the quiet choice on
+                    // the left, and asks once more.)
+                    let offer = self.may_delete_for_good();
+                    let (mut ok, mut cancel, mut for_good) = (false, false, false);
+                    ui.add_space(12.0);
+                    button_row(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ok = soft_button(ui, "Move to the trash", None, &pal, true).clicked();
+                        cancel = soft_button(ui, "Cancel", None, &pal, false).clicked();
+                        if offer {
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| for_good = quiet_link(ui, "Delete for good…", pal.danger).clicked());
+                        }
+                    });
                     if ok || enter {
                         self.do_delete(paths.clone());
+                        keep = false;
+                    } else if for_good {
+                        self.dialog = Some(Dialog::DeleteForGood { paths: paths.clone() });
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::DeleteForGood { paths } => {
+                    let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
+                    title(ui, "Delete for good?");
+                    body(ui, &format!("{what} will be gone. This can't be undone."));
+                    // (Only the button does it: never Enter.)
+                    let (ok, cancel) = buttons(ui, "Delete for good", true);
+                    if ok {
+                        self.do_delete_for_good(paths.clone());
                         keep = false;
                     }
                     keep &= !cancel;

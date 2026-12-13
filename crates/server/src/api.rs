@@ -661,7 +661,7 @@ fn touched(op: &Op) -> Touched {
         Op::NewFolder { dir, .. } | Op::NewNote { dir, .. } => some(vec![dir.clone()]),
         Op::SendTo { to, .. } => Touched { dirs: Vec::new(), everywhere: false, other_root: Some(to.clone()) },
         // The trash, stars, tags, notes and links show in many places of the page.
-        Op::Trash { .. } | Op::Restore { .. } | Op::Purge { .. } | Op::EmptyTrash | Op::Link { .. } | Op::StopLink { .. } | Op::Notes { .. } | Op::Fields { .. } => Touched { dirs: Vec::new(), everywhere: true, other_root: None },
+        Op::Trash { .. } | Op::Delete { .. } | Op::Restore { .. } | Op::Purge { .. } | Op::EmptyTrash | Op::Link { .. } | Op::StopLink { .. } | Op::Notes { .. } | Op::Fields { .. } => Touched { dirs: Vec::new(), everywhere: true, other_root: None },
     }
 }
 
@@ -870,6 +870,38 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 }
             });
             "The trash is empty".into()
+        }
+        Op::Delete { paths } => {
+            // Deleting for good at once asks for what emptying the trash asks for. In a folder someone
+            // shared, only its owner may: the others' deletes wait in the owner's trash.
+            p.writable()?;
+            if p.shared() {
+                return Err(problem(403, &format!("Only {} can delete things here for good. Move them to the trash instead: {} can empty it.", p.root.owner_name, p.root.owner_name)));
+            }
+            need(may.empty_trash, NO_PURGE)?;
+            let paths = find_all(&paths)?;
+            let n = crate::with_meta(&p.base, |meta| {
+                let mut n = 0;
+                for path in &paths {
+                    let rel = p.noted(path);
+                    match ops::delete(path) {
+                        Ok(()) => {
+                            meta.removed(&rel);
+                            crate::comments::removed(&p.base, &rel);
+                            crate::collections::removed(&p.base, &rel);
+                            follow.removed.push(rel);
+                            n += 1;
+                        }
+                        Err(e) => problems.push(e),
+                    }
+                }
+                n
+            });
+            if n > 0 {
+                format!("Deleted {} for good", count_words(n))
+            } else {
+                String::new()
+            }
         }
         Op::SendTo { paths, to } => {
             // Copying out of a look-only folder is fine; the folder it goes to must take it.

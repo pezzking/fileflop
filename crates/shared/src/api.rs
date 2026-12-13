@@ -217,6 +217,8 @@ pub enum Op {
     Restore { id: String },
     Purge { id: String },
     EmptyTrash,
+    /// Deletes for good at once, without the trash (as emptying the trash does: the same right).
+    Delete { paths: Vec<PathBuf> },
     /// Copy into the top of another of the person's folders (by its id).
     SendTo { paths: Vec<PathBuf>, to: String },
     /// A link for a file or folder (`path` inside the folder, as in `Meta`); days None: it never ends.

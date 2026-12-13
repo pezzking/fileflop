@@ -44,6 +44,8 @@ mod store;
 mod thumbs;
 
 #[cfg(test)]
+mod forgood_tests;
+#[cfg(test)]
 mod tests;
 
 pub use fileflop_shared::{logo, model, stl};

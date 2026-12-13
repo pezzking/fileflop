@@ -318,8 +318,7 @@ fn fnv(text: &str) -> u64 {
 /// under a name made from the file's place, time and size, so a changed file gets a new picture.
 pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Option<Vec<u8>> {
     let md = std::fs::metadata(path).ok()?;
-    let modified = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-    let cached = cache.map(|d| d.join(format!("{:016x}.png", fnv(&format!("v3|{}|{}|{}|{edge}", path.display(), modified, md.len())))));
+    let cached = cache.map(|d| cache_file(d, path, &md, edge));
     if let Some(bytes) = cached.as_ref().and_then(|p| std::fs::read(p).ok()) {
         return Some(bytes);
     }
@@ -337,6 +336,37 @@ pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<
         let _ = std::fs::write(p, &bytes);
     }
     Some(bytes)
+}
+
+/// Where the picture of a file is kept: a name made from its place, time and size.
+pub(crate) fn cache_file(cache: &Path, path: &Path, md: &std::fs::Metadata, edge: u32) -> std::path::PathBuf {
+    let modified = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    cache.join(format!("{:016x}.png", fnv(&format!("v3|{}|{}|{}|{edge}", path.display(), modified, md.len()))))
+}
+
+/// The pictures kept of a file, or of the files in a folder (links not followed, at most `FORGET_MOST`
+/// looked at), go away: called just before they are deleted for good.
+pub fn forget(path: &Path, cache: Option<&Path>) {
+    const FORGET_MOST: usize = 100_000;
+    let Some(cache) = cache.filter(|c| c.is_dir()) else { return };
+    let mut todo = vec![path.to_path_buf()];
+    let mut seen = 0;
+    while let Some(p) = todo.pop() {
+        seen += 1;
+        if seen > FORGET_MOST {
+            return;
+        }
+        let Ok(md) = std::fs::symlink_metadata(&p) else { continue };
+        if md.is_dir() {
+            if let Ok(rd) = std::fs::read_dir(&p) {
+                todo.extend(rd.flatten().map(|e| e.path()));
+            }
+        } else if md.is_file() {
+            for edge in [THUMB_EDGE, PREVIEW_EDGE] {
+                let _ = std::fs::remove_file(cache_file(cache, &p, &md, edge));
+            }
+        }
+    }
 }
 
 /// Photo details read from the file: camera, lens settings, when it was taken.

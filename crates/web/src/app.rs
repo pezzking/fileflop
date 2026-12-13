@@ -59,6 +59,8 @@ pub enum Dialog {
     PadRemove { pad: String, title: String },
     Rename { path: PathBuf, name: String },
     Delete { paths: Vec<PathBuf> },
+    /// The second question before deleting for good at once, without the trash.
+    DeleteForGood { paths: Vec<PathBuf> },
     EmptyTrash,
     Purge { id: String, name: String },
     /// Choose a folder inside the folder being shown to move or copy things into.
@@ -97,6 +99,8 @@ pub enum Action {
     Star(Vec<PathBuf>),
     AskRename(PathBuf),
     AskDelete(Vec<PathBuf>),
+    /// Shift+Delete, or "Delete for good…" in the delete dialog: asks once more, then deletes without the trash.
+    AskDeleteForGood(Vec<PathBuf>),
     AskTarget(Vec<PathBuf>, bool),
     AskZip(Vec<PathBuf>),
     AskShare(PathBuf),
@@ -2226,7 +2230,7 @@ impl FileflopApp {
     fn apply(&mut self, action: Action) {
         let changes = matches!(
             action,
-            Action::AskRename(_) | Action::AskDelete(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::StopLink(_)
+            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::StopLink(_)
         ) || (matches!(action, Action::AddFiles) && self.place != Place::Remote);
         if changes && !self.writable() {
             self.oops("You can look here, but not change anything.");
@@ -2236,10 +2240,15 @@ impl FileflopApp {
             self.oops("Only the person who shared this folder can do that.");
             return;
         }
+        if let (Action::AskDeleteForGood(_), Some(owner)) = (&action, self.shared_by()) {
+            self.oops(format!("Only {owner} can delete things here for good. Move them to the trash instead."));
+            return;
+        }
         // What is switched off for the person (the server refuses it too).
         let may = self.may();
         let off = match &action {
             Action::AddFiles if !may.upload => Some("You may not upload. Ask an admin."),
+            Action::AskDeleteForGood(_) if !may.empty_trash => Some("You may not delete things for good. Ask an admin."),
             Action::SaveCopy(_) | Action::SaveEncrypted(_) if !may.download => Some("You may not download files. Ask an admin."),
             Action::AskShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
             Action::AskShareWith(_) if !may.share => Some("You may not share folders with people. Ask an admin."),
@@ -2325,6 +2334,11 @@ impl FileflopApp {
             Action::AskDelete(paths) => {
                 if !paths.is_empty() {
                     self.dialog = Some(Dialog::Delete { paths });
+                }
+            }
+            Action::AskDeleteForGood(paths) => {
+                if !paths.is_empty() {
+                    self.dialog = Some(Dialog::DeleteForGood { paths });
                 }
             }
             Action::AskTarget(paths, copy) => {
@@ -2424,6 +2438,21 @@ impl FileflopApp {
         }
         self.viewer = None;
         self.op(Op::Trash { paths }, |_, _| {});
+    }
+
+    /// Deletes for good at once, without the trash (after the second question).
+    pub fn do_delete_for_good(&mut self, paths: Vec<PathBuf>) {
+        if let Err(e) = self.check_writable() {
+            self.oops(e);
+            return;
+        }
+        self.viewer = None;
+        self.op(Op::Delete { paths }, |_, _| {});
+    }
+
+    /// May "Delete for good" be offered here? (Not in someone else's folder, nor without the right.)
+    pub fn may_delete_for_good(&self) -> bool {
+        self.may().empty_trash && self.shared_by().is_none()
     }
 
     pub fn do_rename(&mut self, path: &Path, name: &str) -> Result<(), String> {
@@ -2866,7 +2895,10 @@ impl FileflopApp {
             self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
         }
         let selected = self.selected();
-        if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
+        // Delete asks to move to the trash; Shift+Delete asks to delete for good at once.
+        if shift && pressed(Key::Delete) && !selected.is_empty() {
+            self.actions.push(Action::AskDeleteForGood(selected.clone()));
+        } else if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
             self.actions.push(Action::AskDelete(selected.clone()));
         }
         if let Some(e) = self.single().cloned() {

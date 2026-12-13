@@ -151,7 +151,7 @@ at every sign-in when the directory or the OpenID Connect provider (its `groups`
 name. A shared section, and external storage an admin adds, is for everyone or only for chosen groups, each to view or to
 edit (Shared sections and External storage, "Access…"); a folder can be shared with a group. On a person's form and a group's form, permissions can be switched off:
 uploading (and new folders, and saving pads as files), downloading (looking stays), making sharing links (which
-needs downloading too), sharing with people, the Scratchpad, and emptying the trash; and a space limit in MB for
+needs downloading too), sharing with people, the Scratchpad, and emptying the trash (which also covers deleting for good at once); and a space limit in MB for
 the person's own files, the trash included. The strictest setting wins: a permission is off when it is off for the person or for any group they are
 in; the smallest limit counts. Admins always have every permission. The server checks every request; the page only hides
 what is off. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
@@ -268,6 +268,11 @@ Things are moved by dragging: files and folders onto a folder in the list, in th
 list (hold one over a folder for a moment and it opens), onto the trash, or onto another place (which copies).
 Holding Alt copies instead of moving; a move can be taken back for a few seconds. A name that is already taken is
 never overwritten: both are kept. Files dragged in from your computer land in the folder they are dropped on.
+
+Deleting moves things to the trash. The delete question also offers "Delete for good…" (and Shift+Delete in the
+list goes straight to it): it asks once more, then deletes at once, without the trash. That needs the permission
+to empty the trash, and isn't offered in a folder someone else shared with you (what you remove there waits in
+their trash). It is written in the audit log as deleted for good.
 
 The **Scratchpad** (the big button in the sidebar) holds pads of plain text. What you type is kept by itself and
 shows at once in every browser you have a pad open in; two browsers can type at the same time. A pad keeps its

@@ -37,6 +37,7 @@ FILEFLOP_SHOT_TILES=1 cargo run -- --screenshot shots/tiles.png # the files as t
 FILEFLOP_SHOT_MAIL=1 FILEFLOP_SHOT_PLACE=panel:mail cargo run -- --screenshot shots/mail.png   # made-up mail settings and mail log
 FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --screenshot shots/comments.png   # made-up comments; a file's Comments tab
 FILEFLOP_SHOT_ENCRYPT=ask,password FILEFLOP_SHOT_DIALOG=encrypt cargo run -- --screenshot shots/encrypt.png   # when downloads are encrypted, a made-up default password, and the "Download encrypted…" dialog (ask: the one "Ask me every time" shows; made: a made password)
+FILEFLOP_SHOT_DIALOG_FIRST=move FILEFLOP_SHOT_DIALOG=delete cargo run -- --screenshot shots/delete.png   # "Move to…", then "Move to the trash?" in its place (also delete-many, for-good, for-good-many, rename, new-folder, zip, empty-trash)
 FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 cargo run -- --screenshot shots/keys.png   # made-up keys, and a new one's box (=1: without it; panel:keys too)
 FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
 FILEFLOP_SHOT_PLACE="look:/Notes/Markdown sample.md" cargo run -- --screenshot shots/md.png   # a file looked at (FILEFLOP_SHOT_MD=text: Markdown as its text); made-up files go in Notes first
