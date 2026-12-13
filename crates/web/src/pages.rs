@@ -47,7 +47,7 @@ impl FileflopApp {
                     let line = if server.sharing {
                         format!("Sharing is on. Links start with {}", self.link_address(""))
                     } else if admin {
-                        "Sharing links are off. They are kept, but nobody can use them. Switch them on in the control panel, under Features.".to_string()
+                        "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on in the control panel, on the Sharing links page.".to_string()
                     } else {
                         "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on.".to_string()
                     };

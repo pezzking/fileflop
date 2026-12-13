@@ -56,7 +56,7 @@ the index) or rebuilds it in the control panel, Full-text search.
 `.odt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.ods`, `.csv`, …), DeckCraft 0.20.0 (`.pptx`, …) and PdfCraft 0.23.2
 (`.pdf`), each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
 what they hold, in `/usr/share/doc/fileflop/editors/`). Files with their endings have "Edit in …" in their menu and in
-the details panel, with nothing to set up; an admin switches it off on the control panel's Features page. To use
+the details panel, with nothing to set up; an admin switches it off on the control panel's Office editors page. To use
 another build of an editor, an admin unpacks its web zip into `/data/editors/<its name>/`, so that its `index.html` is
 right there; it is used instead of the one in the image, and the control panel's Office editors page says which is used. It opens in a tab of its
 own, with a slim bar above it (the file, saved or not, "Back to Fileflop"). Saving there writes the file back in its
@@ -145,8 +145,9 @@ in; the smallest limit counts. Admins always have every permission. The server c
 what is off. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
 mount that was only for groups then stays closed to everyone but admins.
 
-**Features** (control panel, Features) switches sharing links, the Scratchpad, comments and folder upload on
-or off for everyone, admins too. Off is refused by the server and hidden in the page; nothing is deleted: links
+**Features** (control panel, Features) switches the Scratchpad, comments, folder upload and the update check on
+or off for everyone, admins too; sharing links and editing in the browser are switched at the top of their own pages
+(Sharing links, Office editors). Off is refused by the server and hidden in the page; nothing is deleted: links
 stop answering, comments and pads are kept, and all of it is back when switched on again. ("Add a folder…" in the
 New menu uploads a folder with what is inside it.)
 

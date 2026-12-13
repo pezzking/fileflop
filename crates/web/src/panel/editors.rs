@@ -15,37 +15,39 @@ impl FileflopApp {
         let pal = self.pal;
         let editors = self.state.as_ref().map(|s| s.editors.clone()).unwrap_or_default();
         let data = if self.admin.data_dir.is_empty() { "/data".to_string() } else { self.admin.data_dir.trim_end_matches('/').to_string() };
-        let editing = self.features().editing;
         let mut again = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
+            self.feature_switch(ui, super::features::EDITING, false);
+            ui.add_space(4.0);
             small(ui, "Supported files get \"Edit in\" in their menu. The editor opens in a new tab and saves back here.", &pal);
-            if !editing {
-                ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new("Editing in the browser is off, so no file shows \"Edit in\". Switch it on under Features.").font(font(12.5)).color(pal.danger)).wrap());
-            }
             ui.add_space(6.0);
             for e in &editors {
-                ui.add_space(4.0);
-                ui.horizontal_top(|ui| {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(28.0);
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let (cell, _) = ui.allocate_exact_size(egui::vec2(16.0, 20.0), Sense::hover());
                     ui.painter().circle_filled(cell.left_center() + egui::vec2(4.0, 0.0), 3.5, if e.found { pal.good } else { pal.border });
-                    let (cell, _) = ui.allocate_exact_size(egui::vec2(110.0, 20.0), Sense::hover());
+                    let (cell, _) = ui.allocate_exact_size(egui::vec2(104.0, 20.0), Sense::hover());
                     ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, &e.name, font(13.5), if e.found { pal.text } else { pal.subtle });
                     let endings = e.endings.iter().map(|x| format!(".{x}")).collect::<Vec<_>>().join(" ");
-                    // (The endings first, so they stand under each other; where it comes from after them.)
-                    let line = match e.from {
-                        EditorFrom::Image => format!("{endings}  ·  built in"),
-                        EditorFrom::Own => format!("{endings}  ·  your own build in {data}/editors/{}", e.folder),
+                    // Where it comes from, in a column of its own at the right; an own build says where on hover.
+                    let (words, good) = match e.from {
+                        EditorFrom::Image => ("Built in", true),
+                        EditorFrom::Own => ("Custom build", true),
                         // (A server older than plan 026 says only whether it was found.)
-                        EditorFrom::Missing if e.found => format!("{endings}  ·  installed"),
-                        EditorFrom::Missing => format!("{endings}  ·  not installed"),
+                        EditorFrom::Missing if e.found => ("Installed", true),
+                        EditorFrom::Missing => ("Not installed", false),
                     };
-                    // (Two points down, so its first line stands on the name's line.)
-                    ui.vertical(|ui| {
-                        ui.add_space(2.0);
-                        ui.add(egui::Label::new(RichText::new(line).font(font(12.5)).color(if e.found { pal.subtle } else { pal.faint })).wrap());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let t = status_tag(ui, words, good, &pal);
+                        if e.from == EditorFrom::Own {
+                            t.on_hover_text(format!("{data}/editors/{}", e.folder));
+                        }
+                        ui.add_space(8.0);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(endings).font(font(12.5)).color(if e.found { pal.subtle } else { pal.faint })).truncate());
+                        });
                     });
                 });
             }

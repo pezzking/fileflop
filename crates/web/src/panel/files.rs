@@ -5,7 +5,7 @@ use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
 use crate::widgets::*;
-use eframe::egui::{self, Align2, RichText, Sense, Ui};
+use eframe::egui::{self, RichText, Sense, Ui};
 
 pub const PAGE: super::Page = super::Page { id: "files", title: "Previews", line: "Programs the server uses for thumbnails and previews.", icon: Icon::Picture, draw: FileflopApp::files_page };
 
@@ -25,21 +25,32 @@ impl FileflopApp {
             ui.label(RichText::new("Fileflop draws pictures and 3D models itself. For videos, PDFs and office documents the server uses these programs, when installed:").font(font(12.5)).color(pal.subtle));
             ui.add_space(6.0);
             let mut changed = None;
+            // (The name's column narrower in a small window, so what it is for still has room.)
+            let name_w = if ui.available_width() < 520.0 { 112.0 } else { 160.0 };
             for h in &helpers {
                 ui.horizontal(|ui| {
+                    ui.set_min_height(28.0);
                     let mut on = server.helper_allowed(&h.key) && h.found;
                     ui.add_enabled_ui(h.found && admin, |ui| {
                         if ui.checkbox(&mut on, "").changed() {
                             changed = Some((h.key.clone(), on));
                         }
                     });
-                    let (cell, _) = ui.allocate_exact_size(egui::vec2(160.0, 20.0), Sense::hover());
-                    ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, &h.name, font(13.5), if h.found { pal.text } else { pal.faint });
-                    if h.found {
-                        ui.label(RichText::new(&h.what).font(font(12.5)).color(pal.subtle));
+                    let (cell, _) = ui.allocate_exact_size(egui::vec2(name_w, 20.0), Sense::hover());
+                    // (Cut short with an ellipsis when the column is too narrow for it.)
+                    let ink = if h.found { pal.text } else { pal.faint };
+                    let galley = ui.painter().layout(h.name.clone(), font(13.5), ink, f32::INFINITY);
+                    if galley.size().x <= name_w - 8.0 {
+                        ui.painter().galley(egui::pos2(cell.min.x, cell.center().y - galley.size().y / 2.0), galley, ink);
                     } else {
-                        ui.label(RichText::new(format!("Not installed  ·  {}", h.what.to_lowercase())).font(font(12.5)).color(pal.faint));
+                        ui.put(cell.with_max_x(cell.max.x - 8.0), egui::Label::new(RichText::new(&h.name).font(font(13.5)).color(ink)).truncate());
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        status_tag(ui, if h.found { "Installed" } else { "Not installed" }, h.found, &pal);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(&h.what).font(font(12.5)).color(if h.found { pal.subtle } else { pal.faint })).truncate());
+                        });
+                    });
                 });
             }
             if !admin {

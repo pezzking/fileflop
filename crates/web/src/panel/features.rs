@@ -5,7 +5,7 @@ use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
 use crate::widgets::*;
-use eframe::egui::{self, Align, Layout, RichText, Ui};
+use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::{AdminOp, Features};
 
 pub const PAGE: super::Page = super::Page { id: "features", title: "Features", line: "Turn features on or off for everyone.", icon: Icon::Gear, draw: FileflopApp::features_page };
@@ -38,38 +38,45 @@ fn set(f: &mut Features, i: usize, on: bool) {
     *[&mut f.sharing, &mut f.pads, &mut f.comments, &mut f.folder_uploads, &mut f.editing, &mut f.updates][i] = on;
 }
 
+/// The switches drawn on the page of their own instead: sharing links and editing in the browser.
+pub const SHARING: usize = 0;
+pub const EDITING: usize = 4;
+
 impl FileflopApp {
     fn features_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        let now = self.features();
-        let mut changed = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             small(ui, "Off means off for everyone, admins too: Fileflop refuses it and hides its buttons. Nothing people made with it is deleted.", &pal);
-            for (i, (name, what, off)) in SWITCHES.iter().enumerate() {
-                let on = get(&now, i);
-                ui.add_space(8.0);
-                if i > 0 {
-                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 4.0, egui::Stroke::new(1.0, pal.border));
+            ui.add_space(2.0);
+            small(ui, "Sharing links and editing in the browser are switched on their own pages.", &pal);
+            for (n, i) in (0..SWITCHES.len()).filter(|i| ![SHARING, EDITING].contains(i)).enumerate() {
+                ui.add_space(10.0);
+                if n > 0 {
+                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 5.0, egui::Stroke::new(1.0, pal.border));
                 }
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(*name).font(font(14.5)).color(pal.text));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if let Some(pick) = segmented(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, &pal) {
-                            changed = Some((i, pick == "on"));
-                        }
-                    });
-                });
-                small(ui, what, &pal);
-                ui.label(RichText::new(*off).font(font(12.5)).color(if on { pal.faint } else { pal.danger }));
+                self.feature_switch(ui, i, true);
             }
         });
-        if let Some((i, on)) = changed {
+    }
+
+    /// One feature's switch: its name and On / Off, what it is (`with_what`), and, while it is off, what
+    /// that means.
+    pub fn feature_switch(&mut self, ui: &mut Ui, i: usize, with_what: bool) {
+        let pal = self.pal;
+        let now = self.features();
+        let on = get(&now, i);
+        let (name, what, off) = SWITCHES[i];
+        if let Some(next_on) = switch_row(ui, name, on, &pal) {
             let mut next = now.clone();
-            set(&mut next, i, on);
-            if next != now {
-                self.control_op(AdminOp::SetFeatures(next), if on { SAID[i].0 } else { SAID[i].1 });
-            }
+            set(&mut next, i, next_on);
+            self.control_op(AdminOp::SetFeatures(next), if next_on { SAID[i].0 } else { SAID[i].1 });
+        }
+        if with_what {
+            small(ui, what, &pal);
+        }
+        if !on {
+            ui.add(egui::Label::new(RichText::new(off).font(font(12.5)).color(pal.danger)).wrap());
         }
     }
 }

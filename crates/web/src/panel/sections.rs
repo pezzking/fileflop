@@ -1,9 +1,9 @@
-//! The control panel's two pages of shared sections and of mounts. A member sees the mounts page in
-//! Settings, for FTP mounts of their own.
+//! The control panel's two pages of shared sections and of external storage (mounts). A member sees the
+//! external storage page in My settings, for FTP connections of their own.
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
-use crate::theme::{font, mono};
+use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, MountKind, NewMount};
@@ -11,14 +11,112 @@ use fileflop_shared::api::{AdminOp, MountKind, NewMount};
 pub const PAGE: super::Page = super::Page { id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections };
 pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a folder of the server, an NFS share or an FTP server.", icon: Icon::Server, draw: FileflopApp::mounts };
 
+/// What a row of a section or a mount shows: its name, tags, and which buttons it has.
+struct Row<'a> {
+    name: &'a str,
+    tags: Vec<&'a str>,
+    /// Set by the environment: the variable's name, shown on hover of "from environment" instead of buttons.
+    env: Option<&'a str>,
+    access: bool,
+    /// The bin, with this on hover.
+    remove: Option<&'a str>,
+    disconnect: bool,
+    /// Who sees it, and where it is: one muted line under the name.
+    below: String,
+}
+
+/// What was pressed on a row.
+#[derive(Default)]
+struct Pressed {
+    access: bool,
+    remove: bool,
+    disconnect: bool,
+}
+
+/// One row: the folder sign, the name and its tags, the buttons at the right; the muted line under it.
+fn place_row(ui: &mut Ui, pal: &Pal, row: &Row) -> Pressed {
+    let mut out = Pressed::default();
+    ui.horizontal(|ui| {
+        ui.set_min_height(32.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            match row.env {
+                Some(tip) => env_tag(ui, tip, pal),
+                None => {
+                    if let Some(tip) = row.remove {
+                        out.remove = icon_button(ui, Icon::Trash, tip, pal, false, true).clicked();
+                    }
+                    if row.access {
+                        out.access = soft_button(ui, "Access…", None, pal, false).clicked();
+                    }
+                    if row.disconnect {
+                        out.disconnect = soft_button(ui, "Disconnect", None, pal, false).clicked();
+                    }
+                }
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 30.0), Sense::hover());
+                icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), Icon::Folder, pal.accent);
+                let tags: f32 = row.tags.iter().map(|t| text_width(ui.painter(), t, font(11.5)) + 22.0).sum();
+                let room = (ui.available_width() - tags).max(40.0);
+                ui.scope(|ui| {
+                    ui.set_max_width(room);
+                    ui.add(egui::Label::new(RichText::new(row.name).font(font(14.0)).color(pal.text)).truncate());
+                });
+                for t in &row.tags {
+                    tag(ui, t, pal);
+                }
+            });
+        });
+    });
+    if !row.below.is_empty() {
+        ui.add_space(-6.0);
+        ui.horizontal(|ui| {
+            ui.add_space(30.0);
+            ui.add(egui::Label::new(RichText::new(&row.below).font(font(12.5)).color(pal.subtle)).truncate());
+        });
+    }
+    out
+}
+
+/// A folder in Fileflop's own storage (`<data>/sections/…`), not one chosen on the server. (A leading
+/// "/private" is left out on both sides: macOS shows the same temporary folder both ways.)
+fn in_own_storage(folder: &str, data: &str) -> bool {
+    if data.is_empty() || folder.is_empty() {
+        return false;
+    }
+    let plain = |s: &str| s.strip_prefix("/private").unwrap_or(s).trim_end_matches('/').to_string();
+    plain(folder).starts_with(&format!("{}/sections/", plain(data)))
+}
+
+/// "who · path", or only who when there is no path to show.
+fn below(who: &str, path: &str) -> String {
+    if path.is_empty() {
+        who.to_string()
+    } else {
+        format!("{who}  ·  {path}")
+    }
+}
+
 impl FileflopApp {
-    /// The page of shared sections: folders an admin puts in everyone's (or some groups') side list.
+    /// The page of shared sections: folders an admin puts in everyone's (or some groups') sidebar.
     pub fn shared_sections(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let admin = self.is_admin();
-
+        let adding = admin && self.forms.adding == Some("sections");
+        if adding {
+            self.add_section_card(ui);
+            ui.add_space(10.0);
+        }
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
+            let n = self.admin.sections.len();
+            let words = if n == 1 { "1 shared section".to_string() } else { format!("{n} shared sections") };
+            if list_head(ui, &words, (admin && !adding).then_some("New shared section"), &pal) {
+                self.forms.adding = Some("sections");
+                self.forms.place_error = None;
+            }
             let env = self.admin.env.clone();
             if admin && self.admin.sections.iter().any(|s| env.is_place(&s.id)) {
                 env_line(ui, &pal);
@@ -27,171 +125,199 @@ impl FileflopApp {
             if self.admin.sections.is_empty() {
                 small(ui, "No shared sections yet.", &pal);
             }
+            let data = self.admin.data_dir.clone();
             for s in self.admin.sections.clone() {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 30.0), Sense::hover());
-                    icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), Icon::People, pal.accent);
-                    ui.label(RichText::new(&s.name).font(font(14.0)).color(pal.text));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if admin && env.is_place(&s.id) {
-                            lock_mark(ui, "Set by the environment: FILEFLOP_SECTION_…", &pal);
-                        } else if admin && icon_button(ui, Icon::Trash, "Remove (files are kept)", &pal, false, true).clicked() {
-                            self.dialog = Some(Dialog::RemovePlace { id: s.id.clone(), name: s.name.clone(), section: true });
-                        }
-                    });
-                });
-                if !s.folder.is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.add_space(30.0);
-                        ui.add(egui::Label::new(RichText::new(&s.folder).font(mono(11.0)).color(pal.faint)).truncate());
-                    });
+                let own = in_own_storage(&s.folder, &data);
+                let who = if admin { crate::panel::groups::access_words(s.everyone, s.writable, &s.groups, &self.admin.groups, false) } else if s.writable { "you can edit".to_string() } else { "you can view".to_string() };
+                let row = Row {
+                    name: &s.name,
+                    tags: vec![if own { "Fileflop storage" } else { "Server folder" }],
+                    env: (admin && env.is_place(&s.id)).then_some("Set by the environment: FILEFLOP_SECTION_…"),
+                    access: admin && !self.access_open(&s.id),
+                    remove: admin.then_some("Remove (files are kept)"),
+                    disconnect: false,
+                    below: below(&who, if own { "" } else { &s.folder }),
+                };
+                let pressed = place_row(ui, &pal, &row);
+                if pressed.access {
+                    self.open_access(&s.id, s.everyone, &s.groups);
+                }
+                if pressed.remove {
+                    self.dialog = Some(Dialog::RemovePlace { id: s.id.clone(), name: s.name.clone(), section: true });
                 }
                 if admin {
-                    self.section_access(ui, &s.id, s.everyone, s.writable, &s.groups, false);
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.add_space(30.0);
-                        tag(ui, if s.writable { "you can edit" } else { "you can view" }, &pal);
-                    });
+                    self.section_access(ui, &s.id, false);
                 }
-                ui.add_space(4.0);
-            }
-            if admin {
                 ui.add_space(6.0);
-                ui.label(RichText::new("New shared section").font(font(13.5)).color(pal.text));
-                field(ui, "", &mut self.forms.section_name, false, "Name, for example Team", &pal);
-                ui.label(RichText::new("Storage").font(font(12.5)).color(pal.subtle));
-                if let Some(pick) = segmented(ui, &[("own", "Fileflop storage"), ("pick", "Existing server folder")], if self.forms.section_pick { "pick" } else { "own" }, &pal) {
-                    self.forms.section_pick = pick == "pick";
-                    self.forms.place_error = None;
-                }
-                if self.forms.section_pick {
-                    ui.horizontal(|ui| {
-                        if soft_button(ui, "Choose folder…", Some(Icon::Folder), &pal, false).clicked() {
-                            self.open_folder_chooser(true);
-                        }
-                        folder_line(ui, &self.forms.section_folder, &pal);
-                    });
-                    small(ui, "A folder the server can open, such as a volume mounted into the container.", &pal);
-                } else {
-                    small(ui, "Fileflop creates a folder with this name in its data volume. Nothing else to set up.", &pal);
-                }
-                ui.label(RichText::new("Access").font(font(12.5)).color(pal.subtle));
-                let all = self.admin.groups.clone();
-                Self::access_editor(ui, &pal, &all, &mut self.forms.groups.new_section_groups_only, &mut self.forms.groups.new_section_groups);
-                if !self.forms.groups.new_section_groups_only {
-                    ui.checkbox(&mut self.forms.section_writable, "Allow editing (admins always can)");
-                }
-                if let Some(e) = &self.forms.place_error {
-                    note(ui, e, true, &pal);
-                }
-                ui.add_space(4.0);
-                if soft_button(ui, "Create shared section", Some(Icon::Plus), &pal, false).clicked() {
-                    let name = self.forms.section_name.trim().to_string();
-                    // (No folder sent: the server makes one in its own storage.)
-                    let folder = if self.forms.section_pick { self.forms.section_folder.clone() } else { Some(String::new()) };
-                    match (&folder, name.is_empty()) {
-                        (_, true) => self.forms.place_error = Some("Enter a name.".into()),
-                        (None, _) => self.forms.place_error = Some("Choose a folder, or use Fileflop storage.".into()),
-                        (Some(f), _) => {
-                            let g = &self.forms.groups;
-                            let op = AdminOp::AddSection { name, folder: f.clone(), writable: self.forms.section_writable, everyone: !g.new_section_groups_only, groups: if g.new_section_groups_only { g.new_section_groups.clone() } else { Vec::new() } };
-                            self.admin_op(op, |app, r| match r {
-                                Ok(()) => {
-                                    app.forms.section_name.clear();
-                                    app.forms.section_folder = None;
-                                    app.forms.section_pick = false;
-                                    app.forms.place_error = None;
-                                    app.forms.groups.new_section_groups_only = false;
-                                    app.forms.groups.new_section_groups.clear();
-                                }
-                                Err(e) => app.forms.place_error = Some(e),
-                            });
-                        }
+            }
+        });
+    }
+
+    /// The form to add a shared section, open after "New shared section".
+    fn add_section_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "New shared section", &pal);
+            ui.add_space(4.0);
+            field(ui, "Name", &mut self.forms.section_name, false, "Team", &pal);
+            ui.add_space(4.0);
+            ui.label(RichText::new("Storage").font(font(12.5)).color(pal.subtle));
+            if let Some(pick) = segmented(ui, &[("own", "Fileflop storage"), ("pick", "Existing server folder")], if self.forms.section_pick { "pick" } else { "own" }, &pal) {
+                self.forms.section_pick = pick == "pick";
+                self.forms.place_error = None;
+            }
+            if self.forms.section_pick {
+                ui.horizontal_wrapped(|ui| {
+                    if soft_button(ui, "Choose folder…", Some(Icon::Folder), &pal, false).clicked() {
+                        self.open_folder_chooser(true);
+                    }
+                    folder_line(ui, &self.forms.section_folder, &pal);
+                });
+                small(ui, "A folder the server can open, such as a volume mounted into the container.", &pal);
+            } else {
+                small(ui, "Fileflop creates a folder with this name in its data volume. Nothing else to set up.", &pal);
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Access").font(font(12.5)).color(pal.subtle));
+            let all = self.admin.groups.clone();
+            Self::access_editor(ui, &pal, &all, &mut self.forms.groups.new_section_groups_only, &mut self.forms.groups.new_section_groups);
+            if self.forms.groups.new_section_groups_only {
+                small(ui, "Set view or edit per group above.", &pal);
+            } else {
+                ui.checkbox(&mut self.forms.section_writable, "Allow editing (admins always can)");
+            }
+            if let Some(e) = &self.forms.place_error {
+                note(ui, e, true, &pal);
+            }
+            ui.add_space(6.0);
+            let (ok, cancel) = form_buttons(ui, "Create shared section", &pal);
+            if cancel {
+                self.forms.adding = None;
+                self.forms.place_error = None;
+            }
+            if ok {
+                let name = self.forms.section_name.trim().to_string();
+                // (No folder sent: the server makes one in its own storage.)
+                let folder = if self.forms.section_pick { self.forms.section_folder.clone() } else { Some(String::new()) };
+                match (&folder, name.is_empty()) {
+                    (_, true) => self.forms.place_error = Some("Enter a name.".into()),
+                    (None, _) => self.forms.place_error = Some("Choose a folder, or use Fileflop storage.".into()),
+                    (Some(f), _) => {
+                        let g = &self.forms.groups;
+                        let op = AdminOp::AddSection { name, folder: f.clone(), writable: self.forms.section_writable, everyone: !g.new_section_groups_only, groups: if g.new_section_groups_only { g.new_section_groups.clone() } else { Vec::new() } };
+                        self.admin_op(op, |app, r| match r {
+                            Ok(()) => {
+                                app.forms.section_name.clear();
+                                app.forms.section_folder = None;
+                                app.forms.section_pick = false;
+                                app.forms.place_error = None;
+                                app.forms.groups.new_section_groups_only = false;
+                                app.forms.groups.new_section_groups.clear();
+                                app.forms.adding = None;
+                            }
+                            Err(e) => app.forms.place_error = Some(e),
+                        });
                     }
                 }
             }
         });
     }
 
-    /// The page of mounts: files brought in from elsewhere. A member sees it in their settings, for FTP
-    /// mounts of their own.
+    /// The page of external storage: files brought in from elsewhere. A member sees it in My settings, for
+    /// FTP connections of their own.
     pub fn mounts(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let admin = self.is_admin();
-        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
         let my_name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
-
+        let adding = self.forms.adding == Some("mounts");
+        if adding {
+            self.add_mount_card(ui);
+            ui.add_space(10.0);
+        }
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            // (In the control panel the page's own heading says this; a member sees it in their settings.)
+            // (In the control panel the page's own heading says this; a member sees it in My settings.)
             if !admin {
                 caption(ui, "External storage", &pal);
                 small(ui, "Connect an FTP server to your sidebar.", &pal);
             }
+            let mounts = self.admin.mounts.clone();
+            let n = mounts.len();
+            let words = if n == 1 { "1 connection".to_string() } else { format!("{n} connections") };
+            if list_head(ui, &words, (!adding).then_some("New external storage"), &pal) {
+                self.forms.adding = Some("mounts");
+                self.forms.place_error = None;
+            }
             let env = self.admin.env.clone();
-            if admin && self.admin.mounts.iter().any(|m| env.is_place(&m.id)) {
+            if admin && mounts.iter().any(|m| env.is_place(&m.id)) {
                 env_line(ui, &pal);
             }
             ui.add_space(4.0);
-            let mounts = self.admin.mounts.clone();
             if mounts.is_empty() {
                 small(ui, "No external storage yet.", &pal);
             }
             for m in mounts {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 30.0), Sense::hover());
-                    icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), Icon::Server, pal.accent);
-                    ui.label(RichText::new(&m.name).font(font(14.0)).color(pal.text));
-                    tag(ui, match m.kind {
-                        MountKind::Folder => "server folder",
-                        MountKind::Nfs => "NFS",
-                        MountKind::Ftp => "FTP",
-                    }, &pal);
-                    // (An admin sees who has a mount for everyone or groups on the line below.)
-                    let shared = m.everyone || m.for_groups;
-                    if !(admin && shared) {
-                        if !m.writable {
-                            tag(ui, "view only", &pal);
-                        }
-                        let whose = if m.everyone { "everyone".to_string() } else if m.for_groups { "your groups".to_string() } else if m.owner.is_empty() || m.owner == my_name { "only you".to_string() } else { format!("only {}", m.owner) };
-                        tag(ui, &whose, &pal);
+                let shared = m.everyone || m.for_groups;
+                let mine = !shared && (m.owner.is_empty() || m.owner == my_name);
+                // (An admin sees who has a mount for everyone or groups; otherwise whose it is.)
+                let who = if admin && shared {
+                    crate::panel::groups::access_words(m.everyone, m.writable, &m.groups, &self.admin.groups, true)
+                } else {
+                    let whose = if m.everyone { "everyone".to_string() } else if m.for_groups { "your groups".to_string() } else if mine { "only you".to_string() } else { format!("only {}", m.owner) };
+                    if m.writable {
+                        whose
+                    } else {
+                        format!("{whose}, view only")
                     }
-                    if m.managed {
-                        tag(ui, if m.connected { "connected" } else { "not connected" }, &pal);
-                    }
-                    let mine = !m.everyone && !m.for_groups && (m.owner.is_empty() || m.owner == my_name);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        if admin && env.is_place(&m.id) {
-                            lock_mark(ui, "Set by the environment: FILEFLOP_MOUNT_…", &pal);
-                        } else if (admin || mine) && icon_button(ui, Icon::Trash, "Remove (files are kept)", &pal, false, true).clicked() {
-                            self.dialog = Some(Dialog::RemovePlace { id: m.id.clone(), name: m.name.clone(), section: false });
-                        }
-                        if m.managed && m.connected && (admin || mine) && soft_button(ui, "Disconnect", None, &pal, false).clicked() {
-                            let name = m.name.clone();
-                            self.admin_op(AdminOp::Disconnect { id: m.id.clone() }, move |app, r| match r {
-                                Ok(()) => app.toast(format!("\"{name}\" is disconnected")),
-                                Err(e) => app.oops(e),
-                            });
-                        }
-                    });
-                });
-                ui.horizontal(|ui| {
-                    ui.add_space(30.0);
-                    ui.add(egui::Label::new(RichText::new(&m.place).font(mono(11.0)).color(pal.faint)).truncate());
-                });
-                if admin && (m.everyone || m.for_groups) {
-                    self.section_access(ui, &m.id, m.everyone, m.writable, &m.groups, true);
+                };
+                let mut tags = vec![match m.kind {
+                    MountKind::Folder => "Server folder",
+                    MountKind::Nfs => "NFS",
+                    MountKind::Ftp => "FTP",
+                }];
+                if m.managed {
+                    tags.push(if m.connected { "connected" } else { "not connected" });
                 }
-                ui.add_space(4.0);
+                let row = Row {
+                    name: &m.name,
+                    tags,
+                    env: (admin && env.is_place(&m.id)).then_some("Set by the environment: FILEFLOP_MOUNT_…"),
+                    access: admin && shared && !self.access_open(&m.id),
+                    remove: (admin || mine).then_some("Remove (files are kept)"),
+                    disconnect: m.managed && m.connected && (admin || mine),
+                    below: below(&who, &m.place),
+                };
+                let pressed = place_row(ui, &pal, &row);
+                if pressed.access {
+                    self.open_access(&m.id, m.everyone, &m.groups);
+                }
+                if pressed.remove {
+                    self.dialog = Some(Dialog::RemovePlace { id: m.id.clone(), name: m.name.clone(), section: false });
+                }
+                if pressed.disconnect {
+                    let name = m.name.clone();
+                    self.admin_op(AdminOp::Disconnect { id: m.id.clone() }, move |app, r| match r {
+                        Ok(()) => app.toast(format!("\"{name}\" is disconnected")),
+                        Err(e) => app.oops(e),
+                    });
+                }
+                if admin && shared {
+                    self.section_access(ui, &m.id, true);
+                }
+                ui.add_space(6.0);
             }
-            let _ = &me;
+        });
+    }
 
-            ui.add_space(6.0);
-            ui.label(RichText::new("New external storage").font(font(13.5)).color(pal.text));
+    /// The form to add external storage, open after "New external storage".
+    fn add_mount_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let admin = self.is_admin();
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "New external storage", &pal);
+            ui.add_space(4.0);
             if !admin {
                 self.forms.mount_kind = MountKind::Ftp;
             } else {
@@ -208,12 +334,13 @@ impl FileflopApp {
                     };
                     self.forms.place_error = None;
                 }
+                ui.add_space(4.0);
             }
-            ui.add_space(4.0);
-            field(ui, "", &mut self.forms.mount_name, false, "Name, for example Archive", &pal);
+            field(ui, "Name", &mut self.forms.mount_name, false, "Archive", &pal);
             match self.forms.mount_kind {
                 MountKind::Folder => {
-                    ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
                         if soft_button(ui, "Choose folder…", Some(Icon::Folder), &pal, false).clicked() {
                             self.open_folder_chooser(false);
                         }
@@ -224,7 +351,7 @@ impl FileflopApp {
                 MountKind::Nfs => {
                     field(ui, "NFS export, as server:/path", &mut self.forms.nfs_source, false, "nas.example.org:/volume1/files", &pal);
                     small(ui, "Fileflop asks the system to connect it when it is opened. A container usually may not: then mount it as a volume of the container and choose that folder here instead:", &pal);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if soft_button(ui, "Choose mounted folder…", Some(Icon::Folder), &pal, false).clicked() {
                             self.open_folder_chooser(false);
                         }
@@ -237,14 +364,15 @@ impl FileflopApp {
                         field(&mut cols[1], "Port", &mut self.forms.ftp_port, false, "21", &pal);
                     });
                     ui.columns(2, |cols| {
-                        field(&mut cols[0], "Username (empty: anonymous)", &mut self.forms.ftp_user, false, "", &pal);
+                        field(&mut cols[0], "Username", &mut self.forms.ftp_user, false, "empty: anonymous", &pal);
                         field(&mut cols[1], "Password", &mut self.forms.ftp_password, true, "", &pal);
                     });
                     field(ui, "Folder on the server (optional)", &mut self.forms.ftp_dir, false, "/office", &pal);
-                    small(ui, "FTP sends the username and password unencrypted. Use it only on a network you trust.", &pal);
+                    note(ui, "FTP sends the username and password unencrypted. Use it only on a network you trust.", true, &pal);
                 }
             }
             if admin {
+                ui.add_space(4.0);
                 ui.label(RichText::new("Access").font(font(12.5)).color(pal.subtle));
                 if let Some(pick) = segmented(ui, &[("everyone", "Everyone"), ("groups", "Chosen groups"), ("me", "Only me")], self.forms.mount_who, &pal) {
                     self.forms.mount_who = match pick.as_str() {
@@ -256,6 +384,7 @@ impl FileflopApp {
                 if self.forms.mount_who == "groups" {
                     let all = self.admin.groups.clone();
                     Self::group_rows(ui, &pal, &all, &mut self.forms.groups.new_mount_groups);
+                    small(ui, "Set view or edit per group above.", &pal);
                 }
             }
             if !admin || self.forms.mount_who != "groups" {
@@ -264,8 +393,13 @@ impl FileflopApp {
             if let Some(e) = &self.forms.place_error {
                 note(ui, e, true, &pal);
             }
-            ui.add_space(4.0);
-            if soft_button(ui, "Add external storage", Some(Icon::Plus), &pal, false).clicked() {
+            ui.add_space(6.0);
+            let (ok, cancel) = form_buttons(ui, "Add external storage", &pal);
+            if cancel {
+                self.forms.adding = None;
+                self.forms.place_error = None;
+            }
+            if ok {
                 let f = &self.forms;
                 let n = NewMount {
                     name: f.mount_name.clone(),
@@ -277,7 +411,7 @@ impl FileflopApp {
                     ftp_user: f.ftp_user.clone(),
                     ftp_password: f.ftp_password.clone(),
                     ftp_dir: f.ftp_dir.clone(),
-                    // (For groups, each group says; the mount itself stays look only, should it be for everyone later.)
+                    // (For groups, each group says; the mount itself stays view only, should it be for everyone later.)
                     writable: f.mount_writable && !(admin && f.mount_who == "groups"),
                     everyone: admin && f.mount_who == "everyone",
                     for_groups: admin && f.mount_who == "groups",
@@ -299,6 +433,7 @@ impl FileflopApp {
                             f.place_error = None;
                             f.mount_who = "everyone";
                             f.groups.new_mount_groups.clear();
+                            f.adding = None;
                         }
                         Err(e) => app.forms.place_error = Some(e),
                     });

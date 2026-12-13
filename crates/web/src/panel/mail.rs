@@ -251,8 +251,8 @@ impl FileflopApp {
                 ui.label(RichText::new(text).font(font(12.5)).color(color));
                 ui.add_space(3.0);
             }
+            ui.add_space(10.0);
+            small(ui, &format!("The last {} mails, newest first. Only who, which kind and whether it went are kept, never the address or the text.", fileflop_shared::api::MAIL_LOG_SHOWN), &pal);
         });
-        ui.add_space(8.0);
-        small(ui, &format!("The last {} mails, newest first. Only who, which kind and whether it went are kept, never the address or the text.", fileflop_shared::api::MAIL_LOG_SHOWN), &pal);
     }
 }

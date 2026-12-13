@@ -24,6 +24,10 @@ pub struct DirectoryForm {
     pub trying: bool,
     /// The person whose ways in are open, and the name in the directory typed for them.
     pub ways: Option<(String, String)>,
+    /// The LDAP form is shown (else the OpenID Connect one).
+    pub ldap_tab: bool,
+    /// The test of a sign-in is open under the LDAP form.
+    pub test_open: bool,
 }
 
 impl DirectoryForm {
@@ -41,13 +45,26 @@ impl FileflopApp {
     fn sign_in_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let env = self.admin.env.clone();
+        // One way in at a time, each saying whether it is on.
+        let on_off = |on: bool| if on { "on" } else { "off" };
+        let oidc = format!("OpenID Connect · {}", on_off(self.forms.provider_enabled));
+        let ldap = format!("LDAP · {}", on_off(self.forms.directory.settings.enabled));
+        let tab = if self.forms.directory.ldap_tab { "ldap" } else { "oidc" };
+        if let Some(pick) = segmented(ui, &[("oidc", oidc.as_str()), ("ldap", ldap.as_str())], tab, &pal) {
+            self.forms.directory.ldap_tab = pick == "ldap";
+        }
+        if env.any(OIDC) || env.any(LDAP) {
+            ui.add_space(6.0);
+            env_line(ui, &pal);
+        }
+        ui.add_space(10.0);
+        if self.forms.directory.ldap_tab {
+            return self.directory_card(ui);
+        }
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "OpenID Connect (OIDC)", &pal);
             small(ui, "People sign in at your identity provider and come back to Fileflop.", &pal);
-            if env.any(OIDC) {
-                env_line(ui, &pal);
-            }
             ui.add_space(4.0);
             env_check(ui, &env, OIDC_ENABLED, &mut self.forms.provider_enabled, "Enable OIDC sign-in", &pal);
             ui.add_space(2.0);
@@ -94,9 +111,6 @@ impl FileflopApp {
                 });
             }
         });
-
-        ui.add_space(10.0);
-        self.directory_card(ui);
     }
 
     /// The LDAP card: where the directory is, how people are looked up there, and a "Test sign-in" button.
@@ -107,9 +121,6 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "LDAP / Active Directory", &pal);
             small(ui, "People type their LDAP username and password on Fileflop's sign-in screen. A Fileflop password is tried first, so an admin with one can always get in.", &pal);
-            if env.any(LDAP) {
-                env_line(ui, &pal);
-            }
             ui.add_space(4.0);
             let f = &mut self.forms.directory;
             env_check(ui, &env, LDAP_ENABLED, &mut f.settings.enabled, "Enable LDAP sign-in", &pal);
@@ -150,10 +161,19 @@ impl FileflopApp {
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
             }
-            if !env.all(LDAP) && {
-                ui.add_space(6.0);
-                true
-            } && primary_button(ui, "Save", None, None).clicked() {
+            ui.add_space(6.0);
+            // Save, and beside it the test, which opens under them.
+            let mut save = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if !env.all(LDAP) && primary_button(ui, "Save", None, None).clicked() {
+                    save = true;
+                }
+                if soft_button(ui, if f.test_open { "Close the test" } else { "Test sign-in" }, None, &pal, false).clicked() {
+                    f.test_open = !f.test_open;
+                }
+            });
+            if save {
                 let op = AdminOp::SaveDirectory(f.to_send());
                 self.admin_op(op, |app, r| match r {
                     Ok(()) => {
@@ -163,10 +183,13 @@ impl FileflopApp {
                     Err(e) => app.forms.directory.note = Some((e, true)),
                 });
             }
-            ui.add_space(8.0);
+            let f = &mut self.forms.directory;
+            if !f.test_open {
+                return;
+            }
+            ui.add_space(12.0);
             caption(ui, "Test sign-in", &pal);
             small(ui, "With the settings above, saved or not. Without a password, the person is only looked up. Nobody is signed in and no account is made.", &pal);
-            let f = &mut self.forms.directory;
             ui.columns(2, |cols| {
                 field(&mut cols[0], "Name", &mut f.try_name, false, "alice", &pal);
                 field(&mut cols[1], "Password (optional)", &mut f.try_password, true, "", &pal);
@@ -177,7 +200,7 @@ impl FileflopApp {
             ui.add_space(4.0);
             if f.trying {
                 ui.spinner();
-            } else if soft_button(ui, "Test sign-in", None, &pal, false).clicked() {
+            } else if soft_button(ui, "Test", None, &pal, false).clicked() {
                 let body = DirectoryTry { settings: f.to_send(), name: f.try_name.clone(), password: std::mem::take(&mut f.try_password) };
                 f.trying = true;
                 f.try_note = None;
@@ -186,7 +209,7 @@ impl FileflopApp {
                     f.trying = false;
                     f.try_note = Some(match r {
                         Ok(text) => {
-                            let good = text.contains("Signs in as");
+                            let good = text.contains("Would sign in as");
                             (text, !good)
                         }
                         Err(e) => (e, true),

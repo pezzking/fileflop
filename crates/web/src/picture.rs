@@ -318,9 +318,15 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
     ask("/api/admin", &AdminOp::SetGroupDirectory { id: staff.clone(), directory: true })?;
     ask("/api/admin", &AdminOp::SetRights { id: designers.clone(), group: true, rights: Rights { pad: false, space_mb: 500, ..Rights::default() } })?;
     for (name, everyone, groups) in [("Design", false, vec![SectionGroup { id: designers.clone(), writable: true }, SectionGroup { id: staff.clone(), writable: false }]), ("Handbook", true, Vec::new())] {
-        let folder = picture.sections.join(name);
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        ask("/api/admin", &AdminOp::AddSection { name: name.into(), folder: folder.to_string_lossy().to_string(), writable: false, everyone, groups })?;
+        // (The Handbook in Fileflop's own storage: no folder sent, the server makes one.)
+        let folder = if everyone {
+            String::new()
+        } else {
+            let folder = picture.sections.join(name);
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            folder.to_string_lossy().to_string()
+        };
+        ask("/api/admin", &AdminOp::AddSection { name: name.into(), folder, writable: false, everyone, groups })?;
     }
     let drawings = picture.sections.join("Drawings");
     std::fs::create_dir_all(&drawings).map_err(|e| e.to_string())?;

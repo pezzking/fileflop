@@ -29,7 +29,7 @@ cargo run -- --screenshot shots/now.png                  # dark (Ember); shots/ 
 FILEFLOP_SHOT_THEME=sand FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot shots/small.png
 FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_ZOOM=1.5 cargo run -- --screenshot shots/settings.png
 FILEFLOP_SHOT_CLICK="1210,29" cargo run -- --screenshot shots/details.png   # click there first (up to three, "x,y;x,y")
-FILEFLOP_SHOT_PLACE=panel:sign-in FILEFLOP_SHOT_SCROLL=2000 cargo run -- --screenshot shots/ldap.png   # a page of the control panel, scrolled down
+FILEFLOP_SHOT_PLACE=panel:sign-in FILEFLOP_SHOT_CLICK="457,100" FILEFLOP_SHOT_SCROLL=2000 cargo run -- --screenshot shots/ldap.png   # a page of the control panel, its LDAP tab (clicked at 1200x1050), scrolled down
 FILEFLOP_SHOT_PLACE=panel FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot shots/panel-list.png   # the control panel's list, in a small window
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings cargo run -- --screenshot shots/member.png   # signed in as a member (riley)
 FILEFLOP_SHOT_DRAG="518,395;315,200" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/drag.png   # a drag, still held
@@ -124,7 +124,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
   build), otherwise in the image's `FILEFLOP_EDITORS/<name>/` (`/usr/share/fileflop/editors`, read-only, made by
   `scripts/editors.sh` from the zips pinned in `editors.lock`; unset while developing, so only the stand-in and own
   builds are found). A big file may be there only as `<file>.br`: sent as it is to a browser that takes brotli, unpacked
-  while sent to one that doesn't. The Features switch "Editing in the browser" refuses `/edit`, `/editors/` and
+  while sent to one that doesn't. The switch "Editing in the browser" (on the Office editors page) refuses `/edit`, `/editors/` and
   `/api/edit…` (`control::editing_on`, `control::gate`).
   `/editors/<name>/` serves only regular files inside that one folder (links
   resolved, the editor's folder itself not a link, `..` and dot names refused), only to people signed in, each with

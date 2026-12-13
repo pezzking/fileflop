@@ -115,8 +115,19 @@ impl FileflopApp {
             }
         }
         let pal = self.pal;
+        let adding = self.forms.adding == Some("groups");
+        if adding {
+            self.add_group_card(ui);
+            ui.add_space(10.0);
+        }
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
+            let n = self.admin.groups.len();
+            if list_head(ui, &if n == 1 { "1 group".to_string() } else { format!("{n} groups") }, (!adding).then_some("New group"), &pal) {
+                self.forms.adding = Some("groups");
+                self.forms.groups.error = None;
+            }
+            ui.add_space(4.0);
             if self.admin.groups.is_empty() {
                 small(ui, "No groups yet. Give a group shared sections and folders, or switch permissions off for all its people.", &pal);
             }
@@ -133,7 +144,8 @@ impl FileflopApp {
                     p.rect_filled(rect, egui::CornerRadius::same(9), pal.hover);
                 }
                 icons::draw(&p, Rect::from_center_size(egui::pos2(rect.min.x + 20.0, rect.center().y), egui::vec2(18.0, 18.0)), Icon::People, pal.accent);
-                let w = rect.width() - 50.0;
+                row_chevron(&p, rect, &pal);
+                let w = rect.width() - 76.0;
                 let gal = elided(&p, &g.name, font(14.0), pal.text, w);
                 p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 6.0), gal, pal.text);
                 let n = g.members.len();
@@ -157,23 +169,33 @@ impl FileflopApp {
                 }
             }
         });
-        ui.add_space(10.0);
+    }
+
+    /// The form to add a group, open after "New group".
+    fn add_group_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "New group", &pal);
             ui.add_space(4.0);
-            field(ui, "", &mut self.forms.groups.new_name, false, "Name, for example Designers", &pal);
+            field(ui, "Name", &mut self.forms.groups.new_name, false, "Designers", &pal);
             small(ui, "To sync it from LDAP or OIDC, give it the same name as the group there.", &pal);
             if let Some(e) = &self.forms.groups.error {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if primary_button(ui, "Create group", Some(Icon::Plus), None).clicked() {
+            let (ok, cancel) = form_buttons(ui, "Create group", &pal);
+            if cancel {
+                self.forms.adding = None;
+                self.forms.groups.error = None;
+            }
+            if ok {
                 let name = self.forms.groups.new_name.clone();
                 self.admin_op(AdminOp::AddGroup { name }, |app, r| match r {
                     Ok(()) => {
                         app.forms.groups.new_name.clear();
                         app.forms.groups.error = None;
+                        app.forms.adding = None;
                     }
                     Err(e) => app.forms.groups.error = Some(e),
                 });
@@ -371,29 +393,31 @@ impl FileflopApp {
         small(ui, "Only these groups see it. Admins always do.", pal);
     }
 
-    /// The line under a section (or, `mount`, a mount for everyone or groups) on the Sections page: who sees
-    /// it, and changing that.
-    pub fn section_access(&mut self, ui: &mut Ui, id: &str, everyone: bool, writable: bool, groups: &[SectionGroup], mount: bool) {
+    /// Whether the access of a section or a mount (`id`) is being changed.
+    pub fn access_open(&self, id: &str) -> bool {
+        self.forms.groups.section.as_ref().map(|(s, _, _)| s == id).unwrap_or(false)
+    }
+
+    /// Opens the change of who sees a section or a mount ("Access…" on its row).
+    pub fn open_access(&mut self, id: &str, everyone: bool, groups: &[SectionGroup]) {
+        self.forms.groups.section = Some((id.to_string(), !everyone, groups.to_vec()));
+    }
+
+    /// Under a section's row (or, `mount`, a mount's), while its access is being changed: everyone or
+    /// groups, with Save and Cancel. Nothing otherwise, and nothing for one set by the environment.
+    pub fn section_access(&mut self, ui: &mut Ui, id: &str, mount: bool) {
         let pal = self.pal;
-        let editing = self.forms.groups.section.as_ref().map(|(s, _, _)| s == id).unwrap_or(false);
-        // (One set by the environment is changed there.)
-        let from_env = self.admin.env.is_place(id);
-        if !editing || from_env {
-            ui.horizontal_wrapped(|ui| {
-                ui.add_space(30.0);
-                ui.label(RichText::new(access_words(everyone, writable, groups, &self.admin.groups, mount)).font(font(12.5)).color(pal.subtle));
-                if !from_env && soft_button(ui, "Access…", None, &pal, false).clicked() {
-                    self.forms.groups.section = Some((id.to_string(), !everyone, groups.to_vec()));
-                }
-            });
+        if !self.access_open(id) || self.admin.env.is_place(id) {
             return;
         }
         let all = self.admin.groups.clone();
         let mut save = None;
         let mut cancel = false;
         ui.indent(("access", id), |ui| {
+            ui.add_space(4.0);
             if let Some((_, groups_only, chosen)) = self.forms.groups.section.as_mut() {
                 Self::access_editor(ui, &pal, &all, groups_only, chosen);
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if soft_button(ui, "Save", None, &pal, false).clicked() {
                         save = Some((!*groups_only, chosen.clone()));

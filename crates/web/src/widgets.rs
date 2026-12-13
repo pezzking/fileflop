@@ -251,13 +251,6 @@ pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, tip: &s
     resp.on_hover_text(tip)
 }
 
-/// The small quiet lock of something the environment sets, with `tip` on hover.
-pub fn lock_mark(ui: &mut Ui, tip: &str, pal: &Pal) {
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::hover());
-    icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
-    resp.on_hover_text(tip);
-}
-
 /// A switch the server's environment gives: its box and words as readable as a locked field's text, not to
 /// be changed, with the same lock.
 pub fn locked_check(ui: &mut Ui, on: bool, label: &str, tip: &str, pal: &Pal) {
@@ -321,12 +314,77 @@ pub fn small(ui: &mut Ui, text: &str, pal: &Pal) {
     ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(pal.subtle)).wrap());
 }
 
-/// A small label in a rounded outline ("Admin", "look only").
+/// A small label in a rounded outline ("Admin", "view only").
 pub fn tag(ui: &mut Ui, text: &str, pal: &Pal) {
+    tag_ink(ui, text, pal.subtle, pal);
+}
+
+/// A tag with words in a colour of its own ("Installed" in the good colour); the response, for a hover text.
+pub fn tag_ink(ui: &mut Ui, text: &str, ink: Color32, pal: &Pal) -> Response {
     let w = text_width(ui.painter(), text, font(11.5)) + 16.0;
-    let (r, _) = ui.allocate_exact_size(egui::vec2(w, 22.0), Sense::hover());
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 22.0), Sense::hover());
     ui.painter().rect(r, CornerRadius::same(11), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, font(11.5), pal.subtle);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, font(11.5), ink);
+    resp
+}
+
+/// Whether something is there, in a column at the right of its row: "Installed" in the good colour, or
+/// "Not installed" quiet.
+pub fn status_tag(ui: &mut Ui, text: &str, good: bool, pal: &Pal) -> Response {
+    tag_ink(ui, text, if good { pal.good } else { pal.faint }, pal)
+}
+
+/// Where a row's buttons would be when the environment sets it: a "from environment" tag, its variable on hover.
+pub fn env_tag(ui: &mut Ui, tip: &str, pal: &Pal) {
+    tag_ink(ui, "from environment", pal.subtle, pal).on_hover_text(tip);
+}
+
+/// The first row of a list card: a few grey words (how many there are) and, at the right, the main button
+/// that opens the form to add one (`button` None while that form is open). True when it was pressed.
+pub fn list_head(ui: &mut Ui, words: &str, button: Option<&str>, pal: &Pal) -> bool {
+    let mut pressed = false;
+    ui.horizontal(|ui| {
+        ui.set_min_height(36.0);
+        ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.subtle)).truncate());
+        if let Some(b) = button {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                pressed = primary_button(ui, b, Some(Icon::Plus), None).clicked();
+            });
+        }
+    });
+    pressed
+}
+
+/// The end of a form that adds something: its main button, and Cancel beside it. (ok pressed, cancel pressed)
+pub fn form_buttons(ui: &mut Ui, ok: &str, pal: &Pal) -> (bool, bool) {
+    let mut out = (false, false);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        out.0 = primary_button(ui, ok, Some(Icon::Plus), None).clicked();
+        out.1 = soft_button(ui, "Cancel", None, pal, false).clicked();
+    });
+    out
+}
+
+/// The small arrow at the right end of a row that opens something.
+pub fn row_chevron(p: &egui::Painter, row: Rect, pal: &Pal) {
+    icons::draw(p, Rect::from_center_size(Pos2::new(row.max.x - 16.0, row.center().y), egui::vec2(14.0, 14.0)), Icon::Right, pal.faint);
+}
+
+/// A switch for a whole feature: its name, and On / Off at the right. The new state when it was changed.
+pub fn switch_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> Option<bool> {
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.add(egui::Label::new(RichText::new(label).font(font(14.5)).color(pal.text)).truncate());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(pick) = segmented(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, pal) {
+                if (pick == "on") != on {
+                    out = Some(pick == "on");
+                }
+            }
+        });
+    });
+    out
 }
 
 /// A folder of the server that was chosen, or that none is yet.

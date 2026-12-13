@@ -76,16 +76,13 @@ impl FileflopApp {
         if view.lock().unwrap().at.map(|t| now - t > AGAIN).unwrap_or(true) {
             self.ask_links(&view, now);
         }
-        let sharing = self.features().sharing;
         let mut v = view.lock().unwrap();
         let mut end = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
+            self.feature_switch(ui, super::features::SHARING, false);
+            ui.add_space(4.0);
             small(ui, "Anyone with a link can download what it shares, without signing in. Links have no passwords. Only the first characters of each link are shown.", &pal);
-            if !sharing {
-                ui.add_space(4.0);
-                note(ui, "Sharing links are off (see Features): none of these work right now.", true, &pal);
-            }
             ui.add_space(4.0);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);

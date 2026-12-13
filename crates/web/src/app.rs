@@ -243,6 +243,8 @@ pub struct Forms {
     /// Who sees a new mount (admins choose): "everyone", "groups" (`groups.new_mount_groups`) or "me".
     pub mount_who: &'static str,
     pub place_error: Option<String>,
+    /// The page whose form to add something is open ("people", "groups", "sections", "mounts").
+    pub adding: Option<&'static str>,
     pub directory: crate::panel::DirectoryForm,
     pub people: crate::panel::PeopleForm,
     pub groups: crate::panel::GroupsForm,
@@ -286,6 +288,7 @@ impl Default for Forms {
             mount_writable: true,
             mount_who: "everyone",
             place_error: None,
+            adding: None,
             directory: Default::default(),
             people: Default::default(),
             groups: Default::default(),

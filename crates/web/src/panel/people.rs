@@ -166,28 +166,38 @@ impl FileflopApp {
             }
         }
         let pal = self.pal;
+        let adding = self.forms.adding == Some("people");
+        if adding {
+            self.add_person_card(ui);
+            ui.add_space(10.0);
+        }
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
+                ui.set_min_height(36.0);
                 let count = self.admin.users.len();
                 let words = if count == 1 { "1 person".to_string() } else { format!("{count} people") };
-                let words_w = text_width(ui.painter(), &words, font(12.5)) + 8.0;
-                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a person").desired_width((ui.available_width() - words_w - 8.0).clamp(120.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                let button = if adding { 0.0 } else { text_width(ui.painter(), "New person", font(14.5)) + 62.0 };
+                let words_w = text_width(ui.painter(), &words, font(12.5)) + 12.0;
+                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a person").desired_width((ui.available_width() - words_w - button - 8.0).clamp(110.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if !adding && primary_button(ui, "New person", Some(Icon::Plus), None).clicked() {
+                        self.forms.adding = Some("people");
+                        self.forms.user_error = None;
+                    }
                     ui.label(RichText::new(words).font(font(12.5)).color(pal.subtle));
                 });
             });
             ui.add_space(8.0);
             self.people_table(ui);
         });
-        ui.add_space(10.0);
-        self.add_person_card(ui);
     }
 
     fn people_table(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
-        let width = ui.available_width();
+        // (Room at the right end for the arrow that says a row opens.)
+        let width = ui.available_width() - 28.0;
         // The columns that fit, the name taking the rest.
         let mut shown: Vec<Column> = COLUMNS.to_vec();
         for c in LEAVE_FIRST {
@@ -240,7 +250,7 @@ impl FileflopApp {
         }
         ui.spacing_mut().item_spacing.y = 2.0;
         for u in list {
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, ROW), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width + 28.0, ROW), Sense::click());
             if !ui.is_rect_visible(rect) {
                 continue;
             }
@@ -248,6 +258,7 @@ impl FileflopApp {
             if resp.hovered() {
                 p.rect_filled(rect, CornerRadius::same(9), pal.hover);
             }
+            row_chevron(&p, rect, &pal);
             let off = u.disabled || u.ended;
             initial(ui, Pos2::new(rect.min.x + 24.0, rect.center().y), 13.0, &u, &pal);
             let name_x = rect.min.x + 46.0;
@@ -309,7 +320,12 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if primary_button(ui, "Add person", Some(Icon::Plus), None).clicked() {
+            let (ok, cancel) = form_buttons(ui, "Add person", &pal);
+            if cancel {
+                self.forms.adding = None;
+                self.forms.user_error = None;
+            }
+            if ok {
                 let f = &self.forms;
                 let op = AdminOp::AddPerson { name: f.user_name.clone(), display: f.user_display.clone(), password: f.user_password.clone(), admin: f.user_admin };
                 let who = if f.user_display.trim().is_empty() { f.user_name.trim().to_string() } else { f.user_display.trim().to_string() };
@@ -320,6 +336,7 @@ impl FileflopApp {
                         app.forms.user_password.clear();
                         app.forms.user_admin = false;
                         app.forms.user_error = None;
+                        app.forms.adding = None;
                         app.toast(format!("{who} added"));
                     }
                     Err(e) => app.forms.user_error = Some(e),
@@ -445,9 +462,6 @@ impl FileflopApp {
                     let open = self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false);
                     self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
                 }
-                if u.id != me && soft_button(ui, "Delete account", Some(Icon::Trash), &pal, true).on_hover_text("Their files stay on the server").clicked() {
-                    self.dialog = Some(Dialog::RemoveUser { id: u.id.clone(), name: u.shown_name().to_string() });
-                }
             });
             if self.forms.reset.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
                 let mut done = false;
@@ -472,6 +486,16 @@ impl FileflopApp {
             if self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
                 ui.add_space(6.0);
                 self.ways_row(ui, u, &mut ops);
+            }
+            // (Apart from the common buttons, at the end, so it isn't pressed in passing.)
+            if u.id != me {
+                ui.add_space(14.0);
+                ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 7.0, Stroke::new(1.0, pal.border));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    if soft_button(ui, "Delete account", Some(Icon::Trash), &pal, true).on_hover_text("Their files stay on the server").clicked() {
+                        self.dialog = Some(Dialog::RemoveUser { id: u.id.clone(), name: u.shown_name().to_string() });
+                    }
+                });
             }
         });
         ui.add_space(10.0);

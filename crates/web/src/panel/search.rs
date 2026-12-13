@@ -75,8 +75,6 @@ impl FileflopApp {
         let mut again = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.", &pal);
-            ui.add_space(6.0);
             if let Some(e) = &error {
                 note(ui, e, true, &pal);
             }
@@ -84,17 +82,14 @@ impl FileflopApp {
                 small(ui, "Asking the server…", &pal);
                 return;
             };
-            let current = if i.on { "on" } else { "off" };
-            if let Some(pick) = segmented(ui, &[("on", "On"), ("off", "Off")], current, &pal) {
-                if pick != current {
-                    switch = Some(pick == "on");
-                }
-            }
-            ui.add_space(8.0);
+            switch = switch_row(ui, "Full-text search", i.on, &pal);
+            ui.add_space(4.0);
+            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.", &pal);
             if !i.on {
-                small(ui, "Off: only names and tags are searched. Nothing of the files' text is kept.", &pal);
+                ui.add(egui::Label::new(RichText::new("Off: only names and tags are searched. Nothing of the files' text is kept.").font(font(12.5)).color(pal.danger)).wrap());
                 return;
             }
+            ui.add_space(10.0);
             let state = if i.ready { "Index up to date." } else { "Indexing files… The first time can take a while." };
             ui.label(RichText::new(state).font(font(13.5)).color(pal.text));
             ui.add_space(2.0);
