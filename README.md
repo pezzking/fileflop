@@ -83,7 +83,7 @@ and a small dot marks files changed in the last day. The last part of the path a
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
 directory), groups, shared sections for everyone or for chosen groups, mounts (another folder on the server, an NFS folder, an FTP server), and 15 themes besides
 Fileflop's own two. Admins set up people, sign-in, sections, mounts and thumbnails in the control panel, at the foot
-of the side list; everyone's own password and looks are in Settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
+of the side list; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
 One image for linux/amd64 and linux/arm64: a server (Rust) that holds the files, and the page it serves, drawn with
 egui in WebAssembly. No image has been published yet.
@@ -135,7 +135,7 @@ New menu uploads a folder with what is inside it.)
 
 **Name and looks** (control panel): this Fileflop's name (1 to 40 characters) and a picture of its own (PNG or
 JPEG, at most 512 KB; kept as a small PNG), shown on the sign-in page and at the top of the side list, and the theme
-of people who haven't chosen one ("Like the system" in their Settings then means this theme).
+of people who haven't chosen one ("Like the system" in their My settings then means this theme).
 
 **Sharing links** (control panel) lists everyone's links: who made it (not known for old links in sections and
 mounts), what it shares, when, its last day and its downloads, with "End it". Only a link's first characters are
@@ -150,7 +150,7 @@ The password is kept like the directory's: in `/data/config/accounts.json`, neve
 else. Fileflop then mails people when a folder is shared with them (also through a group), when someone else
 comments on something in their own files (comments in shared sections mail nobody), and a week before their
 account's last day (once for each last day). Only people with an e-mail address get mails; each person can switch
-each kind off in Settings, "Mail me when". Mails are short plain text with a link to the folder, never a password or
+each kind off in My settings, "Mail me when". Mails are short plain text with a link to the folder, never a password or
 a token, and there are no password-reset mails. They are sent in the background, with a few tries; the E-mail page
 lists the last 200 (who, which kind, sent or why not), never the address or the text.
 
@@ -244,14 +244,14 @@ by itself every half minute. Fileflop runs as one server: two copies behind one 
 **The activity log** (control panel, Activity) lists who signed in and from which address, refused sign-ins,
 uploads, downloads (from Fileflop and through sharing links), renames, moves, copies, the trash, new folders and
 files, sharing links made and ended, folders shared with people and ended, and changes to people and settings, newest first, by person, kind and day.
-Everyone sees their own last sign-ins in Settings. It is kept in `/data/log`, one file a day (days in UTC), for 90
+Everyone sees their own last sign-ins in My settings. It is kept in `/data/log`, one file a day (days in UTC), for 90
 days (`FILEFLOP_LOG_DAYS` changes that). Passwords, sign-in and link tokens, secrets and what is in files or pads
 are never written there; a name typed at a refused sign-in only when it is someone's. Five wrong passwords from
 one address in a minute make that address wait a minute. Behind a proxy, set `FILEFLOP_TRUST_PROXY=1` so the
 address the proxy saw (the last one in `X-Forwarded-For`) is used; without it every sign-in seems to come from the
 proxy, and one person's wrong tries make everyone wait. Set it only when nobody can reach Fileflop but through the proxy.
 
-**Keys for other programs.** A script can use Fileflop as you with a key, made in Settings ("Keys for other
+**Keys for other programs.** A script can use Fileflop as you with a key, made in My settings ("Keys for other
 programs": a name, look only or look and change, an optional last day). The key is shown once and kept only
 scrambled; it is sent as `Authorization: Bearer ffk_…`. It can do what you may, never more, and only with files,
 notes, comments and sharing: no keys, passwords or control panel. Admins see and end everyone's keys (control

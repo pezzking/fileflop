@@ -257,7 +257,7 @@ impl FileflopApp {
         let pal = self.pal;
         ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(760.0));
-            page_title(ui, "Settings", "", &pal);
+            page_title(ui, "My settings", "", &pal);
 
             // A person's own things. What only admins change is in the control panel; a member also
             // has their own mounts here.

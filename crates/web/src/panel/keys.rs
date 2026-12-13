@@ -314,7 +314,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "Everyone's keys", &pal);
             ui.add_space(4.0);
-            small(ui, "Each person makes their own keys in Settings; a key can do what its person may, and no more. When a person is switched off, their keys stop working too. \"How to use a key\" in Settings shows this Fileflop's address for programs (its API) with examples.", &pal);
+            small(ui, "Each person makes their own keys in My settings; a key can do what its person may, and no more. When a person is switched off, their keys stop working too. \"How to use a key\" in Settings shows this Fileflop's address for programs (its API) with examples.", &pal);
             ui.add_space(4.0);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);

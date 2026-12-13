@@ -426,7 +426,7 @@ impl FileflopApp {
             ui.spacing_mut().item_spacing.x = 4.0;
             let w = ui.available_width() - 36.0;
             ui.allocate_ui_with_layout(egui::vec2(w, 34.0), Layout::top_down(Align::Min), |ui| {
-                if nav_row(ui, Icon::Gear, "Settings", None, self.place == Place::Settings, &pal).clicked() {
+                if nav_row(ui, Icon::Gear, "My settings", None, self.place == Place::Settings, &pal).clicked() {
                     self.actions.push(Action::Go(Place::Settings));
                 }
             });
@@ -718,7 +718,7 @@ impl FileflopApp {
                 ui.add_space(2.0);
                 menu_line(ui, &pal);
             }
-            if menu_row(ui, Icon::Gear, "Settings", &pal, false) {
+            if menu_row(ui, Icon::Gear, "My settings", &pal, false) {
                 self.actions.push(Action::Go(Place::Settings));
             }
             menu_line(ui, &pal);
@@ -837,7 +837,7 @@ impl FileflopApp {
                     Place::Shared => "Shared by me",
                     Place::Trash => "Trash",
                     Place::Search => "Search",
-                    Place::Settings => "Settings",
+                    Place::Settings => "My settings",
                     Place::Panel => "Control panel",
                     Place::Pads if self.tiny => "Pads",
                     Place::Pads => "Scratchpad",

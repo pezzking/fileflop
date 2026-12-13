@@ -6,7 +6,7 @@ last day, your keys stop working too.
 
 ## Making a key
 
-In Fileflop, open Settings, find "Keys for other programs" and press "New key…". Give it a name (the program it is
+In Fileflop, open My settings, find "Keys for other programs" and press "New key…". Give it a name (the program it is
 for), choose "Look only" or "Look and change", and if you like a last day. The key is shown once, right after it
 is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is ended
 ("End it") and replaced by a new one. A person can have up to 20 keys; an admin sees everyone's keys (never the
