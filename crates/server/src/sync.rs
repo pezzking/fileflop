@@ -63,7 +63,17 @@ pub fn run(app: &App, by: Option<&crate::accounts::User>) -> SyncReport {
     let found = crate::ldap::everyone(&settings, want_groups);
     // (Pictures of the Users page: made-up people, without a directory. Debug builds only: picture.rs.)
     #[cfg(debug_assertions)]
-    let found = if std::env::var("FILEFLOP_SHOT_USERS").as_deref() == Ok("synced") { Ok(sample_people()) } else { found };
+    let found = if std::env::var("FILEFLOP_SHOT_USERS").as_deref() == Ok("synced") {
+        // (Taylor came from the directory once and has left its groups since.)
+        let mut a = app.accounts.lock().unwrap();
+        if let Some(u) = a.users.iter_mut().find(|u| u.name == "taylor" && !u.has_ldap()) {
+            u.links.push(Linked::Ldap { id: "taylor-left".into() });
+        }
+        drop(a);
+        Ok(sample_people())
+    } else {
+        found
+    };
     let report = take_in(app, by, found, &crate::store::homes_dir());
     let mut a = app.accounts.lock().unwrap();
     a.syncing = false;

@@ -807,7 +807,11 @@ impl eframe::App for Taker {
             return;
         }
         // (More than three clicks: the picture waits for the last of them.)
-        let after_clicks = self.clicks.len().checked_sub(1).map(|n| click_frame(n) + 20).unwrap_or(0);
+        // (And a scroll, which comes a little after the last click.)
+        let mut after_clicks = self.clicks.len().checked_sub(1).map(|n| click_frame(n) + 20).unwrap_or(0);
+        if std::env::var("FILEFLOP_SHOT_SCROLL").is_ok() {
+            after_clicks = after_clicks.max(click_frame(self.clicks.len()) + 20);
+        }
         if self.frames >= FRAMES.max(after_clicks) && (self.app.settled() || self.started.elapsed() > WAIT_FOR_SERVER) {
             self.asked = true;
             let (file, outcome, wake) = (self.file.clone(), self.outcome.clone(), ctx.clone());
