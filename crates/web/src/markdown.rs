@@ -46,8 +46,9 @@ pub enum Block {
     Table { align: Vec<Align>, head: Vec<Vec<Run>>, rows: Vec<Vec<Vec<Run>>> },
     /// HTML written in the Markdown: shown as the text it is.
     Html(String),
-    /// A paragraph that is only a picture: its words and its address as written.
-    Image { alt: String, src: String },
+    /// A paragraph that is only a picture: its words, its address as written, and where a click on it leads
+    /// (the link around it, or the picture itself on the web).
+    Image { alt: String, src: String, link: Option<String> },
 }
 
 /// The address of a link if it may be opened from the page: http, https or mailto, nothing else.
@@ -118,9 +119,11 @@ pub fn parse(text: &str) -> Vec<Block> {
             match ev {
                 Event::End(TagEnd::Image) => {
                     let (src, alt) = image.take().unwrap_or_default();
-                    // (Words without the picture's address: the link is the address, if it may be opened.)
+                    // (A picture inside a link leads where the link does; else to the picture, if it may be opened.)
                     let mut r = style(alt, strong, em, strike, &links, false);
-                    r.link = safe_link(&src).or(r.link);
+                    if links.is_empty() {
+                        r.link = safe_link(&src);
+                    }
                     r.dead_link = r.link.is_none();
                     runs.push(Run { text: format!("\u{1}{src}\u{1}{}", r.text), ..r });
                 }
@@ -219,7 +222,7 @@ pub fn parse(text: &str) -> Vec<Block> {
                     // A paragraph that is only pictures: each one a block of its own.
                     let pictures: Vec<&Run> = runs.iter().filter(|r| !r.text.trim().is_empty()).collect();
                     if !pictures.is_empty() && pictures.iter().all(|r| r.text.starts_with('\u{1}')) {
-                        let found: Vec<Block> = pictures.iter().filter_map(|r| picture_of(&r.text)).map(|(src, alt)| Block::Image { alt, src }).collect();
+                        let found: Vec<Block> = pictures.iter().filter_map(|r| picture_of(&r.text).map(|(src, alt)| Block::Image { alt, src, link: r.link.clone() })).collect();
                         runs.clear();
                         for b in found {
                             add(&mut holders, b);
@@ -532,14 +535,19 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
             }
         }
         Block::Table { align, head, rows } => table(ui, align, head, rows, &pal, (n, depth)),
-        Block::Image { alt, src } => match (look.pictures)(src) {
+        Block::Image { alt, src, link } => match (look.pictures)(src) {
             Pic::Ready(tex) => {
                 let [w, h] = tex.size();
                 let scale = (ui.available_width() / w as f32).min(1.0);
                 let size = egui::vec2(w as f32, h as f32) * scale;
-                let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
+                let (r, resp) = ui.allocate_exact_size(size, if link.is_some() { Sense::click() } else { Sense::hover() });
                 ui.painter().image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                if !alt.is_empty() {
+                if let Some(url) = link {
+                    if resp.clicked() {
+                        crate::net::open_tab(url);
+                    }
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(url);
+                } else if !alt.is_empty() {
                     resp.on_hover_text(alt);
                 }
             }
@@ -551,7 +559,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
             Pic::No => {
                 // The picture's words instead, as a link to it when it is on the web.
                 let words_of = if alt.trim().is_empty() { "Picture".to_string() } else { alt.clone() };
-                let link = safe_link(src);
+                let link = link.clone();
                 let run = Run { text: format!("[{words_of}]"), em: link.is_none(), dead_link: link.is_none(), link, ..Default::default() };
                 words(ui, &[run], BODY, false, pal.subtle, &pal);
             }
@@ -711,9 +719,13 @@ mod tests {
     #[test]
     fn pictures_alone_are_blocks_and_inline_ones_are_their_words() {
         let b = parse("![A cat](cat.png)\n\nText with ![icon](https://example.com/i.png) inside.\n");
-        assert_eq!(b[0], Block::Image { alt: "A cat".into(), src: "cat.png".into() });
+        assert_eq!(b[0], Block::Image { alt: "A cat".into(), src: "cat.png".into(), link: None });
         let Block::Paragraph(runs) = &b[1] else { panic!("{:?}", b[1]) };
         assert_eq!(text_of(runs), "Text with icon inside.");
         assert_eq!(runs.iter().find(|r| r.text == "icon").unwrap().link.as_deref(), Some("https://example.com/i.png"));
+        // A picture inside a link leads where the link does.
+        let b = parse("[![Build](https://example.com/badge.svg)](https://example.com/builds)\n\n[![x](a.png)](javascript:alert(1))\n");
+        assert_eq!(b[0], Block::Image { alt: "Build".into(), src: "https://example.com/badge.svg".into(), link: Some("https://example.com/builds".into()) });
+        assert_eq!(b[1], Block::Image { alt: "x".into(), src: "a.png".into(), link: None });
     }
 }

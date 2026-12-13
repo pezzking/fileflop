@@ -55,8 +55,8 @@ pub struct TextEditor {
     pub saving: bool,
     /// Saved at least once: the preview behind it is read again when it closes.
     pub saved_once: bool,
-    /// The last save was refused: what happened.
-    pub conflict: Option<String>,
+    /// The last save was refused: what happened ("changed" or "gone", and a sentence).
+    pub conflict: Option<SaveConflict>,
     pub ask: Option<Ask>,
     pub pane: Pane,
     /// What is wrong with JSON or XML, as last checked.
@@ -67,6 +67,9 @@ pub struct TextEditor {
     lang: Lang,
     checked: Option<u64>,
     md: Option<(u64, Rc<Vec<Block>>)>,
+    /// The coloured text as last laid out, by the text, the width and the theme (laying out a big file at
+    /// every frame would be slow).
+    colours: Option<((u64, u32, [u8; 8]), std::sync::Arc<egui::Galley>)>,
     focus: bool,
 }
 
@@ -161,6 +164,7 @@ impl FileflopApp {
             lang,
             checked: None,
             md: None,
+            colours: None,
             focus: true,
         });
         self.text_load();
@@ -213,14 +217,17 @@ impl FileflopApp {
                     ed.conflict = None;
                     ed.note = Some((s.text, false));
                     // (Closing was waiting for this save.)
-                    if ed.ask == Some(Ask::Close) && !ed.changed() {
+                    let close = ed.ask == Some(Ask::Close) && !ed.changed();
+                    if close {
                         ed.ask = None;
                         app.text_editor_closed();
                     }
+                    // The list shows the file's new size and time (this page isn't told its own changes).
+                    app.reload();
                 }
                 Err(e) => match serde_json::from_str::<SaveConflict>(&e) {
                     Ok(c) => {
-                        ed.conflict = Some(c.text);
+                        ed.conflict = Some(c);
                         if ed.ask == Some(Ask::Close) {
                             ed.ask = None;
                         }
@@ -391,12 +398,18 @@ impl FileflopApp {
             // ── under the text ──
             let line = Rect::from_min_max(Pos2::new(area.min.x, area.max.y + 6.0), Pos2::new(area.max.x, area.max.y + under));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(line).layout(Layout::left_to_right(Align::Center)));
-            if let Some(c) = ed.conflict.clone() {
+            if let Some(SaveConflict { conflict: kind, text: c }) = ed.conflict.clone() {
+                // (A file that is gone can't be overwritten or read again: the text stays here to copy.)
+                let gone = kind == "gone";
+                let c = if gone { format!("{c} Your text is still here to copy.") } else { c };
                 egui::Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.danger)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 4)).show(&mut child, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(c).font(font(13.0)).color(pal.text));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if gone {
+                                return;
+                            }
                             if soft_button(ui, "Overwrite", None, &pal, true).on_hover_text("Save your text over it; what is there now goes to the trash").clicked() {
                                 ed.ask = Some(Ask::Overwrite);
                             }
@@ -463,9 +476,22 @@ impl FileflopApp {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(gutter + 8.0);
-                let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| syntax::galley(ui, lang, buf.as_str(), mono(13.5), &pal, wrap);
+                let TextEditor { text, colours, .. } = &mut *ed;
+                let (t, a) = (pal.text.to_array(), pal.accent.to_array());
+                let theme_key = [t[0], t[1], t[2], t[3], a[0], a[1], a[2], a[3]];
+                let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
+                    let key = (hash(buf.as_str()), wrap.to_bits(), theme_key);
+                    match colours {
+                        Some((k, g)) if *k == key => g.clone(),
+                        _ => {
+                            let g = syntax::galley(ui, lang, buf.as_str(), mono(13.5), &pal, wrap);
+                            *colours = Some((key, g.clone()));
+                            g
+                        }
+                    }
+                };
                 let height = (r.height() - 20.0).max(60.0);
-                let out = egui::TextEdit::multiline(&mut ed.text)
+                let out = egui::TextEdit::multiline(text)
                     .code_editor()
                     .frame(egui::Frame::NONE)
                     .margin(Margin::symmetric(4, 10))
@@ -516,7 +542,7 @@ impl FileflopApp {
         };
         let mut answer: Option<&str> = None;
         let modal = egui::Modal::new(egui::Id::unique("text-editor-question")).frame(frame).backdrop_color(egui::Color32::from_black_alpha(if pal.dark { 150 } else { 90 })).show(ctx, |ui| {
-            ui.set_width(400.0);
+            ui.set_width((ctx.content_rect().width() - 84.0).clamp(240.0, 400.0));
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.label(RichText::new(title).font(display(18.0)).color(pal.text));
             ui.add(egui::Label::new(RichText::new(body).font(font(13.5)).color(pal.subtle)).wrap());

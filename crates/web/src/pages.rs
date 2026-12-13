@@ -414,9 +414,8 @@ impl FileflopApp {
         // A narrow window has the switch on a line of its own, under the bar.
         let bar = ui.available_width();
         let switch_below = is_md && bar < 700.0;
-        // In a narrow window the size and date, then the steps to the next file, give way to the name
-        // (the arrow keys still step).
-        let (show_meta, show_steps) = (bar >= 760.0, bar >= 600.0);
+        // In a narrow window the size and date, then "3 of 9", give way to the name.
+        let (show_meta, show_count) = (bar >= 760.0, bar >= 600.0);
         let position = {
             let files: Vec<&Entry> = self.items.iter().filter(|x| !x.is_dir).collect();
             files.iter().position(|x| x.path == e.path).map(|i| (i + 1, files.len()))
@@ -432,7 +431,7 @@ impl FileflopApp {
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
             theme::file_art(ui.painter(), icon, e.kind, "", &pal);
             ui.add_space(4.0);
-            let right = 220.0 + if may_edit { 36.0 } else { 0.0 } + if show_steps { 120.0 } else { 0.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 };
+            let right = 220.0 + if may_edit { 36.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 };
             let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
@@ -467,11 +466,13 @@ impl FileflopApp {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
                 ui.add_space(10.0);
-                if let Some((i, n)) = position.filter(|_| show_steps) {
+                if let Some((i, n)) = position {
                     if icon_button(ui, Icon::Right, "Next (→)", &pal, false, i < n).clicked() {
                         step = 1;
                     }
-                    ui.label(RichText::new(format!("{i} of {n}")).font(font(12.5)).color(pal.subtle));
+                    if show_count {
+                        ui.label(RichText::new(format!("{i} of {n}")).font(font(12.5)).color(pal.subtle));
+                    }
                     if icon_button(ui, Icon::Left, "Previous (←)", &pal, false, i > 1).clicked() {
                         step = -1;
                     }

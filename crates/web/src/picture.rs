@@ -37,6 +37,8 @@
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
+//! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
+//! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -153,7 +155,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
         Box::new(move |cc| {
             // Nothing may still be fading in when the picture is taken.
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
-            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false }))
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false }))
         }),
     )
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
@@ -318,9 +320,16 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
         ("broken.json", "{\n  \"name\": \"Garden\",\n  \"beds\": [\"North\", \"South\"]\n  \"water\": true\n}\n"),
         ("feed.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- made-up news -->\n<feed lang=\"en\"><title>Garden news</title><entry id=\"1\"><title>Beans are up</title><link href=\"https://example.com/beans\"/><summary>The <b>north</b> bed is green &amp; growing.</summary></entry><entry id=\"2\"><title>Rain on Friday</title></entry></feed>\n"),
     ];
+    let mut files: Vec<(&str, String)> = files.iter().map(|(n, t)| (*n, t.to_string())).collect();
+    if std::env::var("FILEFLOP_SHOT_BIG").is_ok() {
+        let big_md: String = (0..2500).map(|i| format!("## Part {i}\n\nSome **words** and `code` in part {i}, with [a link](https://example.com/{i}).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| {i} | x |\n\n")).collect();
+        let big_json = format!("[{}]", (0..16000).map(|i| format!("{{\"id\":{i},\"name\":\"Item number {i}\",\"ok\":true,\"size\":{}.5}}", i * 3)).collect::<Vec<_>>().join(","));
+        files.push(("big.md", big_md));
+        files.push(("big.json", big_json));
+    }
     for (name, text) in files {
         let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Notes")]);
-        match net::fetch_now("POST", &url, Body::Json(text.to_string()))? {
+        match net::fetch_now("POST", &url, Body::Json(text))? {
             (200..=299, _) => {}
             (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
         }
@@ -483,6 +492,8 @@ struct Taker {
     outcome: Outcome,
     clicks: Vec<egui::Pos2>,
     place_set: bool,
+    /// FILEFLOP_SHOT_STALE: the file was changed behind the editor.
+    staled: bool,
 }
 
 impl Taker {
@@ -577,6 +588,16 @@ impl eframe::App for Taker {
                 Ok("panel") => self.app.open_panel(None),
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
                 _ => {}
+            }
+        }
+        if !self.staled && std::env::var("FILEFLOP_SHOT_STALE").is_ok() {
+            if let Some(ed) = self.app.text_editor.as_ref().filter(|e| !e.loading && e.failed.is_none()) {
+                self.staled = true;
+                let body = fileflop_shared::api::TextSave { root: ed.root.clone(), path: ed.path.clone(), text: "Changed in another tab.\n".into(), stamp: String::new(), overwrite: true };
+                if let Err(e) = ask("/api/text/save", &body) {
+                    self.finish(ui.ctx(), Err(e));
+                    return;
+                }
             }
         }
         self.app.ui(ui, frame);
