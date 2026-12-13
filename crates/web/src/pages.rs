@@ -586,9 +586,9 @@ impl FileflopApp {
                 } else if may_edit && icon_button(ui, Icon::Pencil, "Edit", &pal, false, true).clicked() {
                     edit = true;
                 }
-                // The whole text to the clipboard (in a narrow window: select it in the text).
+                // The whole text to the clipboard. (In a narrow window the star gives way to it: that is in the list too.)
                 if let ViewContent::Text { text, cut, .. } = &v.content {
-                    if !narrow && icon_button(ui, Icon::Copy, if *cut { "Copy the part shown" } else { "Copy the text" }, &pal, false, true).clicked() {
+                    if !squeezed && icon_button(ui, Icon::Copy, if *cut { "Copy the part shown" } else { "Copy the text" }, &pal, false, true).clicked() {
                         ui.ctx().copy_text(text.clone());
                         self.toast(if *cut { "Copied the part shown." } else { "Copied the text." });
                     }
@@ -617,7 +617,7 @@ impl FileflopApp {
                     self.actions.push(Action::AskShare(e.path.clone()));
                 }
                 let starred = self.starred(&e.path);
-                if !squeezed && !in_collection && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
+                if !squeezed && !(is_text && narrow) && !in_collection && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
                 ui.add_space(10.0);

@@ -629,7 +629,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
 
 /// Code on a card: monospace, coloured by its language, scrolled sideways when it is wider than the card.
 fn code_card(ui: &mut Ui, lang: Lang, text: &str, pal: &Pal, id: (&str, usize, usize)) {
-    egui::Frame::new().fill(code_fill(pal)).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
+    let card = egui::Frame::new().fill(code_fill(pal)).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::ScrollArea::horizontal().id_salt(id).auto_shrink([false, true]).show(ui, |ui| {
             let job = syntax::job(lang, text, mono(13.0), pal);
@@ -638,6 +638,23 @@ fn code_card(ui: &mut Ui, lang: Lang, text: &str, pal: &Pal, id: (&str, usize, u
             ui.painter().galley(r.min, galley, pal.text);
         });
     });
+    // A small button in the card's corner copies the code; it shows a tick for a moment when it did.
+    let rect = card.response.rect;
+    let spot = egui::Rect::from_min_size(egui::pos2(rect.max.x - 34.0, rect.min.y + 6.0), egui::vec2(28.0, 28.0));
+    let key = egui::Id::unique(("code-copied", id));
+    let resp = ui.interact(spot, egui::Id::unique(("code-copy", id)), Sense::click());
+    let now = ui.input(|i| i.time);
+    let done = ui.ctx().data(|d| d.get_temp::<f64>(key)).is_some_and(|at| now - at < 1.6);
+    if resp.clicked() {
+        ui.ctx().copy_text(text.to_string());
+        ui.ctx().data_mut(|d| d.insert_temp(key, now));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(1700));
+    }
+    let over = resp.hovered();
+    ui.painter().rect(spot, CornerRadius::same(7), if over { pal.hover } else { code_fill(pal) }, Stroke::new(1.0, if over { pal.border } else { egui::Color32::TRANSPARENT }), egui::StrokeKind::Inside);
+    let (icon, ink) = if done { (crate::icons::Icon::Check, pal.accent) } else { (crate::icons::Icon::Copy, if over { pal.text } else { pal.faint }) };
+    crate::icons::draw(ui.painter(), spot.shrink(6.0), icon, ink);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Copied" } else { "Copy this code" });
 }
 
 fn table(ui: &mut Ui, align: &[Align], head: &[Vec<Run>], rows: &[Vec<Vec<Run>>], pal: &Pal, id: (usize, usize)) {
