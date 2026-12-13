@@ -123,8 +123,8 @@ takes names with commas. Then only someone whose `groups` claim holds one of the
 everyone else is told "Your account isn't in a group that may use this Fileflop.", also when they already have an
 account, and no account is made for them. Fileflop asks the provider for the scope `groups` whenever groups are
 wanted (names there, or a group filled at sign-in); switch that off on the same card if the provider refuses the
-scope. Accounts with a Fileflop password (made by an admin, and the first admin) are held to neither this nor the
-directory's groups. A refused sign-in is noted in the activity log, without the person's groups.
+scope. Signing in with a Fileflop password (accounts made by an admin, and the first admin) is affected by neither
+this nor the directory's groups. A refused sign-in is noted in the activity log, without the person's groups.
 
 **People** (control panel, People) is a table with a quick search; a click on a column sorts by it, a click on a
 person opens their form: full name, e-mail, company, a note and a last day, besides the password, the role and

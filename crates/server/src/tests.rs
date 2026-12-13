@@ -934,10 +934,11 @@ mod join {
         a.provider.groups = "design".into();
         assert_eq!(a.user_for_identity(&in_groups("s1", Some(&["staff"])), &d).unwrap_err(), NOT_IN_GROUP);
         assert_eq!(a.user_for_identity(&in_groups("s1", Some(&["Design"])), &d).unwrap().id, riley.id);
-        // An account with a Fileflop password isn't held to it.
+        // Signing in with a Fileflop password isn't affected (the first admin's, or one a person set), but a
+        // password doesn't open the provider's way in.
         a.set_password(&riley.id, "a long password").unwrap();
-        assert_eq!(a.user_for_identity(&in_groups("s1", None), &d).unwrap().id, riley.id);
-        assert!(a.check_password("sam", "long enough").is_ok(), "nor is a password sign-in");
+        assert!(a.check_password(&riley.name, "a long password").is_ok());
+        assert_eq!(a.user_for_identity(&in_groups("s1", None), &d).unwrap_err(), NOT_IN_GROUP);
         // The groups claim still fills the groups filled at sign-in.
         let g = a.add_group("Design").unwrap();
         a.groups.iter_mut().find(|x| x.id == g.id).unwrap().directory = true;

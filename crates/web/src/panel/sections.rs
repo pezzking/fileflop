@@ -254,7 +254,8 @@ impl FileflopApp {
                     ftp_user: f.ftp_user.clone(),
                     ftp_password: f.ftp_password.clone(),
                     ftp_dir: f.ftp_dir.clone(),
-                    writable: f.mount_writable || (admin && f.mount_who == "groups"),
+                    // (For groups, each group says; the mount itself stays look only, should it be for everyone later.)
+                    writable: f.mount_writable && !(admin && f.mount_who == "groups"),
                     everyone: admin && f.mount_who == "everyone",
                     for_groups: admin && f.mount_who == "groups",
                     groups: if admin && f.mount_who == "groups" { f.groups.new_mount_groups.clone() } else { Vec::new() },

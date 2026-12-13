@@ -570,9 +570,9 @@ impl Accounts {
         self.provider.groups_scope && (!group_names(&self.provider.groups).is_empty() || self.groups.iter().any(|g| g.directory))
     }
 
-    /// Whether the provider's rule of groups lets this person in: no groups set, or their `groups` claim
-    /// holds one of them (trimmed, whatever the capitals). An account with a Fileflop password is never held
-    /// to it (it can always come in with that password).
+    /// Whether the provider's rule of groups lets this person in through the provider: no groups set, or
+    /// their `groups` claim holds one of them (trimmed, whatever the capitals). It gates this way in only:
+    /// signing in with a Fileflop password (`check_password`) never asks it.
     fn provider_groups_allow(&self, identity: &oidc::Identity) -> Result<(), String> {
         let wanted: Vec<String> = group_names(&self.provider.groups).iter().map(|n| n.to_lowercase()).collect();
         if wanted.is_empty() {
@@ -580,9 +580,6 @@ impl Accounts {
         }
         let theirs = identity.groups.as_deref().unwrap_or_default();
         if theirs.iter().any(|g| wanted.contains(&g.trim().to_lowercase())) {
-            return Ok(());
-        }
-        if self.user_of_identity(identity).is_some_and(|i| self.users[i].password.is_some()) {
             return Ok(());
         }
         Err(NOT_IN_GROUP.into())

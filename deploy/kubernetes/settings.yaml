@@ -11,8 +11,8 @@ data:
   # FILEFLOP_OIDC_ISSUER: https://login.example.com/realms/office
   # FILEFLOP_OIDC_CLIENT_ID: fileflop
   # FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/fileflop/oidc-secret
-  # Only people whose groups claim holds one of these may sign in there (accounts with a Fileflop password
-  # aren't held to it). The provider is asked for the scope "groups"; "0" stops that if it refuses the scope.
+  # Only people whose groups claim holds one of these may sign in there (signing in with a Fileflop password
+  # isn't affected). The provider is asked for the scope "groups"; "0" stops that if it refuses the scope.
   # FILEFLOP_OIDC_GROUPS: staff, design
   # FILEFLOP_OIDC_GROUPS_SCOPE: "0"
   # Sign-in through a directory (LDAP):
