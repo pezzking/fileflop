@@ -1139,6 +1139,77 @@ mod join {
         assert!(a.user_for_ldap_joined("alice", &alice, &d).is_err());
     }
 
+    /// Two accounts of one person, made before the join was on (or while the claim was wrong), become one
+    /// at the next sign-in, whichever way it is: nobody links them by hand.
+    #[test]
+    fn two_accounts_of_one_person_become_one_by_themselves() {
+        let alice = entry("entryuuid:1", "alice");
+        let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(alice.clone()));
+        for way in ["provider", "directory"] {
+            let d = scratch(&format!("join-merge-{way}"));
+            // Before: the join is off, so each way in made its own account.
+            let mut a = joining();
+            a.ldap.join_provider = false;
+            a.provider.create_accounts = true;
+            a.ldap.create_accounts = true;
+            let (p, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+            let (l, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+            assert!(p.id != l.id && a.users.len() == 3);
+            // The older one (the provider's) will be kept; the newer one is an admin, in a group, with a file.
+            a.users.iter_mut().find(|u| u.id == p.id).unwrap().made = 100;
+            a.users.iter_mut().find(|u| u.id == l.id).unwrap().made = 200;
+            a.set_role(&l.id, Role::Admin).unwrap();
+            let g = a.add_group("Staff").unwrap().id;
+            a.set_members(&g, &[l.id.clone()]).unwrap();
+            std::fs::create_dir_all(&l.home).unwrap();
+            std::fs::write(l.home.join("note.txt"), "kept").unwrap();
+            a.ldap.join_provider = true;
+            let m = Mutex::new(a);
+            let (u, joined) = if way == "provider" {
+                provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap()
+            } else {
+                // (The provider's account remembers the claim from a sign-in there while the join is on.)
+                let nobody = |_: &crate::ldap::Settings, _: &str| Ok(Found::Nobody);
+                provider_sign_in(&m, &who("sub-1", Some("alice")), &nobody, &d).unwrap();
+                m.lock().unwrap().user_for_ldap_joined("alice", &alice, &d).unwrap()
+            };
+            let mut a = m.into_inner().unwrap();
+            assert!(joined && u.id == p.id && links(&u) == (1, 1), "{way}: one account, the older, with both ways in");
+            assert!(a.users.len() == 2 && a.user(&l.id).is_none(), "{way}: the second account is gone");
+            assert_eq!(a.user(&p.id).unwrap().role, Role::Admin, "{way}: admin when either was");
+            assert!(a.groups.iter().any(|x| x.id == g && x.members == [p.id.clone()]), "{way}: its groups come along");
+            assert_eq!(std::fs::read_to_string(p.home.join(format!("From {}", l.name)).join("note.txt")).unwrap(), "kept", "{way}: its files come along");
+            assert!(a.merged_note.take().unwrap().contains("made one"), "{way}");
+            // From then on both ways in find the one account, and nothing more is joined.
+            let (again, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+            assert!(!joined && again.id == p.id && a.users.len() == 2, "{way}");
+        }
+        // Someone with one account through the provider: the directory's entry is joined to it at their next
+        // sign-in there, so the directory's way in finds it too.
+        let d = scratch("join-merge-late");
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        let (p, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        a.ldap.join_provider = true;
+        let m = Mutex::new(a);
+        let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap();
+        assert!(joined && u.id == p.id && links(&u) == (1, 1));
+        // An account with a Fileflop password is never made one with another.
+        let d = scratch("join-merge-password");
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        a.ldap.create_accounts = true;
+        let (p, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        let (l, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+        a.set_password(&l.id, "a long password").unwrap();
+        a.ldap.join_provider = true;
+        let m = Mutex::new(a);
+        let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap();
+        assert!(!joined && u.id == p.id && m.lock().unwrap().users.len() == 3);
+    }
+
     #[test]
     fn no_join_when_the_directory_cant_say_who_it_is() {
         let d = scratch("join-unsure");

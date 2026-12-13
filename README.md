@@ -115,8 +115,9 @@ directory name gets two accounts, unless you switch on "One account for the dire
 on the directory's card (off by default). Fileflop then looks the provider's claim (`preferred_username`) up in the
 directory's attribute (`uid`; `userPrincipalName` in Active Directory), and both ways in lead to that entry's
 account, whichever comes first. Only switch it on when the provider signs people in from this same directory. It
-never joins an account that has a Fileflop password, is switched off, or already has that way in, and it doesn't
-merge two accounts that already exist.
+never joins an account that has a Fileflop password, is switched off, or already has that way in. Two accounts one
+person already has (one from each way in) become one at their next sign-in: the older is kept, with both ways in,
+the groups of both, and the other's files in a folder "From <its name>"; sharing links and API keys of the other end.
 
 **Only certain groups may sign in through the provider.** On the provider's card, "Only these groups may sign in"
 takes names with commas. Then only someone whose `groups` claim holds one of them (whatever the capitals) gets in;

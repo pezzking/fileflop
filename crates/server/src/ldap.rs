@@ -648,8 +648,10 @@ pub fn provider_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, 
     let (user, joined) = a.user_for_identity_joined(identity, entry.as_ref(), homes)?;
     a.save()?;
     let _ = std::fs::create_dir_all(&user.home);
-    if joined {
-        crate::log::joined(&user, "Joined to the directory's account");
+    match a.merged_note.take() {
+        Some(note) => crate::log::joined(&user, &note),
+        None if joined => crate::log::joined(&user, "Joined to the directory's account"),
+        None => {}
     }
     Ok(user)
 }
@@ -740,8 +742,10 @@ pub fn directory_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>,
     let (user, joined) = a.user_for_ldap_joined(name, person, homes)?;
     a.save()?;
     let _ = std::fs::create_dir_all(&user.home);
-    if joined {
-        crate::log::joined(&user, "Joined to the organisation's account");
+    match a.merged_note.take() {
+        Some(note) => crate::log::joined(&user, &note),
+        None if joined => crate::log::joined(&user, "Joined to the organisation's account"),
+        None => {}
     }
     Ok(user)
 }
