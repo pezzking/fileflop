@@ -900,6 +900,120 @@ fn too_big(p: &Place, room: Option<(u64, u64)>, freed: u64) -> http::Answer {
     }
 }
 
+// ───────────────────────── the page's own text editor ─────────────────────────
+//
+// Text and code files (`Kind::Text`, `Kind::Code`) are edited inside the page itself, not in a tab of their
+// own: opened whole with their stamp, saved back the same way as above (beside the file, then renamed over
+// it, one save at a time), refused when the file changed since it was opened, unless the person said to
+// overwrite (then what was there goes to the trash first). Not under the "Edit in …" switch: that is for the
+// Office editors.
+
+const TEXT_ONLY: &str = "Only text and code files can be edited here.";
+
+fn too_big_to_edit() -> http::Answer {
+    problem(413, &format!("This file is too big to edit here: at most {}. You can still look at it and download it.", model::human_size(fileflop_shared::api::TEXT_EDIT_MOST)))
+}
+
+fn is_text(name: &str) -> bool {
+    matches!(model::kind_of(name, false), model::Kind::Text | model::Kind::Code)
+}
+
+/// `GET /api/text/open?root=&path=`: the whole text of a text file, its stamp, and whether it may be saved.
+pub fn open_text(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let root = http::query(&req, "root").unwrap_or_default();
+        if root.starts_with(fileflop_shared::collections::ROOT_MARK) {
+            return Err(problem(400, "Open it from the folder it is in."));
+        }
+        let p = place(app, user, &root)?;
+        let real = p.find(&http::query(&req, "path").unwrap_or_default())?;
+        let md = std::fs::metadata(&real).map_err(|_| problem(404, "That isn't there any more."))?;
+        let name = real.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if !md.is_file() || !is_text(&name) {
+            return Err(problem(400, TEXT_ONLY));
+        }
+        if md.len() > fileflop_shared::api::TEXT_EDIT_MOST {
+            return Err(too_big_to_edit());
+        }
+        // (The stamp is taken first: a change made while reading makes the later save ask, never the other way.)
+        let stamp = stamp_of(&md);
+        let mut bytes = Vec::new();
+        std::fs::File::open(&real).and_then(|f| f.take(fileflop_shared::api::TEXT_EDIT_MOST + 1).read_to_end(&mut bytes)).map_err(|e| problem(400, &format!("This file couldn't be read: {e}")))?;
+        if bytes.len() as u64 > fileflop_shared::api::TEXT_EDIT_MOST {
+            return Err(too_big_to_edit());
+        }
+        let text = String::from_utf8(bytes).map_err(|_| problem(400, "This file isn't plain text (UTF-8), so it can't be edited here."))?;
+        let rights = api::rights(app, user);
+        let why = if !p.root.writable {
+            api::LOOK_ONLY.to_string()
+        } else if !rights.upload {
+            api::NO_UPLOAD.to_string()
+        } else {
+            String::new()
+        };
+        Ok(fileflop_shared::api::TextToEdit { text, stamp, may_save: why.is_empty(), why })
+    })();
+    match r {
+        Ok(t) => http::respond(req, json(&t)),
+        Err(a) => http::respond(req, a),
+    }
+}
+
+/// `POST /api/text/save` with a `TextSave`: the new text over the file, if it is still the one opened (or
+/// whatever happened to it, when `overwrite`).
+pub fn save_text(mut req: Request, app: &App, user: &User) {
+    let page = http::page_of(&req);
+    let r = (|| {
+        let s: fileflop_shared::api::TextSave = http::read_json(&mut req)?;
+        if s.text.len() as u64 > fileflop_shared::api::TEXT_EDIT_MOST {
+            return Err(too_big_to_edit());
+        }
+        need(api::rights(app, user).upload, api::NO_UPLOAD)?;
+        let p = place(app, user, &s.root)?;
+        p.writable()?;
+        let shown = s.path.rsplit('/').next().unwrap_or_default().to_string();
+        let target = p.find(&s.path).map_err(|_| conflict("gone", format!("\"{shown}\" was moved, renamed or removed since you opened it.")))?;
+        let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let md = std::fs::metadata(&target).map_err(|_| conflict("gone", format!("\"{name}\" was moved, renamed or removed since you opened it.")))?;
+        if !md.is_file() || !is_text(&name) {
+            return Err(problem(400, TEXT_ONLY));
+        }
+        let dir = target.parent().map(Path::to_path_buf).ok_or_else(|| problem(404, "The folder of this file isn't there any more."))?;
+        let how = if s.overwrite { How::Overwrite } else { How::Save };
+        check(how, Some(&md), &s.stamp, &name)?;
+        // Room: the new text in place of what the old file held.
+        let adding = (s.text.len() as u64).saturating_sub(md.len());
+        if let Some((left, limit)) = room_left(app, &p)? {
+            if adding > left {
+                return Err(api::no_room(&p, left, limit));
+            }
+        }
+        let mut incoming = Incoming { path: dir.join(format!("{}{}", model::SAVING_PREFIX, crate::accounts::new_id(""))), done: false };
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&incoming.path).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
+        file.write_all(s.text.as_bytes()).and_then(|_| file.flush()).and_then(|_| file.sync_all()).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
+        drop(file);
+        // Looked at again and put in place, one save at a time.
+        let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        let there = std::fs::symlink_metadata(&target).ok();
+        check(how, there.as_ref(), &s.stamp, &name)?;
+        if how == How::Overwrite && there.is_some() {
+            crate::with_meta(&p.base, |meta| ops::trash_copy(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
+        }
+        std::fs::rename(&incoming.path, &target).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
+        incoming.done = true;
+        drop(incoming);
+        drop(_one);
+        let md = std::fs::metadata(&target).map_err(|_| problem(500, "The file was saved but can't be read back."))?;
+        crate::log::saved_in_editor(user, &crate::log::shown_place(&p.root), &p.virt(&target).to_string_lossy(), "the text editor");
+        app.hub.changed(&app.accounts.lock().unwrap(), &[dir], None, &page);
+        Ok(fileflop_shared::api::TextSaved { stamp: stamp_of(&md), text: format!("Saved \"{name}\"") })
+    })();
+    match r {
+        Ok(s) => http::respond(req, json(&s)),
+        Err(a) => http::respond(req, a),
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests;
 

@@ -538,3 +538,114 @@ fn the_image_editors_and_the_switch_hold(port: u16, root: &Path, session: &str) 
 fn find_file(dir: &Path, name: &str) -> PathBuf {
     model::walk(dir, true, 10_000).into_iter().find(|e| e.name == name).map(|e| e.path).expect(name)
 }
+
+/// The page's own text editor (`the_server_lets_in_only_who_signed_in`): a text file opens whole with its
+/// stamp; saving needs the header, may be done twice in a row, is refused when the file changed meanwhile
+/// (and then only overwrites when asked, with the old text in the trash); nothing outside, no other kinds,
+/// nothing too big, and nothing saved in a place the person can only view.
+pub(crate) fn text_editing_holds(port: u16, root: &Path, home: &str, session: &str, member: &str) {
+    use fileflop_shared::api::{RootKind, SaveConflict, ShareView, State, TextSave, TextSaved, TextToEdit};
+    let me = [("Cookie", session)];
+    let with = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let disk = root.join("data/homes").join(home.trim_start_matches("home-"));
+    let disk = if disk.is_dir() { disk } else { find_file(&root.join("data/homes"), "big.log").parent().unwrap().to_path_buf() };
+    std::fs::create_dir_all(disk.join("Writing")).unwrap();
+    let file = disk.join("Writing/plan.md");
+    std::fs::write(&file, "# Plan\n\n\tTabbed line\r\nand more\n").unwrap();
+    std::fs::write(disk.join("Writing/data.json"), "{\"b\": 1, \"a\": 2}").unwrap();
+    std::fs::write(disk.join("Writing/not-text.md"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    std::fs::write(disk.join("Writing/big.txt"), vec![b'a'; fileflop_shared::api::TEXT_EDIT_MOST as usize + 1]).unwrap();
+    std::fs::write(disk.join("Writing/photo.png"), b"not a picture").unwrap();
+
+    let open = |who: &[(&str, &str)], place: &str, path: &str| ask(port, "GET", &format!("/api/text/open?root={place}&path={path}"), who, b"");
+    let save = |who: &[(&str, &str)], s: &TextSave| ask(port, "POST", "/api/text/save", who, serde_json::to_string(s).unwrap().as_bytes());
+
+    // Opened whole and exactly as it is: tabs and line ends kept.
+    let (status, _, body) = open(&me, home, "/Writing/plan.md");
+    assert_eq!(status, 200, "{}", text(&body));
+    let t: TextToEdit = serde_json::from_slice(&body).unwrap();
+    assert_eq!(t.text, "# Plan\n\n\tTabbed line\r\nand more\n");
+    assert!(t.may_save && t.why.is_empty() && !t.stamp.is_empty());
+    assert_eq!(open(&me, home, "/Writing/data.json").0, 200, "code files too");
+    assert_eq!(open(&me, home, "/Writing/not-text.md").0, 400, "not UTF-8");
+    let (status, _, body) = open(&me, home, "/Writing/big.txt");
+    assert!(status == 413 && text(&body).contains("too big to edit"), "{status} {}", text(&body));
+    assert_eq!(open(&me, home, "/Writing/photo.png").0, 400, "only text kinds");
+    assert_eq!(open(&me, home, "/Writing").0, 400, "not a folder");
+    // (".." is dropped: this names "/outside.txt" in the home, never the file above it.)
+    let (_, _, body) = open(&me, home, "/../../outside.txt");
+    assert!(!text(&body).contains("OUTSIDE"), "nothing above the home");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("data/outside.txt"), disk.join("Writing/sneaky.txt")).unwrap();
+        let (status, _, body) = open(&me, home, "/Writing/sneaky.txt");
+        assert!(status == 404 && !text(&body).contains("OUTSIDE"), "a link pointing outside is not followed");
+        std::fs::remove_file(disk.join("Writing/sneaky.txt")).unwrap();
+    }
+    assert_eq!(open(&[("Cookie", member)], home, "/Writing/plan.md").0, 404, "not riley's place");
+    assert_eq!(open(&[], home, "/Writing/plan.md").0, 401);
+    assert_eq!(open(&me, "collection:x", "/Writing/plan.md").0, 400);
+
+    // Saved: needs the header; written beside the file and renamed, nothing left over; twice in a row.
+    let mut s = TextSave { root: home.into(), path: "/Writing/plan.md".into(), text: "# Plan\n\nFirst save\n".into(), stamp: t.stamp.clone(), overwrite: false };
+    assert_eq!(save(&me, &s).0, 403, "a change needs the header");
+    let (status, _, body) = save(&with, &s);
+    assert_eq!(status, 200, "{}", text(&body));
+    let saved: TextSaved = serde_json::from_slice(&body).unwrap();
+    assert_ne!(saved.stamp, t.stamp);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "# Plan\n\nFirst save\n");
+    s.text = "# Plan\n\nSecond save\n".into();
+    s.stamp = saved.stamp.clone();
+    let (status, _, body) = save(&with, &s);
+    assert_eq!(status, 200, "a second save with the new stamp: {}", text(&body));
+    let second: TextSaved = serde_json::from_slice(&body).unwrap();
+    let leftovers = || std::fs::read_dir(disk.join("Writing")).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(model::SAVING_PREFIX)).count();
+    assert_eq!(leftovers(), 0);
+
+    // Changed meanwhile: refused with what happened, the file as it was; overwritten only when asked.
+    std::fs::write(&file, "changed by someone else").unwrap();
+    s.text = "mine".into();
+    s.stamp = second.stamp.clone();
+    let (status, _, body) = save(&with, &s);
+    assert_eq!(status, 409);
+    let c: SaveConflict = serde_json::from_slice(&body).unwrap();
+    assert!(c.conflict == "changed" && c.text.contains("plan.md"), "{c:?}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed by someone else");
+    assert_eq!(leftovers(), 0, "the refused save left nothing");
+    let trash_before = Meta::load(&disk).trash.len();
+    s.overwrite = true;
+    assert_eq!(save(&with, &s).0, 200);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    let meta = Meta::load(&disk);
+    assert_eq!(meta.trash.len(), trash_before + 1, "what was there is in the trash");
+    assert_eq!(std::fs::read(ops::trash_path(&disk, meta.trash.last().unwrap())).unwrap(), b"changed by someone else");
+    // Gone meanwhile; another kind; too big; not riley's.
+    let gone = TextSave { path: "/Writing/nothing.md".into(), ..s.clone() };
+    let (status, _, body) = save(&with, &gone);
+    assert!(status == 409 && text(&body).contains("\"conflict\":\"gone\""), "{status} {}", text(&body));
+    assert_eq!(save(&with, &TextSave { path: "/Writing/photo.png".into(), ..s.clone() }).0, 400);
+    assert_eq!(std::fs::read(disk.join("Writing/photo.png")).unwrap(), b"not a picture");
+    let huge = TextSave { text: "a".repeat(fileflop_shared::api::TEXT_EDIT_MOST as usize + 1), ..s.clone() };
+    assert_eq!(save(&with, &huge).0, 413);
+    assert_eq!(save(&riley, &s).0, 404, "not riley's place");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+
+    // A folder riley may only view: opened to look at, never saved.
+    let (status, _, body) = ask(port, "POST", "/api/share", &with, br#"{"Give":{"path":"/Writing","to":["riley"],"writable":false}}"#);
+    assert_eq!(status, 200, "{}", text(&body));
+    let given: Vec<ShareView> = serde_json::from_slice(&body).unwrap();
+    let id = given.iter().find(|g| g.path == "/Writing").unwrap().id.clone();
+    let state: State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[("Cookie", member)], b"").2).unwrap();
+    let shared = state.roots.iter().find(|r| r.kind == RootKind::Shared && r.name == "Writing").expect("riley has it");
+    assert!(!shared.writable);
+    let (status, _, body) = open(&[("Cookie", member)], &shared.id, "/plan.md");
+    assert_eq!(status, 200, "{}", text(&body));
+    let t: TextToEdit = serde_json::from_slice(&body).unwrap();
+    assert!(!t.may_save && !t.why.is_empty());
+    let (status, _, body) = save(&riley, &TextSave { root: shared.id.clone(), path: "/plan.md".into(), text: "riley was here".into(), stamp: t.stamp, overwrite: true });
+    assert_eq!(status, 403, "{}", text(&body));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine", "unchanged");
+    assert_eq!(ask(port, "POST", "/api/share", &with, format!(r#"{{"End":{{"id":"{id}"}}}}"#).as_bytes()).0, 200);
+}

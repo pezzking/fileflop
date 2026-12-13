@@ -1760,6 +1760,9 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("detail", false) => detail(req, app, &user),
         ("text", false) => text(req, app, &user),
         ("head", false) => head(req, app, &user),
+        // The page's own editor for text and code files (editors.rs).
+        ("text/open", false) => crate::editors::open_text(req, app, &user),
+        ("text/save", true) => crate::editors::save_text(req, app, &user),
         ("zip", false) => zip_list(req, app, &user),
         ("file", false) => file(req, app, &user),
         ("op", true) => op(req, app, &user),
