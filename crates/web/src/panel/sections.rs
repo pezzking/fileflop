@@ -308,7 +308,8 @@ impl FileflopApp {
     }
 
     fn open_folder_chooser(&mut self, section: bool) {
-        let start = "/".to_string();
+        // (Empty: the server starts at the folder volumes are given at, and stays under it.)
+        let start = String::new();
         self.dialog = Some(Dialog::PickFolder { section, list: None, error: None });
         self.pick_folder_at(start);
     }

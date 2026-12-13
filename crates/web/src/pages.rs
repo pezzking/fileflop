@@ -1024,7 +1024,7 @@ impl FileflopApp {
                 }
                 Dialog::PickFolder { section, list, error } => {
                     title(ui, if *section { "The folder of the shared section" } else { "The folder of the mount" });
-                    body(ui, "A folder of the server. In a container, that is a volume given to it.");
+                    body(ui, "The volumes given to the container (under /mnt, unless set otherwise).");
                     ui.add_space(2.0);
                     let mut open: Option<String> = None;
                     match list {
@@ -1045,6 +1045,9 @@ impl FileflopApp {
                                 for f in &l.folders {
                                     let full = if l.path.ends_with('/') { format!("{}{f}", l.path) } else { format!("{}/{f}", l.path) };
                                     rows.push((full, f.clone(), Icon::Folder));
+                                }
+                                if rows.is_empty() {
+                                    ui.label(RichText::new("No folders here. Give the container a volume under this folder, then look again.").font(font(13.0)).color(pal.subtle));
                                 }
                                 ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show_rows(ui, 30.0, rows.len(), |ui, range| {
                                     for i in range {

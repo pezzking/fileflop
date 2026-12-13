@@ -1669,16 +1669,29 @@ fn folders(req: Request, user: &User) {
     if !user.is_admin() {
         return respond(req, refused());
     }
-    let asked = q(&req, "path");
-    let path = if asked.trim().is_empty() { PathBuf::from("/") } else { PathBuf::from(asked.trim()) };
-    let r = (|| {
-        let path = path.canonicalize().map_err(|_| gone())?;
-        let rd = std::fs::read_dir(&path).map_err(|_| problem(403, "That folder can't be opened."))?;
-        let mut names: Vec<String> = rd.flatten().filter(|i| i.path().is_dir()).map(|i| i.file_name().to_string_lossy().to_string()).filter(|n| n != OWN_DIR).collect();
-        names.sort_by(|a, b| model::natural_cmp(a, b));
-        Ok(FolderList { path: path.display().to_string(), parent: path.parent().map(|p| p.display().to_string()), folders: names })
-    })();
+    let r = folders_under(&folders_top(), &q(&req, "path"));
     reply(req, r);
+}
+
+/// Where the folder chooser starts and stays: the folder volumes are given to the container at, `/mnt`
+/// unless `FILEFLOP_FOLDERS` names another. The rest of the server's disk is nobody's to browse.
+fn folders_top() -> PathBuf {
+    let set = std::env::var("FILEFLOP_FOLDERS").ok().map(|v| v.trim().to_string()).filter(|v| Path::new(v).is_absolute());
+    PathBuf::from(set.unwrap_or_else(|| "/mnt".into()))
+}
+
+/// The folders in `asked`, which is `top` or something under it (anything else: `top`). At the top there
+/// is no way further up. A top that isn't there is an empty list, not a fault.
+fn folders_under(top: &Path, asked: &str) -> Result<FolderList, Answer> {
+    let Ok(top) = top.canonicalize() else {
+        return Ok(FolderList { path: top.display().to_string(), parent: None, folders: Vec::new() });
+    };
+    let path = Some(asked.trim()).filter(|a| !a.is_empty()).and_then(|a| Path::new(a).canonicalize().ok()).filter(|p| p.starts_with(&top)).unwrap_or_else(|| top.clone());
+    let rd = std::fs::read_dir(&path).map_err(|_| problem(403, "That folder can't be opened."))?;
+    let mut names: Vec<String> = rd.flatten().filter(|i| i.path().is_dir()).map(|i| i.file_name().to_string_lossy().to_string()).filter(|n| n != OWN_DIR).collect();
+    names.sort_by(|a, b| model::natural_cmp(a, b));
+    let parent = if path == top { None } else { path.parent().map(|p| p.display().to_string()) };
+    Ok(FolderList { path: path.display().to_string(), parent, folders: names })
 }
 
 /// The "Try it" button of the LDAP settings (admins only): a sentence about what would happen.
@@ -1815,5 +1828,29 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("edit", false) => crate::editors::info(req, app, &user),
         ("edit/save", true) => crate::editors::save(req, app, &user),
         _ => respond(req, problem(404, "Not here.")),
+    }
+}
+
+#[cfg(test)]
+mod chooser_tests {
+    use super::folders_under;
+
+    #[test]
+    fn the_folder_chooser_stays_under_its_top() {
+        let d = crate::tests::scratch("chooser");
+        std::fs::create_dir_all(d.join("mnt/team/2026")).unwrap();
+        std::fs::create_dir_all(d.join("elsewhere")).unwrap();
+        let top = d.join("mnt").canonicalize().unwrap();
+        // Nothing asked, something outside, and a way out with "..": all the top, with no way up.
+        for asked in [String::new(), d.join("elsewhere").display().to_string(), format!("{}/team/../..", top.display()), "/".to_string()] {
+            let l = folders_under(&top, &asked).ok().unwrap();
+            assert_eq!((l.path.as_str(), l.parent.is_none(), l.folders.clone()), (top.to_str().unwrap(), true, vec!["team".to_string()]), "{asked}");
+        }
+        // Under it: listed, and the way up is there.
+        let l = folders_under(&top, &top.join("team").display().to_string()).ok().unwrap();
+        assert_eq!((l.folders, l.parent), (vec!["2026".to_string()], Some(top.display().to_string())));
+        // A top that isn't there: an empty list.
+        let none = folders_under(&d.join("not-there"), "").ok().unwrap();
+        assert!(none.folders.is_empty() && none.parent.is_none());
     }
 }
