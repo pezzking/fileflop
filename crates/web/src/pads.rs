@@ -13,6 +13,8 @@ use fileflop_shared::pad::*;
 use web_time::{Duration, Instant};
 
 const LIST_WIDTH: f32 = 250.0;
+/// From this width the Markdown preview is beside the text; below it, instead of it.
+const BOTH_FROM: f32 = 620.0;
 const HISTORY_WIDTH: f32 = 250.0;
 /// An edit the server didn't confirm within this time is asked after.
 const ASK_AFTER: Duration = Duration::from_secs(4);
@@ -46,6 +48,7 @@ const FILTER_FROM: usize = 8;
 #[derive(Clone, Copy)]
 enum View {
     Wrap(bool),
+    Preview(bool),
     Size(u8),
 }
 
@@ -133,6 +136,8 @@ pub struct OpenPad {
     focus: bool,
     /// The title takes the cursor at the next frame: a pad opens with the cursor in its name.
     focus_title: bool,
+    /// The text read as Markdown for the preview, and the mark of the text it was read from.
+    preview: Option<(u64, Vec<crate::markdown::Block>)>,
 }
 
 impl OpenPad {
@@ -153,6 +158,7 @@ impl OpenPad {
             cursor_moves: Vec::new(),
             focus: false,
             focus_title: true,
+            preview: None,
         }
     }
 
@@ -718,6 +724,7 @@ impl FileflopApp {
         let wrap = self.settings.pads_wrap;
         let size_choice = self.settings.pads_size;
         let size = fileflop_shared::meta::pad_text_size(size_choice);
+        let preview = self.settings.pads_preview;
         let mut view: Option<View> = None;
         let (mut fold, mut new) = (false, false);
         let Some(pad) = self.pads.open.as_mut() else {
@@ -776,12 +783,16 @@ impl FileflopApp {
                 to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
                 history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
                 // How the text is shown, in one small menu.
-                let b = icon_button(ui, Icon::Eye, "How the text is shown", &pal, false, true);
+                // (Lit while the preview shows, which in a narrow space is in place of the text.)
+                let b = icon_button(ui, Icon::Eye, "How the text is shown", &pal, preview, true);
                 egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     ui.set_width(220.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
                     if crate::views::menu_toggle(ui, wrap, "Wrap long lines", &pal) {
                         view = Some(View::Wrap(!wrap));
+                    }
+                    if crate::views::menu_toggle(ui, preview, "Preview as Markdown", &pal) {
+                        view = Some(View::Preview(!preview));
                     }
                     menu_line(ui, &pal);
                     ui.add_space(2.0);
@@ -862,8 +873,37 @@ impl FileflopApp {
         let body = ui.available_rect_before_wrap();
         let history_width = if !pad.history_open { 0.0 } else if narrow { body.width() } else { HISTORY_WIDTH };
         let text_rect = Rect::from_min_max(body.min, Pos2::new(body.max.x - if history_width > 0.0 { history_width + 12.0 } else { 0.0 }, body.max.y));
-        if text_rect.width() > 60.0 {
-            ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+        // The Markdown preview: on the right half, or in place of the text when there is no room for both.
+        let preview_on = preview && pad.looking.is_none() && text_rect.width() > 60.0;
+        let both = preview_on && text_rect.width() >= BOTH_FROM;
+        let (edit_rect, preview_rect) = if both {
+            let middle = text_rect.center().x;
+            (Rect::from_min_max(text_rect.min, Pos2::new(middle - 12.0, text_rect.max.y)), Some(Rect::from_min_max(Pos2::new(middle + 12.0, text_rect.min.y), text_rect.max)))
+        } else if preview_on {
+            (Rect::NOTHING, Some(text_rect))
+        } else {
+            (text_rect, None)
+        };
+        if let Some(rect) = preview_rect {
+            let mark = mark_of(&pad.editor);
+            if pad.preview.as_ref().map(|(m, _)| *m) != Some(mark) {
+                pad.preview = Some((mark, crate::markdown::parse(&pad.editor)));
+            }
+            let blocks = pad.preview.as_ref().map(|(_, b)| b.as_slice()).unwrap_or_default();
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ScrollArea::vertical().id_salt("pad-preview").auto_shrink([false, false]).show(ui, |ui| {
+                    if blocks.is_empty() {
+                        ui.label(RichText::new("Nothing to show yet: the pad is empty.").font(font(13.5)).color(pal.faint));
+                    }
+                    crate::markdown::show(ui, blocks, &mut crate::markdown::Look { pal, pictures: &mut |_: &str| crate::markdown::Pic::No });
+                });
+            });
+            if both {
+                ui.painter().vline(text_rect.center().x, text_rect.y_range(), Stroke::new(1.0, pal.border));
+            }
+        }
+        if edit_rect.width() > 60.0 {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(edit_rect), |ui| {
                 if let Some((version, text)) = &pad.looking {
                     // An earlier version: look only.
                     ui.horizontal_wrapped(|ui| {
@@ -1094,6 +1134,7 @@ impl FileflopApp {
         match view {
             Some(View::Wrap(on)) => self.settings.pads_wrap = on,
             Some(View::Size(n)) => self.settings.pads_size = n,
+            Some(View::Preview(on)) => self.settings.pads_preview = on,
             None => {}
         }
         if view.is_some() {

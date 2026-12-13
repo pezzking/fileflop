@@ -62,7 +62,7 @@
 //! the fixed rows and the collections each turned around). A row being moved: FILEFLOP_SHOT_DRAG on a side
 //! row with FILEFLOP_SHOT_DRAG_HOLD=1.
 //! FILEFLOP_SHOT_PADS=1: ten made-up pads (FILEFLOP_SHOT_PLACE=pads opens the newest, "Meeting notes", with
-//! Markdown, check lines and a long line; "Packing for the trip" is pinned); FILEFLOP_SHOT_PAD_VIEW="nowrap,small|large":
+//! Markdown, check lines and a long line; it and "Packing for the trip" are pinned); FILEFLOP_SHOT_PAD_VIEW="nowrap,preview,small|large":
 //! how its text is shown; FILEFLOP_SHOT_PAD_FILTER=<words>: the list filtered by them.
 //! FILEFLOP_SHOT_STORAGE=on: members may add external storage of their own (with FILEFLOP_SHOT_ENV=1 the
 //! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
@@ -183,11 +183,11 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if std::env::var("FILEFLOP_SHOT_PADS").is_ok() {
         sample_pads()?;
     }
-    // FILEFLOP_SHOT_PAD_VIEW="nowrap,small|large": how a pad's text is shown.
+    // FILEFLOP_SHOT_PAD_VIEW="nowrap,preview,small|large": how a pad's text is shown.
     let pad_view = std::env::var("FILEFLOP_SHOT_PAD_VIEW").unwrap_or_default();
     let has = |w: &str| pad_view.split(',').any(|v| v.trim() == w);
     let pads_size = if has("small") { 0 } else if has("large") { 2 } else { 1 };
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, ..Prefs::default() })?;
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
@@ -252,8 +252,8 @@ fn sample_pads() -> Result<(), String> {
             (200..=299, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
             (status, bytes) => return Err(format!("The server refused a pad ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
         };
-        // One older pad is pinned, so it shows at the top.
-        if title == "Packing for the trip" {
+        // Two are pinned: the newest, and an older one that shows above newer ones.
+        if title == "Packing for the trip" || title == "Meeting notes" {
             ask("/api/pad/pin", &fileflop_shared::pad::PadPin { pad: made.id, pinned: true })?;
         }
         // (A second apart, so they are listed in this order.)

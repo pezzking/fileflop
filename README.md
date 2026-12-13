@@ -338,8 +338,8 @@ shows at once in every browser you have a pad open in; two browsers can type at 
 history (a version a few minutes after you stop typing; all of the last day, then one an hour for a month, then one
 a day) and any version can be looked at, brought back or copied to a new pad. A pad's text can be saved as a file in
 a folder, and a text file can be opened as a new pad. The editor has line numbers and find (Ctrl+F); an older version shows which
-of its lines are no longer in the pad. The eye button in a pad's top line chooses whether long lines wrap and how
-big the text is. A pad can be pinned to the top of the list (the pin on its card, kept with the pad), and with more
+of its lines are no longer in the pad. The eye button in a pad's top line chooses whether long lines wrap, how
+big the text is, and whether the text is shown as Markdown beside it (in a narrow window, instead of it). A pad can be pinned to the top of the list (the pin on its card, kept with the pad), and with more
 than eight pads a field above the list filters them by title and first lines. A removed pad stays under "Removed pads" for 30 days and can be brought back.
 Pads are each person's own, live in `/data/pads` (not among
 the files), and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.
