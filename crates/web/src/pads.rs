@@ -631,6 +631,10 @@ impl FileflopApp {
         // The keys, taken before any field sees them: a new pad, and the pad above or below in the list.
         if self.dialog.is_none() && self.may().pad {
             let (new, step) = ui.input_mut(|i| {
+                // (With Shift held too, the keys are left to the text.)
+                if i.modifiers.shift {
+                    return (false, 0);
+                }
                 let new = i.consume_key(egui::Modifiers::ALT, egui::Key::Enter);
                 let step = if i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
                     1
