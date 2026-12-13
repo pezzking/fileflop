@@ -9,7 +9,7 @@ use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, MountKind, NewMount};
 
 pub const PAGE: super::Page = super::Page { id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections };
-pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a folder of the server, an NFS share or an FTP server.", icon: Icon::Server, draw: FileflopApp::mounts };
+pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share or an FTP server.", icon: Icon::Server, draw: FileflopApp::mounts };
 
 /// What a row of a section or a mount shows: its name, tags, and which buttons it has.
 struct Row<'a> {
@@ -272,7 +272,7 @@ impl FileflopApp {
                     }
                 };
                 let mut tags = vec![match m.kind {
-                    MountKind::Folder => "Server folder",
+                    MountKind::Folder => "Mounted source",
                     MountKind::Nfs => "NFS",
                     MountKind::Ftp => "FTP",
                 }];
@@ -326,7 +326,7 @@ impl FileflopApp {
                     MountKind::Nfs => "nfs",
                     MountKind::Ftp => "ftp",
                 };
-                if let Some(pick) = segmented(ui, &[("folder", "Folder of the server"), ("nfs", "NFS share"), ("ftp", "FTP server")], kind, &pal) {
+                if let Some(pick) = segmented(ui, &[("folder", "Mounted source"), ("nfs", "NFS share"), ("ftp", "FTP server")], kind, &pal) {
                     self.forms.mount_kind = match pick.as_str() {
                         "nfs" => MountKind::Nfs,
                         "folder" => MountKind::Folder,
@@ -346,7 +346,7 @@ impl FileflopApp {
                         }
                         folder_line(ui, &self.forms.mount_folder, &pal);
                     });
-                    small(ui, "Any folder the server can open, such as a volume mounted into the container.", &pal);
+                    small(ui, "A volume already mounted into the container (an NFS or other volume of the pod), under /mnt.", &pal);
                 }
                 MountKind::Nfs => {
                     field(ui, "NFS export, as server:/path", &mut self.forms.nfs_source, false, "nas.example.org:/volume1/files", &pal);

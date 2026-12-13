@@ -93,7 +93,7 @@ type column, names get a small badge with the ending (MD, PNG). Text files show 
 and a small dot marks files changed in the last day. The last part of the path at the top opens the folder's menu.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
-directory), groups, shared sections for everyone or for chosen groups, external storage (another folder on the server, an NFS share, an FTP server), and 15 themes besides
+directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server), and 15 themes besides
 Fileflop's own two. Admins set up people, authentication, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
