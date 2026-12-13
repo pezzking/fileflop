@@ -336,7 +336,7 @@ fn redirect_address(app: &App) -> String {
 fn provider_start(req: Request, app: &App) {
     let config = {
         let a = app.accounts.lock().unwrap();
-        a.provider.enabled.then(|| a.provider.config.clone())
+        a.provider.enabled.then(|| (a.provider.config.clone(), a.groups_scope()))
     };
     let key = crate::share::new_token();
     let t = now();
@@ -345,7 +345,7 @@ fn provider_start(req: Request, app: &App) {
     let cookie = header("Set-Cookie", &format!("{PROVIDER_COOKIE}={key}; Path=/; HttpOnly; SameSite=Lax; Max-Age={PROVIDER_SECONDS}{secure}"));
     let started = match config {
         None => Err("Signing in through the organisation is switched off.".to_string()),
-        Some(c) => crate::oidc::start(&c, &redirect_address(app)),
+        Some((c, groups)) => crate::oidc::start(&c, &redirect_address(app), groups),
     };
     let mut pending = app.pending.lock().unwrap();
     pending.retain(|_, p| p.expires > t);
@@ -356,8 +356,7 @@ fn provider_start(req: Request, app: &App) {
             let _ = req.respond(hardened(redirect(&to).with_header(cookie)));
         }
         Err(e) => {
-            let empty = crate::oidc::Started { address: String::new(), state: String::new(), nonce: String::new(), verifier: String::new() };
-            pending.insert(key, Pending { started: empty, expires: t + PROVIDER_SECONDS, error: Some(e) });
+            pending.insert(key, Pending { started: crate::oidc::Started::default(), expires: t + PROVIDER_SECONDS, error: Some(e) });
             let _ = req.respond(hardened(redirect("/").with_header(cookie)));
         }
     }
@@ -385,8 +384,8 @@ fn provider_back(req: Request, app: &App) {
             let _ = req.respond(hardened(redirect("/").with_header(c)));
         }
         Err(e) => {
-            crate::log::refused(&Accounts::default(), "", &from, "at the organisation");
-            app.pending.lock().unwrap().insert(key, Pending { started: crate::oidc::Started { address: String::new(), state: String::new(), nonce: String::new(), verifier: String::new() }, expires: now() + PROVIDER_SECONDS, error: Some(e) });
+            crate::log::refused(&Accounts::default(), "", &from, &crate::log::refusal_detail(&e, "at the organisation"));
+            app.pending.lock().unwrap().insert(key, Pending { started: crate::oidc::Started::default(), expires: now() + PROVIDER_SECONDS, error: Some(e) });
             let _ = req.respond(hardened(redirect("/")));
         }
     }

@@ -372,9 +372,9 @@ fn people_see_only_their_own_folders() {
     assert!(a.check_password("sam", "").is_err());
 
     a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), writable: false, everyone: true, groups: Vec::new() });
-    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), writable: false, everyone: true, owner: sam.id.clone() });
-    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: false, owner: sam.id.clone() });
-    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: true, owner: sam.id.clone() });
+    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), writable: false, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: false, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: true, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
 
     let sams: Vec<String> = a.roots_for(&sam).iter().map(|r| r.name.clone()).collect();
     assert_eq!(sams, ["My files", "Team", "Archive", "Sam only"]);
@@ -618,6 +618,62 @@ fn groups_give_sections_shares_and_rights() {
     assert_eq!(shared(&a, &riley).len(), 1, "the share to riley stays");
 }
 
+/// Mounts for groups follow the rules of sections for groups, for folders and FTP alike; mounts for
+/// everyone and someone's own mounts stay as they were, and files of before keep their meaning.
+#[test]
+fn mounts_for_groups_follow_the_rules_of_sections() {
+    use crate::accounts::{Accounts, Mount, MountKind, Role};
+    use fileflop_shared::api::SectionGroup;
+    let d = scratch("mount-groups");
+    let mut a = Accounts::default();
+    let sam = a.add_user("sam", "", Some("a long password"), Role::Admin, None, &d).unwrap();
+    let alex = a.add_user("alex", "", Some("a long password"), Role::Admin, None, &d).unwrap();
+    let riley = a.add_user("riley", "", Some("a long password"), Role::Member, None, &d).unwrap();
+    let casey = a.add_user("casey", "", Some("a long password"), Role::Member, None, &d).unwrap();
+    let look = a.add_group("Lookers").unwrap();
+    let change = a.add_group("Changers").unwrap();
+    a.set_members(&look.id, &[riley.id.clone(), casey.id.clone()]).unwrap();
+    let mount = |id: &str, kind: MountKind, everyone: bool, owner: &str, writable: bool, groups: Vec<SectionGroup>| Mount { id: id.into(), name: id.into(), kind, folder: d.join(id), nfs_source: String::new(), ftp: Default::default(), writable, everyone, owner: owner.into(), groups };
+    let g = |id: &str, writable: bool| SectionGroup { id: id.into(), writable };
+    a.mounts.push(mount("folder", MountKind::Folder, false, "", false, vec![g(&look.id, false), g(&change.id, true)]));
+    a.mounts.push(mount("ftp", MountKind::Ftp, false, "", false, vec![g(&change.id, true)]));
+    a.mounts.push(mount("all", MountKind::Folder, true, &sam.id, false, Vec::new()));
+    a.mounts.push(mount("sams", MountKind::Ftp, false, &sam.id, true, Vec::new()));
+    let root = |a: &Accounts, u: &crate::accounts::User, id: &str| a.roots_for(u).into_iter().find(|r| r.id == id).map(|r| r.writable);
+    let ftp = |a: &Accounts, u: &crate::accounts::User, id: &str| a.ftp_mounts_for(u).into_iter().find(|m| m.id == id).map(|m| m.writable);
+    assert_eq!(root(&a, &riley, "folder"), Some(false), "a member of a group that looks");
+    assert_eq!(ftp(&a, &riley, "ftp"), None);
+    assert_eq!((root(&a, &sam, "folder"), ftp(&a, &sam, "ftp")), (Some(true), Some(true)), "admins always, and may change");
+    assert_eq!(ftp(&a, &alex, "ftp"), Some(true), "any admin, not only who added it");
+    // In a group that may change too: changing wins.
+    a.set_members(&change.id, &[riley.id.clone()]).unwrap();
+    assert_eq!((root(&a, &riley, "folder"), ftp(&a, &riley, "ftp")), (Some(true), Some(true)));
+    assert_eq!((root(&a, &casey, "folder"), ftp(&a, &casey, "ftp")), (Some(false), None));
+    // As they were: for everyone, as the mount says (admins too); someone's own, only theirs.
+    assert_eq!((root(&a, &casey, "all"), root(&a, &sam, "all")), (Some(false), Some(false)));
+    assert_eq!((ftp(&a, &sam, "sams"), ftp(&a, &alex, "sams"), ftp(&a, &riley, "sams")), (Some(true), None, None));
+    // Removing the admin who added mounts keeps those for groups; removing a group leaves them to the
+    // other groups, and never for everyone.
+    a.remove_user(&alex.id).unwrap();
+    assert_eq!(a.mounts.len(), 4);
+    a.remove_group(&change.id).unwrap();
+    assert_eq!((root(&a, &riley, "folder"), ftp(&a, &riley, "ftp"), ftp(&a, &sam, "ftp")), (Some(false), None, Some(true)));
+    a.remove_group(&look.id).unwrap();
+    assert_eq!((root(&a, &riley, "folder"), root(&a, &sam, "folder")), (None, Some(true)), "only admins now");
+    assert!(a.mounts.iter().all(|m| m.groups.is_empty()) && !a.mounts[0].everyone);
+    // A file of before, without groups: a mount for everyone and someone's own stay so.
+    let text = format!(
+        r#"{{ "users": [ {{ "id": "u1", "name": "sam", "display": "", "role": "Admin", "password": null, "links": [], "home": "/tmp/h/u1" }},
+                       {{ "id": "u2", "name": "riley", "display": "", "role": "Member", "password": null, "links": [], "home": "/tmp/h/u2" }} ],
+  "mounts": [ {{ "id": "m1", "name": "Disk", "kind": "Folder", "folder": "/tmp/disk", "writable": true, "everyone": true, "owner": "u1" }},
+              {{ "id": "m2", "name": "Mine", "kind": "Ftp", "writable": true, "everyone": false, "owner": "u1" }} ] }}"#
+    );
+    let old: Accounts = serde_json::from_str(&text).unwrap();
+    let (u1, u2) = (old.user("u1").unwrap().clone(), old.user("u2").unwrap().clone());
+    assert_eq!((root(&old, &u2, "m1"), ftp(&old, &u1, "m2"), ftp(&old, &u2, "m2")), (Some(true), Some(true), None));
+    assert!(old.mounts.iter().all(|m| m.groups.is_empty() && !m.for_groups()));
+}
+
 /// Accounts written before full names, e-mail, company, note and the dates were kept: they load, nothing
 /// is made up for them, and they keep working.
 #[test]
@@ -850,6 +906,107 @@ mod join {
 
     fn links(u: &User) -> (usize, usize) {
         (u.links.iter().filter(|l| matches!(l, Linked::Oidc { .. })).count(), u.links.iter().filter(|l| matches!(l, Linked::Ldap { .. })).count())
+    }
+
+    fn in_groups(subject: &str, groups: Option<&[&str]>) -> Identity {
+        Identity { groups: groups.map(|g| g.iter().map(|s| s.to_string()).collect()), ..who(subject, None) }
+    }
+
+    #[test]
+    fn only_certain_groups_may_sign_in_at_the_provider() {
+        use crate::accounts::NOT_IN_GROUP;
+        let d = scratch("provider-groups");
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        // Empty: everyone the provider vouches for, with or without the claim.
+        assert!(a.user_for_identity(&in_groups("s0", None), &d).is_ok());
+        a.provider.groups = "Staff, Design".into();
+        let people = a.users.len();
+        for (case, groups) in [("no claim", None), ("no group", Some(&[][..])), ("other groups", Some(&["Sales", "staff-old"][..]))] {
+            assert_eq!(a.user_for_identity(&in_groups("s1", groups), &d).unwrap_err(), NOT_IN_GROUP, "{case}");
+        }
+        assert_eq!(a.users.len(), people, "no account is made for someone refused");
+        // One of them, whatever the capitals and spaces around it.
+        let riley = a.user_for_identity(&in_groups("s1", Some(&["Sales", "  STAFF "])), &d).unwrap();
+        assert_eq!(a.users.len(), people + 1);
+        // Refused later, with the account there: at every sign-in.
+        a.provider.groups = "design".into();
+        assert_eq!(a.user_for_identity(&in_groups("s1", Some(&["staff"])), &d).unwrap_err(), NOT_IN_GROUP);
+        assert_eq!(a.user_for_identity(&in_groups("s1", Some(&["Design"])), &d).unwrap().id, riley.id);
+        // Signing in with a Fileflop password isn't affected (the first admin's, or one a person set), but a
+        // password doesn't open the provider's way in.
+        a.set_password(&riley.id, "a long password").unwrap();
+        assert!(a.check_password(&riley.name, "a long password").is_ok());
+        assert_eq!(a.user_for_identity(&in_groups("s1", None), &d).unwrap_err(), NOT_IN_GROUP);
+        // The groups claim still fills the groups filled at sign-in.
+        let g = a.add_group("Design").unwrap();
+        a.groups.iter_mut().find(|x| x.id == g.id).unwrap().directory = true;
+        a.user_for_identity(&in_groups("s1", Some(&["design"])), &d).unwrap();
+        assert!(a.in_group(&g.id, &riley.id));
+    }
+
+    #[test]
+    fn the_scope_groups_is_asked_only_when_groups_are_wanted() {
+        let mut a = joining();
+        assert!(a.provider.groups_scope, "on unless switched off");
+        assert!(!a.groups_scope(), "nothing wants groups");
+        a.add_group("Made by hand").unwrap();
+        assert!(!a.groups_scope());
+        a.provider.groups = " , ".into();
+        assert!(!a.groups_scope(), "only commas: no group");
+        a.provider.groups = "staff".into();
+        assert!(a.groups_scope());
+        a.provider.groups_scope = false;
+        assert!(!a.groups_scope(), "never when switched off");
+        a.provider.groups_scope = true;
+        a.provider.groups.clear();
+        a.groups[0].directory = true;
+        assert!(a.groups_scope(), "a group filled at sign-in wants them too");
+        // Files of before: the switch is on.
+        let old: Accounts = serde_json::from_str(r#"{"provider":{"enabled":true,"config":{"issuer":"https://login.example.org","client_id":"fileflop","client_secret":""},"create_accounts":false}}"#).unwrap();
+        assert!(old.provider.groups_scope && old.provider.groups.is_empty());
+    }
+
+    #[test]
+    fn the_joined_path_refuses_who_isnt_in_a_group_too() {
+        let d = scratch("join-groups");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        let homes = crate::store::homes_dir();
+        let mut a = joining();
+        a.ldap.create_accounts = true;
+        a.provider.create_accounts = true;
+        a.provider.groups = "staff".into();
+        let alice = entry("entryuuid:1", "alice");
+        let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+        let m = Mutex::new(a);
+        let asked = RefCell::new(0);
+        let look = |_: &crate::ldap::Settings, _: &str| {
+            *asked.borrow_mut() += 1;
+            Ok(Found::One(alice.clone()))
+        };
+        let outside = Identity { groups: Some(vec!["sales".into()]), ..who("sub-1", Some("alice")) };
+        let e = crate::ldap::provider_sign_in(&m, &outside, &look, &homes).unwrap_err();
+        assert_eq!(e, crate::accounts::NOT_IN_GROUP);
+        assert_eq!(*asked.borrow(), 0, "the directory isn't even asked");
+        {
+            let a = m.lock().unwrap();
+            assert_eq!(a.users.len(), 2, "no account made");
+            assert_eq!(links(a.user(&dir.id).unwrap()), (0, 1), "and no join");
+        }
+        let inside = Identity { groups: Some(vec!["Staff".into()]), ..outside };
+        let u = crate::ldap::provider_sign_in(&m, &inside, &look, &homes).unwrap();
+        assert_eq!(u.id, dir.id, "in the group: joined as before");
+        // The log notes the reason, never the groups.
+        crate::log::refused(&Accounts::default(), "", "192.0.2.7", &crate::log::refusal_detail(&e, "at the organisation"));
+        let events = crate::log::read(&crate::log::Filter::default(), None, 100).events;
+        let e = events.iter().find(|e| e.from == "192.0.2.7").expect("noted");
+        assert_eq!(e.detail, "at the organisation: not in a group that may sign in");
+        assert_eq!(crate::log::refusal_detail(crate::accounts::NOT_IN_GROUP, ""), "not in a group that may sign in");
+        assert_eq!(crate::log::refusal_detail(crate::accounts::WRONG, ""), "");
+        assert_eq!(crate::log::refusal_detail("anything else", "at the organisation"), "at the organisation");
+        assert!(!format!("{events:?}").contains("sales"));
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
     #[test]
@@ -1416,7 +1573,7 @@ fn the_server_lets_in_only_who_signed_in() {
     }
     // A member may mount an FTP server of their own, but never a folder of the server or a network folder.
     for kind in [fileflop_shared::api::MountKind::Folder, fileflop_shared::api::MountKind::Nfs] {
-        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), writable: true, everyone: true };
+        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), writable: true, everyone: true, for_groups: false, groups: Vec::new() };
         let op = serde_json::to_string(&fileflop_shared::api::AdminOp::AddMount(n)).unwrap();
         assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
     }
@@ -2112,6 +2269,7 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
         r#"{"SetGroupDirectory":{"id":"x","directory":true}}"#.into(),
         format!(r#"{{"SetRights":{{"id":"{riley_id}","group":false,"rights":{{"space_mb":0}}}}}}"#),
         r#"{"SetSectionAccess":{"id":"x","everyone":true,"groups":[]}}"#.into(),
+        r#"{"SetMountAccess":{"id":"x","everyone":true,"groups":[]}}"#.into(),
     ] {
         assert_eq!(ask(port, "POST", "/api/admin", &riley, op.as_bytes()).0, 403, "{op}");
     }
@@ -2144,6 +2302,65 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     assert!(!text(&body).contains("Design") && !text(&body).contains(&sid), "casey's admin view doesn't name it: {}", text(&body));
     let (_, _, body) = get_as(member, "/api/admin");
     assert!(text(&body).contains("Design") && !text(&body).contains(&gid), "riley's names it, but not its groups");
+
+    // A mount for the group, as the section: riley looks, the admin changes, and casey gets exactly what a
+    // place that doesn't exist gets, whatever is asked.
+    let mounted = root.join("drawings-mount");
+    std::fs::create_dir_all(&mounted).unwrap();
+    std::fs::write(mounted.join("plan.txt"), b"PLAN drawings").unwrap();
+    let add = format!(r#"{{"AddMount":{{"name":"Drawings","kind":"Folder","folder":"{}","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","writable":false,"everyone":false,"for_groups":true,"groups":[{{"id":"{gid}","writable":false}}]}}}}"#, mounted.display());
+    assert_eq!(admin_op(&add).0, 200);
+    let m = view().mounts.into_iter().find(|m| m.name == "Drawings").unwrap();
+    assert!(m.for_groups && !m.everyone && m.owner.is_empty() && m.groups.len() == 1, "{m:?}");
+    let mid = m.id;
+    let sees_mount = |cookie: &str| state_of(cookie).roots.into_iter().find(|r| r.id == mid).map(|r| r.writable);
+    assert_eq!(sees_mount(member), Some(false), "riley, in the group, looks");
+    assert_eq!(sees_mount(&casey_session), None, "casey doesn't see it");
+    assert_eq!(sees_mount(session), Some(true), "the admin sees and changes it");
+    assert_eq!(get_as(member, &format!("/api/file?root={mid}&path=/plan.txt&mode=raw")).2, b"PLAN drawings");
+    for what in ["list?path=/", "text?path=/plan.txt", "size?path=/", "meta?path=/", "file?path=/plan.txt&mode=raw", "file?path=/plan.txt&mode=download", "thumb?path=/plan.txt", "preview?path=/plan.txt", "detail?path=/plan.txt", "head?path=/plan.txt", "search?q=drawings", "comments?path=/plan.txt", "edit?path=/plan.txt"] {
+        let (route, rest) = what.split_once('?').unwrap();
+        let (status, _, body) = get_as(&casey_session, &format!("/api/{route}?root={mid}&{rest}"));
+        let (none_status, _, none_body) = get_as(&casey_session, &format!("/api/{route}?root=mnothing&{rest}"));
+        assert_eq!((status, text(&body)), (none_status, text(&none_body)), "{what}: the same as for a place that isn't there");
+        assert!(status >= 400 && !text(&body).contains("PLAN"), "{what}: {status}");
+    }
+    let refusal = |root: &str, h: &[(&str, &str)]| {
+        let up = ask(port, "POST", &format!("/api/upload?root={root}&dir=/&name=x.txt"), h, b"X");
+        let op = op_as(h, root, r#"{"NewFolder":{"dir":"/","name":"New"}}"#);
+        let trash = op_as(h, root, r#"{"Trash":{"paths":["/plan.txt"]}}"#);
+        [(up.0, text(&up.2)), (op.0, text(&op.2)), (trash.0, text(&trash.2))]
+    };
+    assert_eq!(refusal(&mid, &casey), refusal("mnothing", &casey), "changing: the same as for a place that isn't there");
+    assert!(refusal(&mid, &riley).iter().all(|(s, _)| *s == 403), "riley only looks");
+    assert!(mounted.join("plan.txt").is_file() && !mounted.join("x.txt").exists());
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={mid}&dir=/&name=admin.txt"), &admin, b"A").0, 200, "the admin changes it");
+    let (_, _, body) = get_as(&casey_session, "/api/admin");
+    assert!(!text(&body).contains("Drawings") && !text(&body).contains(&mid), "casey's admin view doesn't name it");
+    let (_, _, body) = get_as(member, "/api/admin");
+    assert!(text(&body).contains("Drawings") && !text(&body).contains(&gid), "riley's names it, but not its groups");
+    // Only an admin says who sees a mount; the group may change it now.
+    let access = format!(r#"{{"SetMountAccess":{{"id":"{mid}","everyone":false,"groups":[{{"id":"{gid}","writable":true}}]}}}}"#);
+    assert_eq!(ask(port, "POST", "/api/admin", &riley, access.as_bytes()).0, 403);
+    assert_eq!(admin_op(&access).0, 200);
+    assert_eq!(sees_mount(member), Some(true));
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={mid}&dir=/&name=riley.txt"), &riley, b"R").0, 200);
+    assert_eq!(sees_mount(&casey_session), None);
+    // An FTP server for the group, the same (nothing answers at its address).
+    let add = format!(r#"{{"AddMount":{{"name":"Plotter","kind":"Ftp","folder":"","nfs_source":"","ftp_host":"127.0.0.1","ftp_port":"1","ftp_user":"","ftp_password":"","ftp_dir":"","writable":true,"everyone":false,"for_groups":true,"groups":[{{"id":"{gid}","writable":false}}]}}}}"#);
+    assert_eq!(admin_op(&add).0, 200);
+    let fid = view().mounts.into_iter().find(|m| m.name == "Plotter").unwrap().id;
+    let ftp_of = |cookie: &str| state_of(cookie).ftp.into_iter().find(|f| f.id == fid).map(|f| f.writable);
+    assert_eq!((ftp_of(member), ftp_of(&casey_session), ftp_of(session)), (Some(false), None, Some(true)));
+    let (status, _, body) = get_as(&casey_session, &format!("/api/remote/list?mount={fid}&path=/"));
+    assert_eq!((status, text(&body)), { let n = get_as(&casey_session, "/api/remote/list?mount=mnothing&path=/"); (n.0, text(&n.2)) });
+    assert_eq!(status, 404);
+    assert_eq!(get_as(&casey_session, &format!("/api/remote/file?mount={fid}&path=/a.txt")).0, 404);
+    assert_eq!(ask(port, "POST", &format!("/api/remote/upload?mount={fid}&path=/&name=x.txt"), &casey, b"X").0, 404);
+    assert_eq!(ask(port, "POST", "/api/remote/op", &casey, format!(r#"{{"mount":"{fid}","op":{{"NewFolder":{{"path":"/New"}}}}}}"#).as_bytes()).0, 404);
+    assert_eq!(ask(port, "POST", &format!("/api/remote/upload?mount={fid}&path=/&name=x.txt"), &riley, b"X").0, 403, "riley only looks");
+    assert_eq!(ask(port, "POST", "/api/remote/op", &riley, format!(r#"{{"mount":"{fid}","op":{{"NewFolder":{{"path":"/New"}}}}}}"#).as_bytes()).0, 403);
+    assert_eq!(get_as(member, &format!("/api/remote/list?mount={fid}&path=/")).0, 502, "riley may ask; nothing answers there");
 
     // A folder shared with the group: riley has it, casey doesn't; given to riley too, it is listed once.
     let me = state_of(session).me.unwrap();
@@ -2244,6 +2461,8 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     assert_eq!(sees(member), None);
     assert_eq!(sees(&casey_session), None);
     assert_eq!(get_as(member, &format!("/api/list?root={sid}&path=/")).0, 404);
+    assert_eq!((sees_mount(member), sees_mount(session)), (None, Some(true)), "a mount for groups stays closed to members too");
+    assert_eq!(ftp_of(member), None);
     let kept = std::fs::read_to_string(root.join("data/config/accounts.json")).unwrap();
     assert!(!kept.contains(&gid), "nothing names the group any more");
     assert_eq!(shared(member).len(), 1, "riley's own share stays");

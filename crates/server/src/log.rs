@@ -193,6 +193,17 @@ pub fn signed_in(user: &User, from: &str, detail: &str) {
     write(&e);
 }
 
+/// Why a sign-in was refused, for the log, from what the person was told (`at`: "at the organisation", or
+/// empty). Only a reason Fileflop says itself; never the person's groups.
+pub fn refusal_detail(told: &str, at: &str) -> String {
+    let why = if told == crate::accounts::NOT_IN_GROUP { "not in a group that may sign in" } else { "" };
+    match (at.is_empty(), why.is_empty()) {
+        (_, true) => at.to_string(),
+        (true, false) => why.to_string(),
+        (false, false) => format!("{at}: {why}"),
+    }
+}
+
 /// A refused sign-in. The name typed is written only when it is someone's (people sometimes type their
 /// password into the name), and then as that account.
 pub fn refused(accounts: &Accounts, typed: &str, from: &str, detail: &str) {
@@ -421,6 +432,7 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SaveFieldSet(set) => (LogKind::Settings, set.name.trim().to_string(), if set.id.is_empty() { "Added a set of fields".into() } else { "Changed a set of fields".into() }),
         AdminOp::RemoveFieldSet { id } => (LogKind::Settings, app.settings.lock().unwrap().field_sets.iter().find(|s| s.id == *id).map(|s| s.name.clone()).unwrap_or_default(), "Removed a set of fields".into()),
         AdminOp::SetSectionAccess { id, everyone, .. } => (LogKind::Settings, place(id), if *everyone { "A shared section is for everyone".into() } else { "A shared section is for chosen groups".into() }),
+        AdminOp::SetMountAccess { id, everyone, .. } => (LogKind::Settings, place(id), if *everyone { "A mount is for everyone".into() } else { "A mount is for chosen groups".into() }),
         AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => return None,
         AdminOp::SetSearch { on } => (LogKind::Settings, String::new(), if *on { "Switched searching inside files on".into() } else { "Switched searching inside files off".into() }),
         AdminOp::RebuildSearch => (LogKind::Settings, String::new(), "Had the search index built again".into()),

@@ -62,6 +62,7 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
         ("FILEFLOP_OIDC_CLIENT_ID", "fileflop"),
         ("FILEFLOP_OIDC_CLIENT_SECRET", "made-up-secret"),
         ("FILEFLOP_OIDC_CREATE_ACCOUNTS", "1"),
+        ("FILEFLOP_OIDC_GROUPS", "staff, design"),
         ("FILEFLOP_LDAP_ADDRESS", "ldaps://ldap.example.com"),
         ("FILEFLOP_LDAP_BIND_PASSWORD", "made-up-password"),
         ("FILEFLOP_LDAP_BASE", "ou=people,dc=example,dc=com"),

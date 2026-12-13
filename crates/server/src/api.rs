@@ -403,7 +403,7 @@ fn sign_in(mut req: Request, app: &App) {
             respond(req, json(&s).with_header(cookie));
         }
         Err(e) => {
-            crate::log::refused(&accounts, &body.name, &from, "");
+            crate::log::refused(&accounts, &body.name, &from, &crate::log::refusal_detail(&e, ""));
             crate::log::count_refused(&from);
             respond(req, problem(401, &e))
         }
@@ -1226,6 +1226,8 @@ fn mount_view(m: &Mount, owner: String) -> MountView {
         writable: m.writable,
         everyone: m.everyone,
         owner,
+        for_groups: m.for_groups(),
+        groups: m.groups.clone(),
         managed,
         connected: managed && nfs::is_connected(&m.folder),
     }
@@ -1275,7 +1277,22 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                 })
             })
             .collect(),
-        mounts: a.mounts.iter().filter(|m| admin || m.everyone || m.owner == user.id).map(|m| mount_view(m, if m.everyone { String::new() } else { owner_name(&m.owner) })).collect(),
+        // A member gets only the mounts they see, as they may use them, and not which groups see them.
+        mounts: a
+            .mounts
+            .iter()
+            .filter_map(|m| {
+                let owner = if m.everyone || m.owner.is_empty() { String::new() } else { owner_name(&m.owner) };
+                if admin {
+                    return Some(mount_view(m, owner));
+                }
+                let writable = a.mount_for(m, user)?;
+                let mut v = mount_view(m, owner);
+                v.writable = writable;
+                v.groups = Vec::new();
+                Some(v)
+            })
+            .collect(),
         provider: if admin {
             ProviderView {
                 enabled: a.provider.enabled,
@@ -1284,6 +1301,8 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                 has_secret: !a.provider.config.client_secret.is_empty(),
                 create_accounts: a.provider.create_accounts,
                 redirect: format!("{}/oidc/callback", app.public_url),
+                groups: a.provider.groups.clone(),
+                groups_scope: a.provider.groups_scope,
             }
         } else {
             ProviderView::default()
@@ -1453,7 +1472,11 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     return Err(bad("Give the mount a name."));
                 }
                 let id = accounts::new_id("m");
-                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: n.writable, everyone: admin && n.everyone, owner: user.id.clone() };
+                // An admin's mount for everyone or for chosen groups is of no one person; else it is the adder's own.
+                let for_groups = admin && !n.everyone && n.for_groups;
+                let groups = if for_groups { section_groups(&a, n.groups)? } else { Vec::new() };
+                let owner = if for_groups { String::new() } else { user.id.clone() };
+                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: n.writable, everyone: admin && n.everyone, owner, groups };
                 match n.kind {
                     MountKind::Folder => {
                         // A folder of the server: only an admin decides who sees which of those.
@@ -1498,13 +1521,14 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     a.mounts.retain(|x| x.id != id);
                 }
             }
-            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts } => {
+            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts, groups, groups_scope } => {
                 only_admin()?;
                 // (What the environment sets is refused here, and kept: env.rs.)
                 let typed = client_secret.as_deref().is_some_and(|s| !s.is_empty());
                 let mut next = crate::env::Parts::of(&a);
                 let p = &mut next.provider;
                 (p.enabled, p.config.issuer, p.config.client_id, p.create_accounts) = (enabled, issuer.trim().to_string(), client_id.trim().to_string(), create_accounts);
+                (p.groups, p.groups_scope) = (accounts::group_names(&groups).join(", "), groups_scope);
                 if let Some(s) = client_secret {
                     p.config.client_secret = s;
                 }
@@ -1578,6 +1602,19 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let s = a.sections.iter_mut().find(|s| s.id == id).ok_or_else(gone)?;
                 s.everyone = everyone;
                 s.groups = groups;
+            }
+            AdminOp::SetMountAccess { id, everyone, groups } => {
+                only_admin()?;
+                crate::env::not_a_place_of_it(&a, &id).map_err(bad)?;
+                let groups = section_groups(&a, groups)?;
+                let m = a.mounts.iter_mut().find(|m| m.id == id).ok_or_else(gone)?;
+                // Someone's own mount (with their own FTP login, say) stays theirs.
+                if !m.everyone && !m.owner.is_empty() {
+                    return Err(bad("That mount is someone's own: only they see it."));
+                }
+                m.everyone = everyone;
+                m.owner.clear();
+                m.groups = groups;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}

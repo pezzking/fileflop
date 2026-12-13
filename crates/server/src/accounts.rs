@@ -21,6 +21,19 @@ pub fn ended_text(last_day: &str) -> String {
     format!("This account ended on {shown}. Ask an admin to make it longer.")
 }
 const NO_ACCOUNT_YET: &str = "You signed in, but there is no Fileflop account for you yet. Ask an admin to add you.";
+/// Said to someone the provider or the directory vouched for who isn't in a group that may sign in.
+pub const NOT_IN_GROUP: &str = "Your account isn't in a group that may use this Fileflop.";
+
+/// Names of groups as typed, with commas ("Staff, design"): each once, trimmed, none empty.
+pub fn group_names(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if !out.iter().any(|o| o.to_lowercase() == n.to_lowercase()) {
+            out.push(n.to_string());
+        }
+    }
+    out
+}
 
 /// A password needs at least this many characters.
 pub const MIN_PASSWORD: usize = 8;
@@ -262,11 +275,22 @@ pub struct Mount {
     pub nfs_source: String,
     #[serde(default)]
     pub ftp: ftp::Target,
+    /// For everyone: may they change what's in it (admins too)? For its owner: may they?
     pub writable: bool,
-    /// Seen by everyone, or only by `owner`.
+    /// Seen by everyone; else only by `owner`; else (no owner: added by an admin, or by the environment)
+    /// only by members of `groups`, as a section is (none left: only admins).
     pub everyone: bool,
     #[serde(default)]
     pub owner: String,
+    #[serde(default)]
+    pub groups: Vec<SectionGroup>,
+}
+
+impl Mount {
+    /// Given to chosen groups (not to everyone, and of no one person).
+    pub fn for_groups(&self) -> bool {
+        !self.everyone && self.owner.is_empty()
+    }
 }
 
 /// Who a folder is given to: one person, or everyone in a group (as the group is at each request).
@@ -308,13 +332,24 @@ fn at_or_under(key: &str, rel: &str) -> bool {
     key == rel || key.strip_prefix(rel).map(|r| r.starts_with('/')).unwrap_or(false)
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Provider {
     pub enabled: bool,
     pub config: oidc::Config,
     /// Someone who signs in at the provider for the first time gets an account (a member).
     pub create_accounts: bool,
+    /// Only someone whose `groups` claim holds one of these names (with commas; whatever the capitals) may
+    /// sign in there. Empty: everyone the provider vouches for.
+    pub groups: String,
+    /// The provider is asked for the scope `groups` too when groups are wanted (`Accounts::groups_scope`).
+    pub groups_scope: bool,
+}
+
+impl Default for Provider {
+    fn default() -> Provider {
+        Provider { enabled: false, config: oidc::Config::default(), create_accounts: false, groups: String::new(), groups_scope: true }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -529,6 +564,27 @@ impl Accounts {
         self.user_for_identity_joined(identity, None, homes).map(|(u, _)| u)
     }
 
+    /// Whether the provider is asked for the scope `groups`: not switched off, and groups are wanted (only
+    /// certain groups may sign in, or a group of Fileflop is filled at sign-in).
+    pub fn groups_scope(&self) -> bool {
+        self.provider.groups_scope && (!group_names(&self.provider.groups).is_empty() || self.groups.iter().any(|g| g.directory))
+    }
+
+    /// Whether the provider's rule of groups lets this person in through the provider: no groups set, or
+    /// their `groups` claim holds one of them (trimmed, whatever the capitals). It gates this way in only:
+    /// signing in with a Fileflop password (`check_password`) never asks it.
+    fn provider_groups_allow(&self, identity: &oidc::Identity) -> Result<(), String> {
+        let wanted: Vec<String> = group_names(&self.provider.groups).iter().map(|n| n.to_lowercase()).collect();
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let theirs = identity.groups.as_deref().unwrap_or_default();
+        if theirs.iter().any(|g| wanted.contains(&g.trim().to_lowercase())) {
+            return Ok(());
+        }
+        Err(NOT_IN_GROUP.into())
+    }
+
     /// The join of the provider with the directory is on: switched on, and both ways in are.
     pub fn join_on(&self) -> bool {
         self.ldap.join_provider && self.ldap.enabled && self.provider.enabled
@@ -547,7 +603,7 @@ impl Accounts {
     /// no account has this provider account yet, and the provider sent the claim. The directory's settings
     /// and the claim's value, to ask it with (without holding the accounts).
     pub fn join_lookup_for(&self, identity: &oidc::Identity) -> Option<(crate::ldap::Settings, String)> {
-        if !self.join_on() || self.user_of_identity(identity).is_some() {
+        if !self.join_on() || self.user_of_identity(identity).is_some() || self.provider_groups_allow(identity).is_err() {
             return None;
         }
         let value = identity.join_value.as_deref().map(str::trim).filter(|v| !v.is_empty())?;
@@ -569,7 +625,10 @@ impl Accounts {
     /// claim (`ldap::entry_for_provider`), when the join is on and nobody has this provider account yet. An
     /// account that holds that entry's link (and may be joined) gets this provider account too; when none
     /// holds it, a new account (when the provider may make them) gets both. True when a join was made.
+    /// Someone not in a group that may sign in there (`Provider::groups`) is refused before anything is
+    /// found, joined or made.
     pub fn user_for_identity_joined(&mut self, identity: &oidc::Identity, entry: Option<&crate::ldap::Person>, homes: &Path) -> Result<(User, bool), String> {
+        self.provider_groups_allow(identity)?;
         let issuer = identity.issuer.trim_end_matches('/');
         // A full name only when the provider gave one (its name falls back to the e-mail, then the id).
         let full = identity.name.trim();
@@ -862,9 +921,9 @@ impl Accounts {
                 roots.push(Root::plain(s.id.clone(), s.name.clone(), RootKind::Section, s.folder.clone(), writable));
             }
         }
-        for m in &self.mounts {
-            if m.kind != MountKind::Ftp && (m.everyone || m.owner == user.id) {
-                roots.push(Root::plain(m.id.clone(), m.name.clone(), RootKind::Mount, m.folder.clone(), m.writable));
+        for m in self.mounts.iter().filter(|m| m.kind != MountKind::Ftp) {
+            if let Some(writable) = self.mount_for(m, user) {
+                roots.push(Root::plain(m.id.clone(), m.name.clone(), RootKind::Mount, m.folder.clone(), writable));
             }
         }
         roots.extend(self.shared_with(user));
@@ -882,6 +941,28 @@ impl Accounts {
             return Some(s.writable);
         }
         let mine: Vec<bool> = s.groups.iter().filter(|sg| self.in_group(&sg.id, &user.id)).map(|sg| sg.writable).collect();
+        if mine.is_empty() {
+            None
+        } else {
+            Some(mine.contains(&true))
+        }
+    }
+
+    /// Whether this person sees a mount, and if so whether they may change it. For everyone, and of one
+    /// person (only they see it): as the mount says, for admins too. For groups, as a section for groups
+    /// is: admins always (and may change); else only members of its groups, changing when one of their
+    /// groups may. Every way to a mount (folder, network folder, FTP) asks this.
+    pub fn mount_for(&self, m: &Mount, user: &User) -> Option<bool> {
+        if m.everyone {
+            return Some(m.writable);
+        }
+        if !m.owner.is_empty() {
+            return (m.owner == user.id).then_some(m.writable);
+        }
+        if user.is_admin() {
+            return Some(true);
+        }
+        let mine: Vec<bool> = m.groups.iter().filter(|g| self.in_group(&g.id, &user.id)).map(|g| g.writable).collect();
         if mine.is_empty() {
             None
         } else {
@@ -957,14 +1038,17 @@ impl Accounts {
         Ok(())
     }
 
-    /// Removes a group, and with it what it was given: its place in sections (a section only for groups
-    /// stays only for the groups left, never for everyone) and the shares given to it. Returns the people
+    /// Removes a group, and with it what it was given: its place in sections and mounts (one only for
+    /// groups stays only for the groups left, never for everyone) and the shares given to it. Returns the people
     /// who were in it.
     pub fn remove_group(&mut self, id: &str) -> Result<Vec<String>, String> {
         let i = self.groups.iter().position(|g| g.id == id).ok_or("That group is gone.")?;
         let g = self.groups.remove(i);
         for s in &mut self.sections {
             s.groups.retain(|sg| sg.id != id);
+        }
+        for m in &mut self.mounts {
+            m.groups.retain(|mg| mg.id != id);
         }
         self.shares.retain(|s| !s.given_to_group(id));
         Ok(g.members)
@@ -1109,8 +1193,16 @@ impl Accounts {
         gone
     }
 
+    /// The FTP mounts this person sees, each with `writable` as it is for them (`mount_for`).
     pub fn ftp_mounts_for(&self, user: &User) -> Vec<Mount> {
-        self.mounts.iter().filter(|m| m.kind == MountKind::Ftp && (m.everyone || m.owner == user.id)).cloned().collect()
+        self.mounts
+            .iter()
+            .filter(|m| m.kind == MountKind::Ftp)
+            .filter_map(|m| {
+                let writable = self.mount_for(m, user)?;
+                Some(Mount { writable, ..m.clone() })
+            })
+            .collect()
     }
 
     /// A new section or mount may not be someone's home, or sit inside or around one, or repeat another.

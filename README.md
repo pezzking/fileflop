@@ -103,8 +103,8 @@ start: that makes an admin called `admin`). Your files and Fileflop's settings l
 **Signing in through an LDAP directory** (OpenLDAP, Active Directory): in the control panel (at the foot of the side
 list, for admins), Sign-in, fill in the "Sign in through a directory" card: the address (`ldaps://ldap.example.com`, or `ldap://` with StartTLS), a service
 account that may look people up, where people are (`ou=people,dc=example,dc=com`) and the filter (`(uid={name})`;
-`(sAMAccountName={name})` and the id `objectGUID` for Active Directory). Optionally a group whose members may sign
-in, and one whose members are admins. A CA certificate of your own goes as a file into `/data`. "Try it" checks a
+`(sAMAccountName={name})` and the id `objectGUID` for Active Directory). Optionally the groups whose members may sign
+in (their DNs, separated by `;`; being in one is enough), and one whose members are admins. A CA certificate of your own goes as a file into `/data`. "Try it" checks a
 name (and password) before you switch it on. People then sign in with their directory name and password on the
 usual screen; a Fileflop password is tried first, so an admin with one can always get in. Someone new gets an
 account only when you allow it, and joins an existing account of the same name only when you switch that on (or
@@ -118,6 +118,14 @@ account, whichever comes first. Only switch it on when the provider signs people
 never joins an account that has a Fileflop password, is switched off, or already has that way in, and it doesn't
 merge two accounts that already exist.
 
+**Only certain groups may sign in through the provider.** On the provider's card, "Only these groups may sign in"
+takes names with commas. Then only someone whose `groups` claim holds one of them (whatever the capitals) gets in;
+everyone else is told "Your account isn't in a group that may use this Fileflop.", also when they already have an
+account, and no account is made for them. Fileflop asks the provider for the scope `groups` whenever groups are
+wanted (names there, or a group filled at sign-in); switch that off on the same card if the provider refuses the
+scope. Signing in with a Fileflop password (accounts made by an admin, and the first admin) is affected by neither
+this nor the directory's groups. A refused sign-in is noted in the activity log, without the person's groups.
+
 **People** (control panel, People) is a table with a quick search; a click on a column sorts by it, a click on a
 person opens their form: full name, e-mail, company, a note and a last day, besides the password, the role and
 the ways in. After the last day (by the server's clock) the person can't sign in and pages they have open stop
@@ -127,14 +135,14 @@ addresses are shown only to admins and never written to the server's output.
 
 **Groups and what people may do** (control panel, Groups): a group has a name and people, ticked by hand, or filled
 at every sign-in when the directory or the OpenID Connect provider (its `groups` claim) names a group of the same
-name. A shared section is for everyone or only for chosen groups, each to look or to change (Sections, "Who sees
-it…"); a folder can be shared with a group. On a person's form and a group's form, rights can be switched off:
+name. A shared section, and a mount an admin adds, is for everyone or only for chosen groups, each to look or to
+change (Sections, "Who sees it…"); a folder can be shared with a group. On a person's form and a group's form, rights can be switched off:
 uploading (and new folders, and saving pads as files), downloading (looking stays), making sharing links (which
 needs downloading too), sharing with people, the Scratchpad, and emptying the trash; and a space limit in MB for
 the person's own files, the trash included. A right is off when it is off for the person or for any group they are
 in; the smallest limit counts. Admins always have every right. The server checks every request; the page only hides
-what is off. Removing a group takes it out of sections and ends what was shared with it; a section that was only
-for groups then stays closed to everyone but admins.
+what is off. Removing a group takes it out of sections and mounts and ends what was shared with it; a section or
+mount that was only for groups then stays closed to everyone but admins.
 
 **Features** (control panel, Features) switches sharing links, the Scratchpad, comments and uploading folders on
 or off for everyone, admins too. Off is refused by the server and hidden in the page; nothing is deleted: links
@@ -177,11 +185,11 @@ from the environment stay in memory: never written to `/data`, never in the outp
 
 | Variables | What they set |
 |---|---|
-| `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS` | Sign-in through your organisation (OpenID Connect) |
-| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
+| `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them may sign in there. `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups` |
+| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
-| `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE` | A mount for everyone, numbered from 1 |
+| `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 

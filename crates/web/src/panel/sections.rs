@@ -51,7 +51,7 @@ impl FileflopApp {
                     });
                 }
                 if admin {
-                    self.section_access(ui, &s.id, s.everyone, s.writable, &s.groups);
+                    self.section_access(ui, &s.id, s.everyone, s.writable, &s.groups, false);
                 } else {
                     ui.horizontal(|ui| {
                         ui.add_space(30.0);
@@ -127,15 +127,19 @@ impl FileflopApp {
                         MountKind::Nfs => "network folder",
                         MountKind::Ftp => "FTP",
                     }, &pal);
-                    if !m.writable {
-                        tag(ui, "look only", &pal);
+                    // (An admin sees who has a mount for everyone or groups on the line below.)
+                    let shared = m.everyone || m.for_groups;
+                    if !(admin && shared) {
+                        if !m.writable {
+                            tag(ui, "look only", &pal);
+                        }
+                        let whose = if m.everyone { "everyone".to_string() } else if m.for_groups { "your groups".to_string() } else if m.owner.is_empty() || m.owner == my_name { "only you".to_string() } else { format!("only {}", m.owner) };
+                        tag(ui, &whose, &pal);
                     }
-                    let whose = if m.everyone { "everyone".to_string() } else if m.owner.is_empty() || m.owner == my_name { "only you".to_string() } else { format!("only {}", m.owner) };
-                    tag(ui, &whose, &pal);
                     if m.managed {
                         tag(ui, if m.connected { "connected" } else { "not connected" }, &pal);
                     }
-                    let mine = !m.everyone && (m.owner.is_empty() || m.owner == my_name);
+                    let mine = !m.everyone && !m.for_groups && (m.owner.is_empty() || m.owner == my_name);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         if admin && env.is_place(&m.id) {
@@ -156,6 +160,9 @@ impl FileflopApp {
                     ui.add_space(30.0);
                     ui.add(egui::Label::new(RichText::new(&m.place).font(mono(11.0)).color(pal.faint)).truncate());
                 });
+                if admin && (m.everyone || m.for_groups) {
+                    self.section_access(ui, &m.id, m.everyone, m.writable, &m.groups, true);
+                }
                 ui.add_space(4.0);
             }
             let _ = &me;
@@ -214,9 +221,22 @@ impl FileflopApp {
                     small(ui, "Plain FTP sends the name and password unprotected. Use it only on a network you trust.", &pal);
                 }
             }
-            ui.checkbox(&mut self.forms.mount_writable, "People may change what's in it");
             if admin {
-                ui.checkbox(&mut self.forms.mount_everyone, "For everyone (otherwise only for you)");
+                ui.label(RichText::new("Who sees it").font(font(12.5)).color(pal.subtle));
+                if let Some(pick) = segmented(ui, &[("everyone", "Everyone"), ("groups", "Chosen groups"), ("me", "Only you")], self.forms.mount_who, &pal) {
+                    self.forms.mount_who = match pick.as_str() {
+                        "groups" => "groups",
+                        "me" => "me",
+                        _ => "everyone",
+                    };
+                }
+                if self.forms.mount_who == "groups" {
+                    let all = self.admin.groups.clone();
+                    Self::group_rows(ui, &pal, &all, &mut self.forms.groups.new_mount_groups);
+                }
+            }
+            if !admin || self.forms.mount_who != "groups" {
+                ui.checkbox(&mut self.forms.mount_writable, "People may change what's in it");
             }
             if let Some(e) = &self.forms.place_error {
                 note(ui, e, true, &pal);
@@ -234,8 +254,11 @@ impl FileflopApp {
                     ftp_user: f.ftp_user.clone(),
                     ftp_password: f.ftp_password.clone(),
                     ftp_dir: f.ftp_dir.clone(),
-                    writable: f.mount_writable,
-                    everyone: f.mount_everyone,
+                    // (For groups, each group says; the mount itself stays look only, should it be for everyone later.)
+                    writable: f.mount_writable && !(admin && f.mount_who == "groups"),
+                    everyone: admin && f.mount_who == "everyone",
+                    for_groups: admin && f.mount_who == "groups",
+                    groups: if admin && f.mount_who == "groups" { f.groups.new_mount_groups.clone() } else { Vec::new() },
                 };
                 if n.kind == MountKind::Folder && n.folder.is_empty() {
                     self.forms.place_error = Some("Choose the folder.".into());
@@ -251,6 +274,8 @@ impl FileflopApp {
                             f.ftp_password.clear();
                             f.ftp_dir.clear();
                             f.place_error = None;
+                            f.mount_who = "everyone";
+                            f.groups.new_mount_groups.clear();
                         }
                         Err(e) => app.forms.place_error = Some(e),
                     });

@@ -47,7 +47,8 @@ pub struct Settings {
     /// The directory's own unchanging id for a person: `entryUUID` (OpenLDAP), `objectGUID` (Active Directory).
     pub id_attribute: String,
     pub name_attribute: String,
-    /// Only members of this group may sign in (its DN). Empty: everyone the filter finds.
+    /// Only members of these groups may sign in (their DNs, separated by `;`: a DN has commas); being in
+    /// one is enough. Empty: everyone the filter finds.
     pub member_group: String,
     /// Members of this group are admins, the others members (its DN). Empty: admins are made by hand.
     pub admin_group: String,
@@ -154,7 +155,7 @@ impl Failure {
         match self {
             Failure::Wrong => crate::accounts::WRONG.into(),
             Failure::Unreachable => "The directory can't be reached. Try again later, or sign in with a Fileflop password.".into(),
-            Failure::NotMember => "You aren't in the group that may use Fileflop. Ask an admin.".into(),
+            Failure::NotMember => crate::accounts::NOT_IN_GROUP.into(),
             Failure::Broken(_) => "Signing in through the directory isn't working. Ask an admin.".into(),
         }
     }
@@ -163,7 +164,7 @@ impl Failure {
         match self {
             Failure::Wrong => "Nobody with that name, or the password isn't right.".into(),
             Failure::Unreachable => "The directory can't be reached (nothing answers at that address, or not within 10 seconds).".into(),
-            Failure::NotMember => "The password is right, but this person isn't in the group that may sign in.".into(),
+            Failure::NotMember => "The password is right, but this person isn't in a group that may sign in.".into(),
             Failure::Broken(s) => s.clone(),
         }
     }
@@ -184,6 +185,26 @@ pub fn escape_filter(value: &str) -> String {
         }
     }
     out
+}
+
+/// The groups that may sign in (`Settings::member_group`): DNs separated by `;`, each trimmed, none empty.
+pub fn member_groups(text: &str) -> Vec<&str> {
+    text.split(';').map(str::trim).filter(|g| !g.is_empty()).collect()
+}
+
+/// Whether someone is in at least one of `groups` (`member` asks the directory about one); true when no group
+/// is set. Asked in order, stopping at the first that holds them; a group the directory can't answer about
+/// stops the sign-in with that answer, as with one group.
+fn in_any(groups: &[&str], mut member: impl FnMut(&str) -> Result<bool, Failure>) -> Result<bool, Failure> {
+    if groups.is_empty() {
+        return Ok(true);
+    }
+    for g in groups {
+        if member(g)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The admin's filter with the typed name put in, escaped.
@@ -495,7 +516,8 @@ impl Directory {
     }
 
     fn groups(&mut self, s: &Settings, person: &mut Person, name: &str) -> Result<bool, Failure> {
-        let member = if s.member_group.trim().is_empty() { true } else { self.in_group(&s.member_group, &person.dn, name)? };
+        let dn = person.dn.clone();
+        let member = in_any(&member_groups(&s.member_group), |g| self.in_group(g, &dn, name))?;
         if !s.admin_group.trim().is_empty() {
             person.admin = Some(self.in_group(&s.admin_group, &person.dn, name)?);
         }
@@ -583,7 +605,7 @@ pub fn find_for_join(s: &Settings, value: &str) -> Result<Found, Failure> {
         let Found::One(person) = found else { return Ok(found) };
         // memberUid holds the sign-in name: the value only stands for it when the attribute is uid.
         let name = if s.join_attribute.trim().eq_ignore_ascii_case("uid") { value } else { "" };
-        if !s.member_group.trim().is_empty() && !d.in_group(&s.member_group, &person.dn, name)? {
+        if !in_any(&member_groups(&s.member_group), |g| d.in_group(g, &person.dn, name))? {
             return Ok(Found::NotMember);
         }
         Ok(Found::One(person))
@@ -817,6 +839,31 @@ mod tests {
         let old = r#"{"enabled":true,"address":"ldaps://ldap.example.com","starttls":true,"bind_dn":"","bind_password":null,"base":"dc=example,dc=com","filter":"(uid={name})","id_attribute":"entryUUID","name_attribute":"cn","member_group":"","admin_group":"","join_by_name":false,"create_accounts":false,"ca_file":""}"#;
         let n: DirectorySettings = serde_json::from_str(old).unwrap();
         assert!(!merged(&base, n).join_provider);
+    }
+
+    #[test]
+    fn several_groups_may_sign_in_and_one_is_enough() {
+        assert!(member_groups("").is_empty() && member_groups(" ; ;").is_empty());
+        let one = "cn=fileflop,ou=groups,dc=example,dc=com";
+        assert_eq!(member_groups(one), vec![one], "one group, commas and all, as before");
+        assert_eq!(member_groups(" cn=a,dc=example,dc=com ;cn=b,dc=example,dc=com; "), vec!["cn=a,dc=example,dc=com", "cn=b,dc=example,dc=com"]);
+        // A made-up directory: the person is only in b.
+        let mut asked: Vec<String> = Vec::new();
+        let dir = |g: &str, asked: &mut Vec<String>| {
+            asked.push(g.to_string());
+            match g {
+                "cn=gone,dc=example,dc=com" => Err(Failure::Broken("The group cn=gone,dc=example,dc=com isn't in the directory.".into())),
+                g => Ok(g == "cn=b,dc=example,dc=com"),
+            }
+        };
+        assert_eq!(in_any(&[], |g| dir(g, &mut asked)), Ok(true), "no group: everyone");
+        assert!(asked.is_empty(), "and nothing is asked");
+        assert_eq!(in_any(&member_groups("cn=a,dc=example,dc=com;cn=b,dc=example,dc=com;cn=c,dc=example,dc=com"), |g| dir(g, &mut asked)), Ok(true));
+        assert_eq!(asked.len(), 2, "stops at the first group that holds them");
+        assert_eq!(in_any(&member_groups("cn=a,dc=example,dc=com"), |g| dir(g, &mut asked)), Ok(false));
+        assert_eq!(in_any(&member_groups("cn=a,dc=example,dc=com;cn=c,dc=example,dc=com"), |g| dir(g, &mut asked)), Ok(false), "in none");
+        assert!(matches!(in_any(&member_groups("cn=a,dc=example,dc=com;cn=gone,dc=example,dc=com"), |g| dir(g, &mut asked)), Err(Failure::Broken(_))), "a group the directory doesn't have stops it, as with one");
+        assert_eq!(Failure::NotMember.text(), crate::accounts::NOT_IN_GROUP);
     }
 
     #[test]

@@ -380,6 +380,11 @@ pub struct MountView {
     pub writable: bool,
     pub everyone: bool,
     pub owner: String,
+    /// Not for everyone and of no one person: for the `groups` (admins are told which; a member gets none).
+    #[serde(default)]
+    pub for_groups: bool,
+    #[serde(default)]
+    pub groups: Vec<SectionGroup>,
     /// A network folder Fileflop connects itself, and whether it is connected now.
     pub managed: bool,
     pub connected: bool,
@@ -394,6 +399,12 @@ pub struct ProviderView {
     pub create_accounts: bool,
     /// The address to register at the provider.
     pub redirect: String,
+    /// Only people in one of these groups (names with commas) may sign in there; empty: everyone.
+    #[serde(default)]
+    pub groups: String,
+    /// The provider is asked for the scope `groups` when groups are wanted.
+    #[serde(default = "yes")]
+    pub groups_scope: bool,
 }
 
 /// People, shared sections, mounts and the sign-in provider, as an admin sees them.
@@ -432,6 +443,11 @@ pub struct NewMount {
     pub ftp_dir: String,
     pub writable: bool,
     pub everyone: bool,
+    /// Admins: for the `groups` only (not for everyone, and of no one person).
+    #[serde(default)]
+    pub for_groups: bool,
+    #[serde(default)]
+    pub groups: Vec<SectionGroup>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -456,7 +472,19 @@ pub enum AdminOp {
     RemovePlace { id: String, section: bool },
     Disconnect { id: String },
     /// `client_secret` None: keep the one there is.
-    SaveProvider { enabled: bool, issuer: String, client_id: String, client_secret: Option<String>, create_accounts: bool },
+    SaveProvider {
+        enabled: bool,
+        issuer: String,
+        client_id: String,
+        client_secret: Option<String>,
+        create_accounts: bool,
+        /// Only these groups may sign in there (names with commas); empty: everyone.
+        #[serde(default)]
+        groups: String,
+        /// Ask the provider for the scope `groups` when groups are wanted.
+        #[serde(default = "yes")]
+        groups_scope: bool,
+    },
     SaveServer(ServerSettings),
     SaveDirectory(DirectorySettings),
     /// Links an account to the person of the directory who signs in with `name`.
@@ -477,6 +505,8 @@ pub enum AdminOp {
     SetRights { id: String, group: bool, rights: Rights },
     /// Who sees a section: everyone, or only the groups.
     SetSectionAccess { id: String, everyone: bool, groups: Vec<SectionGroup> },
+    /// Who sees a mount an admin added: everyone, or only the groups.
+    SetMountAccess { id: String, everyone: bool, groups: Vec<SectionGroup> },
     /// The mail server and what Fileflop mails from.
     SaveMail(MailSettings),
     // ── the control panel's own (plan 022) ──
