@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes a release of Fileflop: builds the Docker image for linux/amd64 and linux/arm64, tries it, pushes it to the
+# Makes a release of Fileflop: builds the Docker image for linux/amd64, tries it, pushes it to the
 # GitHub container registry and makes a release on GitHub.
 #
 #   scripts/release.sh --build-only  build and try only; nothing leaves this computer
@@ -20,8 +20,8 @@ set -euo pipefail
 
 GH_REPO="${FILEFLOP_GH_REPO:-pezzking/fileflop}"       # the source and the release
 IMAGE="${FILEFLOP_IMAGE:-ghcr.io/pezzking/fileflop}"   # docker pull ghcr.io/pezzking/fileflop
-PLATFORMS="linux/amd64,linux/arm64"
-BUILDER=fileflop                                       # a buildx builder of its own, so it can build both
+PLATFORMS="linux/amd64"
+BUILDER=fileflop                                       # a buildx builder of its own
 
 BUILD_ONLY=0
 CI_RUN=0
@@ -91,7 +91,7 @@ build() { # build <more buildx options...>
 }
 
 say "Build: the programs alone, to look inside"
-for arch in amd64 arm64; do
+for arch in amd64; do
     build --platform "linux/$arch" --target bin --output "type=local,dest=$DIST/bin-$arch"
 done
 
@@ -106,7 +106,7 @@ for p in "$DIST"/bin-*/fileflop "$DIST"/bin-amd64/web/*.wasm; do
 done
 [ -s plans/never-publish.txt ] || echo "Note: no plans/never-publish.txt, so only this computer's paths were looked for."
 
-say "Build: the image, both platforms"
+say "Build: the image"
 build --platform "$PLATFORMS" --output "type=oci,dest=$DIST/fileflop-$V.oci.tar" -t "$IMAGE:$V"
 
 say "Try it: start the image here, ask it whether it's well, stop it"
@@ -188,7 +188,7 @@ cat >> "$NOTES" <<NOTES_END
 docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data $IMAGE:$V
 \`\`\`
 
-Then open http://localhost:8080. For linux/amd64 and linux/arm64. Image digest: \`$DIGEST\`. See the [README](https://github.com/$GH_REPO#run-it).
+Then open http://localhost:8080. For linux/amd64. Image digest: \`$DIGEST\`. See the [README](https://github.com/$GH_REPO#run-it).
 NOTES_END
 gh release create "$TAG" --repo "$GH_REPO" --verify-tag --title "Fileflop $V" --notes-file "$NOTES"
 

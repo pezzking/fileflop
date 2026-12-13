@@ -81,20 +81,19 @@ docker run --rm -p 8080:8080 -v fileflop-data:/data fileflop
 docker build --build-arg WITH_OFFICE=0 -t fileflop .       # without LibreOffice (much smaller; no office thumbnails)
 ```
 
-The Rust build runs on the build computer's own platform and makes the server for amd64 and arm64 with
-cargo-zigbuild, so building both on a Mac needs no emulation for Rust. The page is built once (it is the same for
-both). The image is Debian (slim) with the helper programs Fileflop uses for thumbnails, and runs as uid 10001 with
+The Rust build runs on the build computer's own platform and can make the server for amd64 and arm64 with
+cargo-zigbuild, so building on a Mac needs no emulation for Rust. Releases are for amd64 only. The image is Debian (slim) with the helper programs Fileflop uses for thumbnails, and runs as uid 10001 with
 `/data` as its volume.
 
 ## Making a release
 
 ```sh
-scripts/release.sh --build-only   # both platforms, the programs looked inside, the image tried; nothing leaves this computer
+scripts/release.sh --build-only   # the image (linux/amd64), the programs looked inside, the image tried; nothing leaves this computer
 git tag -a v<version> -m "Fileflop <version>" && git push origin v<version>   # the release: GitHub Actions does the rest
 ```
 
 Pushing the tag starts `.github/workflows/release.yml`, which runs `scripts/release.sh --ci`: the tests, the image for
-both platforms, the looks inside, the try, then the push of `ghcr.io/pezzking/fileflop:<version>` and `:latest` and
+linux/amd64, the looks inside, the try, then the push of `ghcr.io/pezzking/fileflop:<version>` and `:latest` and
 the GitHub release. The version is the one in `Cargo.toml` (raise it first; the tag must be `v` plus that version and
 sit on a commit of main), and the notes are `docs/releases/<version>.md`, which must be there. Every push to main
 runs the tests (`.github/workflows/ci.yml`); the same workflow, started by hand with "image" ticked, also builds and

@@ -85,7 +85,7 @@ directory), groups, shared sections for everyone or for chosen groups, mounts (a
 Fileflop's own two. Admins set up people, sign-in, sections, mounts and thumbnails in the control panel, at the foot
 of the side list; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
-One image for linux/amd64 and linux/arm64: a server (Rust) that holds the files, and the page it serves, drawn with
+One image for linux/amd64: a server (Rust) that holds the files, and the page it serves, drawn with
 egui in WebAssembly. No image has been published yet.
 
 ## Run it
