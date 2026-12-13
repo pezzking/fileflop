@@ -132,7 +132,7 @@ pub fn source_away(m: &Mount) -> String {
 /// Why the folders of a mounted source can't be looked at now; None: they can. (A network folder Fileflop
 /// connects itself is connected first.)
 pub fn reach_of_source(m: &Mount) -> Option<String> {
-    let r = Reach::Source { name: m.name.clone(), folder: m.folder.clone(), kind: m.kind, nfs_source: m.nfs_source.clone(), home: m.folder.join("-") };
+    let r = Reach::Source { name: m.name.clone(), folder: m.folder.clone(), kind: m.kind, nfs_source: m.nfs_source.clone(), home: m.folder.join("-"), by_hand: false };
     if m.kind == MountKind::Nfs && !m.nfs_source.is_empty() && !crate::nfs::is_connected(&m.folder) && crate::nfs::connect(&m.nfs_source, &m.folder).is_err() {
         return Some(source_away(m));
     }
@@ -268,7 +268,8 @@ pub enum Reach {
     /// Fileflop's own storage (or a folder of before): made when it isn't there, as always.
     Own(PathBuf),
     /// A folder of a mounted source.
-    Source { name: String, folder: PathBuf, kind: MountKind, nfs_source: String, home: PathBuf },
+    /// `by_hand`: chosen on the person's page, so the folder was there; gone since, it is not made again.
+    Source { name: String, folder: PathBuf, kind: MountKind, nfs_source: String, home: PathBuf, by_hand: bool },
     /// The mounted source is gone, or can't hold files: its name, or the words.
     Gone(String),
 }
@@ -277,7 +278,7 @@ pub fn reach(a: &Accounts, user: &User) -> Reach {
     let u = a.user(&user.id).unwrap_or(user);
     let Some(h) = u.home_in.as_ref().filter(|h| !h.mount.is_empty()) else { return Reach::Own(u.home.clone()) };
     match source(a, &h.mount) {
-        Ok(m) => Reach::Source { name: m.name.clone(), folder: m.folder.clone(), kind: m.kind, nfs_source: m.nfs_source.clone(), home: u.home.clone() },
+        Ok(m) => Reach::Source { name: m.name.clone(), folder: m.folder.clone(), kind: m.kind, nfs_source: m.nfs_source.clone(), home: u.home.clone(), by_hand: h.by_hand },
         Err(_) => Reach::Gone("Your files aren't reachable right now: the storage they are kept on was taken away. Tell an admin.".into()),
     }
 }
@@ -289,7 +290,9 @@ impl Reach {
             Reach::Own(_) => None,
             Reach::Gone(words) => Some(words.clone()),
             Reach::Source { name, folder, kind, .. } => {
-                let there = folder.canonicalize().map(|f| f.is_dir()).unwrap_or(false);
+                // (An empty mounted source is taken as one whose volume isn't there: the folder it is
+                // mounted at, on the server's own disk.)
+                let there = folder.canonicalize().map(|f| f.is_dir()).unwrap_or(false) && std::fs::read_dir(folder).map(|mut d| d.next().is_some()).unwrap_or(false);
                 // A network folder is only there when something is connected at it: else its folder is an
                 // empty folder of this server's own disk.
                 if !there || (*kind == MountKind::Nfs && !crate::nfs::is_connected(folder)) {
@@ -311,7 +314,7 @@ impl Reach {
                 Ok(home.clone())
             }
             Reach::Gone(words) => Err(words.clone()),
-            Reach::Source { name, folder, kind, nfs_source, home } => {
+            Reach::Source { name, folder, kind, nfs_source, home, by_hand } => {
                 // A network folder Fileflop connects itself is connected when it is first needed.
                 if *kind == MountKind::Nfs && !nfs_source.is_empty() && !crate::nfs::is_connected(folder) && crate::nfs::connect(nfs_source, folder).is_err() {
                     return Err(away_words(name));
@@ -323,6 +326,9 @@ impl Reach {
                 let within = |p: &Path| p.starts_with(&top) && p != top && !p.strip_prefix(&top).map(|r| r.components().any(|c| c.as_os_str() == OWN_DIR)).unwrap_or(true);
                 if let Ok(h) = home.canonicalize() {
                     return if within(&h) && h.is_dir() { Ok(h) } else { Err(away_words(name)) };
+                }
+                if *by_hand {
+                    return Err(format!("Your files aren't reachable right now: their folder on \"{name}\" isn't there any more. Tell an admin."));
                 }
                 let parent = home.parent().and_then(|p| p.canonicalize().ok()).filter(|p| p.starts_with(&top) && p.is_dir());
                 let Some(parent) = parent else {
@@ -422,6 +428,14 @@ mod tests {
         assert_eq!(check_pattern(" /users/{name}/ ").unwrap(), "users/{name}");
         for bad in ["users", "", "../{name}", "users/../{name}", ".hidden/{name}", "users//{name}", "users/{nam}", "users/{name}}", ".fileflop/{name}"] {
             assert!(check_pattern(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_folders_on_this_server_can_hold_someones_files() {
+        for (kind, can) in [(MountKind::Folder, true), (MountKind::Nfs, true), (MountKind::Ftp, false), (MountKind::S3, false), (MountKind::Smb, false)] {
+            let m = Mount { id: "m".into(), name: "M".into(), kind, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, owner: String::new(), groups: Vec::new() };
+            assert_eq!(why_not(&m).is_none(), can, "{kind:?}");
         }
     }
 

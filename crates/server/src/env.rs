@@ -932,6 +932,41 @@ mod tests {
     }
 
     #[test]
+    fn the_default_place_of_new_users_files_comes_from_the_environment() {
+        let (d, mut a) = start("env-home-template");
+        std::fs::create_dir_all(d.join("nas/users")).unwrap();
+        std::fs::write(d.join("nas/readme.txt"), "the old file server").unwrap();
+        let nas = d.join("nas").to_string_lossy().to_string();
+        let env = Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Home folders"), ("FILEFLOP_MOUNT_1_FOLDER", &nas), (HOME_TEMPLATE, "home FOLDERS/users/{name}")]);
+        let r = apply(&mut a, &env);
+        assert!(joined(&r).contains("the place of new users' files"), "{}", joined(&r));
+        assert_eq!(a.home_template.pattern, "users/{name}", "the mounted source's name whatever its capitals");
+        assert!(a.env.view().locked(HOME_TEMPLATE));
+        assert!(not_set_by_it(&a, HOME_TEMPLATE).unwrap_err().contains(HOME_TEMPLATE));
+        // A new account gets its files there; the first admin had theirs already.
+        let riley = a.add_user("riley@example.com", "", Some("a long password"), Role::Member, None, &store::homes_dir()).unwrap();
+        let on_nas = d.join("nas/users").canonicalize().unwrap().join("riley");
+        assert_eq!(riley.home, on_nas);
+        assert!(a.users[0].home_in.is_none());
+        // Written down: the file's own value (Fileflop's own storage); the person's place stays.
+        a.save().unwrap();
+        let mut b = Accounts::load();
+        assert!(b.home_template.mount.is_empty());
+        // At the next start the mounted source, holding riley's files, is made again all the same.
+        let r = apply(&mut b, &env);
+        crate::homes::settle(&mut b);
+        assert!(!joined(&r).contains("FOLDER"), "{}", joined(&r));
+        assert_eq!(b.user(&riley.id).unwrap().home, on_nas);
+        // Wrong values: said by name, and nothing is locked.
+        for (value, says) in [("Nowhere/users/{name}", "names no mounted source"), ("Home folders/users", "{name}"), ("Home folders/../{name}", "can't be a folder")] {
+            let mut c = Accounts::load();
+            let r = apply(&mut c, &Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Home folders"), ("FILEFLOP_MOUNT_1_FOLDER", &nas), (HOME_TEMPLATE, value)]));
+            assert!(joined(&r).contains(HOME_TEMPLATE) && joined(&r).contains(says) && !c.env.view().locked(HOME_TEMPLATE), "{value}: {}", joined(&r));
+        }
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
     fn members_add_storage_is_one_locked_switch() {
         let (_d, mut a) = start("env-add-storage");
         assert!(!a.members_add_storage, "off unless switched on");

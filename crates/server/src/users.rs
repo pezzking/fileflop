@@ -32,8 +32,32 @@ pub fn route(req: Request, app: &App, user: &User, route: &str, post: bool) {
             }
             respond(req, json(&r))
         }
-        ("users/home", true) => changed(req, app, user, set_home),
-        ("users/default-home", true) => changed(req, app, user, default_home),
+        ("users/home", true) => {
+            let mut req = req;
+            let mut s: SetHome = match read_json(&mut req) {
+                Ok(b) => b,
+                Err(a) => return respond(req, a),
+            };
+            // The folder is looked at before the accounts are held (a network folder may be slow).
+            if let HomeChoice::Mount { mount, path } = &mut s.choice {
+                match chosen_folder(app, mount, path) {
+                    Ok(rel) => *path = rel,
+                    Err(e) => return respond(req, problem(400, &e)),
+                }
+            }
+            changed_with(req, app, user, s, set_home)
+        }
+        ("users/default-home", true) => {
+            let mut req = req;
+            let s: SetDefaultHome = match read_json(&mut req) {
+                Ok(b) => b,
+                Err(a) => return respond(req, a),
+            };
+            if let Err(e) = default_parent_there(app, &s) {
+                return respond(req, problem(400, &e));
+            }
+            changed_with(req, app, user, s, default_home)
+        }
         ("users/apply-default", true) => changed(req, app, user, apply_default),
         ("users/folders", false) => {
             let r = folders(app, &query(&req, "mount").unwrap_or_default(), &query(&req, "path").unwrap_or_default());
@@ -73,10 +97,21 @@ fn changed<T: serde::de::DeserializeOwned>(mut req: Request, app: &App, user: &U
         Ok(b) => b,
         Err(a) => return respond(req, a),
     };
+    changed_with(req, app, user, body, f)
+}
+
+fn changed_with<T>(req: Request, app: &App, user: &User, body: T, f: fn(&mut Accounts, &User, T) -> Result<Vec<(String, String)>, String>) {
     let r: Result<Vec<(String, String)>, Answer> = (|| {
         let mut a = app.accounts.lock().unwrap();
         let mut before = a.clone();
-        let notes = f(&mut a, user, body).map_err(|e| problem(400, &e))?;
+        let notes = match f(&mut a, user, body) {
+            Ok(n) => n,
+            // (Nothing of a change that failed half-way stays.)
+            Err(e) => {
+                std::mem::swap(&mut *a, &mut before);
+                return Err(problem(400, &e));
+            }
+        };
         if let Err(e) = a.save() {
             std::mem::swap(&mut *a, &mut before);
             return Err(problem(500, &format!("The accounts couldn't be saved: {e}")));
@@ -110,43 +145,61 @@ fn set_home(a: &mut Accounts, _: &User, s: SetHome) -> Result<Vec<(String, Strin
             Err(e) => return Err(format!("The default place can't be used for {}: {e}", u.name)),
         },
         HomeChoice::Own => Some(HomeIn { mount: String::new(), path: String::new(), by_hand: true }),
+        // (The folder was looked at already: `chosen_folder`.)
         HomeChoice::Mount { mount, path } => {
             let m = homes::source(a, &mount)?.clone();
-            if let Some(w) = homes::reach_of_source(&m) {
-                return Err(w);
-            }
-            let top = m.folder.canonicalize().map_err(|_| homes::source_away(&m))?;
-            let real = crate::share::inside(&top, &fileflop_shared::model::abs(&top, &path)).filter(|r| r.is_dir()).ok_or("That folder isn't there any more.")?;
-            let rel = fileflop_shared::model::rel(&top, &real);
-            if rel.is_empty() {
-                return Err(format!("That is the whole mounted source \"{}\". Choose or make a folder inside it.", m.name));
-            }
+            let h = HomeIn { mount: m.id.clone(), path, by_hand: true };
+            let real = homes::path_of(a, &u.id, &h).ok_or("That mounted source is gone.")?;
             homes::is_free(a, &u.id, &real)?;
-            if !homes::writable(&real) {
-                return Err("Fileflop can't write in that folder (it runs as user 10001 in its image). Give that user the right to write there, or choose another folder.".into());
-            }
-            Some(HomeIn { mount: m.id.clone(), path: rel, by_hand: true })
+            Some(h)
         }
     };
     let words = homes::set(a, &u.id, to)?;
     Ok(vec![(u.name, words)])
 }
 
+/// A folder chosen in a mounted source for someone's files, looked at without holding the accounts: there,
+/// inside the source (links followed), not its top, and Fileflop may write in it. Gives the path inside it.
+fn chosen_folder(app: &App, mount: &str, path: &str) -> Result<String, String> {
+    let m = homes::source(&app.accounts.lock().unwrap(), mount)?.clone();
+    if let Some(w) = homes::reach_of_source(&m) {
+        return Err(w);
+    }
+    let top = m.folder.canonicalize().map_err(|_| homes::source_away(&m))?;
+    let real = crate::share::inside(&top, &fileflop_shared::model::abs(&top, path)).filter(|r| r.is_dir()).ok_or("That folder isn't there any more.")?;
+    let rel = fileflop_shared::model::rel(&top, &real);
+    if rel.is_empty() {
+        return Err(format!("That is the whole mounted source \"{}\". Choose or make a folder inside it.", m.name));
+    }
+    if rel.split('/').any(|p| p == fileflop_shared::model::OWN_DIR) {
+        return Err("That folder is Fileflop's own.".into());
+    }
+    if !homes::writable(&real) {
+        return Err("Fileflop can't write in that folder (it runs as user 10001 in its image). Give that user the right to write there, or choose another folder.".into());
+    }
+    Ok(rel)
+}
+
+/// The folder that holds the users' folders should be there (only each user's own last folder is made).
+fn default_parent_there(app: &App, s: &SetDefaultHome) -> Result<(), String> {
+    if s.mount.trim().is_empty() {
+        return Ok(());
+    }
+    let m = homes::source(&app.accounts.lock().unwrap(), s.mount.trim())?.clone();
+    let pattern = homes::check_pattern(&s.pattern)?;
+    if let Some(w) = homes::reach_of_source(&m) {
+        return Err(format!("{w} The default can be set once it is back."));
+    }
+    let parent = pattern.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+    if !parent.contains('{') && !fileflop_shared::model::abs(&m.folder, parent).is_dir() {
+        return Err(format!("\"{}\" has no folder {parent}. Make it first (with the folder chooser of a user's page), then set the default.", m.name));
+    }
+    Ok(())
+}
+
 fn default_home(a: &mut Accounts, _: &User, s: SetDefaultHome) -> Result<Vec<(String, String)>, String> {
     crate::env::not_set_by_it(a, HOME_TEMPLATE)?;
     let t = homes::template_of(a, &s.mount, &s.pattern)?;
-    if !t.mount.is_empty() {
-        let m = homes::source(a, &t.mount)?;
-        // The folder that holds the users' folders should be there (only the users' own folders are made).
-        let pat = &t.pattern;
-        let parent = pat.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
-        if !parent.contains('{') && homes::reach_of_source(m).is_none() {
-            let p = fileflop_shared::model::abs(&m.folder, parent);
-            if !p.is_dir() {
-                return Err(format!("\"{}\" has no folder {parent}. Make it first (with the folder chooser of a user's page), then set the default.", m.name));
-            }
-        }
-    }
     let words = if t.mount.is_empty() { format!("New users' files will be in {}", homes::OWN_STORAGE) } else { format!("New users' files will be in {} / {}", homes::source(a, &t.mount)?.name, t.pattern) };
     a.home_template = t;
     Ok(vec![(String::new(), words)])
@@ -219,7 +272,8 @@ fn new_folder(app: &App, n: &NewMountFolder) -> Result<MountFolders, String> {
 
 /// What the Users page shows besides the table.
 pub fn view(app: &App) -> UsersView {
-    let a = app.accounts.lock().unwrap();
+    // (A copy: the folders are looked at without holding the accounts.)
+    let a = app.accounts.lock().unwrap().clone();
     let t = &a.home_template;
     let default_home = DefaultHome {
         mount: t.mount.clone(),

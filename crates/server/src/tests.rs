@@ -1754,6 +1754,8 @@ fn the_server_lets_in_only_who_signed_in() {
 
     members_add_storage_is_a_switch(port, &session, &member);
 
+    homes_in_mounted_sources(port, &root, &session, &member);
+
     // The order of a person's side list: kept with their choices, tidied, and given back.
     {
         let riley = [("Cookie", member.as_str()), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
@@ -1992,6 +1994,174 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
     assert_eq!(ask(port, "POST", "/api/collection", &riley, format!(r#"{{"Remove":{{"id":"{collection}"}}}}"#).as_bytes()).0, 200);
     assert_eq!(ask(port, "POST", "/api/admin", &admin, format!(r#"{{"RemovePlace":{{"id":"{section}","section":true}}}}"#).as_bytes()).0, 200);
     std::fs::remove_dir_all(disk.join("Aside")).unwrap();
+}
+
+/// A person's files in a folder of a mounted source (`the_server_lets_in_only_who_signed_in`, the Users page):
+/// only admins choose it; the files are then served from there, the old ones stay where they were and are back
+/// when switched back; every folder that isn't fit is refused with a plain sentence; the default for new users
+/// and "apply to the users who still have the default"; a source that is away gets nothing written under it.
+fn homes_in_mounted_sources(port: u16, root: &std::path::Path, session: &str, member: &str) {
+    use fileflop_shared::api::{AdminView, State};
+    use fileflop_shared::users::{MountFolders, UsersView};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let post = |who: &[(&str, &str)], path: &str, body: String| {
+        let (status, _, b) = ask(port, "POST", path, who, body.as_bytes());
+        (status, String::from_utf8_lossy(&b).to_string())
+    };
+    let users = || serde_json::from_slice::<UsersView>(&get_as(session, "/api/users/view").2).unwrap();
+    let state_of = |cookie: &str| serde_json::from_slice::<State>(&get_as(cookie, "/api/state").2).unwrap();
+    let admin_view = || serde_json::from_slice::<AdminView>(&get_as(session, "/api/admin").2).unwrap();
+    let riley_id = admin_view().users.into_iter().find(|u| u.name == "riley").unwrap().id;
+    let home = format!("home-{riley_id}");
+    let set_home = |choice: &str| post(&admin, "/api/users/home", format!(r#"{{"id":"{riley_id}","choice":{choice}}}"#));
+
+    // Only admins, and only with the header.
+    assert_eq!(get_as(member, "/api/users/view").0, 403);
+    assert_eq!(post(&riley, "/api/users/sync", String::new()).0, 403);
+    assert_eq!(post(&riley, "/api/users/home", format!(r#"{{"id":"{riley_id}","choice":"Own"}}"#)).0, 403);
+    assert_eq!(ask(port, "POST", "/api/users/home", &[("Cookie", session), ("Content-Type", "application/json")], br#"{"id":"x","choice":"Own"}"#).0, 403);
+    // Without a directory, the sync says what is needed.
+    let v = users();
+    assert!(v.sync_off.contains("LDAP"), "{}", v.sync_off);
+    assert!(post(&admin, "/api/users/sync", String::new()).1.contains("LDAP"));
+
+    // riley has a file in Fileflop's own storage.
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=before.txt"), &riley, b"BEFORE").0, 200);
+    let own = root.join("data/homes").join(&riley_id);
+    assert!(own.join("before.txt").exists());
+
+    // The old file server's volume, mounted.
+    let nas = root.join("nas");
+    std::fs::create_dir_all(nas.join("users/riley/Projects")).unwrap();
+    std::fs::write(nas.join("users/riley/Projects/plan.txt"), "PLAN FROM THE OLD SERVER").unwrap();
+    std::fs::create_dir_all(nas.join("team")).unwrap();
+    std::os::unix::fs::symlink(root.join("data"), nas.join("users/sneaky")).unwrap();
+    let add = format!(r#"{{"AddMount":{{"name":"NAS","kind":"Folder","folder":"{}","nfs_source":"","ftp_host":"","ftp_port":"","ftp_user":"","ftp_password":"","ftp_dir":"","writable":true,"everyone":false}}}}"#, nas.display());
+    assert_eq!(post(&admin, "/api/admin", add).0, 200);
+    let mid = admin_view().mounts.into_iter().find(|m| m.name == "NAS").unwrap().id;
+    assert!(users().mounts.iter().any(|m| m.id == mid && m.why_not.is_empty()));
+
+    // The chooser: folders only, nothing hidden, nothing outside (the link leads out, so it isn't listed).
+    let (status, _, body) = get_as(session, &format!("/api/users/folders?mount={mid}&path=users"));
+    assert_eq!(status, 200, "{}", text(&body));
+    let f: MountFolders = serde_json::from_slice(&body).unwrap();
+    assert_eq!(f.folders, ["riley"]);
+    assert!(f.writable && f.path == "users");
+    // (Going up from the top stays at the top.)
+    let up: MountFolders = serde_json::from_slice(&get_as(session, &format!("/api/users/folders?mount={mid}&path=../..")).2).unwrap();
+    assert!(up.path.is_empty() && up.folders == ["team", "users"], "{up:?}");
+    assert_ne!(get_as(session, &format!("/api/users/folders?mount={mid}&path=users/sneaky")).0, 200);
+    assert_eq!(get_as(member, &format!("/api/users/folders?mount={mid}&path=")).0, 403);
+    let (status, made) = post(&admin, "/api/users/new-folder", format!(r#"{{"mount":"{mid}","path":"users","name":"casey"}}"#));
+    assert_eq!(status, 200, "{made}");
+    assert!(nas.join("users/casey").is_dir());
+    for bad in ["..", ".hidden", "a/b", ""] {
+        assert_eq!(post(&admin, "/api/users/new-folder", format!(r#"{{"mount":"{mid}","path":"users","name":"{bad}"}}"#)).0, 400, "{bad}");
+    }
+
+    // Folders that can't be someone's files, each refused in a sentence.
+    for (path, says) in [("", "whole mounted source"), ("../data", "isn't there"), ("users/sneaky", "isn't there"), ("users/nothing", "isn't there")] {
+        let (status, body) = set_home(&format!(r#"{{"Mount":{{"mount":"{mid}","path":"{path}"}}}}"#));
+        assert_eq!(status, 400, "{path}");
+        assert!(body.contains(says), "{path}: {body}");
+    }
+    std::fs::create_dir_all(nas.join("locked")).unwrap();
+    std::fs::set_permissions(nas.join("locked"), std::os::unix::fs::PermissionsExt::from_mode(0o555)).unwrap();
+    let (status, body) = set_home(&format!(r#"{{"Mount":{{"mount":"{mid}","path":"locked"}}}}"#));
+    assert!(status == 400 && body.contains("10001"), "{body}");
+    std::fs::set_permissions(nas.join("locked"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+    // riley's files on the volume: served from there; the old file stays where it was.
+    let (status, body) = set_home(&format!(r#"{{"Mount":{{"mount":"{mid}","path":"users/riley"}}}}"#));
+    assert_eq!(status, 200, "{body}");
+    let v = users();
+    let h = v.homes.iter().find(|h| h.id == riley_id).unwrap();
+    assert!(h.by_hand && h.place == "NAS / users/riley" && h.away.is_empty(), "{h:?}");
+    assert_eq!(get_as(member, &format!("/api/file?root={home}&path=/Projects/plan.txt&mode=raw")).2, b"PLAN FROM THE OLD SERVER");
+    assert!(!text(&get_as(member, &format!("/api/list?root={home}&path=/")).2).contains("before.txt"));
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=new.txt"), &riley, b"NEW").0, 200);
+    assert_eq!(std::fs::read(nas.join("users/riley/new.txt")).unwrap(), b"NEW");
+    assert!(own.join("before.txt").exists() && !own.join("new.txt").exists(), "nothing moved");
+    // Trashed there: into the trash inside that folder.
+    assert_eq!(post(&riley, "/api/op", format!(r#"{{"root":"{home}","op":{{"Trash":{{"paths":["/new.txt"]}}}}}}"#)).0, 200);
+    assert!(!nas.join("users/riley/new.txt").exists() && nas.join("users/riley/.fileflop").is_dir());
+
+    // Nobody else gets that folder, nor one inside it, nor one around a shared section.
+    let admin_id = admin_view().users.into_iter().find(|u| u.name == "admin").unwrap().id;
+    let set_for = |id: &str, path: &str| post(&admin, "/api/users/home", format!(r#"{{"id":"{id}","choice":{{"Mount":{{"mount":"{mid}","path":"{path}"}}}}}}"#));
+    std::fs::create_dir_all(nas.join("users/riley/Projects/Inner")).unwrap();
+    for (path, says) in [("users/riley", "already holds"), ("users/riley/Projects/Inner", "inside")] {
+        let (status, body) = set_for(&admin_id, path);
+        assert!(status == 400 && body.contains(says), "{path}: {body}");
+    }
+    let section = format!(r#"{{"AddSection":{{"name":"Team","folder":"{}","writable":true}}}}"#, nas.join("team").display());
+    let (status, body) = post(&admin, "/api/admin", section);
+    if status == 200 {
+        let (status, body) = set_for(&admin_id, "team");
+        assert!(status == 400 && body.contains("shared section"), "{body}");
+    } else {
+        assert!(body.contains("NAS") || body.contains("mount"), "a section in a mounted source is refused itself: {body}");
+    }
+
+    // The default for new users: checked, and then used for a new person; a choice by hand wins.
+    for (pattern, says) in [("users", "{name}"), ("../{name}", "can't be a folder"), ("homes/{name}", "no folder homes")] {
+        let (status, body) = post(&admin, "/api/users/default-home", format!(r#"{{"mount":"{mid}","pattern":"{pattern}"}}"#));
+        assert!(status == 400 && body.contains(says), "{pattern}: {body}");
+    }
+    let (status, body) = post(&admin, "/api/users/default-home", format!(r#"{{"mount":"{mid}","pattern":"users/{{name}}"}}"#));
+    assert_eq!(status, 200, "{body}");
+    let v = users();
+    assert_eq!(v.default_home.pattern, "users/{name}");
+    assert!(v.default_home.example.contains("NAS / users/"), "{}", v.default_home.example);
+    let jo = br#"{"AddPerson":{"name":"jo@example.com","display":"Jo","password":"a long member password","admin":false}}"#;
+    assert_eq!(ask(port, "POST", "/api/admin", &admin, jo).0, 200);
+    let jo_id = admin_view().users.into_iter().find(|u| u.name == "jo@example.com").unwrap().id;
+    let v = users();
+    let h = v.homes.iter().find(|h| h.id == jo_id).unwrap();
+    assert!(!h.by_hand && h.place == "NAS / users/jo", "{h:?}");
+    assert!(nas.join("users/jo").is_dir(), "made when the account was");
+    // People made before still have theirs: listed to be given the default, the admin's choice for riley stays.
+    assert!(v.to_apply.iter().any(|r| r.id == admin_id) && !v.to_apply.iter().any(|r| r.id == riley_id || r.id == jo_id), "{:?}", v.to_apply);
+    // A collision is listed with why, never given.
+    let (status, _) = post(&admin, "/api/users/apply-default", format!(r#"{{"ids":["{riley_id}"]}}"#));
+    assert_eq!(status, 200);
+    assert!(users().homes.iter().find(|h| h.id == riley_id).unwrap().by_hand, "by hand wins");
+    let (status, body) = post(&admin, "/api/users/apply-default", format!(r#"{{"ids":["{admin_id}"]}}"#));
+    assert_eq!(status, 200, "{body}");
+    let admin_place = users().homes.into_iter().find(|h| h.id == admin_id).unwrap();
+    assert!(admin_place.place.starts_with("NAS / users/") && !admin_place.by_hand, "{admin_place:?}");
+    // Back to Fileflop's own storage for the admin (by hand), so the rest of the checks find their files.
+    assert_eq!(post(&admin, "/api/users/home", format!(r#"{{"id":"{admin_id}","choice":"Own"}}"#)).0, 200);
+
+    // The volume goes away: riley is told, and nothing is written in its place.
+    std::fs::rename(&nas, root.join("nas-aside")).unwrap();
+    std::fs::create_dir_all(&nas).unwrap();
+    let away = state_of(member).roots.into_iter().find(|r| r.id == home).unwrap().away;
+    assert!(away.contains("aren't reachable"), "{away}");
+    let (status, _, body) = get_as(member, &format!("/api/list?root={home}&path=/"));
+    assert!(status == 503 && text(&body).contains("aren't reachable"), "{status}");
+    assert_ne!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=lost.txt"), &riley, b"LOST").0, 200);
+    assert_ne!(post(&riley, "/api/collection", r#"{"Make":{"name":"Trip","things":[]}}"#.into()).0, 200);
+    assert_eq!(std::fs::read_dir(&nas).unwrap().count(), 0, "nothing under the bare mount point");
+    std::fs::remove_dir(&nas).unwrap();
+    std::fs::rename(root.join("nas-aside"), &nas).unwrap();
+    assert_eq!(get_as(member, &format!("/api/list?root={home}&path=/")).0, 200);
+
+    // Back to Fileflop's own storage: the old file is there again; the volume's files stay on the volume.
+    assert_eq!(set_home(r#""Own""#).0, 200);
+    assert_eq!(get_as(member, &format!("/api/file?root={home}&path=/before.txt&mode=raw")).2, b"BEFORE");
+    assert!(nas.join("users/riley/Projects/plan.txt").exists());
+    // And to the default again: riley gets their folder on the volume back.
+    assert_eq!(set_home(r#""Default""#).0, 200);
+    assert_eq!(get_as(member, &format!("/api/file?root={home}&path=/Projects/plan.txt&mode=raw")).2, b"PLAN FROM THE OLD SERVER");
+    // Left as it was found: riley in Fileflop's own storage, no default.
+    assert_eq!(set_home(r#""Own""#).0, 200);
+    assert_eq!(post(&admin, "/api/users/default-home", r#"{"mount":"","pattern":""}"#.into()).0, 200);
+    let log = text(&get_as(session, "/api/log?group=Admin").2);
+    assert!(log.contains("NAS / users/riley"), "written to the activity log");
 }
 
 /// Whether members may add external storage (`the_server_lets_in_only_who_signed_in`): off at first, so a

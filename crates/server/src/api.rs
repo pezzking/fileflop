@@ -310,12 +310,18 @@ fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u6
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
-    let (first_run, provider, directory, roots, remotes) = {
+    let (first_run, provider, directory, mut roots, remotes, reach) = {
         let a = app.accounts.lock().unwrap();
-        let roots = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { away: if r.kind == accounts::RootKind::Home { crate::homes::reach(&a, u).away().unwrap_or_default() } else { String::new() }, id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
+        let roots: Vec<RootInfo> = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { away: String::new(), id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
         let remotes = user.map(|u| a.remote_mounts_for(u).into_iter().map(|m| RemoteInfo { id: m.id, name: m.name, writable: m.writable, kind: shared_kind(m.kind) }).collect()).unwrap_or_default();
-        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, remotes)
+        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, remotes, user.map(|u| crate::homes::reach(&a, u)))
     };
+    // Whether the person's own files can be reached, looked at without holding the accounts (homes.rs).
+    if let (Some(u), Some(reach)) = (user, reach) {
+        if let Some(r) = roots.iter_mut().find(|r| r.id == format!("home-{}", u.id)) {
+            r.away = reach.away().unwrap_or_default();
+        }
+    }
     let allowed = app.helpers();
     let all = [Kind::Image, Kind::ImageExtra, Kind::Video, Kind::Pdf, Kind::Doc, Kind::Sheet, Kind::Slides, Kind::Model3d];
     State {

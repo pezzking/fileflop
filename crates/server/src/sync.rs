@@ -193,3 +193,151 @@ pub fn schedule(app: std::sync::Arc<App>, hours: u32) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::{Accounts, Mount, MountKind, Role};
+    use crate::ldap::{Everyone, Failure, Person};
+    use crate::store;
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    fn app_with(a: Accounts) -> App {
+        App {
+            accounts: Mutex::new(a),
+            settings: Mutex::new(Default::default()),
+            sessions: Mutex::new(Default::default()),
+            pending: Mutex::new(Default::default()),
+            found: Default::default(),
+            hub: Default::default(),
+            pads: Default::default(),
+            web_dir: PathBuf::new(),
+            public_url: "http://localhost:8080".into(),
+            mail: Default::default(),
+            search: Default::default(),
+        }
+    }
+
+    fn person(id: &str, display: &str, admin: bool) -> Person {
+        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), admin: Some(admin), groups: Some(vec!["staff".into()]), join_value: format!("{id}@example.com") }
+    }
+
+    /// A scratch data folder for the thread, a first admin, and a mounted source "NAS" with "users" in it.
+    fn start(tag: &str) -> (crate::tests::Scratch, Accounts, PathBuf) {
+        let d = crate::tests::scratch(tag);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        std::fs::create_dir_all(store::homes_dir()).unwrap();
+        let nas = d.join("nas");
+        std::fs::create_dir_all(nas.join("users/Alice")).unwrap();
+        std::fs::write(nas.join("users/Alice/old.txt"), "FROM THE OLD SERVER").unwrap();
+        let mut a = Accounts::default();
+        a.add_user("root", "", Some("a long password"), Role::Admin, None, &store::homes_dir()).unwrap();
+        a.mounts.push(Mount { id: "m1".into(), name: "NAS".into(), kind: MountKind::Folder, folder: nas.clone(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, owner: String::new(), groups: Vec::new() });
+        (d, a, nas)
+    }
+
+    fn sync(app: &App, people: Vec<(&str, Person)>) -> SyncReport {
+        let found = Ok(Everyone { people: people.into_iter().map(|(n, p)| (n.to_string(), p)).collect(), skipped: 2 });
+        take_in(app, None, found, &store::homes_dir())
+    }
+
+    #[test]
+    fn a_sync_makes_the_accounts_a_first_sign_in_would_and_no_second_one() {
+        let (_d, mut a, _) = start("sync-accounts");
+        a.ldap.enabled = true;
+        // Someone who signed in before, and someone of the directory who is no longer in its groups.
+        let alex = a.new_ldap_account("alex", &person("alex", "Alex", false), &store::homes_dir()).unwrap();
+        let sam = a.new_ldap_account("sam", &person("sam", "Sam", false), &store::homes_dir()).unwrap();
+        let app = app_with(a);
+        let r = sync(&app, vec![("alice", person("alice", "Alice Example", true)), ("Riley", person("riley", "Riley Reader", false)), ("alex", person("alex", "Alex", false))]);
+        assert!(r.error.is_empty(), "{}", r.error);
+        assert_eq!(r.added.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["alice", "riley"]);
+        assert_eq!((r.already, r.skipped), (1, 2));
+        assert_eq!(r.gone.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), [sam.id.as_str()]);
+        assert_eq!(r.words(), "Added 2 users. 1 was already there. 1 is no longer in the directory's groups: Sam.");
+        {
+            let a = app.accounts.lock().unwrap();
+            let alice = a.users.iter().find(|u| u.name == "alice").unwrap();
+            assert!(alice.is_admin() && alice.display == "Alice Example" && alice.email == "alice@example.com" && alice.has_ldap());
+            let riley = a.users.iter().find(|u| u.name == "riley").unwrap();
+            assert!(!riley.is_admin() && riley.home.is_dir(), "a member, with their folder made");
+            assert!(a.users.iter().any(|u| u.id == sam.id && u.works()), "nobody is switched off or removed");
+            assert!(a.users.iter().any(|u| u.id == alex.id));
+        }
+        // Again: nothing new.
+        let again = sync(&app, vec![("alice", person("alice", "Alice Example", true)), ("riley", person("riley", "Riley Reader", false)), ("alex", person("alex", "Alex", false))]);
+        assert!(again.added.is_empty() && again.already == 3);
+        let count = app.accounts.lock().unwrap().users.len();
+        // A later sign-in through the directory lands on the synced account.
+        let riley_id = app.accounts.lock().unwrap().users.iter().find(|u| u.name == "riley").unwrap().id.clone();
+        let (u, _) = app.accounts.lock().unwrap().user_for_ldap_joined("riley", &person("riley", "Riley Reader", false), &store::homes_dir()).unwrap();
+        assert_eq!(u.id, riley_id);
+        // And so does one through the provider, while the join with the directory is on.
+        {
+            let mut a = app.accounts.lock().unwrap();
+            a.provider.enabled = true;
+            a.provider.config.issuer = "https://login.example.com".into();
+            a.provider.create_accounts = true;
+            a.ldap.join_provider = true;
+            let id = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "sub-riley".into(), name: "riley@example.com".into(), email: "riley@example.com".into(), groups: None, join_value: Some("riley@example.com".into()) };
+            let (u, joined) = a.user_for_identity_joined(&id, Some(&person("riley", "Riley Reader", false)), &store::homes_dir()).unwrap();
+            assert!(joined && u.id == riley_id);
+            assert_eq!(a.users.len(), count, "no second account");
+        }
+        // The directory can't be asked: nothing changes, and the words say why (never a password).
+        let r = take_in(&app, None, Err(Failure::Unreachable), &store::homes_dir());
+        assert!(r.error.starts_with("Nothing was changed.") && r.added.is_empty());
+        assert_eq!(app.accounts.lock().unwrap().users.len(), count);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn synced_users_get_their_files_where_the_default_says() {
+        let (_d, mut a, nas) = start("sync-homes");
+        a.ldap.enabled = true;
+        a.home_template = crate::homes::template_of(&a, "m1", "users/{name}").unwrap();
+        let app = app_with(a);
+        let r = sync(&app, vec![("alice@example.com", person("alice", "Alice", false)), ("riley@example.com", person("riley", "Riley", false)), ("alice@example.org", person("alice2", "Another Alice", false)), (".hidden@example.com", person("hidden", "Hidden", false))]);
+        assert!(r.error.is_empty(), "{}", r.error);
+        assert_eq!(r.added.len(), 4, "every account is made, whatever happens to its folder");
+        let a = app.accounts.lock().unwrap();
+        let by = |n: &str| a.users.iter().find(|u| u.name == n).unwrap().clone();
+        // The old server's folder, whatever its capitals; a new one made for riley.
+        let alice = by("alice@example.com");
+        assert_eq!(alice.home_in.as_ref().map(|h| h.path.as_str()), Some("users/Alice"));
+        assert!(alice.home.join("old.txt").exists());
+        assert!(nas.join("users/riley").is_dir() && by("riley@example.com").home.canonicalize().unwrap() == nas.join("users/riley").canonicalize().unwrap());
+        // The same part before the "@": never one folder for two; the second stays in Fileflop's own storage.
+        let other = by("alice@example.org");
+        assert!(other.home_in.is_none() && other.home.starts_with(store::homes_dir()));
+        assert!(r.home_notes.iter().any(|n| n.starts_with("alice@example.org") && n.contains("already holds")), "{:?}", r.home_notes);
+        // A name that can't be a folder: the same.
+        assert!(by(".hidden@example.com").home_in.is_none());
+        assert!(r.home_notes.iter().any(|n| n.starts_with(".hidden@example.com")), "{:?}", r.home_notes);
+        drop(a);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_mounted_source_that_is_away_gets_nothing_written_under_it() {
+        let (d, mut a, nas) = start("sync-away");
+        a.ldap.enabled = true;
+        a.home_template = crate::homes::template_of(&a, "m1", "users/{name}").unwrap();
+        // The volume isn't there: its mount point is an empty folder of the server's own disk.
+        std::fs::remove_dir_all(&nas).unwrap();
+        std::fs::create_dir_all(&nas).unwrap();
+        let app = app_with(a);
+        let r = sync(&app, vec![("riley", person("riley", "Riley", false))]);
+        assert_eq!(r.added.len(), 1, "the account is kept");
+        assert!(r.home_notes.iter().any(|n| n.contains("can't be reached now")), "{:?}", r.home_notes);
+        assert_eq!(std::fs::read_dir(&nas).unwrap().count(), 0, "nothing made under the bare mount point");
+        let riley = app.accounts.lock().unwrap().users.iter().find(|u| u.name == "riley").unwrap().clone();
+        assert!(crate::homes::reach(&app.accounts.lock().unwrap(), &riley).away().unwrap().contains("aren't reachable"));
+        // Its folder is made once the volume is back.
+        std::fs::create_dir_all(nas.join("users")).unwrap();
+        assert!(crate::homes::ready(&app.accounts, &riley).is_ok() && nas.join("users/riley").is_dir());
+        drop(d);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+}
