@@ -206,6 +206,7 @@ impl FileflopApp {
             && matches!(e.kind, Kind::Text | Kind::Code)
             && self.editor_for(e).is_none()
             && self.shown_collection().is_none()
+            && self.elsewhere(&e.path).is_none()
             && !matches!(self.place, crate::app::Place::Trash | crate::app::Place::Remote | crate::app::Place::Shared)
             && self.writable()
             && self.may().upload

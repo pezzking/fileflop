@@ -129,6 +129,11 @@ pub fn action_button(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal) -> Response 
     icon_button_sized(ui, icon, tip, pal, false, true, 38.0)
 }
 
+/// The same, faint and not to be pressed when `enabled` is false (the tip then says why).
+pub fn action_button_if(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, enabled: bool) -> Response {
+    icon_button_sized(ui, icon, tip, pal, false, enabled, 38.0)
+}
+
 fn icon_button_sized(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, enabled: bool, side: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), if enabled { Sense::click() } else { Sense::hover() });
     let ink = if !enabled {
@@ -193,6 +198,15 @@ pub fn menu_row(ui: &mut Ui, icon: Icon, label: &str, pal: &Pal, danger: bool) -
         return true;
     }
     false
+}
+
+/// A row of a menu that can't be chosen here, faint, with the reason under the pointer.
+pub fn menu_row_off(ui: &mut Ui, icon: Icon, label: &str, tip: &str, pal: &Pal) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 30.0), Sense::hover());
+    let p = ui.painter();
+    icons::draw(p, Rect::from_min_size(Pos2::new(rect.min.x + 8.0, rect.center().y - 8.0), egui::vec2(16.0, 16.0)), icon, pal.faint);
+    p.text(Pos2::new(rect.min.x + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, label, font(13.5), pal.faint);
+    resp.on_hover_text(tip);
 }
 
 /// One of a few choices in a menu: a tick before the one that holds now.

@@ -41,7 +41,7 @@ const NOT_FOR_KEYS: &str = "A key can't do that. Keys are for files, notes, comm
 /// Routes a key may read (GET or HEAD).
 const LOOK: &[&str] = &[
     "state", "list", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "zip", "file", "remote/list", "remote/file", "people", "groups", "shares", "comments", "events", "pads",
-    "pads/removed", "pad", "pad/since", "pad/versions", "pad/version", "search",
+    "pads/removed", "pad", "pad/since", "pad/versions", "pad/version", "search", "starred",
     "edit",
 ];
 /// Routes a key that may change things may send (POST).

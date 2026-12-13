@@ -342,7 +342,7 @@ pub fn of_op(app: &App, user: &User, root: &str, op: &Op) -> Option<LogEvent> {
             with_paths(LogEvent { kind: LogKind::LinkEnded, ..e }, [path])
         }
         // (Notes about files, fields of one's own among them, are not written down.)
-        Op::Notes { .. } | Op::Fields { .. } => return None,
+        Op::Notes { .. } | Op::Unstar { .. } | Op::Fields { .. } => return None,
     };
     Some(e)
 }

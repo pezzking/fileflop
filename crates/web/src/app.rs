@@ -425,6 +425,8 @@ pub struct Thumbs {
     pub kinds: Vec<Kind>,
     root: String,
     generation: u64,
+    /// Rows of the Starred page from another place: their own place and path (`starred.rs`).
+    pub elsewhere: HashMap<PathBuf, (String, String)>,
 }
 
 impl Thumbs {
@@ -449,6 +451,7 @@ impl Thumbs {
             kinds: Vec::new(),
             root: String::new(),
             generation: 0,
+            elsewhere: HashMap::new(),
         }
     }
 
@@ -514,7 +517,8 @@ impl Thumbs {
             }
             self.heads.insert(key.clone(), HeadSlot::Asked);
             self.asked += 1;
-            let url = net::url("/api/head", &[("root", &self.root), ("path", &key.0.to_string_lossy())]);
+            let (root, path) = self.elsewhere.get(&key.0).cloned().unwrap_or_else(|| (self.root.clone(), key.0.to_string_lossy().to_string()));
+            let url = net::url("/api/head", &[("root", &root), ("path", &path)]);
             let (arrived, ctx, generation) = (self.heads_arrived.clone(), ctx.clone(), self.generation);
             net::spawn(async move {
                 let lines = match net::fetch("GET", &url, Body::Empty).await {
@@ -552,7 +556,8 @@ impl Thumbs {
             }
             self.slots.insert(key.clone(), Slot::Asked);
             self.asked += 1;
-            let url = net::url("/api/thumb", &[("root", &self.root), ("path", &key.0.to_string_lossy())]);
+            let (root, path) = self.elsewhere.get(&key.0).cloned().unwrap_or_else(|| (self.root.clone(), key.0.to_string_lossy().to_string()));
+            let url = net::url("/api/thumb", &[("root", &root), ("path", &path)]);
             let (arrived, ctx, generation) = (self.arrived.clone(), ctx.clone(), self.generation);
             net::spawn(async move {
                 let bytes = match net::fetch("GET", &url, Body::Empty).await {
@@ -679,6 +684,8 @@ pub struct FileflopApp {
     pub comments: crate::comments::CommentsState,
     /// The person's collections, and the one being shown.
     pub collections: crate::collections::CollectionsState,
+    /// What is starred in all the person's places (`starred.rs`).
+    pub starred: crate::starred::StarredState,
     /// Fields of one's own being typed in the details panel.
     pub own_fields: crate::fields::FieldsState,
     /// The listings of the folders along the way, for the files shown as columns (`columns.rs`).
@@ -770,6 +777,7 @@ impl FileflopApp {
             comments: Default::default(),
             wanted: fileflop_shared::api::open_link(&crate::net::fragment()),
             collections: Default::default(),
+            starred: Default::default(),
             own_fields: Default::default(),
             columns: Default::default(),
         };
@@ -844,7 +852,8 @@ impl FileflopApp {
 
     /// The address of a file of the folder being shown.
     pub fn file_url(&self, path: &Path, mode: &str) -> String {
-        net::url("/api/file", &[("root", &self.root_id()), ("path", &path.to_string_lossy()), ("mode", mode)])
+        let (root, path) = self.read_at(path);
+        net::url("/api/file", &[("root", &root), ("path", &path), ("mode", mode)])
     }
 
     // ───────────────────────── signing in ─────────────────────────
@@ -1077,6 +1086,7 @@ impl FileflopApp {
         let uploading = self.uploads.stop_all();
         self.busy = self.busy.saturating_sub(uploading);
         self.pads = Default::default();
+        self.starred_forget();
         net::stop_listening();
         self.listening = false;
         self.news_open = false;
@@ -1627,7 +1637,7 @@ impl FileflopApp {
     }
 
     pub fn starred(&self, path: &Path) -> bool {
-        self.meta.stars.contains(&self.rel(path))
+        self.meta.stars.contains(&self.rel(path)) || self.elsewhere(path).is_some()
     }
 
     /// The folder new things go into: the one being shown, or the top.
@@ -1671,6 +1681,7 @@ impl FileflopApp {
         if let Place::Collection(id) = self.place.clone() {
             self.collection_load(&id);
         }
+        self.starred_load();
         self.comments_reload();
         self.get(net::url("/api/meta", &[("root", &root)]), move |app, r: Result<Meta, String>| {
             if app.generation == generation {
@@ -1769,7 +1780,7 @@ impl FileflopApp {
             }
             Place::Photos => self.index.iter().filter(|e| e.kind.is_picture()).cloned().collect(),
             Place::Recent => self.index.iter().filter(|e| !e.is_dir).cloned().collect(),
-            Place::Starred => self.index.iter().filter(|e| self.meta.stars.contains(&model::rel(&self.home, &e.path))).cloned().collect(),
+            Place::Starred => self.starred_entries(),
             Place::Search => {
                 // "rating:4" asks for that rating or more; the other words are looked for in names and tags.
                 // (A field of one's own: "number:2026-014".)
@@ -1822,14 +1833,13 @@ impl FileflopApp {
 
     /// Sorts by the chosen column; by rating, with the notes about files.
     pub(crate) fn sort_items(&self, items: &mut [Entry]) {
-        let (meta, home) = (&self.meta, &self.home);
-        model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| meta.rating(&model::rel(home, &e.path)));
+        model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| self.rating_of(&e.path));
     }
 
     /// Leaves out what is rated less than the rating filter asks for.
     fn keep_rated(&self, items: &mut Vec<Entry>) {
         if self.min_rating > 0 {
-            items.retain(|e| self.meta.rating(&self.rel(&e.path)) >= self.min_rating);
+            items.retain(|e| self.rating_of(&e.path) >= self.min_rating);
         }
     }
 
@@ -1852,7 +1862,8 @@ impl FileflopApp {
     pub fn ask_size(&mut self, path: PathBuf) {
         let generation = self.generation;
         self.folder_size = Some(SizeAsk { generation, path: path.clone(), answer: None });
-        let url = net::url("/api/size", &[("root", &self.root_id()), ("path", &path.to_string_lossy())]);
+        let (root, at) = self.read_at(&path);
+        let url = net::url("/api/size", &[("root", &root), ("path", &at)]);
         self.get(url, move |app, r: Result<FolderSize, String>| {
             if let Some(ask) = app.folder_size.as_mut().filter(|a| a.generation == generation && a.path == path) {
                 ask.answer = Some(r);
@@ -1920,6 +1931,9 @@ impl FileflopApp {
         }
         if let Place::Collection(id) = self.place.clone() {
             self.collection_load(&id);
+        }
+        if self.place == Place::Starred {
+            self.starred_load();
         }
         if self.place == Place::Pads {
             return self.pads_arrived();
@@ -2027,7 +2041,8 @@ impl FileflopApp {
             let d = Detail { path: e.path.clone(), size: None, photo: Vec::new(), model: None };
             if matches!(e.kind, Kind::Image | Kind::Model3d) {
                 let path = e.path.clone();
-                let url = net::url("/api/detail", &[("root", &self.root_id()), ("path", &path.to_string_lossy())]);
+                let (root, at) = self.read_at(&path);
+                let url = net::url("/api/detail", &[("root", &root), ("path", &at)]);
                 self.get(url, move |app, r: Result<fileflop_shared::api::Detail, String>| {
                     if let (Some(d), Ok(got)) = (app.detail.as_mut().filter(|d| d.path == path), r) {
                         d.size = got.size;
@@ -2186,7 +2201,8 @@ impl FileflopApp {
             return;
         }
         let meta = self.meta.clone();
-        self.op(Op::Notes { meta }, |_, _| {});
+        // (The count beside Starred, and the Starred page, are of all places: asked again.)
+        self.op(Op::Notes { meta }, |app, _| app.starred_load());
     }
 
     /// Sends files from the person's computer into the folder being shown (or to the FTP server, bucket or share).
@@ -2264,7 +2280,7 @@ impl FileflopApp {
             self.oops(text);
             return;
         }
-        if self.collection_action(&action) {
+        if self.collection_action(&action) || self.starred_action(&action) {
             return;
         }
         match action {
@@ -2422,7 +2438,10 @@ impl FileflopApp {
     /// fetch it by its ticket. A password the server made is shown once. `encrypt` None: as the person's
     /// settings say.
     pub fn ticket_download(&mut self, paths: Vec<PathBuf>, encrypt: Option<bool>, password: ZipPassword) {
-        let ask = DownloadAsk { root: self.root_id(), paths: paths.iter().map(|p| p.to_string_lossy().to_string()).collect(), encrypt, password };
+        let Some((root, paths)) = self.one_place_of(&paths) else {
+            return self.oops(crate::starred::ONE_PLACE);
+        };
+        let ask = DownloadAsk { root, paths, encrypt, password };
         self.post("/api/download", &ask, |app, r: Result<DownloadReady, String>| match r {
             Ok(ready) => {
                 net::download(&format!("/api/ticket/{}", net::encode(&ready.ticket)));
@@ -2468,6 +2487,9 @@ impl FileflopApp {
     }
 
     pub fn do_target(&mut self, paths: Vec<PathBuf>, copy: bool, target: PathBuf) {
+        if paths.iter().any(|p| self.elsewhere(p).is_some()) {
+            return self.oops(crate::starred::OPEN_FIRST);
+        }
         if let Err(e) = self.check_writable() {
             self.oops(e);
             return;
@@ -2678,8 +2700,7 @@ impl FileflopApp {
 
     pub fn open_viewer(&mut self, e: Entry) {
         let path = e.path.clone();
-        let root = self.root_id();
-        let p = path.to_string_lossy().to_string();
+        let (root, p) = self.read_at(&path);
         let shown = move |app: &mut FileflopApp, content: ViewContent| {
             if let Some(v) = app.viewer.as_mut().filter(|v| v.entry.path == path) {
                 v.content = content;
@@ -2753,7 +2774,7 @@ impl FileflopApp {
         use crate::markdown::Pic;
         let Some(path) = picture_path(dir, src) else { return Pic::No };
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
-        if !self.thumbs.kinds.contains(&model::kind_of(&name, false)) || self.shown_collection().is_some() {
+        if !self.thumbs.kinds.contains(&model::kind_of(&name, false)) || self.shown_collection().is_some() || dir.starts_with(crate::starred::ELSEWHERE) {
             return Pic::No;
         }
         let key = (self.root_id(), path.clone());

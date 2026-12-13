@@ -301,7 +301,7 @@ impl FileflopApp {
         let all = [
             (order::PHOTOS, Icon::Picture, "Photos", Place::Photos, None),
             (order::RECENT, Icon::Clock, "Recent", Place::Recent, None),
-            (order::STARRED, Icon::Star, "Starred", Place::Starred, count(self.meta.stars.len())),
+            (order::STARRED, Icon::Star, "Starred", Place::Starred, count(self.starred_count())),
             (order::SHARED, Icon::Link, "Shared by me", Place::Shared, count(self.meta.links.len() + self.my_shares.len())),
             (order::TRASH, Icon::Trash, "Trash", Place::Trash, count(self.meta.trash.len())),
         ];

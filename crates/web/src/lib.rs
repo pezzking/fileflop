@@ -25,6 +25,7 @@ mod pages;
 mod places;
 mod panel;
 mod scene;
+mod starred;
 mod syntax;
 mod textedit;
 #[cfg(not(target_arch = "wasm32"))]

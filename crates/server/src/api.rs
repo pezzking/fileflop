@@ -682,7 +682,7 @@ fn touched(op: &Op) -> Touched {
         Op::NewFolder { dir, .. } | Op::NewNote { dir, .. } => some(vec![dir.clone()]),
         Op::SendTo { to, .. } => Touched { dirs: Vec::new(), everywhere: false, other_root: Some(to.clone()) },
         // The trash, stars, tags, notes and links show in many places of the page.
-        Op::Trash { .. } | Op::Delete { .. } | Op::Restore { .. } | Op::Purge { .. } | Op::EmptyTrash | Op::Link { .. } | Op::StopLink { .. } | Op::Notes { .. } | Op::Fields { .. } => Touched { dirs: Vec::new(), everywhere: true, other_root: None },
+        Op::Trash { .. } | Op::Delete { .. } | Op::Restore { .. } | Op::Purge { .. } | Op::EmptyTrash | Op::Link { .. } | Op::StopLink { .. } | Op::Notes { .. } | Op::Unstar { .. } | Op::Fields { .. } => Touched { dirs: Vec::new(), everywhere: true, other_root: None },
     }
 }
 
@@ -981,6 +981,17 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     meta.tags = theirs.tags;
                     meta.notes = theirs.notes;
                     meta.ratings = theirs.ratings.into_iter().filter(|(_, n)| (1..=fileflop_shared::meta::MAX_RATING).contains(n)).collect();
+                }
+            });
+            String::new()
+        }
+        Op::Unstar { paths } => {
+            // (Only the stars of what is found here go; the rest of the notes stay as they are.)
+            p.writable()?;
+            let keys: Vec<String> = find_all(&paths)?.iter().map(|real| p.noted(real)).collect();
+            crate::with_meta(&p.base, |meta| {
+                for k in &keys {
+                    meta.stars.remove(k);
                 }
             });
             String::new()
