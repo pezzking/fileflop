@@ -1043,12 +1043,18 @@ impl FileflopApp {
 
     /// The theme drawn: the person's, or for "auto" this Fileflop's default when an admin chose one.
     pub fn theme_shown(&self) -> String {
-        let default = self.site_looks().theme;
-        if self.settings.theme == "auto" && !default.is_empty() {
-            default
-        } else {
-            self.settings.theme.clone()
+        let looks = self.site_looks();
+        if self.settings.theme == "auto" {
+            if !looks.theme.is_empty() {
+                return looks.theme;
+            }
+            // Like the system, with this Fileflop's own themes for light and dark when it has them.
+            let own = if self.system_dark { looks.auto_dark } else { looks.auto_light };
+            if !own.is_empty() {
+                return own;
+            }
         }
+        self.settings.theme.clone()
     }
 
     /// After the server said where things stand: the picture and the theme follow the looks.

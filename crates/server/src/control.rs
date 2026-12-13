@@ -230,7 +230,39 @@ pub fn picture(req: Request, app: &App) {
 
 /// What anyone may know before signing in.
 pub fn looks(app: &App) -> Looks {
-    Looks::of(&app.settings.lock().unwrap())
+    let mut looks = Looks::of(&app.settings.lock().unwrap());
+    let (light, dark) = first_themes();
+    looks.auto_light = light.clone();
+    looks.auto_dark = dark.clone();
+    looks
+}
+
+/// `FILEFLOP_THEME_LIGHT` and `FILEFLOP_THEME_DARK`: the themes people start with who haven't chosen one,
+/// on a light and on a dark system. Read once; a name that isn't a theme is said once and left out.
+fn first_themes() -> &'static (String, String) {
+    static THEMES: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+    THEMES.get_or_init(|| {
+        let read = |name: &str| match std::env::var(name) {
+            Ok(v) => first_theme(name, &v).unwrap_or_else(|why| {
+                eprintln!("fileflop: {why}");
+                String::new()
+            }),
+            Err(_) => String::new(),
+        };
+        (read("FILEFLOP_THEME_LIGHT"), read("FILEFLOP_THEME_DARK"))
+    })
+}
+
+/// A theme's id from what the variable holds ("Harbour", " harbour "): empty for nothing.
+fn first_theme(name: &str, value: &str) -> Result<String, String> {
+    let id = value.trim().to_lowercase();
+    if id.is_empty() {
+        Ok(String::new())
+    } else if id != "auto" && THEME_IDS.contains(&id.as_str()) {
+        Ok(id)
+    } else {
+        Err(format!("{name}: \"{}\" isn't a theme; it is left out. The themes: {}.", value.trim(), THEME_IDS.iter().filter(|t| **t != "auto").copied().collect::<Vec<_>>().join(", ")))
+    }
 }
 
 // ───────────────────────── the changes ─────────────────────────
@@ -434,6 +466,13 @@ pub(crate) mod tests {
         let s = store::load_settings();
         assert!(s.sharing && s.pads && s.comments && s.folder_uploads && s.editing && s.updates);
         assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), ("Fileflop", "", 0));
+        // The first themes from the environment: a theme's id, however it is written; anything else is said.
+        assert_eq!(first_theme("FILEFLOP_THEME_DARK", " Indigo "), Ok("indigo".to_string()));
+        assert_eq!(first_theme("FILEFLOP_THEME_LIGHT", ""), Ok(String::new()));
+        for odd in ["auto", "pink", "sand; drop"] {
+            let said = first_theme("FILEFLOP_THEME_LIGHT", odd).unwrap_err();
+            assert!(said.starts_with("FILEFLOP_THEME_LIGHT") && said.contains("isn't a theme") && said.contains("harbour"), "{said}");
+        }
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
@@ -464,7 +503,7 @@ pub(crate) mod tests {
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["name", "picture", "theme"]);
+        assert_eq!(keys, ["auto_dark", "auto_light", "name", "picture", "theme"]);
         assert_eq!((v["name"].as_str(), v["theme"].as_str(), v["picture"].as_u64()), (Some("<b>Team</b> files"), Some("moss"), Some(0)));
         let out: State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[], b"").2).unwrap();
         assert_eq!(out.looks.name, "<b>Team</b> files", "the sign-in page knows the name");

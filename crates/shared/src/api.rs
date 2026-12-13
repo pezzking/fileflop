@@ -1075,17 +1075,21 @@ pub struct Looks {
     pub picture: u64,
     /// The theme of people who haven't chosen one; empty: like the system.
     pub theme: String,
+    /// What "like the system" is here on a light and on a dark system (`FILEFLOP_THEME_LIGHT`,
+    /// `FILEFLOP_THEME_DARK`); empty: Fileflop's own, Sand and Ember.
+    pub auto_light: String,
+    pub auto_dark: String,
 }
 
 impl Default for Looks {
     fn default() -> Self {
-        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new() }
+        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new() }
     }
 }
 
 impl Looks {
     pub fn of(s: &ServerSettings) -> Looks {
-        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone() }
+        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), auto_light: String::new(), auto_dark: String::new() }
     }
 }
 

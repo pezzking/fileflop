@@ -433,13 +433,15 @@ impl FileflopApp {
             let (icon, tip) = if pal.dark { (Icon::Sun, "Switch to light") } else { (Icon::Moon, "Switch to dark") };
             if icon_button(ui, icon, tip, &pal, false, true).clicked() {
                 // Fileflop's own two looks switch between each other; everything else goes to Sand or Ember.
+                // (Or to the light and dark themes this Fileflop was given.)
+                let looks = self.site_looks();
+                let or = |given: String, own: &str| if given.is_empty() { own.to_string() } else { given };
                 self.settings.theme = match (self.settings.theme.as_str(), pal.dark) {
-                    (theme::OWN_NIGHT, _) => theme::OWN_DAY,
-                    (theme::OWN_DAY, _) => theme::OWN_NIGHT,
-                    (_, true) => theme::AUTO_LIGHT,
-                    (_, false) => theme::AUTO_DARK,
-                }
-                .to_string();
+                    (theme::OWN_NIGHT, _) => theme::OWN_DAY.to_string(),
+                    (theme::OWN_DAY, _) => theme::OWN_NIGHT.to_string(),
+                    (_, true) => or(looks.auto_light, theme::AUTO_LIGHT),
+                    (_, false) => or(looks.auto_dark, theme::AUTO_DARK),
+                };
                 self.save_settings();
                 let ctx = ui.ctx().clone();
                 self.apply_theme(&ctx);
