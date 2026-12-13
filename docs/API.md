@@ -89,6 +89,13 @@ files.
 curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/search" --data-urlencode "root=$ROOT" --data-urlencode "q=budget march" | jq -r '.hits[] | "\(.entry.path): \(.text)"'
 ```
 
+**Everything starred**, in all your places (each with its place's `root`; `away` names places that can't be read
+right now):
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" "$FF/api/starred" | jq -r '.items[] | "\(.place): \(.entry.name)"'
+```
+
 **Save a new version of a file** that an editor knows (the control panel's Editors page lists them): ask for its
 `stamp` and the `editor` (with `dir` and `name`), then send the bytes with the stamp. When the file was changed
 since, the answer is 409 with `conflict: "changed"` and nothing is written (`how=overwrite` writes anyway); the old
@@ -108,7 +115,7 @@ curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" -d "{\"root\":\"$ROOT
 ```
 
 Other operations go to `/api/op` the same way: `Rename {path, name}`, `Copy {paths, target}`, `Zip {paths, name}`,
-`Unzip {path}`, `Duplicate {paths}`. The messages are written down in `crates/shared/src/api.rs` (`Op`).
+`Unzip {path}`, `Duplicate {paths}`, `Unstar {paths}`. The messages are written down in `crates/shared/src/api.rs` (`Op`).
 
 ## When something is refused
 

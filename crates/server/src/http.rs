@@ -472,6 +472,13 @@ fn handle(req: Request, app: &Arc<App>) {
                 _ => respond(req, problem(401, "Please sign in again.")),
             };
         }
+        if route == "starred" && method == Method::Get {
+            // The stars of all the person's places: each place read on a thread of its own (starred.rs).
+            return match key.map(|(u, _)| u).or_else(|| signed_in(app, &req)) {
+                Some(user) => crate::starred::answer(req, app, &user),
+                None => respond(req, problem(401, "Please sign in again.")),
+            };
+        }
         crate::api::handle(req, app, &method, &route, key.map(|(u, _)| u));
         return;
     }

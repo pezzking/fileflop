@@ -236,6 +236,9 @@ pub enum Op {
     StopLink { token: String },
     /// Stars, tags and notes as the page has them now. (Links and the trash are the server's own.)
     Notes { meta: Meta },
+    /// Takes the star off these (paths as the page names them); the other notes stay as they are. For a
+    /// place that isn't the one shown, whose notes the page doesn't hold (the Starred page).
+    Unstar { paths: Vec<PathBuf> },
     /// Fields of one's own on a file (`path` as the page names it): gives it the set `set`, and changes the
     /// values sent (field id → value; empty takes a value away). The other values stay. `remove`: takes
     /// the set and all its values off the file.
@@ -264,6 +267,26 @@ pub struct OpResult {
     /// What to select afterwards.
     pub select: Vec<PathBuf>,
     pub meta: Meta,
+}
+
+/// One starred thing of the person's places (`GET /api/starred`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StarredItem {
+    /// Its place (a root id) and its path there, as the page names them.
+    pub root: String,
+    pub path: String,
+    /// Where it is, in words: "Team / Builds".
+    pub place: String,
+    /// As a list shows it (its path is `path`).
+    pub entry: crate::model::Entry,
+}
+
+/// `GET /api/starred`: what is starred in every place the person sees now, each found and checked there.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Starred {
+    pub items: Vec<StarredItem>,
+    /// The names of places whose stars couldn't be read just now (away, or too slow to answer).
+    pub away: Vec<String>,
 }
 
 /// What the details panel shows about one file.

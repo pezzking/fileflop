@@ -186,6 +186,15 @@ pub fn menu_row(ui: &mut Ui, icon: Icon, label: &str, pal: &Pal, danger: bool) -
     false
 }
 
+/// A row of a menu that can't be chosen here, faint, with the reason under the pointer.
+pub fn menu_row_off(ui: &mut Ui, icon: Icon, label: &str, tip: &str, pal: &Pal) {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 30.0), Sense::hover());
+    let p = ui.painter();
+    icons::draw(p, Rect::from_min_size(Pos2::new(rect.min.x + 8.0, rect.center().y - 8.0), egui::vec2(16.0, 16.0)), icon, pal.faint);
+    p.text(Pos2::new(rect.min.x + 34.0, rect.center().y), egui::Align2::LEFT_CENTER, label, font(13.5), pal.faint);
+    resp.on_hover_text(tip);
+}
+
 /// One of a few choices in a menu: a tick before the one that holds now.
 pub fn menu_choice(ui: &mut Ui, on: bool, label: &str, pal: &Pal) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 30.0), Sense::click());

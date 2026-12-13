@@ -44,6 +44,7 @@ mod s3;
 mod share;
 mod sharing;
 mod smb;
+mod starred;
 mod store;
 mod sync;
 mod thumbs;

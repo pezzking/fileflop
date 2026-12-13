@@ -33,6 +33,12 @@ Things elsewhere are looked at when you open the collection: what is gone, or no
 ended), is left out and taken out. Nobody else sees your collections. At most 200 collections, 5000 things in one,
 names up to 80 characters; they are kept in your home's `.fileflop` folder.
 
+**Starred.** Starred shows what is starred in every place you can see now: your files, shared sections, mounts and
+folders shared with you, each with where it is. A star belongs to its place, so in a shared section everyone who has it
+sees the same stars, and only who may change it can put one on or take one off. Something starred in another place
+than the one you are in can be looked at, downloaded, added to a collection and unstarred from Starred; to rename, move
+or delete it, "Go to its folder" first. A place that can't be reached right now is named at the top instead.
+
 **Metadata fields.** An admin makes field sets in the control panel ("Metadata fields"), say "Invoice" with a
 number, a date, an amount, paid yes or no and a state from a list. A field set can be tied to file types (pdf): on those
 files its fields show in the details panel by themselves; any other set is given to a file with "Add details", and

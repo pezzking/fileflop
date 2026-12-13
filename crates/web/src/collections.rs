@@ -65,8 +65,9 @@ impl FileflopApp {
         if self.shown_collection().is_some() {
             return paths.iter().filter_map(|p| self.collection_item(p)).map(|i| Thing { root: i.root.clone(), path: i.path.clone() }).collect();
         }
+        // (On the Starred page, a row of another place is named by its own place.)
         let root = self.place_root_id();
-        paths.iter().map(|p| Thing { root: root.clone(), path: p.to_string_lossy().to_string() }).collect()
+        paths.iter().map(|p| self.elsewhere(p).map(|i| Thing { root: i.root.clone(), path: i.path.clone() }).unwrap_or_else(|| Thing { root: root.clone(), path: p.to_string_lossy().to_string() })).collect()
     }
 
     /// Asks for the person's collections (for the side list).

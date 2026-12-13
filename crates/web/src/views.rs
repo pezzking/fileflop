@@ -898,6 +898,11 @@ impl FileflopApp {
                         line.push_str(&format!("  ·  {note}"));
                     }
                 }
+                if self.place == Place::Starred {
+                    if let Some(note) = self.starred_note() {
+                        line.push_str(&format!("  ·  {note}"));
+                    }
+                }
                 if self.min_rating > 0 {
                     line.push_str(&format!("  ·  rated {}{}", self.min_rating, if self.min_rating < 5 { " or more" } else { "" }));
                 }
@@ -957,6 +962,9 @@ impl FileflopApp {
                     }
                     return;
                 }
+                // (Starred things of another place are changed in their own folder: starred.rs.)
+                let far = selected.iter().any(|p| self.elsewhere(p).is_some());
+                const FAR: &str = "In another place: open its folder first (right-click, \"Go to its folder\")";
                 if let Some(e) = &single {
                     if icon_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal, false, true).clicked() {
                         self.actions.push(Action::Open(e.clone()));
@@ -966,10 +974,10 @@ impl FileflopApp {
                             self.open_in_editor(e);
                         }
                     }
-                    if self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
+                    if self.may().links && self.may().download && icon_button(ui, Icon::Link, if far { FAR } else { "Sharing link…" }, &pal, false, !far).clicked() {
                         self.actions.push(Action::AskShare(e.path.clone()));
                     }
-                    if icon_button(ui, Icon::Pencil, "Rename… (F2)", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Pencil, if far { FAR } else { "Rename… (F2)" }, &pal, false, !far).clicked() {
                         self.actions.push(Action::AskRename(e.path.clone()));
                     }
                 }
@@ -983,13 +991,13 @@ impl FileflopApp {
                 if self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
                     self.actions.push(Action::SaveCopy(selected.clone()));
                 }
-                if icon_button(ui, Icon::Move, "Move to…", &pal, false, true).clicked() {
+                if icon_button(ui, Icon::Move, if far { FAR } else { "Move to…" }, &pal, false, !far).clicked() {
                     self.actions.push(Action::AskTarget(selected.clone(), false));
                 }
-                if icon_button(ui, Icon::Zip, "Zip…", &pal, false, true).clicked() {
+                if icon_button(ui, Icon::Zip, if far { FAR } else { "Zip…" }, &pal, false, !far).clicked() {
                     self.actions.push(Action::AskZip(selected.clone()));
                 }
-                if icon_button(ui, Icon::Trash, "Move to the trash (Delete)", &pal, false, true).clicked() {
+                if icon_button(ui, Icon::Trash, if far { FAR } else { "Move to the trash (Delete)" }, &pal, false, !far).clicked() {
                     self.actions.push(Action::AskDelete(selected.clone()));
                 }
             }
@@ -1257,6 +1265,8 @@ impl FileflopApp {
             let sub = match self.collection_item(&e.path) {
                 // In a collection: where it is.
                 Some(i) => i.place.clone(),
+                // Starred in several places: where it is.
+                None if self.place == Place::Starred && self.starred_from_elsewhere() => self.where_words(&e.path),
                 // Found inside: the line.
                 None if self.found_line(&e.path).is_some() => self.found_line(&e.path).unwrap_or_default(),
                 None if e.is_dir => model::human_time(e.modified),
@@ -1267,7 +1277,7 @@ impl FileflopApp {
             // Marks: a star, and a link when it's shared.
             let rel = self.rel(&e.path);
             let mut x = thumb.max.x - 15.0;
-            if self.meta.stars.contains(&rel) {
+            if self.meta.stars.contains(&rel) || self.elsewhere(&e.path).is_some() {
                 let c = Pos2::new(x, thumb.min.y + 15.0);
                 p.circle_filled(c, 11.0, Color32::from_black_alpha(150));
                 icons::draw(&p, Rect::from_center_size(c, egui::vec2(13.0, 13.0)), Icon::StarFull, pal.star);
@@ -1331,6 +1341,9 @@ impl FileflopApp {
             paths = vec![e.path.clone()];
         }
         let one = paths.len() == 1;
+        if let Some(item) = self.elsewhere(&e.path).cloned() {
+            return self.starred_menu(ui, e, &item, paths);
+        }
         if let Some(item) = self.collection_item(&e.path).cloned() {
             // A thing of the collection being shown: looked at here, changed where it is.
             if one {
@@ -1593,7 +1606,7 @@ impl FileflopApp {
                         },
                     }
                     let rel = self.rel(&e.path);
-                    let starred = self.meta.stars.contains(&rel);
+                    let starred = self.meta.stars.contains(&rel) || self.elsewhere(&e.path).is_some();
                     let shared = self.meta.link_for(&rel).is_some();
                     let badge = if badges { model::kind_badge(&e.name, e.is_dir) } else { None };
                     let lately = !e.is_dir && model::changed_lately(e.modified, now);
@@ -1608,7 +1621,7 @@ impl FileflopApp {
                     let name_w = (rect.min.x + w_tick + w_name - name_x - 12.0 - marks).max(24.0);
                     let name = elided(&p, &e.name, font(14.0), pal.text, name_w);
                     let name_right = name_x + name.size().x;
-                    let where_line = if let Some(i) = self.collection_item(&e.path) { Some(i.place.clone()) } else if let Some(l) = self.found_line(&e.path) { Some(l) } else if in_folder { None } else { e.path.parent().map(|d| model::rel(&self.home, d)).map(|r| if r.is_empty() { self.root_name() } else { format!("{} / {}", self.root_name(), r.replace('/', " / ")) }) };
+                    let where_line = if let Some(i) = self.collection_item(&e.path) { Some(i.place.clone()) } else if let Some(l) = self.found_line(&e.path) { Some(l) } else if in_folder { None } else { Some(self.where_words(&e.path)) };
                     let name_y = match where_line {
                         Some(w) => {
                             let y = rect.min.y + 5.0;
@@ -1731,6 +1744,9 @@ impl FileflopApp {
         };
         if self.shown_collection().is_some() {
             return self.collection_details(ui, &e);
+        }
+        if let Some(item) = self.elsewhere(&e.path).cloned() {
+            return self.starred_details(ui, &e, &item);
         }
         if self.details_tabs(ui, &e.path) {
             return self.comments_panel(ui, &e.path);

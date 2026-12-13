@@ -64,6 +64,9 @@
 //! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
 //! FTP", made up) while that was allowed, and it was switched off again. A member's External storage tab in My
 //! settings: FILEFLOP_SHOT_AS=member, FILEFLOP_SHOT_PLACE=settings and a click on the tab.
+//! FILEFLOP_SHOT_STARRED=1: a shared section "Team" for everyone, with made-up files, some of them starred, so the
+//! Starred page (FILEFLOP_SHOT_PLACE=starred) shows stars of two places; =away: also a section "Archive" with a
+//! star, whose folder is then taken away, so the page says its stars can't be read.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -146,6 +149,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
     }
     if std::env::var("FILEFLOP_SHOT_KEYS").is_ok() {
         sample_keys(&picture)?;
+    }
+    if let Ok(how) = std::env::var("FILEFLOP_SHOT_STARRED") {
+        sample_starred(&picture, how == "away")?;
     }
     if std::env::var("FILEFLOP_SHOT_MAIL").is_ok() {
         sample_mail(&picture)?;
@@ -398,6 +404,43 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
             (200..=299, _) => {}
             (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
         }
+    }
+    Ok(())
+}
+
+/// FILEFLOP_SHOT_STARRED: a section "Team" with made-up files, some starred (and with `away`, a section
+/// "Archive" with a star, whose folder is taken away afterwards).
+fn sample_starred(picture: &Picture, away: bool) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, Op, OpRequest, State};
+    let mut made = vec![("Team", vec![("Builds/app-1.0.zip", "made-up build"), ("Builds/app-1.1.zip", "made-up build, newer"), ("Release notes.md", "# 1.1\n\n- Faster start\n- Fewer clicks\n"), ("Budget 2027.csv", "item,amount\nservers,1200\n")], vec!["Builds", "Builds/app-1.1.zip", "Release notes.md"])];
+    if away {
+        made.push(("Archive", vec![("Old plan.txt", "made-up plan")], vec!["Old plan.txt"]));
+    }
+    for (name, files, _) in &made {
+        let folder = picture.sections.join(name);
+        for (f, text) in files {
+            let path = folder.join(f);
+            std::fs::create_dir_all(path.parent().unwrap_or(&folder)).map_err(|e| e.to_string())?;
+            std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        }
+        ask("/api/admin", &AdminOp::AddSection { name: name.to_string(), folder: folder.to_string_lossy().to_string(), writable: true, everyone: true, groups: Vec::new() })?;
+    }
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    for (name, _, stars) in &made {
+        let root = state.roots.iter().find(|r| r.name == *name).map(|r| r.id.clone()).ok_or_else(|| format!("{name} isn't there"))?;
+        let mut meta: fileflop_shared::meta::Meta = match net::fetch_now("GET", &net::url("/api/meta", &[("root", &root)]), Body::Empty)? {
+            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+            (status, _) => return Err(format!("The server refused the notes of {name} ({status})")),
+        };
+        meta.stars.extend(stars.iter().map(|s| s.to_string()));
+        ask("/api/op", &OpRequest { root, op: Op::Notes { meta } })?;
+    }
+    if away {
+        let folder = picture.sections.join("Archive");
+        std::fs::rename(&folder, folder.with_file_name("Archive-away")).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -730,6 +773,7 @@ impl eframe::App for Taker {
                 Ok("sign-in-screen") => self.app.sign_out(),
                 Ok("pads") => self.app.go(crate::app::Place::Pads),
                 Ok("shared") => self.app.go(crate::app::Place::Shared),
+                Ok("starred") => self.app.go(crate::app::Place::Starred),
                 Ok("collection") => {
                     if let Some(c) = self.app.collections.list.first() {
                         self.app.go(crate::app::Place::Collection(c.id.clone()));
