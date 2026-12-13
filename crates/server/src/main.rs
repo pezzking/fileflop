@@ -35,11 +35,14 @@ mod nfs;
 mod oidc;
 mod ops;
 mod pads;
+mod remote;
 #[cfg(feature = "picture")]
 mod picture;
 mod search;
+mod s3;
 mod share;
 mod sharing;
+mod smb;
 mod store;
 mod thumbs;
 

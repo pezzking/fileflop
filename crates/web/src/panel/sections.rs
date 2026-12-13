@@ -6,10 +6,10 @@ use crate::icons::{self, Icon};
 use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
-use fileflop_shared::api::{AdminOp, MountKind, NewMount};
+use fileflop_shared::api::{AdminOp, MountKind, NewMount, S3Form};
 
 pub const PAGE: super::Page = super::Page { id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections };
-pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share or an FTP server.", icon: Icon::Server, draw: FileflopApp::mounts };
+pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share, an FTP server, an S3 bucket or an SMB share.", icon: Icon::Server, draw: FileflopApp::mounts };
 
 /// What a row of a section or a mount shows: its name, tags, and which buttons it has.
 struct Row<'a> {
@@ -240,7 +240,7 @@ impl FileflopApp {
             // (In the control panel the page's own heading says this; a member sees it in My settings.)
             if !admin {
                 caption(ui, "External storage", &pal);
-                small(ui, "Connect an FTP server to your sidebar.", &pal);
+                small(ui, "Connect an FTP server, an S3 bucket or an SMB share to your sidebar.", &pal);
             }
             let mounts = self.admin.mounts.clone();
             let n = mounts.len();
@@ -271,11 +271,7 @@ impl FileflopApp {
                         format!("{whose}, view only")
                     }
                 };
-                let mut tags = vec![match m.kind {
-                    MountKind::Folder => "Mounted source",
-                    MountKind::Nfs => "NFS",
-                    MountKind::Ftp => "FTP",
-                }];
+                let mut tags = vec![m.kind.tag()];
                 if m.managed {
                     tags.push(if m.connected { "connected" } else { "not connected" });
                 }
@@ -318,24 +314,30 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "New external storage", &pal);
             ui.add_space(4.0);
-            if !admin {
+            // (Folders of the server are for admins to give out; anyone may add storage of their own.)
+            if !admin && !self.forms.mount_kind.is_remote() {
                 self.forms.mount_kind = MountKind::Ftp;
-            } else {
-                let kind = match self.forms.mount_kind {
-                    MountKind::Folder => "folder",
-                    MountKind::Nfs => "nfs",
-                    MountKind::Ftp => "ftp",
-                };
-                if let Some(pick) = segmented(ui, &[("folder", "Mounted source"), ("nfs", "NFS share"), ("ftp", "FTP server")], kind, &pal) {
-                    self.forms.mount_kind = match pick.as_str() {
-                        "nfs" => MountKind::Nfs,
-                        "folder" => MountKind::Folder,
-                        _ => MountKind::Ftp,
-                    };
-                    self.forms.place_error = None;
-                }
-                ui.add_space(4.0);
             }
+            let kind = match self.forms.mount_kind {
+                MountKind::Folder => "folder",
+                MountKind::Nfs => "nfs",
+                MountKind::Ftp => "ftp",
+                MountKind::S3 => "s3",
+                MountKind::Smb => "smb",
+            };
+            let all = [("folder", "Mounted source"), ("nfs", "NFS share"), ("ftp", "FTP server"), ("s3", "S3 bucket"), ("smb", "SMB share")];
+            let kinds = if admin { &all[..] } else { &all[2..] };
+            if let Some(pick) = segmented(ui, kinds, kind, &pal) {
+                self.forms.mount_kind = match pick.as_str() {
+                    "nfs" => MountKind::Nfs,
+                    "folder" => MountKind::Folder,
+                    "s3" => MountKind::S3,
+                    "smb" => MountKind::Smb,
+                    _ => MountKind::Ftp,
+                };
+                self.forms.place_error = None;
+            }
+            ui.add_space(4.0);
             field(ui, "Name", &mut self.forms.mount_name, false, "Archive", &pal);
             match self.forms.mount_kind {
                 MountKind::Folder => {
@@ -369,6 +371,42 @@ impl FileflopApp {
                     });
                     field(ui, "Folder on the server (optional)", &mut self.forms.ftp_dir, false, "/office", &pal);
                     note(ui, "FTP sends the username and password unencrypted. Use it only on a network you trust.", true, &pal);
+                }
+                MountKind::S3 => {
+                    let f = &mut self.forms.s3;
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Address of the store", &mut f.endpoint, false, "empty: AWS", &pal);
+                        field(&mut cols[1], "Region", &mut f.region, false, "us-east-1", &pal);
+                    });
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Bucket", &mut f.bucket, false, "team-files", &pal);
+                        field(&mut cols[1], "Folder in it (optional)", &mut f.prefix, false, "office", &pal);
+                    });
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Access key", &mut f.access_key, false, "", &pal);
+                        field(&mut cols[1], "Secret key", &mut f.secret_key, true, "", &pal);
+                    });
+                    if !f.endpoint.trim().is_empty() {
+                        ui.checkbox(&mut f.path_style, "Bucket name in the path (most stores other than AWS)");
+                    }
+                    small(ui, "For AWS leave the address empty; for another S3 store write it as https://s3.example.org. Renaming or moving a folder copies every file in it, which can be slow for big folders.", &pal);
+                }
+                MountKind::Smb => {
+                    let f = &mut self.forms.smb;
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Server", &mut f.server, false, "files.example.org", &pal);
+                        field(&mut cols[1], "Port", &mut f.port, false, "445", &pal);
+                    });
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Share", &mut f.share, false, "team", &pal);
+                        field(&mut cols[1], "Folder in it (optional)", &mut f.dir, false, "office", &pal);
+                    });
+                    ui.columns(2, |cols| {
+                        field(&mut cols[0], "Username", &mut f.user, false, "alice", &pal);
+                        field(&mut cols[1], "Password", &mut f.password, true, "", &pal);
+                    });
+                    field(ui, "Domain or workgroup (optional)", &mut f.domain, false, "EXAMPLE", &pal);
+                    small(ui, "A Windows or Samba share, spoken to with SMB 2 or 3, signed. The old SMB 1 isn't used.", &pal);
                 }
             }
             if admin {
@@ -411,6 +449,9 @@ impl FileflopApp {
                     ftp_user: f.ftp_user.clone(),
                     ftp_password: f.ftp_password.clone(),
                     ftp_dir: f.ftp_dir.clone(),
+                    // (Path style only means something for a store that isn't AWS.)
+                    s3: S3Form { path_style: f.s3.path_style && !f.s3.endpoint.trim().is_empty(), ..f.s3.clone() },
+                    smb: f.smb.clone(),
                     // (For groups, each group says; the mount itself stays view only, should it be for everyone later.)
                     writable: f.mount_writable && !(admin && f.mount_who == "groups"),
                     everyone: admin && f.mount_who == "everyone",
@@ -430,6 +471,8 @@ impl FileflopApp {
                             f.ftp_user.clear();
                             f.ftp_password.clear();
                             f.ftp_dir.clear();
+                            f.s3 = S3Form { path_style: true, ..Default::default() };
+                            f.smb = Default::default();
                             f.place_error = None;
                             f.mount_who = "everyone";
                             f.groups.new_mount_groups.clear();

@@ -176,7 +176,7 @@ impl TextEditor {
 
 impl FileflopApp {
     /// The page's own editor may open this file here: a text or code file no "Edit in …" editor claims, in a
-    /// place the person can edit and add files to (never inside a collection, the trash or an FTP mount).
+    /// place the person can edit and add files to (never inside a collection, the trash or an FTP, S3 or SMB mount).
     pub fn may_edit_text(&self, e: &Entry) -> bool {
         !e.is_dir
             && matches!(e.kind, Kind::Text | Kind::Code)

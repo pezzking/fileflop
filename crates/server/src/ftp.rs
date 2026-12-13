@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,6 +20,9 @@ use chrono::Datelike;
 use suppaftp::list::File as ListedFile;
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, FtpStream, Mode, Status};
+
+pub use crate::remote::{clean_name, RemoteEntry};
+use crate::remote::{part_path, PartFile};
 
 pub const DEFAULT_PORT: u16 = 21;
 
@@ -58,15 +61,6 @@ pub struct Target {
     pub dir: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct RemoteEntry {
-    pub name: String,
-    pub is_dir: bool,
-    /// Always 0 for a folder.
-    pub size: u64,
-    /// Seconds since 1970, when the server tells.
-    pub modified: Option<u64>,
-}
 
 const REFUSED_LOGIN: &str = "The FTP server refused the name or password.";
 const NOT_EMPTY: &str = "That folder isn't empty.";
@@ -93,20 +87,6 @@ const CANT_READ: &str = "Could not read the file on this computer.";
 // Names and paths
 // ---------------------------------------------------------------------------------------------
 
-/// A name from the server made safe to use as a local file name: the last path part only
-/// ("../x" gives "x", "dir/" gives "dir"). None for "", "." and "..", and for a name with a
-/// backslash, a NUL or any other control character.
-pub fn clean_name(name: &str) -> Option<String> {
-    if name.chars().any(char::is_control) {
-        return None;
-    }
-    let last = name.trim_end_matches('/').rsplit('/').next().unwrap_or("");
-    if last.is_empty() || last == "." || last == ".." || last.contains('\\') {
-        return None;
-    }
-    Some(last.to_string())
-}
-
 /// Joins a mount-relative path ("" is the top, parts separated by '/') onto `Target::dir` and
 /// returns the path to send to the server. Refuses any ".." or "." part, backslashes and control
 /// characters; empty parts (a leading, trailing or doubled '/') are dropped, so a path can never
@@ -124,14 +104,7 @@ pub fn server_path(target: &Target, path: &str) -> Result<String, String> {
 
 /// The parts of a mount-relative path, or the reason it can't be used.
 fn path_parts(path: &str) -> Result<Vec<&str>, String> {
-    if path.contains('\\') || path.chars().any(char::is_control) {
-        return Err(BAD_NAME.to_string());
-    }
-    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    if parts.iter().any(|part| *part == "." || *part == "..") {
-        return Err(BAD_NAME.to_string());
-    }
-    Ok(parts)
+    crate::remote::path_parts(path).ok_or_else(|| BAD_NAME.to_string())
 }
 
 /// `Target::dir` without the '/' at its end; "" for the login folder. It is the person's own
@@ -300,54 +273,6 @@ pub fn rename(target: &Target, from: &str, to: &str) -> Result<(), String> {
 // The ".part" file of a download
 // ---------------------------------------------------------------------------------------------
 
-/// `to` with ".part" after its whole name ("a.txt" gives "a.txt.part").
-fn part_path(to: &Path) -> Option<PathBuf> {
-    let mut name = to.file_name()?.to_os_string();
-    name.push(".part");
-    Some(to.with_file_name(name))
-}
-
-/// The file a download is written to. It is removed when dropped, unless `finish` gave it its
-/// real name.
-struct PartFile {
-    file: Option<fs::File>,
-    path: PathBuf,
-    finished: bool,
-}
-
-impl PartFile {
-    fn create(path: PathBuf) -> io::Result<PartFile> {
-        let file = fs::File::create(&path)?;
-        Ok(PartFile { file: Some(file), path, finished: false })
-    }
-
-    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        match self.file.as_mut() {
-            Some(file) => file.write_all(bytes),
-            None => Err(io::ErrorKind::NotFound.into()),
-        }
-    }
-
-    fn finish(mut self, to: &Path) -> io::Result<()> {
-        if let Some(mut file) = self.file.take() {
-            file.flush()?;
-        }
-        fs::rename(&self.path, to)?;
-        self.finished = true;
-        Ok(())
-    }
-}
-
-impl Drop for PartFile {
-    fn drop(&mut self) {
-        // Closed first: an open file can't be removed everywhere.
-        self.file = None;
-        if !self.finished {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // One conversation with the server
 // ---------------------------------------------------------------------------------------------
@@ -508,7 +433,7 @@ fn login_words(target: &Target) -> Result<(String, String), String> {
 
 /// The addresses of a host. Looking up a name can't be given a timeout, so it happens on a helper
 /// thread that is left behind when it takes too long.
-fn resolve(host: &str, port: u16, limit: Duration) -> Option<Vec<SocketAddr>> {
+pub(crate) fn resolve(host: &str, port: u16, limit: Duration) -> Option<Vec<SocketAddr>> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Some(vec![SocketAddr::new(ip, port)]);
     }
@@ -708,6 +633,7 @@ fn seconds_since_1970(time: SystemTime) -> Option<u64> {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+    use std::path::PathBuf;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};

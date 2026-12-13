@@ -3,7 +3,7 @@
 //! `log/<YYYY-MM-DD>.jsonl` (the day in UTC), one JSON line per event, kept `FILEFLOP_LOG_DAYS` days (90).
 //!
 //! What goes in is picked out by hand from each request, never the request itself: no password, no session
-//! or sharing-link token, no secret of a provider, a directory or an FTP server, nothing that is in a file
+//! or sharing-link token, no secret of a provider, a directory, an FTP server, a bucket or a share, nothing that is in a file
 //! or a pad. Writing it never makes a request fail.
 //!
 //! Also here: the slow-down of refused sign-ins, per address.
@@ -346,7 +346,7 @@ pub fn of_op(app: &App, user: &User, root: &str, op: &Op) -> Option<LogEvent> {
     Some(e)
 }
 
-/// What a change on an FTP server will be noted as (`place`: the mount's name).
+/// What a change on an FTP server, S3 bucket or SMB share will be noted as (`place`: the mount's name).
 pub fn of_remote(user: &User, place: &str, op: &RemoteOp) -> Option<LogEvent> {
     let mut e = by(LogKind::Made, user);
     e.place = place.to_string();

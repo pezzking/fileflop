@@ -1,8 +1,9 @@
-//! Signing in, and looking into an FTP mount. (The admins' screens are in `panel/`.)
+//! Signing in, and looking into an FTP, S3 or SMB mount. (The admins' screens are in `panel/`.)
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
 use crate::model;
+use fileflop_shared::api::MountKind;
 use crate::theme::display;
 use crate::theme::{self, font};
 use crate::views::ROW_HEIGHT;
@@ -150,13 +151,19 @@ impl FileflopApp {
     }
 
 
-    // ───────────────────────── looking into an FTP mount ─────────────────────────
+    // ───────────────────────── looking into an FTP, S3 or SMB mount ─────────────────────────
 
     pub fn remote_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let Some(r) = &self.remote else { return };
         let (entries, loading, error, selected, writable, at_top) = (r.entries.clone(), r.loading, r.error.clone(), r.selected.clone(), r.mount.writable, r.path.is_empty());
         let chosen = selected.as_ref().and_then(|n| entries.iter().find(|e| &e.name == n)).cloned();
+        // (What it is called: an FTP server, a bucket, a share.)
+        let there = match r.mount.kind {
+            MountKind::S3 => "the bucket",
+            MountKind::Smb => "the share",
+            _ => "the server",
+        };
 
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 40.0), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -164,10 +171,12 @@ impl FileflopApp {
                 None => {
                     ui.add_space(4.0);
                     let line = if loading {
-                        "Asking the server…".to_string()
+                        format!("Asking {there}…")
+                    } else if error.is_some() {
+                        String::new()
                     } else {
                         let folders = entries.iter().filter(|e| e.is_dir).count();
-                        format!("{} folders, {} files on the server{}", folders, entries.len() - folders, if self.busy > 0 { "  ·  Working…" } else { "" })
+                        format!("{} folders, {} files in {there}{}", folders, entries.len() - folders, if self.busy > 0 { "  ·  Working…" } else { "" })
                     };
                     ui.label(RichText::new(line).font(font(13.0)).color(pal.subtle));
                 }
@@ -194,7 +203,7 @@ impl FileflopApp {
                         if icon_button(ui, Icon::Pencil, "Rename…", &pal, false, true).clicked() {
                             self.dialog = Some(Dialog::RemoteRename { from: e.name.clone(), name: e.name.clone() });
                         }
-                        if icon_button(ui, Icon::Trash, "Remove from the server…", &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Trash, &format!("Remove from {there}…"), &pal, false, true).clicked() {
                             self.dialog = Some(Dialog::RemoteDelete { name: e.name.clone(), is_dir: e.is_dir });
                         }
                     }
@@ -221,7 +230,7 @@ impl FileflopApp {
             ui.vertical_centered(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(60.0, 60.0), Sense::hover());
                 icons::draw(ui.painter(), r.shrink(8.0), Icon::Server, pal.faint);
-                ui.label(RichText::new("The server couldn't be asked").font(font(17.0)).color(pal.text));
+                ui.label(RichText::new(format!("{} couldn't be asked", capital(there))).font(font(17.0)).color(pal.text));
                 ui.add(egui::Label::new(RichText::new(e).font(font(13.5)).color(pal.subtle)).wrap());
             });
             return;
@@ -229,7 +238,7 @@ impl FileflopApp {
         if entries.is_empty() && !loading {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("This folder on the server is empty").font(font(16.0)).color(pal.text));
+                ui.label(RichText::new(format!("This folder in {there} is empty")).font(font(16.0)).color(pal.text));
                 if writable {
                     ui.label(RichText::new("Drop files onto the page to send them there.").font(font(13.0)).color(pal.subtle));
                 }
@@ -278,4 +287,10 @@ impl FileflopApp {
             self.remote_look(&name);
         }
     }
+}
+
+/// "the bucket" as "The bucket".
+fn capital(words: &str) -> String {
+    let mut c = words.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }

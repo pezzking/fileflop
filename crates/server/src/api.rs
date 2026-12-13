@@ -5,7 +5,7 @@ use crate::accounts::{self, Mount, MountKind as AMount, Role, Root, Section, Use
 use crate::http::{self, json, problem, read_json, respond, signed_in, Answer, App};
 use crate::model::{self, Entry, Kind, OWN_DIR};
 use crate::share::{header, inside, send_file, url_encode};
-use crate::{ftp, nfs, ops, store, thumbs};
+use crate::{ftp, nfs, ops, remote, s3, smb, store, thumbs};
 use fileflop_shared::api::*;
 use fileflop_shared::pad::{PadFile, PadNew, PadRef, PadRename, PadSend};
 use fileflop_shared::meta::{Link, Meta, Prefs, ServerSettings};
@@ -295,11 +295,11 @@ fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u6
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
-    let (first_run, provider, directory, roots, ftp) = {
+    let (first_run, provider, directory, roots, remotes) = {
         let a = app.accounts.lock().unwrap();
         let roots = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
-        let ftp = user.map(|u| a.ftp_mounts_for(u).into_iter().map(|m| FtpInfo { id: m.id, name: m.name, writable: m.writable }).collect()).unwrap_or_default();
-        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, ftp)
+        let remotes = user.map(|u| a.remote_mounts_for(u).into_iter().map(|m| RemoteInfo { id: m.id, name: m.name, writable: m.writable, kind: shared_kind(m.kind) }).collect()).unwrap_or_default();
+        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, remotes)
     };
     let allowed = app.helpers();
     let all = [Kind::Image, Kind::ImageExtra, Kind::Video, Kind::Pdf, Kind::Doc, Kind::Sheet, Kind::Slides, Kind::Model3d];
@@ -309,7 +309,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         first_run,
         me: user.map(me),
         roots,
-        ftp,
+        remotes,
         prefs: user.map(|u| store::load_prefs(&u.id)).unwrap_or_default(),
         // (Before signing in: none of the settings; the name and looks are in `looks`.)
         server: if user.is_some() { app.settings.lock().unwrap().clone() } else { ServerSettings::default() },
@@ -1096,11 +1096,20 @@ fn pad_from_file(mut req: Request, app: &App, user: &User) {
     reply(req, r);
 }
 
-// ───────────────────────── FTP mounts ─────────────────────────
+// ───────────────────────── FTP, S3 and SMB mounts (remote.rs) ─────────────────────────
 
-fn ftp_mount(req: &Request, app: &App, user: &User) -> Result<Mount, Answer> {
+fn remote_mount(req: &Request, app: &App, user: &User) -> Result<Mount, Answer> {
     let id = q(req, "mount");
-    app.accounts.lock().unwrap().ftp_mounts_for(user).into_iter().find(|m| m.id == id).ok_or_else(|| problem(404, "That server isn't one of yours."))
+    app.accounts.lock().unwrap().remote_mounts_for(user).into_iter().find(|m| m.id == id).ok_or_else(|| problem(404, "That server isn't one of yours."))
+}
+
+/// What a remote mount is called in a sentence.
+fn there(m: &Mount) -> &'static str {
+    match m.kind {
+        AMount::S3 => "the bucket",
+        AMount::Smb => "the share",
+        _ => "the server",
+    }
 }
 
 fn join(path: &str, name: &str) -> String {
@@ -1112,8 +1121,8 @@ fn join(path: &str, name: &str) -> String {
 }
 
 fn remote_list(req: Request, app: &App, user: &User) {
-    let r = ftp_mount(&req, app, user).and_then(|m| {
-        let mut list: Vec<RemoteEntry> = ftp::list(&m.ftp, &q(&req, "path")).map_err(|e| problem(502, &e))?.into_iter().map(|e| RemoteEntry { name: e.name, is_dir: e.is_dir, size: e.size, modified: e.modified }).collect();
+    let r = remote_mount(&req, app, user).and_then(|m| {
+        let mut list: Vec<RemoteEntry> = remote::list(&m, &q(&req, "path")).map_err(|e| problem(502, &e))?.into_iter().map(|e| RemoteEntry { name: e.name, is_dir: e.is_dir, size: e.size, modified: e.modified }).collect();
         list.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| model::natural_cmp(&a.name, &b.name)));
         Ok(list)
     });
@@ -1122,15 +1131,15 @@ fn remote_list(req: Request, app: &App, user: &User) {
 
 fn remote_file(req: Request, app: &App, user: &User) {
     let got = (|| {
-        let m = ftp_mount(&req, app, user)?;
+        let m = remote_mount(&req, app, user)?;
         if q(&req, "mode") != "inline" {
             need(rights(app, user).download, NO_DOWNLOAD)?;
         }
         let path = q(&req, "path");
-        let name = ftp::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
+        let name = remote::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
         let scratch = Scratch::new()?;
         let to = scratch.0.join(&name);
-        ftp::download(&m.ftp, &path, &to).map_err(|e| problem(502, &e))?;
+        remote::download(&m, &path, &to).map_err(|e| problem(502, &e))?;
         crate::log::file(user, crate::log::Kind::Download, &m.name, &path);
         Ok((scratch, to, name))
     })();
@@ -1152,34 +1161,34 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
         Err(a) => return respond(req, a),
     };
     let r = (|| {
-        let m = app.accounts.lock().unwrap().ftp_mounts_for(user).into_iter().find(|m| m.id == body.mount).ok_or_else(|| problem(404, "That server isn't one of yours."))?;
+        let m = app.accounts.lock().unwrap().remote_mounts_for(user).into_iter().find(|m| m.id == body.mount).ok_or_else(|| problem(404, "That server isn't one of yours."))?;
         let change = |m: &Mount| if m.writable { Ok(()) } else { Err(problem(403, LOOK_ONLY)) };
         let noted = crate::log::of_remote(user, &m.name, &body.op);
         let text = match body.op {
             RemoteOp::NewFolder { path } => {
                 change(&m)?;
                 need(rights(app, user).upload, NO_UPLOAD)?;
-                ftp::make_dir(&m.ftp, &path).map_err(|e| problem(502, &e))?;
+                remote::make_dir(&m, &path).map_err(|e| problem(502, &e))?;
                 "Made the folder".to_string()
             }
             RemoteOp::Rename { from, to } => {
                 change(&m)?;
-                ftp::rename(&m.ftp, &from, &to).map_err(|e| problem(502, &e))?;
+                remote::rename(&m, &from, &to).map_err(|e| problem(502, &e))?;
                 "Renamed".to_string()
             }
             RemoteOp::Remove { path, is_dir } => {
                 change(&m)?;
-                ftp::remove(&m.ftp, &path, is_dir).map_err(|e| problem(502, &e))?;
-                format!("Removed \"{}\" from the server", ftp::clean_name(&path).unwrap_or_default())
+                remote::remove(&m, &path, is_dir).map_err(|e| problem(502, &e))?;
+                format!("Removed \"{}\" from {}", remote::clean_name(&path).unwrap_or_default(), there(&m))
             }
             RemoteOp::ToHome { path } => {
                 need(rights(app, user).upload, NO_UPLOAD)?;
-                let name = ftp::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
+                let name = remote::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
                 let home = place(app, user, &format!("home-{}", user.id))?;
                 // Fetched aside first, so it is only kept when it fits.
                 let scratch = Scratch::new()?;
                 let tmp = scratch.0.join(&name);
-                ftp::download(&m.ftp, &path, &tmp).map_err(|e| problem(502, &e))?;
+                remote::download(&m, &path, &tmp).map_err(|e| problem(502, &e))?;
                 fits(&app, &home, std::fs::metadata(&tmp).map(|md| md.len()).unwrap_or(0))?;
                 let to = ops::move_into(&tmp, &home.folder).map_err(|e| problem(500, &e))?;
                 format!("Saved \"{}\" to My files", file_name(&to))
@@ -1193,44 +1202,43 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
 
 fn remote_upload(mut req: Request, app: &App, user: &User) {
     let r = (|| {
-        let m = ftp_mount(&req, app, user)?;
+        let m = remote_mount(&req, app, user)?;
         if !m.writable {
             return Err(problem(403, LOOK_ONLY));
         }
         need(rights(app, user).upload, NO_UPLOAD)?;
-        let name = ftp::clean_name(&q(&req, "name")).ok_or_else(|| bad("That name can't be used."))?;
+        let name = remote::clean_name(&q(&req, "name")).ok_or_else(|| bad("That name can't be used."))?;
         let scratch = Scratch::new()?;
         let tmp = scratch.0.join(&name);
         save_body(&mut req, &tmp)?;
-        ftp::upload(&m.ftp, &tmp, &join(&q(&req, "path"), &name)).map_err(|e| problem(502, &e))?;
+        remote::upload(&m, &tmp, &join(&q(&req, "path"), &name)).map_err(|e| problem(502, &e))?;
         crate::log::file(user, crate::log::Kind::Upload, &m.name, &join(&q(&req, "path"), &name));
-        Ok(OpResult { text: format!("Sent \"{name}\" to the server"), problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
+        Ok(OpResult { text: format!("Sent \"{name}\" to {}", there(&m)), problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
     })();
     reply(req, r);
 }
 
 // ───────────────────────── people and places ─────────────────────────
 
+fn shared_kind(kind: AMount) -> MountKind {
+    match kind {
+        AMount::Folder => MountKind::Folder,
+        AMount::Nfs => MountKind::Nfs,
+        AMount::Ftp => MountKind::Ftp,
+        AMount::S3 => MountKind::S3,
+        AMount::Smb => MountKind::Smb,
+    }
+}
+
 fn mount_view(m: &Mount, owner: String) -> MountView {
     let managed = m.kind == AMount::Nfs && !m.nfs_source.is_empty();
     MountView {
         id: m.id.clone(),
         name: m.name.clone(),
-        kind: match m.kind {
-            AMount::Folder => MountKind::Folder,
-            AMount::Nfs => MountKind::Nfs,
-            AMount::Ftp => MountKind::Ftp,
-        },
+        kind: shared_kind(m.kind),
         place: match m.kind {
-            AMount::Folder => m.folder.display().to_string(),
             AMount::Nfs if managed => m.nfs_source.clone(),
-            AMount::Nfs => m.folder.display().to_string(),
-            AMount::Ftp => format!(
-                "ftp://{}{}{}",
-                m.ftp.host,
-                if m.ftp.port != 0 && m.ftp.port != ftp::DEFAULT_PORT { format!(":{}", m.ftp.port) } else { String::new() },
-                if m.ftp.dir.starts_with('/') { m.ftp.dir.clone() } else { format!("/{}", m.ftp.dir) }
-            ),
+            _ => remote::place(m),
         },
         writable: m.writable,
         everyone: m.everyone,
@@ -1509,7 +1517,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let for_groups = admin && !n.everyone && n.for_groups;
                 let groups = if for_groups { section_groups(&a, n.groups)? } else { Vec::new() };
                 let owner = if for_groups { String::new() } else { user.id.clone() };
-                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), writable: n.writable, everyone: admin && n.everyone, owner, groups };
+                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: n.writable, everyone: admin && n.everyone, owner, groups };
                 match n.kind {
                     MountKind::Folder => {
                         // A folder of the server: only an admin decides who sees which of those.
@@ -1533,6 +1541,14 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                         ftp::check_host(host).map_err(bad)?;
                         let port = ftp::port_of(&n.ftp_port).map_err(bad)?;
                         m.ftp = ftp::Target { host: host.to_string(), port, user: n.ftp_user.trim().to_string(), password: n.ftp_password, dir: n.ftp_dir.trim().to_string() };
+                    }
+                    MountKind::S3 => {
+                        m.kind = AMount::S3;
+                        m.s3 = s3::Target::from_form(&n.s3).map_err(bad)?;
+                    }
+                    MountKind::Smb => {
+                        m.kind = AMount::Smb;
+                        m.smb = smb::Target::from_form(&n.smb).map_err(bad)?;
                     }
                 }
                 a.mounts.push(m);

@@ -4,7 +4,7 @@
 //! This keeps people apart inside Fileflop. It does not lock the files themselves: someone who can
 //! open the computer's folders directly can still read them.
 
-use crate::ftp;
+use crate::{ftp, s3, smb};
 use crate::oidc;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
@@ -267,7 +267,18 @@ pub enum MountKind {
     Folder,
     /// A network folder (NFS), connected by the system or by Fileflop into `folder`.
     Nfs,
+    /// The rest are spoken to by the server itself over the network (`remote.rs`), never folders here.
     Ftp,
+    S3,
+    Smb,
+}
+
+impl MountKind {
+    /// FTP, S3 or SMB: looked into through `/api/remote/…` (`remote_mounts_for`), never one of a person's roots,
+    /// and its `folder` means nothing.
+    pub fn is_remote(self) -> bool {
+        matches!(self, MountKind::Ftp | MountKind::S3 | MountKind::Smb)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -283,6 +294,10 @@ pub struct Mount {
     pub nfs_source: String,
     #[serde(default)]
     pub ftp: ftp::Target,
+    #[serde(default)]
+    pub s3: s3::Target,
+    #[serde(default)]
+    pub smb: smb::Target,
     /// For everyone: may they change what's in it (admins too)? For its owner: may they?
     pub writable: bool,
     /// Seen by everyone; else only by `owner`; else (no owner: added by an admin, or by the environment)
@@ -1016,7 +1031,7 @@ impl Accounts {
     }
 
     /// The folders this person works in, in the order the side list shows them: their own first,
-    /// then the shared sections, then the folder mounts they may see. (FTP mounts: `ftp_mounts_for`.)
+    /// then the shared sections, then the folder mounts they may see. (FTP, S3 and SMB mounts: `remote_mounts_for`.)
     pub fn roots_for(&self, user: &User) -> Vec<Root> {
         let mut home = Root::plain(format!("home-{}", user.id), "My files".into(), RootKind::Home, user.home.clone(), true);
         home.owner = user.id.clone();
@@ -1027,7 +1042,7 @@ impl Accounts {
                 roots.push(Root::plain(s.id.clone(), s.name.clone(), RootKind::Section, s.folder.clone(), writable));
             }
         }
-        for m in self.mounts.iter().filter(|m| m.kind != MountKind::Ftp) {
+        for m in self.mounts.iter().filter(|m| !m.kind.is_remote()) {
             if let Some(writable) = self.mount_for(m, user) {
                 roots.push(Root::plain(m.id.clone(), m.name.clone(), RootKind::Mount, m.folder.clone(), writable));
             }
@@ -1299,11 +1314,11 @@ impl Accounts {
         gone
     }
 
-    /// The FTP mounts this person sees, each with `writable` as it is for them (`mount_for`).
-    pub fn ftp_mounts_for(&self, user: &User) -> Vec<Mount> {
+    /// The FTP, S3 and SMB mounts this person sees, each with `writable` as it is for them (`mount_for`).
+    pub fn remote_mounts_for(&self, user: &User) -> Vec<Mount> {
         self.mounts
             .iter()
-            .filter(|m| m.kind == MountKind::Ftp)
+            .filter(|m| m.kind.is_remote())
             .filter_map(|m| {
                 let writable = self.mount_for(m, user)?;
                 Some(Mount { writable, ..m.clone() })
@@ -1320,7 +1335,7 @@ impl Accounts {
                 return Err(format!("That folder holds {}'s own files (or lies inside them).", u.shown_name()));
             }
         }
-        if self.sections.iter().any(|s| same_place(&s.folder, folder)) || self.mounts.iter().any(|m| m.kind != MountKind::Ftp && same_place(&m.folder, folder)) {
+        if self.sections.iter().any(|s| same_place(&s.folder, folder)) || self.mounts.iter().any(|m| !m.kind.is_remote() && same_place(&m.folder, folder)) {
             return Err("That folder is already shared or mounted.".into());
         }
         Ok(())
