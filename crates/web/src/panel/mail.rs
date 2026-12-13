@@ -146,7 +146,7 @@ impl FileflopApp {
             if my_address.is_empty() {
                 small(ui, "With the settings above, saved or not, to your own address. You have none yet: add yours under People.", &pal);
             } else {
-                small(ui, &format!("With the settings above, saved or not, to your own address ({my_address}). It takes at most 10 seconds."), &pal);
+                small(ui, &format!("With the settings above, saved or not, to your own address ({my_address}). It can take up to a minute: some mail servers are slow to answer."), &pal);
             }
             let f = &mut self.forms.mail;
             if let Some((text, bad)) = &f.try_note {

@@ -28,7 +28,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// The time limit of one try: connecting, TLS, signing in and sending, all together.
-pub const TIMEOUT: Duration = Duration::from_secs(10);
+pub const TIMEOUT: Duration = Duration::from_secs(60);
+/// How long one answer of the mail server may take. Some wait a good ten seconds before their first word
+/// (they look the caller up first), so this is generous.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 /// Waits before the second, third and fourth try.
 const WAITS: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(120), Duration::from_secs(600)];
 /// Mails waiting at most; more are written as failed.
@@ -205,7 +208,7 @@ impl Failure {
         match self {
             Failure::Refused => "Nothing answers at that address and port: the connection was refused, or the name isn't known.".into(),
             Failure::WrongPassword => "The mail server refused the name or the password.".into(),
-            Failure::TimedOut => format!("The mail server didn't answer within {} seconds.", TIMEOUT.as_secs()),
+            Failure::TimedOut => format!("The mail server didn't answer in time (an answer may take {} seconds, the whole mail {}).", ANSWER_TIMEOUT.as_secs(), TIMEOUT.as_secs()),
             Failure::Tls => "A secure connection couldn't be made (TLS). Check the security choice and the port, and that the server's certificate is for that name.".into(),
             Failure::Rejected(code) if (400..500).contains(code) => format!("The mail server can't take the mail now (code {code}). Try again later."),
             Failure::Rejected(code) => format!("The mail server refused the mail (code {code})."),
@@ -323,7 +326,7 @@ fn send_once(s: &Settings, l: &Letter) -> Result<(), Failure> {
         MailSecurity::StartTls => Tls::Required(TlsParameters::new(host.clone()).map_err(|_| Failure::Tls)?),
     };
     let msg = message(s, l)?;
-    let mut b = SmtpTransport::builder_dangerous(host.as_str()).port(port_of(s)).tls(tls).timeout(Some(TIMEOUT)).hello_name(hello_name(&s.public_url));
+    let mut b = SmtpTransport::builder_dangerous(host.as_str()).port(port_of(s)).tls(tls).timeout(Some(ANSWER_TIMEOUT)).hello_name(hello_name(&s.public_url));
     if !s.user.trim().is_empty() {
         b = b.credentials(Credentials::new(s.user.trim().to_string(), s.password.clone()));
     }

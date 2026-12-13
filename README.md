@@ -163,7 +163,7 @@ shown. Links have no passwords.
 port 465, or STARTTLS, usually 587; no TLS only to a mail server on the same computer), the name and password
 Fileflop signs in with there, and the address and name mails come from. Links in mails start with
 `FILEFLOP_PUBLIC_URL` unless you type another address. "Send a test mail" sends one to your own address (set it on
-the People page) and says what happened: sent, nothing answers, wrong password, or no answer within 10 seconds.
+the People page) and says what happened: sent, nothing answers, wrong password, or no answer in time (it waits up to a minute).
 The password is kept like the directory's: in `/data/config/accounts.json`, never shown again or written anywhere
 else. Fileflop then mails people when a folder is shared with them (also through a group), when someone else
 comments on something in their own files (comments in shared sections mail nobody), and a week before their
