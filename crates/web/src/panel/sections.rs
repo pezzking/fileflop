@@ -1,5 +1,6 @@
 //! The control panel's two pages of shared sections and of external storage (mounts). A member sees the
-//! external storage page in My settings, for FTP connections of their own.
+//! external storage page in My settings: what they were given, and their own FTP, S3 or SMB connections
+//! (added only while an admin allows it: `AdminView::members_add_storage`).
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
@@ -225,11 +226,15 @@ impl FileflopApp {
     }
 
     /// The page of external storage: files brought in from elsewhere. A member sees it in My settings, for
-    /// FTP connections of their own.
+    /// connections of their own; they add one only while an admin allows it.
     pub fn mounts(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let admin = self.is_admin();
+        let may_add = self.may_add_storage();
         let my_name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
+        if !may_add && self.forms.adding == Some("mounts") {
+            self.forms.adding = None;
+        }
         let adding = self.forms.adding == Some("mounts");
         if adding {
             self.add_mount_card(ui);
@@ -238,14 +243,20 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             // (In the control panel the page's own heading says this; a member sees it in My settings.)
+            let mounts = self.admin.mounts.clone();
             if !admin {
                 caption(ui, "External storage", &pal);
-                small(ui, "Connect an FTP server, an S3 bucket or an SMB share to your sidebar.", &pal);
+                if may_add {
+                    small(ui, "Connect an FTP server, an S3 bucket or an SMB share to your sidebar.", &pal);
+                } else if mounts.iter().any(|m| !m.everyone && !m.for_groups && m.owner == my_name) {
+                    small(ui, "Only admins add external storage here. What you added before still works, and you can remove it.", &pal);
+                } else {
+                    small(ui, "Only admins add external storage here. Ask one if you need a server connected.", &pal);
+                }
             }
-            let mounts = self.admin.mounts.clone();
             let n = mounts.len();
             let words = if n == 1 { "1 connection".to_string() } else { format!("{n} connections") };
-            if list_head(ui, &words, (!adding).then_some("New external storage"), &pal) {
+            if list_head(ui, &words, (!adding && may_add).then_some("New external storage"), &pal) {
                 self.forms.adding = Some("mounts");
                 self.forms.place_error = None;
             }
@@ -306,6 +317,11 @@ impl FileflopApp {
         });
     }
 
+    /// Whether this person may add external storage: admins always; members while an admin allows it.
+    pub fn may_add_storage(&self) -> bool {
+        self.is_admin() || self.admin.members_add_storage
+    }
+
     /// The form to add external storage, open after "New external storage".
     fn add_mount_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
@@ -314,7 +330,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "New external storage", &pal);
             ui.add_space(4.0);
-            // (Folders of the server are for admins to give out; anyone may add storage of their own.)
+            // (Folders of the server are for admins to give out; a member may add storage of their own when allowed.)
             if !admin && !self.forms.mount_kind.is_remote() {
                 self.forms.mount_kind = MountKind::Ftp;
             }

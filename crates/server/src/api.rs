@@ -28,6 +28,7 @@ pub(crate) const NO_UPLOAD: &str = "You may not upload or add new files and fold
 pub(crate) const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
 const NO_LINKS: &str = "You may not make sharing links. Ask an admin.";
 const NO_PAD: &str = "You may not use the Scratchpad. Ask an admin.";
+const NO_ADD_STORAGE: &str = "Only admins add external storage here. Ask an admin to connect it for you.";
 pub(crate) const NO_HOME: &str = "My files is switched off here: work in the shared places you were given. Ask an admin if you need your own files.";
 const NO_PURGE: &str = "You may not empty the trash or delete things for good. Ask an admin.";
 const GONE: &str = "That isn't there any more.";
@@ -1378,6 +1379,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         mail: if admin { crate::mail::view(&a.mail, &app.public_url) } else { Default::default() },
         env: if admin { a.env.view() } else { Default::default() },
         no_member_homes: admin && a.no_member_homes,
+        members_add_storage: a.members_add_storage,
     }
 }
 
@@ -1557,6 +1559,10 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 a.sections.push(Section { id: accounts::new_id("s"), name, folder, writable, everyone, groups });
             }
             AdminOp::AddMount(n) => {
+                // A member's own FTP, S3 or SMB makes the server connect where they say: only when an admin allows it.
+                if !admin && !a.members_add_storage {
+                    return Err(problem(403, NO_ADD_STORAGE));
+                }
                 let name = n.name.trim().to_string();
                 if name.is_empty() {
                     return Err(bad("Give the mount a name."));
@@ -1718,6 +1724,11 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 only_admin()?;
                 crate::env::not_set_by_it(&a, fileflop_shared::env::MY_FILES_FOR_MEMBERS).map_err(bad)?;
                 a.no_member_homes = !on;
+            }
+            AdminOp::SetMembersAddStorage { on } => {
+                only_admin()?;
+                crate::env::not_set_by_it(&a, fileflop_shared::env::MEMBERS_ADD_STORAGE).map_err(bad)?;
+                a.members_add_storage = on;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}

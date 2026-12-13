@@ -261,9 +261,10 @@ impl FileflopApp {
             page_title(ui, "My settings", "", &pal);
 
             // A person's own things. What only admins change is in the control panel; a member also
-            // has their own mounts here.
+            // has their mounts here (the tab only when there is one, or they may add one).
             let admin = self.is_admin();
-            if admin {
+            let storage_tab = self.may_add_storage() || !self.admin.mounts.is_empty();
+            if admin || !storage_tab {
                 self.forms.tab = 0;
             } else {
                 if let Some(pick) = segmented(ui, &[("0", "General"), ("1", "External storage")], &self.forms.tab.to_string(), &pal) {

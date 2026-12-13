@@ -58,8 +58,11 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
     let (handbook, archive) = (handbook.to_string_lossy().to_string(), archive.to_string_lossy().to_string());
     // (With FILEFLOP_SHOT_HOMES=off, the environment switches "My files" off for members.)
     let homes = if std::env::var("FILEFLOP_SHOT_HOMES").as_deref() == Ok("off") { "0" } else { "" };
+    // (With FILEFLOP_SHOT_STORAGE=on, the environment lets members add external storage.)
+    let storage = if std::env::var("FILEFLOP_SHOT_STORAGE").as_deref() == Ok("on") { "1" } else { "" };
     Ok(crate::env::Env::of(&[
         ("FILEFLOP_MY_FILES_FOR_MEMBERS", homes),
+        ("FILEFLOP_MEMBERS_ADD_STORAGE", storage),
         ("FILEFLOP_OIDC_ENABLED", "1"),
         ("FILEFLOP_OIDC_ISSUER", "https://login.example.com/realms/office"),
         ("FILEFLOP_OIDC_CLIENT_ID", "fileflop"),
