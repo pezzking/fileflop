@@ -28,6 +28,8 @@ const COLUMN_SNUG: f32 = 200.0;
 /// Narrower than this, a column takes the whole width (and the strip scrolls to reach the others).
 const COLUMN_LEAST: f32 = 170.0;
 const ROW: f32 = 30.0;
+/// The page's margin at the right of the files (as `views.rs` sets it).
+const MARGIN: f32 = 18.0;
 const ROW_GAP: f32 = 2.0;
 /// Room left and right of the rows inside a column.
 const PAD: f32 = 6.0;
@@ -264,7 +266,10 @@ impl FileflopApp {
         self.scroll_top = false;
 
         let pal = self.pal;
-        let area = ui.available_rect_before_wrap();
+        // What is seen of the page, less its margin: in a small window the buttons above the files can be
+        // wider than the window, and the page's room grows with them.
+        let mut area = ui.available_rect_before_wrap();
+        area.max.x = area.max.x.min(ui.clip_rect().max.x - MARGIN);
         let width = column_width(area.width(), way.len());
         let strip_w = width * way.len() as f32;
         // The line above the columns, as the list has under its heading.
@@ -274,7 +279,7 @@ impl FileflopApp {
             // The newest column comes into view (only when the way changes: the earlier ones stay reachable).
             sa = sa.horizontal_scroll_offset((strip_w - area.width()).max(0.0));
         }
-        sa.show(ui, |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| sa.show(ui, |ui| {
             let height = ui.available_height();
             let (strip, _) = ui.allocate_exact_size(egui::vec2(strip_w, height), Sense::hover());
             for (i, dir) in way.iter().enumerate() {
@@ -287,7 +292,7 @@ impl FileflopApp {
                 // The line between two columns.
                 ui.painter().vline(rect.max.x - 0.5, rect.y_range(), Stroke::new(1.0, pal.border));
             }
-        });
+        }));
         self.columns.drawn = way;
     }
 
