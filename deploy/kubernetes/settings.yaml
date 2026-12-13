@@ -11,11 +11,17 @@ data:
   # FILEFLOP_OIDC_ISSUER: https://login.example.com/realms/office
   # FILEFLOP_OIDC_CLIENT_ID: fileflop
   # FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/fileflop/oidc-secret
+  # Only people whose groups claim holds one of these may sign in there (accounts with a Fileflop password
+  # aren't held to it). The provider is asked for the scope "groups"; "0" stops that if it refuses the scope.
+  # FILEFLOP_OIDC_GROUPS: staff, design
+  # FILEFLOP_OIDC_GROUPS_SCOPE: "0"
   # Sign-in through a directory (LDAP):
   # FILEFLOP_LDAP_ADDRESS: ldaps://ldap.example.com
   # FILEFLOP_LDAP_BIND_DN: cn=fileflop,ou=services,dc=example,dc=com
   # FILEFLOP_LDAP_BIND_PASSWORD_FILE: /run/secrets/fileflop/ldap-password
   # FILEFLOP_LDAP_BASE: ou=people,dc=example,dc=com
+  # Only members of these groups may sign in (DNs separated by ";"; being in one is enough):
+  # FILEFLOP_LDAP_MEMBER_GROUP: cn=staff,ou=groups,dc=example,dc=com;cn=design,ou=groups,dc=example,dc=com
   # One account for someone who signs in both ways (off by default; only when the provider above signs people
   # in from this same directory): the provider's claim is looked up in the directory's attribute.
   # FILEFLOP_LDAP_JOIN_PROVIDER: "1"
@@ -35,3 +41,5 @@ data:
   # FILEFLOP_MOUNT_1_FTP_HOST: 192.0.2.30
   # FILEFLOP_MOUNT_1_FTP_USER: archive
   # FILEFLOP_MOUNT_1_FTP_PASSWORD_FILE: /run/secrets/fileflop/ftp-password
+  # Only for these groups (made in the control panel), to change when _WRITABLE is "1"; without it, for everyone:
+  # FILEFLOP_MOUNT_1_GROUPS: Staff, Design
