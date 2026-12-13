@@ -1487,14 +1487,15 @@ impl FileflopApp {
                 if self.may().download {
                     acts.push((Icon::Download, "Download".to_string(), RowAct::Download));
                 }
-                let acts_w = acts.len() as f32 * 28.0;
+                // (A small bar of its own at the end of the name: each button 34 wide, 4 around them.)
+                let acts_w = acts.len() as f32 * 34.0 + 8.0;
                 let only_selected = self.selection.len() == 1 && self.selection.contains(&e.path);
                 let show_acts = w_name > 300.0 && (ui.rect_contains_pointer(rect) || only_selected);
                 let act_resps: Vec<egui::Response> = if show_acts {
-                    let left = rect.min.x + w_tick + w_name - 10.0 - acts_w;
+                    let left = rect.min.x + w_tick + w_name - 10.0 - acts_w + 4.0;
                     (0..acts.len())
                         .map(|k| {
-                            let r = Rect::from_min_size(Pos2::new(left + k as f32 * 28.0, rect.center().y - 13.0), egui::vec2(26.0, 26.0));
+                            let r = Rect::from_min_size(Pos2::new(left + k as f32 * 34.0 + 1.0, rect.center().y - 16.0), egui::vec2(32.0, 32.0));
                             ui.interact(r, ui.scope_id().with(("act", k, &e.path)), Sense::click())
                         })
                         .collect()
@@ -1573,11 +1574,29 @@ impl FileflopApp {
                     if said > 0 {
                         crate::comments::count_mark(&p, mx, name_y, said, &pal, false);
                     }
-                    for (r, (icon, _, _)) in act_resps.iter().zip(&acts) {
-                        if r.hovered() {
-                            p.rect(r.rect, CornerRadius::same(7), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-                        }
-                        icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(16.0, 16.0)), *icon, if r.hovered() { pal.text } else { pal.subtle });
+                    if let (Some(first), Some(last)) = (act_resps.first(), act_resps.last()) {
+                        // The bar: a card of its own floating on the row, with a soft shadow under it.
+                        let bar = Rect::from_min_max(first.rect.min - egui::vec2(4.0, 2.0), last.rect.max + egui::vec2(4.0, 2.0));
+                        let shade = Color32::from_black_alpha(if pal.dark { 70 } else { 26 });
+                        p.add(egui::epaint::RectShape::filled(bar.translate(egui::vec2(0.0, 2.0)).expand(1.0), CornerRadius::same(13), shade).with_blur_width(8.0));
+                        p.rect(bar, CornerRadius::same(12), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+                    }
+                    for (r, (icon, _, act)) in act_resps.iter().zip(&acts) {
+                        // Each has its own colour under the pointer: look, edit, download.
+                        let tint = match act {
+                            RowAct::Look => pal.accent,
+                            RowAct::Edit => pal.star,
+                            RowAct::Download => pal.good,
+                        };
+                        let (size, ink) = if r.is_pointer_button_down_on() {
+                            (18.0, tint)
+                        } else if r.hovered() {
+                            p.rect_filled(r.rect.shrink(1.0), CornerRadius::same(9), tint.gamma_multiply(if pal.dark { 0.22 } else { 0.16 }));
+                            (21.0, tint)
+                        } else {
+                            (19.0, pal.text)
+                        };
+                        icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(size, size)), *icon, ink);
                     }
                     let mut x = rect.min.x + w_tick + w_name;
                     let cell = |x: f32, text: String, w: f32| {

@@ -479,5 +479,43 @@ fn handle(req: Request, app: &Arc<App>) {
 
 /// Sends an answer with the usual protective headers.
 pub fn respond<R: Read>(req: Request, r: Response<R>) {
+    said_no(&req, r.status_code().0);
     let _ = req.respond(hardened(r));
+}
+
+/// A request that failed or was refused is said on the server's output: what was asked (never the part after
+/// "?", and a sharing link's token left out) and the answer's number. Not said: "not signed in" and "not
+/// there", which every visitor and every stale page cause.
+fn said_no(req: &Request, status: u16) {
+    if status < 400 || status == 401 || status == 404 {
+        return;
+    }
+    eprintln!("fileflop: {} {} answered {status}", req.method(), path_for_the_log(req.url()));
+}
+
+/// The address of a request as the output may show it: without what follows "?", and for a sharing link
+/// without its token.
+fn path_for_the_log(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let mut parts: Vec<&str> = path.split('/').collect();
+    if parts.len() > 2 && parts[1] == "s" {
+        // (A sharing link: its token, and the names after it, are nobody else's business.)
+        parts.truncate(2);
+        parts.push("…");
+    }
+    let shown: String = parts.join("/").chars().filter(|c| !c.is_control()).take(120).collect();
+    shown
+}
+
+#[cfg(test)]
+mod said_tests {
+    use super::path_for_the_log;
+
+    #[test]
+    fn the_output_never_shows_a_token_or_what_follows_the_question_mark() {
+        assert_eq!(path_for_the_log("/api/upload?root=home&name=secret.txt"), "/api/upload");
+        assert_eq!(path_for_the_log("/s/Zm9vYmFy/f/report.pdf"), "/s/…");
+        assert_eq!(path_for_the_log("/oidc/callback?code=abc&state=def"), "/oidc/callback");
+        assert_eq!(path_for_the_log("/api/op"), "/api/op");
+    }
 }

@@ -433,7 +433,9 @@ impl FileflopApp {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                if soft_button(ui, "Set password", None, &pal, false).clicked() {
+                // (Someone who signs in through the organisation or the directory needs no Fileflop password;
+                // one who has one already can still be given another.)
+                if (u.has_password || !u.linked) && soft_button(ui, "Set password", None, &pal, false).clicked() {
                     self.forms.reset = Some((u.id.clone(), String::new()));
                 }
                 if soft_button(ui, if u.admin { "Make member" } else { "Make admin" }, None, &pal, false).clicked() {
