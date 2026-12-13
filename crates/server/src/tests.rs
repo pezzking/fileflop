@@ -416,7 +416,7 @@ fn provider_sign_in_finds_people_by_provider_and_id() {
     let d = scratch("provider");
     let mut a = Accounts::default();
     a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
-    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Riley Reader".into(), email: "riley@example.org".into(), groups: None };
+    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Riley Reader".into(), email: "riley@example.org".into(), groups: None, join_value: None };
     assert!(a.user_for_identity(&who, &d).is_err(), "no account is made unless the admin allowed it");
     assert_eq!(a.users.len(), 1);
     a.provider.create_accounts = true;
@@ -424,7 +424,7 @@ fn provider_sign_in_finds_people_by_provider_and_id() {
     assert_eq!(riley.name, "rileyreader");
     assert!(!riley.is_admin() && riley.password.is_none());
     // The same person again (address typed without the slash), under a new name and e-mail: the same account.
-    let again = Identity { issuer: "https://login.example.org".into(), subject: "abc-123".into(), name: "R. Reader".into(), email: "other@example.org".into(), groups: None };
+    let again = Identity { issuer: "https://login.example.org".into(), subject: "abc-123".into(), name: "R. Reader".into(), email: "other@example.org".into(), groups: None, join_value: None };
     assert_eq!(a.user_for_identity(&again, &d).unwrap().id, riley.id);
     // The same id at another provider, or the same e-mail with another id, is somebody else.
     let other = Identity { issuer: "https://elsewhere.example.org".into(), ..who.clone() };
@@ -495,7 +495,7 @@ fn accounts_files_of_before_still_load() {
     assert_eq!(a.users.len(), 3);
     assert!(a.check_password("sam", "a long password").is_ok());
     assert!(a.check_password("casey", "a long password").is_ok());
-    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Someone Else".into(), email: String::new(), groups: None };
+    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Someone Else".into(), email: String::new(), groups: None, join_value: None };
     assert_eq!(a.user_for_identity(&who, &d).unwrap().id, "u2", "the person linked before is still found");
     assert_eq!(a.users.len(), 3, "and no second account is made");
     // Written again and read back, it stays the same.
@@ -677,10 +677,10 @@ fn an_account_ends_after_its_last_day() {
     let said = a.check_password("riley", "long enough").unwrap_err();
     assert!(said.starts_with("This account ended on ") && said.contains("Ask an admin"), "{said}");
     assert_eq!(a.check_password("riley", "wrong password").unwrap_err(), crate::accounts::WRONG, "a wrong password still learns nothing");
-    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), groups: None };
-    a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Oidc { issuer: who.issuer.clone(), subject: who.subject.clone() });
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), groups: None, join_value: None };
+    a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Oidc { issuer: who.issuer.clone(), subject: who.subject.clone(), join: None });
     assert!(a.user_for_identity(&who, &d).unwrap_err().starts_with("This account ended"));
-    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), admin: None, groups: None };
+    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Ldap { id: person.id.clone() });
     assert!(a.user_for_ldap("riley", &person, &d).unwrap_err().starts_with("This account ended"));
     // Given more time, they are back.
@@ -707,7 +707,7 @@ fn providers_fill_in_name_and_address_but_never_overwrite() {
     let mut a = Accounts::default();
     a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     a.provider.create_accounts = true;
-    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley Reader".into(), email: "riley@example.com".into(), groups: None };
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley Reader".into(), email: "riley@example.com".into(), groups: None, join_value: None };
     let riley = a.user_for_identity(&who, &d).unwrap();
     assert_eq!((riley.display.as_str(), riley.email.as_str()), ("Riley Reader", "riley@example.com"));
     // What an admin typed stays.
@@ -721,7 +721,7 @@ fn providers_fill_in_name_and_address_but_never_overwrite() {
     assert_eq!((again.display.as_str(), again.email.as_str()), ("", "riley@example.com"));
     // The directory too.
     a.ldap.create_accounts = true;
-    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), admin: None, groups: None };
+    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), admin: None, groups: None, join_value: String::new() };
     let c = a.user_for_ldap("casey", &casey, &d).unwrap();
     assert_eq!((c.display.as_str(), c.email.as_str()), ("Casey Example", "casey@example.com"));
     a.set_details(&c.id, Details::default()).unwrap();
@@ -738,7 +738,7 @@ fn directory_people_find_their_account() {
     let mut a = Accounts::default();
     let sam = a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let alice_local = a.add_user("alice", "", Some("long enough"), Role::Member, None, &d).unwrap();
-    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None };
+    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
 
     // Nobody new gets in unless the admin allowed it.
     assert!(a.user_for_ldap("alice", &alice, &d).is_err());
@@ -757,7 +757,7 @@ fn directory_people_find_their_account() {
     let mut b = Accounts::default();
     b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let bob_local = b.add_user("bob", "", Some("long enough"), Role::Member, None, &d).unwrap();
-    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None };
+    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
     b.ldap.join_by_name = true;
     let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
     assert_eq!(joined.id, bob_local.id);
@@ -766,8 +766,8 @@ fn directory_people_find_their_account() {
     assert!(b.user_for_ldap("bob", &other_bob, &d).is_err(), "a second directory person doesn't join the same account");
 
     // The same person through OpenID Connect and LDAP: two accounts when not linked, one when linked.
-    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), groups: None };
-    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), admin: None, groups: None };
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), groups: None, join_value: None };
+    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
     a.provider.create_accounts = true;
     let by_oidc = a.user_for_identity(&who, &d).unwrap();
     let by_ldap = a.user_for_ldap("carol", &carol, &d).unwrap();
@@ -795,7 +795,7 @@ fn directory_people_find_their_account() {
     assert!(a.check_password("alice", "long enough").is_err());
 
     // With an admin group, the role follows it; the last admin is never made a member.
-    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), admin: Some(true), groups: None };
+    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), admin: Some(true), groups: None, join_value: String::new() };
     let dave_user = a.user_for_ldap("dave", &dave, &d).unwrap();
     assert!(dave_user.is_admin());
     let dave_out = Person { admin: Some(false), ..dave.clone() };
@@ -806,6 +806,286 @@ fn directory_people_find_their_account() {
     let only = c.user_for_ldap("dave", &dave, &d).unwrap();
     assert!(only.is_admin());
     assert!(c.user_for_ldap("dave", &dave_out, &d).unwrap().is_admin(), "the only admin stays one");
+}
+
+// ───────── one account for sign-in at the organisation and through the directory (plan 027) ─────────
+
+mod join {
+    use super::scratch;
+    use crate::accounts::{Accounts, Linked, Role, User};
+    use crate::ldap::{Failure, Found, JoinLookup, Person};
+    use crate::oidc::Identity;
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    const ISSUER: &str = "https://login.example.org";
+
+    /// Accounts with an admin who has a password, the provider and the directory on, and the join on.
+    fn joining() -> Accounts {
+        let mut a = Accounts::default();
+        a.add_user("sam", "", Some("long enough"), Role::Admin, None, Path::new("/nowhere")).unwrap();
+        a.provider.enabled = true;
+        a.provider.config.issuer = ISSUER.into();
+        a.provider.config.client_id = "fileflop".into();
+        a.ldap.enabled = true;
+        a.ldap.join_provider = true;
+        a
+    }
+
+    fn who(subject: &str, join: Option<&str>) -> Identity {
+        Identity { issuer: ISSUER.into(), subject: subject.into(), name: "Alice Example".into(), email: "alice@example.com".into(), groups: None, join_value: join.map(str::to_string) }
+    }
+
+    fn entry(id: &str, join: &str) -> Person {
+        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None, join_value: join.into() }
+    }
+
+    /// A sign-in through the provider as the server makes it: the directory is asked (through `look`)
+    /// without holding the accounts, then the account is found, joined or made.
+    fn provider_sign_in(m: &Mutex<Accounts>, who: &Identity, look: JoinLookup, homes: &Path) -> Result<(User, bool), String> {
+        let entry = crate::ldap::entry_for_provider(m, who, look);
+        m.lock().unwrap().user_for_identity_joined(who, entry.as_ref(), homes)
+    }
+
+    fn links(u: &User) -> (usize, usize) {
+        (u.links.iter().filter(|l| matches!(l, Linked::Oidc { .. })).count(), u.links.iter().filter(|l| matches!(l, Linked::Ldap { .. })).count())
+    }
+
+    #[test]
+    fn directory_first_then_provider_ends_in_one_account() {
+        let d = scratch("join-dir-first");
+        let mut a = joining();
+        a.ldap.create_accounts = true;
+        let alice = entry("entryuuid:1", "alice");
+        let (dir, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+        assert!(!joined && dir.password.is_none());
+        let m = Mutex::new(a);
+        let asked = RefCell::new(Vec::<String>::new());
+        let look = |s: &crate::ldap::Settings, v: &str| {
+            asked.borrow_mut().push(crate::ldap::join_filter(&s.join_attribute, v));
+            Ok(Found::One(alice.clone()))
+        };
+        let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &look, &d).unwrap();
+        assert!(joined, "a join was made");
+        assert_eq!(u.id, dir.id, "into the directory's account");
+        assert_eq!(links(&u), (1, 1));
+        assert_eq!(*asked.borrow(), vec!["(uid=alice)".to_string()], "the directory was asked for the claim's value");
+        // Next time the provider account is found by its link: the directory isn't asked again.
+        let (again, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &look, &d).unwrap();
+        assert!(!joined && again.id == dir.id && asked.borrow().len() == 1);
+        let a = m.lock().unwrap();
+        assert_eq!(a.users.len(), 2, "sam and alice: one account for alice");
+    }
+
+    #[test]
+    fn provider_first_then_directory_ends_in_one_account() {
+        let d = scratch("join-provider-first");
+        let mut a = joining();
+        a.provider.create_accounts = true;
+        let m = Mutex::new(a);
+        // The directory is away at the provider sign-in: no join, the sign-in goes on, the value is remembered.
+        let away = |_: &crate::ldap::Settings, _: &str| Err(Failure::Unreachable);
+        let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("Alice")), &away, &d).unwrap();
+        assert!(!joined && links(&u) == (1, 0));
+        assert!(u.links.contains(&Linked::Oidc { issuer: ISSUER.into(), subject: "sub-1".into(), join: Some("Alice".into()) }));
+        // The first sign-in through the directory: the same value, other capitals.
+        let mut a = m.into_inner().unwrap();
+        let (dir, joined) = a.user_for_ldap_joined("alice", &entry("entryuuid:1", "alice"), &d).unwrap();
+        assert!(joined && dir.id == u.id, "joined into the provider's account");
+        assert_eq!(links(&dir), (1, 1));
+        assert_eq!(a.users.len(), 2);
+        // Both ways in find it from now on.
+        assert_eq!(a.user_for_ldap("alice", &entry("entryuuid:1", "alice"), &d).unwrap().id, u.id);
+        assert_eq!(a.user_for_identity(&who("sub-1", Some("alice")), &d).unwrap().id, u.id);
+
+        // With the directory there, the first sign-in through the provider makes one account with both links.
+        let mut b = joining();
+        b.provider.create_accounts = true;
+        let m = Mutex::new(b);
+        let bob = Person { id: "entryuuid:2".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), ..entry("", "bob") };
+        let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(bob.clone()));
+        let (u, joined) = provider_sign_in(&m, &Identity { name: "Bob".into(), ..who("sub-2", Some("bob")) }, &found, &d).unwrap();
+        assert!(joined && links(&u) == (1, 1) && u.role == Role::Member && u.name == "bob");
+        let mut b = m.into_inner().unwrap();
+        assert_eq!(b.user_for_ldap("bob", &bob, &d).unwrap().id, u.id, "the directory finds it by its link");
+        assert_eq!(b.users.len(), 2);
+    }
+
+    #[test]
+    fn no_join_into_an_account_that_must_not_be_joined() {
+        let d = scratch("join-refused");
+        let alice = entry("entryuuid:1", "alice");
+        let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(alice.clone()));
+        // The directory's account has a Fileflop password, is switched off, or already has a provider link.
+        for case in ["password", "switched off", "ended", "linked"] {
+            let mut a = joining();
+            a.ldap.create_accounts = true;
+            let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+            match case {
+                "password" => a.set_password(&dir.id, "a long password").unwrap(),
+                "switched off" => a.set_disabled(&dir.id, true).unwrap(),
+                "ended" => a.users.iter_mut().find(|u| u.id == dir.id).unwrap().ends_on = "2000-01-01".into(),
+                _ => a.users.iter_mut().find(|u| u.id == dir.id).unwrap().links.push(Linked::Oidc { issuer: ISSUER.into(), subject: "other".into(), join: None }),
+            }
+            let m = Mutex::new(a);
+            let r = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d);
+            assert!(r.is_err(), "{case}: no join, and the provider may not make accounts");
+            let a = m.lock().unwrap();
+            assert_eq!(links(a.user(&dir.id).unwrap()).0, if case == "linked" { 1 } else { 0 }, "{case}");
+        }
+        // The other way: a provider account with a password, switched off, ended, or already linked to the
+        // directory, isn't joined.
+        for case in ["password", "switched off", "ended", "linked"] {
+            let mut a = joining();
+            a.provider.create_accounts = true;
+            let (u, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+            match case {
+                "password" => a.set_password(&u.id, "a long password").unwrap(),
+                "switched off" => a.set_disabled(&u.id, true).unwrap(),
+                "ended" => a.users.iter_mut().find(|x| x.id == u.id).unwrap().ends_on = "2000-01-01".into(),
+                _ => a.users.iter_mut().find(|x| x.id == u.id).unwrap().links.push(Linked::Ldap { id: "entryuuid:9".into() }),
+            }
+            assert!(a.user_for_ldap_joined("alice", &alice, &d).is_err(), "{case}: no join, and the directory may not make accounts");
+            a.ldap.create_accounts = true;
+            let (other, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+            assert!(!joined && other.id != u.id, "{case}: an account of its own");
+        }
+        // Two provider accounts remember the same value: no join.
+        let mut a = joining();
+        a.provider.create_accounts = true;
+        a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        a.user_for_identity_joined(&who("sub-2", Some("ALICE")), None, &d).unwrap();
+        assert!(a.user_for_ldap_joined("alice", &alice, &d).is_err());
+    }
+
+    #[test]
+    fn no_join_when_the_directory_cant_say_who_it_is() {
+        let d = scratch("join-unsure");
+        let alice = entry("entryuuid:1", "alice");
+        let start = || {
+            let mut a = joining();
+            a.ldap.create_accounts = true;
+            a.provider.create_accounts = true;
+            let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+            (Mutex::new(a), dir)
+        };
+        let answers: [(&str, &dyn Fn(&crate::ldap::Settings, &str) -> Result<Found, Failure>); 5] = [
+            ("two entries", &|_, _| Ok(Found::Many)),
+            ("nobody", &|_, _| Ok(Found::Nobody)),
+            ("not in the member group", &|_, _| Ok(Found::NotMember)),
+            ("unreachable", &|_, _| Err(Failure::Unreachable)),
+            ("set up wrong", &|_, _| Err(Failure::Broken("The base isn't in the directory.".into()))),
+        ];
+        for (case, look) in answers {
+            let (m, dir) = start();
+            let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), look, &d).unwrap();
+            assert!(!joined && u.id != dir.id && links(&u) == (1, 0), "{case}: the sign-in goes on as before, without a join");
+        }
+        // The claim is missing, or the join is off (or one of the ways in is): the directory isn't asked.
+        let asked = RefCell::new(0);
+        let look = |_: &crate::ldap::Settings, _: &str| {
+            *asked.borrow_mut() += 1;
+            Ok(Found::One(alice.clone()))
+        };
+        for case in ["claim missing", "join off", "provider off", "directory off"] {
+            let (m, dir) = start();
+            {
+                let mut a = m.lock().unwrap();
+                match case {
+                    "join off" => a.ldap.join_provider = false,
+                    "provider off" => a.provider.enabled = false,
+                    "directory off" => a.ldap.enabled = false,
+                    _ => {}
+                }
+            }
+            let claim = if case == "claim missing" { None } else { Some("alice") };
+            let (u, joined) = provider_sign_in(&m, &who("sub-1", claim), &look, &d).unwrap();
+            assert!(!joined && u.id != dir.id, "{case}");
+            // (Off, nothing is remembered either.)
+            if case != "claim missing" {
+                assert!(u.links.iter().all(|l| !matches!(l, Linked::Oidc { join: Some(_), .. })), "{case}");
+            }
+        }
+        assert_eq!(*asked.borrow(), 0);
+        // Join off: the directory's sign-in doesn't join a provider account that remembers the value.
+        let mut a = joining();
+        a.provider.create_accounts = true;
+        a.ldap.create_accounts = true;
+        let (u, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        a.ldap.join_provider = false;
+        let (dir, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
+        assert!(!joined && dir.id != u.id);
+    }
+
+    #[test]
+    fn the_servers_sign_ins_join_save_and_note_it_once() {
+        let d = scratch("join-server");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        let homes = crate::store::homes_dir();
+        let mut a = joining();
+        a.ldap.create_accounts = true;
+        a.provider.create_accounts = true;
+        let m = Mutex::new(a);
+        let notes = |words: &str| crate::log::read(&crate::log::Filter::default(), None, 100).events.iter().filter(|e| e.detail == words).count();
+        // Directory first, then the provider.
+        let alice = entry("entryuuid:1", "alice");
+        let dir = crate::ldap::directory_sign_in(&m, "alice", &alice, &homes).unwrap();
+        let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(alice.clone()));
+        let u = crate::ldap::provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &homes).unwrap();
+        assert_eq!(u.id, dir.id);
+        crate::ldap::provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &homes).unwrap();
+        assert_eq!(notes("Joined to the directory's account"), 1, "one line for the join, none for the next sign-in");
+        let saved = Accounts::load();
+        assert_eq!(links(saved.user(&dir.id).expect("saved")), (1, 1));
+        assert!(homes.join(&dir.id).is_dir());
+        // The provider first (the directory away then), then the directory.
+        let away = |_: &crate::ldap::Settings, _: &str| Err(Failure::Unreachable);
+        let bob = crate::ldap::provider_sign_in(&m, &Identity { name: "Bob".into(), ..who("sub-2", Some("bob")) }, &away, &homes).unwrap();
+        assert_eq!(notes("Joined to the organisation's account"), 0);
+        let bob_entry = Person { id: "entryuuid:2".into(), ..entry("", "Bob") };
+        let again = crate::ldap::directory_sign_in(&m, "bob", &bob_entry, &homes).unwrap();
+        assert_eq!(again.id, bob.id);
+        crate::ldap::directory_sign_in(&m, "bob", &bob_entry, &homes).unwrap();
+        assert_eq!(notes("Joined to the organisation's account"), 1);
+        assert_eq!(Accounts::load().users.len(), 3, "sam, alice, bob");
+        // Signing in plainly notes no join.
+        let carol = crate::ldap::provider_sign_in(&m, &Identity { name: "Carol".into(), ..who("sub-3", Some("carol")) }, &|_, _| Ok(Found::Nobody), &homes).unwrap();
+        assert!(links(&carol) == (1, 0) && notes("Joined to the directory's account") == 1);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_remembered_value_is_refreshed_and_old_files_load() {
+        let d = scratch("join-old-file");
+        // An accounts file of before: a provider link without the value, directory settings without the join.
+        let old = r#"{"users":[{"id":"u1","name":"alice","display":"","role":"Member","links":[{"kind":"Oidc","issuer":"https://login.example.org","subject":"sub-1"}],"home":"/nowhere/u1"}],
+                     "provider":{"enabled":true,"config":{"issuer":"https://login.example.org","client_id":"fileflop"}},
+                     "ldap":{"enabled":true,"address":"ldaps://ldap.example.com","base":"dc=example,dc=com","join_by_name":false}}"#;
+        let mut a: Accounts = serde_json::from_str(old).expect("an old file loads");
+        assert!(!a.ldap.join_provider && a.ldap.join_claim == "preferred_username" && a.ldap.join_attribute == "uid", "off by default");
+        assert_eq!(a.users[0].links, vec![Linked::Oidc { issuer: ISSUER.into(), subject: "sub-1".into(), join: None }]);
+        assert!(!serde_json::to_string(&a).unwrap().contains("\"join\""), "no value: nothing written");
+        // Join off: not remembered. On: remembered at the next sign-in, and changed when the provider changes it.
+        a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        assert!(matches!(&a.users[0].links[0], Linked::Oidc { join: None, .. }));
+        a.ldap.join_provider = true;
+        a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        assert!(matches!(&a.users[0].links[0], Linked::Oidc { join: Some(j), .. } if j == "alice"));
+        a.user_for_identity_joined(&who("sub-1", Some("alice.example")), None, &d).unwrap();
+        assert!(matches!(&a.users[0].links[0], Linked::Oidc { join: Some(j), .. } if j == "alice.example"));
+        let back: Accounts = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        assert_eq!(back.users[0].links, a.users[0].links, "kept in the file");
+        // The provider stops sending it: forgotten, so no stale value joins anyone.
+        a.user_for_identity_joined(&who("sub-1", None), None, &d).unwrap();
+        assert!(matches!(&a.users[0].links[0], Linked::Oidc { join: None, .. }));
+        // A value remembered for another provider than the one set now doesn't count.
+        a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
+        a.provider.config.issuer = "https://elsewhere.example.org".into();
+        a.ldap.create_accounts = true;
+        let (dir, joined) = a.user_for_ldap_joined("alice", &entry("entryuuid:1", "alice"), &d).unwrap();
+        assert!(!joined && dir.id != "u1");
+    }
 }
 
 #[test]

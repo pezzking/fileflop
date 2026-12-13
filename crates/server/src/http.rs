@@ -368,16 +368,14 @@ fn provider_back(req: Request, app: &App) {
     let from = crate::log::address(&req);
     let query = req.url().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
     let started = app.pending.lock().unwrap().remove(&key).filter(|p| p.expires > now() && !p.started.state.is_empty());
-    let config = app.accounts.lock().unwrap().provider.config.clone();
+    let (config, join_claim) = {
+        let a = app.accounts.lock().unwrap();
+        (a.provider.config.clone(), a.join_claim())
+    };
     let result = match started {
         None => Err("The sign-in took too long or was started elsewhere. Please try again.".to_string()),
-        Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started).and_then(|identity| {
-            let mut a = app.accounts.lock().unwrap();
-            crate::env::first_admin_made(&a)?;
-            let user = a.user_for_identity(&identity, &store::homes_dir())?;
-            a.save()?;
-            let _ = std::fs::create_dir_all(&user.home);
-            Ok(user)
+        Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started, &join_claim).and_then(|identity| {
+            crate::ldap::provider_sign_in(&app.accounts, &identity, &crate::ldap::find_for_join, &store::homes_dir())
         }),
     };
     match result {

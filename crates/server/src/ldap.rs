@@ -21,6 +21,12 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 const MOST_CA_BYTES: u64 = 1024 * 1024;
 /// The attribute an entry's e-mail address is read from (the same in OpenLDAP and Active Directory).
 const MAIL: &str = "mail";
+/// What the join with the provider compares when nothing else is set: the provider's claim and the
+/// directory's attribute (Active Directory: `userPrincipalName`).
+pub const JOIN_CLAIM: &str = "preferred_username";
+pub const JOIN_ATTRIBUTE: &str = "uid";
+/// A claim's value longer than this is not used for the join.
+pub const MOST_JOIN_VALUE: usize = 256;
 
 /// What an admin sets on the settings page. Kept with the accounts (that file is readable by Fileflop only).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +55,12 @@ pub struct Settings {
     pub join_by_name: bool,
     /// Someone of the directory who signs in for the first time gets an account.
     pub create_accounts: bool,
+    /// One account for someone who signs in both through the provider (OpenID Connect) and the directory:
+    /// the provider's claim `join_claim` is looked up in the directory as `(join_attribute=value)`. Only
+    /// while both ways in are switched on (`Accounts::join_on`).
+    pub join_provider: bool,
+    pub join_claim: String,
+    pub join_attribute: String,
     /// A CA certificate (PEM) inside the data folder, for a directory whose certificate a private CA made.
     pub ca_file: String,
 }
@@ -69,6 +81,9 @@ impl Default for Settings {
             admin_group: String::new(),
             join_by_name: false,
             create_accounts: false,
+            join_provider: false,
+            join_claim: JOIN_CLAIM.into(),
+            join_attribute: JOIN_ATTRIBUTE.into(),
             ca_file: String::new(),
         }
     }
@@ -103,6 +118,22 @@ pub struct Person {
     /// The names (`cn`) of the directory's groups the person is in, when they were asked for (some
     /// Fileflop group is filled by the directory). None: not asked; Fileflop's groups stay as they are.
     pub groups: Option<Vec<String>>,
+    /// The value of the join attribute (`Settings::join_attribute`), when the join with the provider is on
+    /// and the entry has one; else empty.
+    pub join_value: String,
+}
+
+/// What the join with the provider found in the directory for a claim's value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Found {
+    /// Exactly one entry, and (with a member group set) in that group.
+    One(Person),
+    /// No entry has that value.
+    Nobody,
+    /// More than one entry has it: no join.
+    Many,
+    /// One entry, but not in the group that may sign in.
+    NotMember,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +189,20 @@ pub fn escape_filter(value: &str) -> String {
 /// The admin's filter with the typed name put in, escaped.
 pub fn filter_for(template: &str, name: &str) -> String {
     template.replace("{name}", &escape_filter(name))
+}
+
+/// The filter the join with the provider searches with: `(uid=alice)`, the value escaped.
+pub fn join_filter(attribute: &str, value: &str) -> String {
+    format!("({}={})", attribute.trim(), escape_filter(value))
+}
+
+/// An attribute's name as LDAP has them: letters, digits and dashes (`uid`, `userPrincipalName`), or an
+/// OID of digits and dots. Nothing that could change a filter it is put into.
+fn valid_attribute(a: &str) -> bool {
+    let a = a.trim();
+    let named = a.starts_with(|c: char| c.is_ascii_alphabetic()) && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let oid = a.starts_with(|c: char| c.is_ascii_digit()) && a.chars().all(|c| c.is_ascii_digit() || c == '.');
+    a.len() <= 100 && (named || oid)
 }
 
 /// The host of an `ldap://` or `ldaps://` address, and whether it is secure.
@@ -219,6 +264,15 @@ pub fn check(s: &Settings) -> Result<(), String> {
     }
     if !s.ca_file.trim().is_empty() {
         ca_path(&s.ca_file)?;
+    }
+    if s.join_provider {
+        let claim = s.join_claim.trim();
+        if claim.is_empty() || claim.chars().count() > 100 || claim.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err("Name the claim of the organisation's sign-in to join by, like preferred_username.".into());
+        }
+        if !valid_attribute(&s.join_attribute) || ldap3::parse_filter(join_filter(&s.join_attribute, "x")).is_err() {
+            return Err("Name the directory's attribute to join by, like uid (userPrincipalName in Active Directory).".into());
+        }
     }
     Ok(())
 }
@@ -343,28 +397,39 @@ impl Directory {
 
     /// The one entry the filter finds for `name`.
     fn find(&mut self, s: &Settings, name: &str) -> Result<Person, Failure> {
-        let filter = filter_for(s.filter.trim(), name);
-        let attrs = [s.id_attribute.trim(), s.name_attribute.trim(), MAIL];
+        match self.search_one(s, &filter_for(s.filter.trim(), name))? {
+            Found::One(p) => Ok(p),
+            Found::Many => Err(Failure::Broken("More than one entry of the directory matches that name. Make the filter stricter.".into())),
+            Found::Nobody | Found::NotMember => Err(Failure::Wrong),
+        }
+    }
+
+    /// The entry `filter` finds under the base: one, nobody, or more than one.
+    fn search_one(&mut self, s: &Settings, filter: &str) -> Result<Found, Failure> {
+        let mut attrs = vec![s.id_attribute.trim(), s.name_attribute.trim(), MAIL];
+        if s.join_provider && !s.join_attribute.trim().is_empty() {
+            attrs.push(s.join_attribute.trim());
+        }
         let r = self
             .conn
             .with_search_options(SearchOptions::new().sizelimit(2).timelimit(TIMEOUT.as_secs() as i32))
             .with_timeout(TIMEOUT)
-            .search(s.base.trim(), Scope::Subtree, &filter, attrs.to_vec())
+            .search(s.base.trim(), Scope::Subtree, filter, attrs)
             .map_err(|e| step_failure(&e, "Looking the person up failed"))?;
         let (entries, result) = (r.0, r.1);
         match result.rc {
             0 => {}
-            4 => return Err(Failure::Broken("More than one entry of the directory matches that name. Make the filter stricter.".into())),
+            4 => return Ok(Found::Many),
             32 => return Err(Failure::Broken("The base isn't in the directory.".into())),
             rc => return Err(Failure::Broken(format!("Looking the person up failed (code {rc})."))),
         }
         if entries.len() > 1 {
-            return Err(Failure::Broken("More than one entry of the directory matches that name. Make the filter stricter.".into()));
+            return Ok(Found::Many);
         }
-        let Some(raw) = entries.into_iter().next() else { return Err(Failure::Wrong) };
+        let Some(raw) = entries.into_iter().next() else { return Ok(Found::Nobody) };
         let entry = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| SearchEntry::construct(raw))).map_err(|_| Failure::Broken("The directory's answer can't be read.".into()))?;
         if entry.dn.trim().is_empty() {
-            return Err(Failure::Wrong);
+            return Ok(Found::Nobody);
         }
         let first = |attr: &str| -> Option<String> {
             let key = entry.attrs.keys().find(|k| k.eq_ignore_ascii_case(attr));
@@ -378,13 +443,20 @@ impl Directory {
         let display = first(s.name_attribute.trim()).unwrap_or_default();
         // (Text only: a binary value is never an address.)
         let email = entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(MAIL)).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default();
-        Ok(Person { id, dn: entry.dn.clone(), display, email, admin: None, groups: None })
+        // (Text only, as a claim's value is.)
+        let join_value = if s.join_provider {
+            entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(s.join_attribute.trim())).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, admin: None, groups: None, join_value }))
     }
 
-    /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`.
+    /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`. An empty `name`:
+    /// by the DN only.
     fn in_group(&mut self, group: &str, dn: &str, name: &str) -> Result<bool, Failure> {
         let (dn, name) = (escape_filter(dn), escape_filter(name));
-        let filter = format!("(|(member={dn})(uniqueMember={dn})(memberUid={name}))");
+        let filter = if name.is_empty() { format!("(|(member={dn})(uniqueMember={dn}))") } else { format!("(|(member={dn})(uniqueMember={dn})(memberUid={name}))") };
         let r = self
             .conn
             .with_timeout(TIMEOUT)
@@ -496,6 +568,70 @@ pub fn look_up(s: &Settings, name: &str) -> Result<Person, Failure> {
     result
 }
 
+/// The join with the provider: the one entry whose join attribute holds `value` (a claim of the provider),
+/// found as the service account, and whether it is in the group that may sign in. No password is checked:
+/// the provider vouched for the person.
+pub fn find_for_join(s: &Settings, value: &str) -> Result<Found, Failure> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(Found::Nobody);
+    }
+    let mut d = Directory::open(s)?;
+    let result = (|| {
+        d.service_bind(s)?;
+        let found = d.search_one(s, &join_filter(&s.join_attribute, value))?;
+        let Found::One(person) = found else { return Ok(found) };
+        // memberUid holds the sign-in name: the value only stands for it when the attribute is uid.
+        let name = if s.join_attribute.trim().eq_ignore_ascii_case("uid") { value } else { "" };
+        if !s.member_group.trim().is_empty() && !d.in_group(&s.member_group, &person.dn, name)? {
+            return Ok(Found::NotMember);
+        }
+        Ok(Found::One(person))
+    })();
+    d.close();
+    result
+}
+
+/// How the directory is asked for the join (`find_for_join`; tests give a made-up directory).
+pub type JoinLookup<'a> = &'a dyn Fn(&Settings, &str) -> Result<Found, Failure>;
+
+/// For a sign-in through the provider: the directory's entry to join, when the join is on, nobody has this
+/// provider account yet, and the directory finds exactly one entry (in the member group, when one is set).
+/// The accounts are only held to look, and let go before the directory is asked. Never fails: when the
+/// directory can't be reached or is set up wrong, one line goes to the server's output (never the value
+/// or a secret) and the sign-in goes on without a join.
+pub fn entry_for_provider(accounts: &std::sync::Mutex<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup) -> Option<Person> {
+    let (s, value) = accounts.lock().unwrap().join_lookup_for(identity)?;
+    match look(&s, &value) {
+        Ok(Found::One(p)) => Some(p),
+        Ok(Found::Nobody) | Ok(Found::NotMember) => None,
+        Ok(Found::Many) => {
+            eprintln!("fileflop: joining a sign-in through the organisation with the directory: more than one entry of the directory has that value, so no join was made.");
+            None
+        }
+        Err(f) => {
+            eprintln!("fileflop: joining a sign-in through the organisation with the directory: {} The sign-in goes on without a join.", f.for_admin());
+            None
+        }
+    }
+}
+
+/// A sign-in through the provider, once it vouched for `identity`: the directory is asked (through `look`)
+/// for an entry to join without holding the accounts, then the account is found, joined or made, saved,
+/// and a join is noted in the activity log.
+pub fn provider_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup, homes: &Path) -> Result<crate::accounts::User, String> {
+    let entry = entry_for_provider(accounts, identity, look);
+    let mut a = accounts.lock().unwrap();
+    crate::env::first_admin_made(&a)?;
+    let (user, joined) = a.user_for_identity_joined(identity, entry.as_ref(), homes)?;
+    a.save()?;
+    let _ = std::fs::create_dir_all(&user.home);
+    if joined {
+        crate::log::joined(&user, "Joined to the directory's account");
+    }
+    Ok(user)
+}
+
 // ───────────────────────── the server's side ─────────────────────────
 
 use fileflop_shared::api::{DirectorySettings, DirectoryView};
@@ -517,6 +653,9 @@ pub fn view(s: &Settings) -> DirectoryView {
             admin_group: s.admin_group.clone(),
             join_by_name: s.join_by_name,
             create_accounts: s.create_accounts,
+            join_provider: s.join_provider,
+            join_claim: s.join_claim.clone(),
+            join_attribute: s.join_attribute.clone(),
             ca_file: s.ca_file.clone(),
         },
         has_password: !s.bind_password.is_empty(),
@@ -548,6 +687,9 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
         admin_group: n.admin_group.trim().to_string(),
         join_by_name: n.join_by_name,
         create_accounts: n.create_accounts,
+        join_provider: n.join_provider,
+        join_claim: or(n.join_claim, JOIN_CLAIM),
+        join_attribute: or(n.join_attribute, JOIN_ATTRIBUTE),
         ca_file: n.ca_file.trim().to_string(),
     }
 }
@@ -562,14 +704,23 @@ pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: 
         }
         f.text()
     })?;
-    let mut a = app.accounts.lock().unwrap();
+    directory_sign_in(&app.accounts, name, &person, &crate::store::homes_dir())
+}
+
+/// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account
+/// is found, joined or made, saved, and a join is noted in the activity log.
+pub fn directory_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, name: &str, person: &Person, homes: &Path) -> Result<crate::accounts::User, String> {
+    let mut a = accounts.lock().unwrap();
     if !a.ldap.enabled {
         return Err(crate::accounts::WRONG.into());
     }
     crate::env::first_admin_made(&a)?;
-    let user = a.user_for_ldap(name, &person, &crate::store::homes_dir())?;
+    let (user, joined) = a.user_for_ldap_joined(name, person, homes)?;
     a.save()?;
     let _ = std::fs::create_dir_all(&user.home);
+    if joined {
+        crate::log::joined(&user, "Joined to the organisation's account");
+    }
     Ok(user)
 }
 
@@ -624,6 +775,48 @@ mod tests {
         let f = filter_for("(&(objectClass=person)(uid={name}))", "x)(objectClass=*");
         assert!(ldap3::parse_filter(&f).is_ok());
         assert!(!f.contains("(objectClass=*"));
+    }
+
+    #[test]
+    fn the_join_claims_value_cant_change_the_filter() {
+        assert_eq!(join_filter("uid", "alice"), "(uid=alice)");
+        assert_eq!(join_filter(" userPrincipalName ", "alice@example.com"), "(userPrincipalName=alice@example.com)");
+        let f = join_filter("uid", "*)(|(uid=*");
+        assert_eq!(f, "(uid=\\2a\\29\\28|\\28uid=\\2a)");
+        assert!(ldap3::parse_filter(&f).is_ok(), "still one filter, the value one plain value");
+        assert_eq!(join_filter("uid", "a\\b\0"), "(uid=a\\5cb\\00)");
+        // Nothing is asked for without a value.
+        let s = Settings { enabled: true, address: "ldaps://192.0.2.1".into(), base: "dc=example,dc=com".into(), join_provider: true, ..Settings::default() };
+        let t = std::time::Instant::now();
+        assert_eq!(find_for_join(&s, "  "), Ok(Found::Nobody));
+        assert!(t.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn the_join_settings_are_checked_and_have_defaults() {
+        let base = Settings { address: "ldaps://ldap.example.com".into(), base: "dc=example,dc=com".into(), ..Settings::default() };
+        assert!(!base.join_provider && base.join_claim == "preferred_username" && base.join_attribute == "uid", "off by default");
+        let with = |claim: &str, attribute: &str| check(&Settings { join_provider: true, join_claim: claim.into(), join_attribute: attribute.into(), ..base.clone() });
+        assert!(with("preferred_username", "uid").is_ok());
+        assert!(with("upn", "userPrincipalName").is_ok());
+        assert!(with("email", "1.2.840.113556.1.4.656").is_ok(), "an OID");
+        for bad in ["", "uid)(cn=*", "uid=x", "u id", "-uid", "uid*", "1.2.x"] {
+            assert!(with("preferred_username", bad).unwrap_err().contains("attribute to join by"), "{bad:?}");
+        }
+        for bad in ["", "  ", "preferred username", "a\nb"] {
+            assert!(with(bad, "uid").unwrap_err().contains("claim"), "{bad:?}");
+        }
+        assert!(check(&Settings { join_provider: false, join_attribute: "uid)(x".into(), ..base.clone() }.clone()).is_ok(), "only checked when it is on");
+        // From the page: empty means the usual ones; the page gets them back as set.
+        let page = DirectorySettings { join_provider: true, join_claim: " ".into(), join_attribute: String::new(), ..view(&base).settings };
+        let m = merged(&base, page);
+        assert!(m.join_provider && m.join_claim == JOIN_CLAIM && m.join_attribute == JOIN_ATTRIBUTE);
+        let v = view(&Settings { join_provider: true, join_claim: "upn".into(), join_attribute: "userPrincipalName".into(), ..base.clone() }).settings;
+        assert!(v.join_provider && v.join_claim == "upn" && v.join_attribute == "userPrincipalName");
+        // A page of before sends none of the three: it still reads, with the join off.
+        let old = r#"{"enabled":true,"address":"ldaps://ldap.example.com","starttls":true,"bind_dn":"","bind_password":null,"base":"dc=example,dc=com","filter":"(uid={name})","id_attribute":"entryUUID","name_attribute":"cn","member_group":"","admin_group":"","join_by_name":false,"create_accounts":false,"ca_file":""}"#;
+        let n: DirectorySettings = serde_json::from_str(old).unwrap();
+        assert!(!merged(&base, n).join_provider);
     }
 
     #[test]
