@@ -37,6 +37,9 @@ pub struct PadsState {
     show_removed: bool,
 }
 
+/// The name the server gives a pad made without one.
+const NEW_TITLE: &str = "Untitled pad";
+
 /// Looking for words in the open pad.
 #[derive(Default)]
 struct Find {
@@ -52,6 +55,9 @@ struct Find {
     focus: bool,
     /// The editor goes to the find that is shown.
     go: bool,
+    /// Asked for in the top line, done where the text is: the next find (1) or the one before (-1); stop looking.
+    step: i32,
+    close: bool,
 }
 
 /// Where `query` is in `text`, in characters, whatever the capitals. No finds inside each other.
@@ -111,7 +117,10 @@ pub struct OpenPad {
     find: Find,
     /// Edits from elsewhere the cursor still has to follow.
     cursor_moves: Vec<OperationSeq>,
+    /// The text takes the cursor at the next frame.
     focus: bool,
+    /// The title takes the cursor at the next frame: a pad opens with the cursor in its name.
+    focus_title: bool,
 }
 
 impl OpenPad {
@@ -130,7 +139,8 @@ impl OpenPad {
             looking_marks: Vec::new(),
             find: Find::default(),
             cursor_moves: Vec::new(),
-            focus: true,
+            focus: false,
+            focus_title: true,
         }
     }
 
@@ -651,24 +661,41 @@ impl FileflopApp {
             return;
         };
         let (mut rename, mut history, mut to_file, mut remove, mut back) = (false, false, false, false, false);
-        // The top line: the title, how things stand, and what can be done with the pad.
+        // Ctrl+F (Cmd+F on a Mac) puts the cursor in the find field of the top line; Esc ends the looking.
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            pad.find.focus = true;
+        }
+        // The top line: the title, looking for words, what can be done with the pad, and a save that failed.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = 4.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
-            let state = if let Some(e) = &pad.problem {
-                (format!("Not saved: {e}"), pal.danger)
-            } else if pad.client.in_step() {
-                ("Saved".to_string(), pal.subtle)
-            } else {
-                ("Saving…".to_string(), pal.subtle)
-            };
-            let state_width = if narrow { 60.0 } else { 220.0 };
-            let title_width = (ui.available_width() - buttons - state_width).max(80.0);
+            let buttons = 3.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
+            let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
+            let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
+            // Looking for words: a small field in this line, with the count and the arrows once something is typed.
+            let finding = !pad.find.query.is_empty();
+            let find_field = if narrow { 96.0 } else { 180.0 };
+            let find_width = find_field + 22.0 + if !finding { 0.0 } else if narrow { 76.0 } else { 176.0 };
+            let title_width = (ui.available_width() - buttons - state_width - find_width).max(80.0);
             let r = ui.add(egui::TextEdit::singleline(&mut pad.title).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
+            if std::mem::take(&mut pad.focus_title) {
+                r.request_focus();
+                // A name nobody chose yet is selected, so typing takes its place.
+                if pad.title == NEW_TITLE {
+                    let mut state = egui::TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+                    let at = |i: usize| egui::text::CCursor::new(i);
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(at(0), at(pad.title.chars().count()))));
+                    egui::TextEdit::store_state(ui.ctx(), r.id, state);
+                }
+            }
             rename = r.lost_focus();
+            // Enter in the title goes on to the text.
+            if rename && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                pad.focus = true;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if !narrow {
@@ -681,17 +708,61 @@ impl FileflopApp {
                 }
                 remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
                 to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
-                if icon_button(ui, Icon::Search, "Find in this pad (Ctrl+F)", &pal, pad.find.open, pad.looking.is_none()).clicked() {
-                    pad.find.open = !pad.find.open;
-                    pad.find.focus = pad.find.open;
-                    pad.focus = !pad.find.open;
-                }
                 history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
                 ui.add_space(6.0);
-                let g = elided(ui.painter(), &state.0, font(12.5), state.1, ui.available_width().max(20.0));
-                let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
-                ui.painter().galley(rect.min, g, state.1);
-                resp.on_hover_text(if pad.problem.is_some() { "Fileflop keeps trying. What you typed stays on this page meanwhile." } else { "What you type is kept by itself, a moment after you stop." });
+                // (From the right: the arrows, the count, the field.)
+                let find = &mut pad.find;
+                let can = pad.looking.is_none();
+                if finding {
+                    let some = !find.hits.is_empty();
+                    if icon_button(ui, Icon::Down, "The next one (Enter)", &pal, false, some).clicked() {
+                        find.step = 1;
+                    }
+                    if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", &pal, false, some).clicked() {
+                        find.step = -1;
+                    }
+                    if !narrow {
+                        let count = if find.hits.is_empty() {
+                            "Not in this pad".to_string()
+                        } else if find.hits.len() >= MOST_FINDS {
+                            format!("{} of {MOST_FINDS} or more", find.at + 1)
+                        } else {
+                            format!("{} of {}", find.at + 1, find.hits.len())
+                        };
+                        ui.label(RichText::new(count).font(font(12.5)).color(pal.subtle));
+                        ui.add_space(2.0);
+                    }
+                }
+                let find_id = egui::Id::unique("pad-find");
+                let r = ui.add_enabled(can, egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(find_field).margin(egui::Margin::symmetric(8, 5)).hint_text("Find in this pad"));
+                let r = r.on_hover_text("Find in this pad (Ctrl+F). Enter: the next one. Esc: stop looking.");
+                if std::mem::take(&mut find.focus) && can {
+                    r.request_focus();
+                    // The words from last time are selected, so typing takes their place.
+                    let mut state = egui::TextEdit::load_state(ui.ctx(), find_id).unwrap_or_default();
+                    let at = |i: usize| egui::text::CCursor::new(i);
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(at(0), at(find.query.chars().count()))));
+                    egui::TextEdit::store_state(ui.ctx(), find_id, state);
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    find.step = if ui.input(|i| i.modifiers.shift) { -1 } else { 1 };
+                    r.request_focus();
+                }
+                if r.changed() {
+                    find.at = 0;
+                    find.go = true;
+                }
+                if finding && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    find.close = true;
+                }
+                find.open = !find.query.is_empty();
+                ui.add_space(4.0);
+                if let Some(state) = &state {
+                    let g = elided(ui.painter(), state, font(12.5), pal.danger, ui.available_width().max(20.0));
+                    let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
+                    ui.painter().galley(rect.min, g, pal.danger);
+                    resp.on_hover_text("Fileflop keeps trying. What you typed stays on this page meanwhile.");
+                }
             });
         });
         ui.add_space(6.0);
@@ -734,59 +805,9 @@ impl FileflopApp {
                     return;
                 }
                 let id = egui::Id::unique(("pad-editor", pad.client.pad.as_str()));
-                // Ctrl+F (Cmd+F on a Mac) looks for words; Esc ends it.
-                if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
-                    pad.find.open = true;
-                    pad.find.focus = true;
-                }
                 if pad.find.open {
                     let find = &mut pad.find;
-                    let (mut step, mut close) = (0i32, false);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let width = (ui.available_width() - 190.0).clamp(80.0, 260.0);
-                        let find_id = egui::Id::unique("pad-find");
-                        let r = ui.add(egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(width).hint_text("Find in this pad"));
-                        if find.focus {
-                            find.focus = false;
-                            r.request_focus();
-                            // The words from last time are selected, so typing takes their place.
-                            let mut state = egui::TextEdit::load_state(ui.ctx(), find_id).unwrap_or_default();
-                            let at = |i: usize| egui::text::CCursor::new(i);
-                            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(at(0), at(find.query.chars().count()))));
-                            egui::TextEdit::store_state(ui.ctx(), find_id, state);
-                        }
-                        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            step = if ui.input(|i| i.modifiers.shift) { -1 } else { 1 };
-                            r.request_focus();
-                        }
-                        if r.changed() {
-                            find.at = 0;
-                            find.go = true;
-                        }
-                        let some = !find.hits.is_empty();
-                        if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", &pal, false, some).clicked() {
-                            step = -1;
-                        }
-                        if icon_button(ui, Icon::Down, "The next one (Enter)", &pal, false, some).clicked() {
-                            step = 1;
-                        }
-                        if icon_button(ui, Icon::Close, "Stop looking (Esc)", &pal, false, true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                            close = true;
-                        }
-                        let count = if find.query.is_empty() {
-                            String::new()
-                        } else if find.hits.is_empty() {
-                            "Not in this pad".to_string()
-                        } else if find.hits.len() >= MOST_FINDS {
-                            format!("{} of {MOST_FINDS} or more", find.at + 1)
-                        } else {
-                            format!("{} of {}", find.at + 1, find.hits.len())
-                        };
-                        ui.add_space(4.0);
-                        ui.label(RichText::new(count).font(font(12.5)).color(pal.subtle));
-                    });
-                    ui.add_space(6.0);
+                    let (step, close) = (std::mem::take(&mut find.step), std::mem::take(&mut find.close));
                     // The finds are made anew when the words or the text changed.
                     let made_from = (find.query.clone(), mark_of(&pad.editor));
                     if find.made_from != made_from {
@@ -802,6 +823,7 @@ impl FileflopApp {
                     }
                     if close {
                         find.open = false;
+                        find.query.clear();
                         pad.focus = true;
                         // The cursor stays at what was found.
                         if let (Some(start), Some(mut state)) = (find.hits.get(find.at), egui::TextEdit::load_state(ui.ctx(), id)) {
