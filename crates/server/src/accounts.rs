@@ -353,6 +353,22 @@ impl Share {
     }
 }
 
+/// A pad of someone's Scratchpad given to another person or a group, to read or to type in (pad_share.rs).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PadShare {
+    /// The user whose pad it is.
+    pub owner: String,
+    /// The pad's id among the owner's pads.
+    pub pad: String,
+    pub to: Receiver,
+    pub writable: bool,
+    #[serde(default)]
+    pub made: u64,
+    /// Given to a group: the people in it who took it out of their own list ("Leave").
+    #[serde(default)]
+    pub left: Vec<String>,
+}
+
 /// Is `key` the folder `rel` or something inside it?
 fn at_or_under(key: &str, rel: &str) -> bool {
     key == rel || key.strip_prefix(rel).map(|r| r.starts_with('/')).unwrap_or(false)
@@ -389,6 +405,8 @@ pub struct Accounts {
     pub ldap: crate::ldap::Settings,
     /// Folders people gave to other people.
     pub shares: Vec<Share>,
+    /// Pads people shared with other people and groups.
+    pub pad_shares: Vec<PadShare>,
     pub groups: Vec<Group>,
     /// Keys for other programs (only their hashes; see keys.rs).
     pub keys: Vec<crate::keys::Key>,
@@ -1014,6 +1032,7 @@ impl Accounts {
         self.mounts.retain(|m| m.everyone || m.owner != id);
         // What they gave and what they were given ends with them.
         self.shares.retain(|s| s.owner != id && !s.given_to(id));
+        self.pad_shares.retain(|s| s.owner != id && !matches!(&s.to, Receiver::Person { id: to } if to == id));
         for g in &mut self.groups {
             g.members.retain(|m| m != id);
         }
@@ -1240,6 +1259,7 @@ impl Accounts {
             m.groups.retain(|mg| mg.id != id);
         }
         self.shares.retain(|s| !s.given_to_group(id));
+        self.pad_shares.retain(|s| !matches!(&s.to, Receiver::Group { id: g } if g == id));
         Ok(g.members)
     }
 

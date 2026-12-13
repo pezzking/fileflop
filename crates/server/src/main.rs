@@ -35,6 +35,7 @@ mod newer;
 mod nfs;
 mod oidc;
 mod ops;
+mod pad_share;
 mod pads;
 mod remote;
 #[cfg(feature = "picture")]

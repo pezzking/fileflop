@@ -194,6 +194,8 @@ fn mark_of(text: &str) -> u64 {
 
 pub struct OpenPad {
     pub client: PadClient,
+    /// Whose it is and who may do what (pad_share.rs), as the list says.
+    pub info: PadInfo,
     /// What the editor holds.
     editor: String,
     title: String,
@@ -228,6 +230,7 @@ impl OpenPad {
     fn new(open: &PadOpen) -> OpenPad {
         OpenPad {
             client: PadClient::new(open, &net::page_name()),
+            info: open.info.clone(),
             editor: open.text.clone(),
             title: open.info.title.clone(),
             kept_title: open.info.title.clone(),
@@ -250,6 +253,11 @@ impl OpenPad {
 
     fn id(&self) -> &str {
         &self.client.pad
+    }
+
+    /// An earlier version is shown instead of the text.
+    pub fn looking_back(&self) -> bool {
+        self.looking.is_some()
     }
 
     /// An edit the server took.
@@ -294,10 +302,15 @@ impl FileflopApp {
                 // A pad that was removed elsewhere closes here.
                 if let Some(id) = app.pads.open.as_ref().map(|p| p.id().to_string()) {
                     match app.pads.list.iter().find(|p| p.id == id) {
-                        None => app.pads.open = None,
+                        None => {
+                            let info = app.pads.open.as_ref().map(|p| p.info.clone()).unwrap_or_default();
+                            app.pad_lost(&info);
+                        }
                         Some(info) => {
                             let title = info.title.clone();
+                            let listed = info.clone();
                             if let Some(p) = &mut app.pads.open {
+                                p.info = listed;
                                 if p.title == p.kept_title {
                                     p.title = title.clone();
                                 }
@@ -506,7 +519,8 @@ impl FileflopApp {
                     p.sent_at = None;
                 }
                 Err(e) if e == GONE => {
-                    app.pads.open = None;
+                    let info = p.info.clone();
+                    app.pad_lost(&info);
                     app.pads_load();
                     return;
                 }
@@ -536,8 +550,15 @@ impl FileflopApp {
                 Ok(_) => {}
                 Err(e) if e == BEHIND => app.pad_ask(),
                 Err(e) if e == GONE => {
+                    let info = p.info.clone();
+                    app.pad_lost(&info);
+                    app.pads_load();
+                }
+                // Made read only meanwhile: what was typed last isn't kept; the pad opens again as it is.
+                Err(e) if e == READ_ONLY => {
                     app.pads.open = None;
-                    app.oops("This pad was removed.");
+                    app.oops("You can only read this pad now. What you typed last wasn't kept.");
+                    app.pad_open(&wanted);
                     app.pads_load();
                 }
                 Err(e) => p.problem = Some(e),
@@ -563,6 +584,34 @@ impl FileflopApp {
                 self.pad_ask();
             }
         }
+    }
+
+    /// Puts a line into the open pad at the cursor (on a line of its own), as if typed there: the place of
+    /// a file put into the pad (pad_paste.rs). False when that pad isn't open now or can't take it.
+    pub fn pad_insert_line(&mut self, pad: &str, line: &str) -> bool {
+        let ctx = self.ctx.clone();
+        let Some(p) = self.pads.open.as_mut().filter(|p| p.id() == pad && !p.info.read_only && p.looking.is_none()) else { return false };
+        let id = egui::Id::unique(("pad-editor", pad));
+        let state = egui::TextEdit::load_state(&ctx, id);
+        let chars: Vec<char> = p.editor.chars().collect();
+        let at = state.as_ref().and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0.max(r.secondary.index.0)).unwrap_or(chars.len()).min(chars.len());
+        let before = if at > 0 && chars[at - 1] != '\n' { "\n" } else { "" };
+        let after = if chars.get(at) == Some(&'\n') { "" } else { "\n" };
+        let byte = p.editor.char_indices().nth(at).map(|(b, _)| b).unwrap_or(p.editor.len());
+        let mut text = p.editor.clone();
+        text.insert_str(byte, &format!("{before}{line}{after}"));
+        if text.len() > MOST_TEXT {
+            return false;
+        }
+        p.editor = text;
+        p.client.typed(&p.editor);
+        // The cursor goes to the end of the line put in.
+        let end = egui::text::CCursor::new(at + before.len() + line.chars().count());
+        let mut state = state.unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+        egui::TextEdit::store_state(&ctx, id, state);
+        p.focus = true;
+        true
     }
 
     // ───────────────────────── history ─────────────────────────
@@ -788,19 +837,21 @@ impl FileflopApp {
                 }
                 // The pin at the top right: shown on a pinned pad, and on the others while the pointer is over them.
                 let pin_rect = Rect::from_min_size(Pos2::new(rect.max.x - 32.0, rect.min.y + 5.0), egui::vec2(26.0, 26.0));
-                let pin_resp = ui.interact(pin_rect, egui::Id::unique(("pad-pin", &pad.id)), Sense::click());
+                // (Only one's own pad: someone else's, shared, keeps the place its owner gave it.)
+                let own = pad.from.is_empty();
+                let pin_resp = ui.interact(pin_rect, egui::Id::unique(("pad-pin", &pad.id)), if own { Sense::click() } else { Sense::hover() });
                 let p = ui.painter();
                 let fill = if active { pal.accent_soft } else if resp.hovered() || pin_resp.hovered() { pal.hover } else { pal.card };
                 p.rect(rect, CornerRadius::same(11), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
                 // (A narrow window may have no pointer to hover with: the pin is always there.)
-                if pad.pinned || resp.hovered() || pin_resp.hovered() || narrow {
+                if own && (pad.pinned || resp.hovered() || pin_resp.hovered() || narrow) {
                     if pin_resp.hovered() {
                         p.rect_filled(pin_rect, CornerRadius::same(7), if active { pal.card } else { pal.raised });
                     }
                     let ink = if pad.pinned { pal.accent } else if pin_resp.hovered() { pal.text } else { pal.faint };
                     icons::draw(p, pin_rect.shrink(5.0), Icon::Pin, ink);
                 }
-                if pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { "Unpin: back among the others" } else { "Pin to the top of the list" }).clicked() {
+                if own && pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { "Unpin: back among the others" } else { "Pin to the top of the list" }).clicked() {
                     pin = Some((pad.id.clone(), !pad.pinned));
                 }
                 let width = rect.width() - 24.0;
@@ -813,7 +864,8 @@ impl FileflopApp {
                     y += 17.0;
                 }
                 let when = format!("{} · {}", model::human_time(pad.changed), model::human_size(pad.size));
-                p.text(Pos2::new(rect.min.x + 12.0, rect.max.y - 15.0), Align2::LEFT_CENTER, when, font(11.5), pal.faint);
+                let when = p.text(Pos2::new(rect.min.x + 12.0, rect.max.y - 15.0), Align2::LEFT_CENTER, when, font(11.5), pal.faint);
+                crate::pad_share::draw_card_note(p, rect, when.max.x, pad, &pal);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     chosen = Some(pad.id.clone());
                 }
@@ -840,6 +892,7 @@ impl FileflopApp {
 
     fn pad_view(&mut self, ui: &mut Ui) {
         let may_upload = self.may().upload;
+        let may_share = self.may().share;
         let pal = self.pal;
         let narrow = self.narrow;
         let list_shown = self.settings.pads_list;
@@ -857,6 +910,13 @@ impl FileflopApp {
             return;
         };
         let (mut rename, mut history, mut to_file, mut remove, mut back) = (false, false, false, false, false);
+        // A pad someone shared: only its owner renames, removes, shares it or sees its history (pad_share.rs).
+        let info = pad.info.clone();
+        let (owner, read_only) = (info.from.is_empty(), info.read_only);
+        let (mut share, mut quit) = (false, false);
+        if !owner {
+            pad.focus_title = false;
+        }
         // Ctrl+F (Cmd+F on a Mac) puts the cursor in the find field of the top line; Esc ends the looking.
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
             pad.find.focus = true;
@@ -867,7 +927,7 @@ impl FileflopApp {
             if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = 4.0 * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
+            let buttons = (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 }) * 36.0 + 8.0 + if narrow { 0.0 } else if list_shown { 46.0 } else { 86.0 };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
@@ -876,7 +936,10 @@ impl FileflopApp {
             let find_field = if narrow { 96.0 } else { 180.0 };
             let find_width = find_field + 22.0 + if !finding { 0.0 } else if narrow { 76.0 } else { 176.0 };
             let title_width = (ui.available_width() - buttons - state_width - find_width).max(80.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut pad.title).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
+            let fixed_title = pad.title.clone();
+            let mut fixed_title = fixed_title.as_str();
+            let title_text: &mut dyn egui::TextBuffer = if owner { &mut pad.title } else { &mut fixed_title };
+            let r = ui.add(egui::TextEdit::singleline(title_text).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
             if std::mem::take(&mut pad.focus_title) {
                 r.request_focus();
                 // A name nobody chose yet is selected, so typing takes its place.
@@ -902,9 +965,16 @@ impl FileflopApp {
                     }
                     ui.add_space(6.0);
                 }
-                remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                if owner {
+                    remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                    share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
+                } else {
+                    quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
+                }
                 to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
-                history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                if owner {
+                    history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                }
                 // How the text is shown, in one small menu.
                 // (Lit while the preview shows, which in a narrow space is in place of the text.)
                 let b = icon_button(ui, Icon::Eye, "How the text is shown", &pal, preview, true);
@@ -986,6 +1056,10 @@ impl FileflopApp {
                 }
             });
         });
+        // A shared pad: from whom, or with whom (the owner's opens the share dialog).
+        if crate::pad_share::shared_line(ui, &info, &pal) && may_share {
+            share = true;
+        }
         ui.add_space(6.0);
         let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
         ui.painter().rect_filled(line, 0.0, pal.border);
@@ -1120,6 +1194,10 @@ impl FileflopApp {
                     let rows = ((ui.available_height() / (size * 1.34)) as usize).max(6);
                     // (The numbers stay at the left edge of the pad when the text scrolls sideways.)
                     let left = text_left;
+                    // (Shared to read only: the text can be selected and copied, not changed.)
+                    let fixed = read_only.then(|| std::mem::take(&mut pad.editor));
+                    let mut fixed_text = fixed.as_deref().unwrap_or("");
+                    let text: &mut dyn egui::TextBuffer = if fixed.is_some() { &mut fixed_text } else { &mut pad.editor };
                     let out = ui
                         .horizontal_top(|ui| {
                             ui.add_space(gutter);
@@ -1128,7 +1206,7 @@ impl FileflopApp {
                                 job.keep_trailing_whitespace = true;
                                 ui.fonts_mut(|f| f.layout_job(job))
                             };
-                            egui::TextEdit::multiline(&mut pad.editor)
+                            egui::TextEdit::multiline(text)
                                 .id(id)
                                 .font(mono(size))
                                 .frame(Frame::NONE)
@@ -1140,6 +1218,9 @@ impl FileflopApp {
                                 .show(ui)
                         })
                         .inner;
+                    if let Some(t) = fixed {
+                        pad.editor = t;
+                    }
                     let r = &out.response;
                     // (A cursor range is only given while the text has the cursor.)
                     if let Some(range) = out.cursor_range.filter(|c| !c.is_empty()) {
@@ -1151,7 +1232,7 @@ impl FileflopApp {
                         pad.focus = false;
                         r.request_focus();
                     }
-                    if r.changed() {
+                    if r.changed() && !read_only {
                         if pad.editor.len() > MOST_TEXT {
                             // More than a pad holds: what was typed last isn't taken.
                             pad.editor = pad.client.text.clone();
@@ -1237,7 +1318,7 @@ impl FileflopApp {
             });
         }
         // A box ticked or unticked: an edit like typing, so it reaches the server, the history and other browsers.
-        if let Some(new) = tick.and_then(|at| toggle_box(&pad.editor, at)) {
+        if let Some(new) = tick.filter(|_| !read_only).and_then(|at| toggle_box(&pad.editor, at)) {
             pad.editor = new;
             pad.client.typed(&pad.editor);
         }
@@ -1349,6 +1430,12 @@ impl FileflopApp {
         if to_file {
             let name: String = title.chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
             self.dialog = Some(Dialog::PadToFile { name: format!("{name}.md") });
+        }
+        if share {
+            self.pad_ask_share();
+        }
+        if quit {
+            self.pad_leave(&id, &title);
         }
         if remove {
             self.dialog = Some(Dialog::PadRemove { pad: id, title });

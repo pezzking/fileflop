@@ -51,6 +51,8 @@ FILEFLOP_SHOT_ENV=1 FILEFLOP_SHOT_PLACE=panel:sign-in cargo run -- --screenshot 
 FILEFLOP_SHOT_PLACE=search FILEFLOP_SHOT_SEARCH=shelves cargo run -- --screenshot shots/search.png   # a search, with what was found inside files
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_HOMES=off cargo run -- --screenshot shots/no-home.png   # My files off for members (=nowhere: riley has no place at all; with FILEFLOP_SHOT_ENV=1 and panel:features, locked)
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_CLICK="400,122" FILEFLOP_SHOT_STORAGE=earlier cargo run -- --screenshot shots/storage.png   # a member's External storage tab: =on members may add (with FILEFLOP_SHOT_ENV=1 and panel:features, locked); =earlier riley added an FTP server, then it was switched off
+FILEFLOP_SHOT_PADS=shared FILEFLOP_SHOT_PLACE=pads FILEFLOP_SHOT_DIALOG_FIRST=none FILEFLOP_SHOT_DIALOG=pad-share cargo run -- --screenshot shots/pad-share.png
+FILEFLOP_SHOT_PADS=pasted FILEFLOP_SHOT_PLACE=pads cargo run -- --screenshot shots/pad-pasted.png   # two made-up pictures put into the open pad, as a paste does   # shared pads in the Scratchpad, and the share dialog of one (without the last three: the list; FILEFLOP_SHOT_CLICK="1055,232": the one shared with the admin)
 FILEFLOP_SHOT_ORDER=1 FILEFLOP_SHOT_CLICK="r:100,264" cargo run -- --screenshot shots/order.png   # the side list in a made-up order of one's own, a row's menu opened by a right click ("r:x,y")
 FILEFLOP_SHOT_DRAG="100,336;100,218" FILEFLOP_SHOT_DRAG_HOLD=1 cargo run -- --screenshot shots/move-row.png   # a side row being moved, the line where it goes
 FILEFLOP_SHOT_SIZE=640x520 FILEFLOP_SHOT_CLICK="34,29" FILEFLOP_SHOT_SCROLL=600 FILEFLOP_SHOT_SCROLL_AT="180,190" cargo run -- --screenshot shots/side.png   # the side list, scrolled
@@ -166,6 +168,8 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/shared/src/pad.rs` | The Scratchpad's messages, and how a page keeps its text in step (tested here, without a browser) |
 | `crates/web/src/find.rs` | Finding words in a text file, for the viewer and the text editor: the matcher (in characters, capitals or not), the bar, the marks behind the text, the keys (`start.js` keeps the browser's own find shut while it is there) |
 | `crates/web/src/pads.rs` | The Scratchpad's page: the list, removed pads, the editor with line numbers and find, the history |
+| `crates/server/src/pad_share.rs`, `crates/web/src/pad_share.rs` | Sharing a pad with people and groups: who may reach a pad (`access`, at every pad request: its owner, or a share to them or to a group they are in now; anyone else is told it isn't there), who hears its edits, the shares (kept in the accounts, `pad_shares`), leaving one; the share dialog and the marks on the page |
+| `crates/web/src/pad_paste.rs` | A picture pasted or a file dropped into a pad: uploaded into "Scratchpad" of the person's own files (`/api/upload?into=scratchpad`), its place put in the pad at the cursor; the paste is caught in `static/start.js` |
 | `crates/server/src/store.rs` | Where things are kept under `FILEFLOP_DATA` |
 | `crates/server/src/accounts.rs` | People, groups, shared sections, mounts; who sees which section, what each person may do (`rights_of`); passwords (argon2); finding the account of someone the provider or the directory vouches for, and joining the two into one account when that is on (`user_for_identity_joined`, `user_for_ldap_joined`) |
 | `crates/server/src/oidc.rs` | Sign-in through an OpenID Connect provider |

@@ -68,6 +68,10 @@
 //! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
 //! FTP", made up) while that was allowed, and it was switched off again. A member's External storage tab in My
 //! settings: FILEFLOP_SHOT_AS=member, FILEFLOP_SHOT_PLACE=settings and a click on the tab.
+//! FILEFLOP_SHOT_PADS=pasted: as =shared, and two made-up "pictures" put into the pad that opens, as a paste does.
+//! FILEFLOP_SHOT_PADS=shared: shared pads in the Scratchpad (the admin's "Trip plans", shared with riley and the
+//! group "Kitchen"; riley's "Packing list", shared with the admin to read only); with FILEFLOP_SHOT_DIALOG_FIRST=none
+//! and FILEFLOP_SHOT_DIALOG=pad-share, the share dialog of "Trip plans" once the list is read.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -155,6 +159,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
         sample_mail(&picture)?;
     }
     sample_control_panel()?;
+    if matches!(std::env::var("FILEFLOP_SHOT_PADS").as_deref(), Ok("shared") | Ok("pasted")) {
+        sample_shared_pads(&picture, &password, !(member || share))?;
+    }
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("look:") || p.starts_with("edit:")) {
         sample_texts()?;
     }
@@ -220,7 +227,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
         Box::new(move |cc| {
             // Nothing may still be fading in when the picture is taken.
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
-            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None }))
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None, pasted: false }))
         }),
     )
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
@@ -602,6 +609,45 @@ fn sample_fields(password: &str, member: bool) -> Result<Vec<String>, String> {
     Ok(if std::env::var("FILEFLOP_SHOT_FIELDS").as_deref() == Ok("columns") { vec![column_id(&invoice.id, &id(&invoice, "Number")), column_id(&invoice.id, &id(&invoice, "Paid"))] } else { Vec::new() })
 }
 
+const TRIP: &str = "Train at 9:40, platform 4\nHotel: two nights, near the old harbour\n\nTo book:\n- bikes for Saturday\n- table for four on Sunday\n";
+
+/// FILEFLOP_SHOT_PADS=shared: the admin's pad "Trip plans", shared with riley (can edit) and the group
+/// "Kitchen" (can read), and riley's "Packing list", shared with the admin to read only.
+fn sample_shared_pads(picture: &Picture, password: &str, add_riley: bool) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, GroupName};
+    use fileflop_shared::pad::{PadGrant, PadInfo, PadNew, PadShareSet};
+    if add_riley {
+        ask("/api/admin", &AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
+    }
+    ask("/api/admin", &AdminOp::AddGroup { name: "Kitchen".into() })?;
+    let got = |url: &str| -> Result<Vec<u8>, String> {
+        match net::fetch_now("GET", url, Body::Empty)? {
+            (200, bytes) => Ok(bytes),
+            (status, _) => Err(format!("The server refused {url} ({status})")),
+        }
+    };
+    let made = |title: &str, text: &str| -> Result<PadInfo, String> {
+        let body = serde_json::to_string(&PadNew { title: title.into(), text: text.into() }).map_err(|e| e.to_string())?;
+        match net::fetch_now("POST", "/api/pad/new", Body::Json(body))? {
+            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+            (status, _) => Err(format!("The server refused a new pad ({status})")),
+        }
+    };
+    let groups: Vec<GroupName> = serde_json::from_slice(&got("/api/groups")?).map_err(|e| e.to_string())?;
+    let kitchen = groups.iter().find(|g| g.name == "Kitchen").map(|g| g.id.clone()).unwrap_or_default();
+    ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+    let list = made("Packing list", "Rain jacket\nCharger and plug\nBooks for the train\n")?;
+    ask("/api/pad/share", &PadShareSet { pad: list.id, grants: vec![PadGrant { person: picture.name.clone(), writable: false, ..Default::default() }] })?;
+    ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    // (A second later, so "Trip plans" is the newest: first in the list, and the pad that opens. Made, not
+    // edited: an edit sent here would carry the page's own name and counter, and the page would take it for its own.)
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let trip = made("Trip plans", &format!("{TRIP}- tickets for the museum\n"))?;
+    let grants = vec![PadGrant { person: "riley".into(), writable: true, ..Default::default() }, PadGrant { group: kitchen, writable: false, ..Default::default() }];
+    ask("/api/pad/share", &PadShareSet { pad: trip.id.clone(), grants })?;
+    Ok(())
+}
+
 /// One change sent to the server before the page starts; anything but "done" is a failure.
 fn ask<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {
     let text = serde_json::to_string(body).map_err(|e| e.to_string())?;
@@ -657,6 +703,8 @@ struct Taker {
     staled: bool,
     /// FILEFLOP_SHOT_DIALOG_FIRST: the frame at which FILEFLOP_SHOT_DIALOG takes the first dialog's place.
     dialog_at: Option<u32>,
+    /// FILEFLOP_SHOT_PADS=pasted: files were put into the open pad.
+    pasted: bool,
 }
 
 /// A dialog for FILEFLOP_SHOT_DIALOG, by its name.
@@ -677,6 +725,12 @@ fn shot_dialog(app: &FileflopApp, name: &str) -> Option<crate::app::Dialog> {
         "zip" => Dialog::ZipName { paths: three(), name: "Archive".into() },
         "empty-trash" => Dialog::EmptyTrash,
         "move" => Dialog::Target { paths: one(), copy: false, target: app.home.clone() },
+        // (With FILEFLOP_SHOT_PADS=shared: the admin's "Trip plans", as it is shared.)
+        "pad-share" => {
+            let pad = app.pads.list.iter().find(|p| p.title == "Trip plans");
+            let chosen = pad.map(|p| p.shared_with.iter().map(|g| (if g.group.is_empty() { g.person.clone() } else { format!("{}{}", crate::app::GROUP_MARK, g.group) }, g.writable)).collect()).unwrap_or_default();
+            Dialog::PadShare(crate::pad_share::Ask { pad: pad.map(|p| p.id.clone()).unwrap_or_default(), title: "Trip plans".into(), chosen })
+        }
         _ => return None,
     })
 }
@@ -829,8 +883,17 @@ impl eframe::App for Taker {
                 crate::uploads::made_up(&mut self.app.uploads, &kind);
             }
         }
+        if !self.pasted && std::env::var("FILEFLOP_SHOT_PADS").as_deref() == Ok("pasted") && self.app.pads.open.is_some() && self.frames > 40 {
+            // (As a paste would: the same upload and the same edit; the made-up file holds only a few words.)
+            self.pasted = true;
+            let made_up = || Body::Json("not really a picture".into());
+            self.app.pad_put_files(vec![("Pasted picture.png".into(), made_up()), ("Pasted picture.png".into(), made_up())]);
+        }
         if self.dialog_at == Some(self.frames) {
             self.app.dialog = std::env::var("FILEFLOP_SHOT_DIALOG").ok().and_then(|d| shot_dialog(&self.app, &d));
+            if matches!(self.app.dialog, Some(crate::app::Dialog::PadShare(_))) && self.app.people.is_none() {
+                self.app.load_people();
+            }
         }
         if !self.staled && std::env::var("FILEFLOP_SHOT_STALE").is_ok() {
             if let Some(ed) = self.app.text_editor.as_ref().filter(|e| !e.loading && e.failed.is_none()) {

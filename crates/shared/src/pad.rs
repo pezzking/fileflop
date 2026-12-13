@@ -17,6 +17,12 @@ pub const MOST_TITLE: usize = 120;
 /// What the server answers when a pad isn't there, and when the page is behind (the page knows them).
 pub const GONE: &str = "That pad isn't there any more.";
 pub const BEHIND: &str = "The pad changed meanwhile.";
+/// What the server answers someone who may only read a pad and tries to change it.
+pub const READ_ONLY: &str = "You can only read this pad.";
+/// The folder of the person's own files that pictures pasted and files dropped into a pad go into.
+pub const PAD_FOLDER: &str = "Scratchpad";
+/// What only the owner of a pad may do.
+pub const OWNERS_ONLY: &str = "Only the owner of this pad can do that.";
 
 /// A pad as it shows in the list.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,6 +38,15 @@ pub struct PadInfo {
     /// Kept at the top of the list.
     #[serde(default)]
     pub pinned: bool,
+    /// Someone else's pad shared with this person: the owner's name as shown ("alice"). Empty: one's own.
+    #[serde(default)]
+    pub from: String,
+    /// Shared with this person to read only: the text can't be changed.
+    #[serde(default)]
+    pub read_only: bool,
+    /// One's own pad: whom it is shared with (empty: nobody).
+    #[serde(default)]
+    pub shared_with: Vec<PadGrant>,
 }
 
 /// The order of the list: pinned pads first, then the one changed last first.
@@ -44,6 +59,30 @@ pub fn pad_matches(pad: &PadInfo, words: &str) -> bool {
     let low = |t: &str| t.to_lowercase();
     let words = low(words.trim());
     words.is_empty() || low(&pad.title).contains(&words) || low(&pad.preview).contains(&words)
+}
+
+/// One person or group a pad is shared with. Sent by the owner to set the sharing (`person` or `group`
+/// filled in), and shown to the owner (`name` too, made by the server).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PadGrant {
+    /// A person's sign-in name.
+    #[serde(default)]
+    pub person: String,
+    /// A group's id (`GET /api/groups`).
+    #[serde(default)]
+    pub group: String,
+    /// How it shows: a person's name, or the group's.
+    #[serde(default)]
+    pub name: String,
+    pub writable: bool,
+}
+
+/// The whole sharing of one pad, as its owner sets it (`POST /api/pad/share`): who isn't named any more
+/// loses it. The answer: the pad as it shows in the list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PadShareSet {
+    pub pad: String,
+    pub grants: Vec<PadGrant>,
 }
 
 /// A pad, opened: its whole text and where it stands.

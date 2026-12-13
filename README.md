@@ -344,8 +344,13 @@ starting with `- [ ]` or `- [x]` gets a box, in the text and in the preview: a c
 like any other. Under the text, a quiet line counts its words and characters (of the selection, when there is one).
 Keys: Alt+Enter makes a new pad, Alt+Up and Alt+Down open the pad above or below in the list (Option on a Mac). A pad can be pinned to the top of the list (the pin on its card, kept with the pad), and with more
 than eight pads a field above the list filters them by title and first lines. A removed pad stays under "Removed pads" for 30 days and can be brought back.
-Pads are each person's own, live in `/data/pads` (not among
-the files), and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.
+A pad can be shared with people and groups
+(the people icon in its top line; it takes the "Share folders with people" right), each "Can read" or "Can edit": it
+shows in their list "from" you, and everyone who has it open sees the others type. Only its owner renames, removes or
+shares it, or sees its history; someone it is shared with can "Leave" it. A picture pasted into a pad, or a file
+dropped on it, is kept in the folder "Scratchpad" of "My files" (as an upload: it needs the upload right and room),
+and its place goes into the pad as a line of text; in a shared pad the others see that line, not the file. Pads live in `/data/pads` (not among the
+files) and hold up to 1 MB of text. Fileflop runs as one server: pads are not shared between copies of it.
 
 Every open page shows changes by itself: an upload, a rename or anything else done in another browser, by another
 person in a shared section, or by another program in a folder that is open (looked at every few seconds). For

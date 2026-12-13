@@ -77,6 +77,8 @@ pub enum Dialog {
     Encrypt { paths: Vec<PathBuf>, ask: bool, encrypt: bool, pick: PasswordPick, typed: String, shown: bool },
     /// A password Fileflop made for a download, shown this once.
     MadePassword { password: String, name: String },
+    /// Share a pad with people and groups (pad_share.rs).
+    PadShare(crate::pad_share::Ask),
 }
 
 /// Which password an encrypted download gets.
@@ -567,7 +569,7 @@ impl Thumbs {
 // ───────────────────────── the page ─────────────────────────
 
 pub struct FileflopApp {
-    ctx: egui::Context,
+    pub(crate) ctx: egui::Context,
     inbox: Rc<RefCell<Vec<Job>>>,
     /// Bumps when another folder is shown, so late answers about the old one are dropped.
     generation: u64,
@@ -775,6 +777,7 @@ impl FileflopApp {
         app.apply_theme(ctx);
         app.load_state();
         app.hear_folder_drops();
+        app.hear_pastes();
         app
     }
 
@@ -1004,7 +1007,13 @@ impl FileflopApp {
                             self.refresh_at.get_or_insert(Instant::now() + Duration::from_millis(300));
                         }
                     }
-                    Ok(News::Places) => self.refresh_roots(),
+                    Ok(News::Places) => {
+                        self.refresh_roots();
+                        // (A group or a right that changed may take a shared pad away, or bring one.)
+                        if self.place == Place::Pads {
+                            self.pads_load();
+                        }
+                    }
                     Ok(News::Pad(edit)) => self.pad_news(edit),
                     Ok(News::Pads) => self.pads_load(),
                     Ok(News::Closed) => {
@@ -1286,6 +1295,9 @@ impl FileflopApp {
             inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
                 if app.user.is_none() || app.dialog.is_some() {
                     return;
+                }
+                if app.place == Place::Pads {
+                    return app.oops("A folder can't be put into a pad. Drop files.");
                 }
                 if unread > 0 {
                     app.oops("Part of what was dropped couldn't be read by the browser. The rest is uploaded.");
@@ -2823,6 +2835,13 @@ impl FileflopApp {
         let files: Vec<(String, Body)> = ctx.input(|i| {
             i.raw.dropped_files.iter().filter_map(|f| Some((f.path().file_name()?.to_string_lossy().to_string(), Body::File(f.web_file()?.clone())))).collect()
         });
+        // On the Scratchpad: into the open pad (kept in "My files"), never into the folder shown before.
+        if self.place == Place::Pads {
+            if !files.is_empty() && self.dialog.is_none() && self.user.is_some() {
+                self.pad_put_files(files);
+            }
+            return;
+        }
         if !files.is_empty() && self.dialog.is_none() && self.user.is_some() {
             // Dropped onto a folder: into that folder. Anywhere else: into the folder being shown.
             let onto = self.drag_pos(ctx).and_then(|pos| {
@@ -3014,6 +3033,7 @@ impl eframe::App for FileflopApp {
             self.own_find = own_find;
             net::own_find(own_find);
         }
+        self.pad_paste_switch();
         self.drop_at = None;
         self.drop_spots.clear();
         self.draw(ui);

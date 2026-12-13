@@ -1816,6 +1816,9 @@ fn the_server_lets_in_only_who_signed_in() {
 
     own_fields_hold(port, home_id, &session, &member);
 
+    crate::pad_share::tests::pads_are_shared_only_with_whom_they_are_given(port, &root, &session);
+    crate::pad_share::tests::pasted_files_go_into_the_scratchpad_folder(port, &root, &session, home_id);
+
     // A member reads nobody's details, their own neither, and can't change them.
     let riley_id = {
         let all: fileflop_shared::api::AdminView = serde_json::from_slice(&ask(port, "GET", "/api/admin", &me, b"").2).unwrap();
@@ -3211,6 +3214,7 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     };
     let works = |what: &str, (status, _, body): (u16, String, Vec<u8>)| assert_eq!(status, 200, "{what}: {}", text(&body));
     refused("upload", ask(port, "POST", &format!("/api/upload?root={riley_home}&dir=/&name=up.txt"), &riley, b"UP"), "may not upload");
+    refused("a picture put into a pad", ask(port, "POST", &format!("/api/upload?root={riley_home}&dir=/&into=scratchpad&name=up.png"), &riley, b"UP"), "may not upload");
     works("upload", ask(port, "POST", &format!("/api/upload?root={casey_home}&dir=/&name=up.txt"), &casey, b"UP"));
     refused("new folder", op_as(&riley, &riley_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#), "may not upload");
     works("new folder", op_as(&casey, &casey_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#));

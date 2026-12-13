@@ -1009,7 +1009,17 @@ fn upload(mut req: Request, app: &App, user: &User) {
             return Err(gone());
         }
         // A file of an uploaded folder: the folders it is in ("Trip/Day 1"), made one by one (switch: control.rs).
-        let dir = folders_in(&p, &top, &q(&req, "sub"))?;
+        // A picture pasted or a file dropped into a pad: into the folder "Scratchpad" of the person's own
+        // files, made when it isn't there (not an uploaded folder, so not behind that switch).
+        let sub = if q(&req, "into") == "scratchpad" {
+            if p.root.kind != accounts::RootKind::Home || p.root.owner != user.id || !q(&req, "sub").is_empty() {
+                return Err(bad("Pasted files go into your own files."));
+            }
+            fileflop_shared::pad::PAD_FOLDER.to_string()
+        } else {
+            q(&req, "sub")
+        };
+        let dir = folders_in(&p, &top, &sub)?;
         let scratch = Scratch::new()?;
         let tmp = scratch.0.join(name.trim());
         match room_left(app, &p)? {
@@ -1079,35 +1089,89 @@ fn zip_password(mut req: Request, user: &User) {
 
 // ───────────────────────── the Scratchpad ─────────────────────────
 
-fn no(e: crate::pads::No) -> Answer {
+pub(crate) fn pad_no(e: crate::pads::No) -> Answer {
     match e {
         crate::pads::No::Gone => problem(404, fileflop_shared::pad::GONE),
         // (409: the page asks where the pad stands and goes on from there.)
         crate::pads::No::Behind => problem(409, fileflop_shared::pad::BEHIND),
         crate::pads::No::Refused(text) => bad(text),
+        crate::pads::No::Forbidden(text) => problem(403, text),
     }
 }
 
-/// An edit typed in a page. Everyone of the person's pages hears it, this one too: that is its "taken".
+use pad_no as no;
+
+/// Every request about one pad starts here: whose it is and what this person may do with it
+/// (pad_share.rs). A pad that isn't theirs nor shared with them is answered as one that isn't there.
+fn pad_access(app: &App, user: &User, pad: &str) -> Result<crate::pad_share::Access, Answer> {
+    crate::pad_share::access(app, user, pad).map_err(no)
+}
+
+/// An edit typed in a page. Everyone who may have the pad open hears it, this page too: that is its "taken".
 fn pad_edit(mut req: Request, app: &App, user: &User) {
     let page = http::page_of(&req);
     let r = read_json::<PadSend>(&mut req).and_then(|send| {
         if page.is_empty() {
             return Err(bad("The page didn't say which one it is."));
         }
-        app.pads.edit(&user.id, &page, &send, |e| app.hub.tell_person(&user.id, "", &News::Pad(e.clone()))).map_err(no)
+        let access = pad_access(app, user, &send.pad)?;
+        access.may_type().map_err(no)?;
+        app.pads.edit(&access.owner, &user.id, &page, &send, |e| crate::pad_share::tell_edit(app, &access.audience, &user.id, e)).map_err(no)
     });
     reply(req, r);
 }
 
-/// A change to the list of pads (a new one, a new title, one removed, an old version back): the
-/// person's other pages are told to read the list again.
+/// A change to the list of pads (a new one, one brought back): the person's other pages are told to
+/// read the list again.
 fn pad_change<T: serde::de::DeserializeOwned, R: serde::Serialize>(mut req: Request, app: &App, user: &User, f: impl FnOnce(T) -> Result<R, crate::pads::No>) {
     let page = http::page_of(&req);
     let r = read_json::<T>(&mut req).and_then(|body| f(body).map_err(no));
     if r.is_ok() {
         app.hub.tell_person(&user.id, &page, &News::Pads);
     }
+    reply(req, r);
+}
+
+/// A change only the owner of a pad makes (a new title, removing it, an old version back): everyone who
+/// may have it open is told to read their list again.
+fn pad_owners<T: serde::de::DeserializeOwned, R: serde::Serialize>(mut req: Request, app: &App, user: &User, pad: impl FnOnce(&T) -> String, f: impl FnOnce(T, &crate::pad_share::Access) -> Result<R, crate::pads::No>) {
+    let page = http::page_of(&req);
+    let r = read_json::<T>(&mut req).and_then(|body| {
+        let access = pad_access(app, user, &pad(&body))?;
+        access.owners_only().map_err(no)?;
+        let done = f(body, &access).map_err(no)?;
+        crate::pad_share::tell(app, &access.audience, user, &page, &News::Pads);
+        Ok(done)
+    });
+    reply(req, r);
+}
+
+/// The person's list of pads: their own and those shared with them.
+fn pads_list(req: Request, app: &App, user: &User) {
+    reply(req, Ok(crate::pad_share::list(app, user)))
+}
+
+/// A pad opened: its text and where it stands, as this person sees it.
+fn pad_open(req: Request, app: &App, user: &User) {
+    let r = pad_access(app, user, &q(&req, "pad")).and_then(|access| {
+        let mut open = app.pads.open(&access.owner, &q(&req, "pad")).map_err(no)?;
+        open.info = crate::pad_share::seen_as(app, user, &access, open.info);
+        Ok(open)
+    });
+    reply(req, r)
+}
+
+/// Sets whom a pad is shared with (its owner only).
+fn pad_share_set(mut req: Request, app: &App, user: &User) {
+    let page = http::page_of(&req);
+    let r = read_json::<fileflop_shared::pad::PadShareSet>(&mut req).and_then(|s| crate::pad_share::set(app, user, &page, &s.pad, &s.grants));
+    reply(req, r);
+}
+
+/// Takes a pad someone shared out of this person's list.
+fn pad_leave(mut req: Request, app: &App, user: &User) {
+    let page = http::page_of(&req);
+    let r = read_json::<PadRef>(&mut req).and_then(|r| crate::pad_share::leave(app, user, &page, &r.pad).map_err(no));
     reply(req, r);
 }
 
@@ -1120,7 +1184,8 @@ fn pad_to_file(mut req: Request, app: &App, user: &User) {
         p.writable()?;
         need(rights(app, user).upload, NO_UPLOAD)?;
         let wanted = p.new_in(&f.path, &f.name)?;
-        let (_, text) = app.pads.text(&user.id, &f.pad).map_err(no)?;
+        let access = pad_access(app, user, &f.pad)?;
+        let (_, text) = app.pads.text(&access.owner, &f.pad).map_err(no)?;
         fits(app, &p, text.len() as u64)?;
         let dir = wanted.parent().ok_or_else(gone)?.to_path_buf();
         let made = ops::free_path(&dir, &file_name(&wanted));
@@ -1910,32 +1975,43 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("folders", false) => folders(req, &user),
         // The Users page: syncing with the directory, where people's files are (users.rs).
         (r, post) if r.starts_with("users/") => crate::users::route(req, app, &user, r, post),
-        ("pads", false) => reply(req, Ok(app.pads.list(&user.id))),
+        ("pads", false) => pads_list(req, app, &user),
         ("pads/removed", false) => reply(req, Ok(app.pads.removed(&user.id))),
-        ("pad", false) => {
-            let r = app.pads.open(&user.id, &q(&req, "pad")).map_err(no);
-            reply(req, r)
-        }
+        ("pad", false) => pad_open(req, app, &user),
         ("pad/since", false) => {
             let revision = q(&req, "revision").parse().unwrap_or(usize::MAX);
-            let r = app.pads.since(&user.id, &q(&req, "pad"), &q(&req, "epoch"), revision).map_err(no);
+            let r = pad_access(app, &user, &q(&req, "pad")).and_then(|a| app.pads.since(&a.owner, &q(&req, "pad"), &q(&req, "epoch"), revision).map_err(no));
             reply(req, r)
         }
+        // The history is the owner's only: it may hold what was there before the pad was shared.
         ("pad/versions", false) => {
-            let r = app.pads.versions(&user.id, &q(&req, "pad")).map_err(no);
+            let r = pad_access(app, &user, &q(&req, "pad")).and_then(|a| {
+                a.owners_only().map_err(no)?;
+                app.pads.versions(&a.owner, &q(&req, "pad")).map_err(no)
+            });
             reply(req, r)
         }
         ("pad/version", false) => {
-            let r = app.pads.version_text(&user.id, &q(&req, "pad"), &q(&req, "version")).map(|text| Text { text, cut: false }).map_err(no);
+            let r = pad_access(app, &user, &q(&req, "pad")).and_then(|a| {
+                a.owners_only().map_err(no)?;
+                app.pads.version_text(&a.owner, &q(&req, "pad"), &q(&req, "version")).map(|text| Text { text, cut: false }).map_err(no)
+            });
             reply(req, r)
         }
         ("pad/edit", true) => pad_edit(req, app, &user),
         ("pad/new", true) => pad_change(req, app, &user, |r: PadNew| app.pads.create(&user.id, &r.title, &r.text)),
-        ("pad/rename", true) => pad_change(req, app, &user, |r: PadRename| app.pads.rename(&user.id, &r.pad, &r.title)),
-        ("pad/pin", true) => pad_change(req, app, &user, |r: PadPin| app.pads.pin(&user.id, &r.pad, r.pinned)),
-        ("pad/remove", true) => pad_change(req, app, &user, |r: PadRef| app.pads.remove(&user.id, &r.pad)),
+        ("pad/rename", true) => pad_owners(req, app, &user, |r: &PadRename| r.pad.clone(), |r, a| app.pads.rename(&a.owner, &r.pad, &r.title)),
+        ("pad/pin", true) => pad_owners(req, app, &user, |r: &PadPin| r.pad.clone(), |r, a| app.pads.pin(&a.owner, &r.pad, r.pinned)),
+        ("pad/remove", true) => pad_owners(req, app, &user, |r: &PadRef| r.pad.clone(), |r, a| {
+            let title = app.pads.info_of(&a.owner, &r.pad).map(|i| i.title).unwrap_or_default();
+            app.pads.remove(&a.owner, &r.pad)?;
+            crate::pad_share::removed(app, &user, &r.pad, &title, &a.audience);
+            Ok(())
+        }),
         ("pad/bring-back", true) => pad_change(req, app, &user, |r: PadRef| app.pads.bring_back(&user.id, &r.pad)),
-        ("pad/restore", true) => pad_change(req, app, &user, |r: PadRef| app.pads.restore(&user.id, &r.pad, &r.version, |e| app.hub.tell_person(&user.id, "", &News::Pad(e.clone())))),
+        ("pad/restore", true) => pad_owners(req, app, &user, |r: &PadRef| r.pad.clone(), |r, a| app.pads.restore(&a.owner, &r.pad, &r.version, |e| crate::pad_share::tell_edit(app, &a.audience, &user.id, e))),
+        ("pad/share", true) => pad_share_set(req, app, &user),
+        ("pad/leave", true) => pad_leave(req, app, &user),
         ("pad/to-file", true) => pad_to_file(req, app, &user),
         ("pad/from-file", true) => pad_from_file(req, app, &user),
         ("ldap-try", true) => ldap_try(req, app, &user),

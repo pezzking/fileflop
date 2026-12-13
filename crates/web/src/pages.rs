@@ -945,6 +945,7 @@ impl FileflopApp {
                     });
                 }
                 Dialog::Collection(ask) => keep = self.collection_dialog(ui, ask, fresh, enter),
+                Dialog::PadShare(ask) => keep = self.pad_share_dialog(ui, ask),
                 Dialog::NewFolder { name } => {
                     title(ui, "New folder");
                     name_box(ui, name);
@@ -1529,7 +1530,7 @@ impl FileflopApp {
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
         // (A light veil and a line at the bottom, so the folders stay visible to aim at.)
         p.rect_filled(screen, 0.0, Color32::from_black_alpha(50));
-        let text = format!("Drop to add to \"{name}\"");
+        let text = if self.place == crate::app::Place::Pads { format!("Drop to keep it in \"{}\" and put its place in the pad", fileflop_shared::pad::PAD_FOLDER) } else { format!("Drop to add to \"{name}\"") };
         let w = (text_width(&p, &text, font(15.0)) + 76.0).min(screen.width() - 24.0);
         let box_ = Rect::from_center_size(egui::pos2(screen.center().x, screen.max.y - 56.0), egui::vec2(w, 52.0));
         p.rect(box_, CornerRadius::same(14), pal.raised, Stroke::new(2.0, pal.accent), StrokeKind::Inside);

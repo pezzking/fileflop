@@ -2,12 +2,12 @@
 //!
 //! A pad lives in `<data>/pads/<person's id>/<pad's id>/`: `pad.json` (its title and dates), `text.txt`,
 //! and `history/<when>_<lines>.txt` (earlier states). Not among the person's files: nothing else changes
-//! a pad under an open editor. Ids are made here and checked on every request; a pad is only ever looked
-//! for inside the folder of the person who asks.
+//! a pad under an open editor. Ids are made here and checked on every request. Here a pad is named by its
+//! owner and its id; who else may reach it (a pad shared with them) is decided before, in pad_share.rs.
 //!
 //! While a pad is open it is held in memory (a "session"): every edit is fitted over the edits that came
 //! in since the revision it was made on (the method rustpad uses, see THIRD-PARTY.md), then told to all
-//! of that person's open pages in order. The text is written a moment after typing stops.
+//! who have it open in order. The text is written a moment after typing stops.
 
 use crate::store;
 use fileflop_shared::pad::{diff, sort_pads, OperationSeq, PadEdit, PadInfo, PadOpen, PadSend, PadSince, PadVersion, MOST_TEXT, MOST_TITLE};
@@ -45,6 +45,8 @@ pub enum No {
     Behind,
     /// Said to the person as it is.
     Refused(String),
+    /// The person may reach the pad, but not do this with it (it is shared with them).
+    Forbidden(&'static str),
 }
 
 fn refused(e: impl ToString) -> No {
@@ -139,7 +141,7 @@ fn preview(text: &str) -> String {
 }
 
 fn info(id: &str, title: &str, changed: u64, text: &str, pinned: bool) -> PadInfo {
-    PadInfo { id: id.to_string(), title: title.to_string(), changed, size: text.len() as u64, preview: preview(text), pinned }
+    PadInfo { id: id.to_string(), title: title.to_string(), changed, size: text.len() as u64, preview: preview(text), pinned, ..Default::default() }
 }
 
 // ───────────────────────── history ─────────────────────────
@@ -299,18 +301,29 @@ impl Pads {
             if !safe(&id) || id == "removed" {
                 continue;
             }
-            // What is in memory is newer than what is on disk.
-            let live = self.open.lock().unwrap().get(&(user.to_string(), id.clone())).map(|s| info(&id, &s.title, s.changed, &s.text, s.pinned));
-            if let Some(p) = live {
+            if let Some(p) = self.info_of(user, &id) {
                 pads.push(p);
-            } else if let Some(kept) = read_kept(&item.path()) {
-                let size = std::fs::metadata(item.path().join("text.txt")).map(|m| m.len()).unwrap_or(0);
-                let start = read_start(&item.path().join("text.txt"));
-                pads.push(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&start), pinned: kept.pinned });
             }
         }
         sort_pads(&mut pads);
         pads
+    }
+
+    /// Whether `user` has a pad with this id (in their list, not removed).
+    pub fn exists(&self, user: &str, pad: &str) -> bool {
+        pad_dir(user, pad).map(|d| d.join("pad.json").is_file()).unwrap_or(false)
+    }
+
+    /// One pad as it shows in the list. What is in memory is newer than what is on disk.
+    pub fn info_of(&self, user: &str, pad: &str) -> Option<PadInfo> {
+        let dir = pad_dir(user, pad).ok()?;
+        if let Some(p) = self.open.lock().unwrap().get(&(user.to_string(), pad.to_string())).map(|s| info(pad, &s.title, s.changed, &s.text, s.pinned)) {
+            return Some(p);
+        }
+        let kept = read_kept(&dir)?;
+        let size = std::fs::metadata(dir.join("text.txt")).map(|m| m.len()).unwrap_or(0);
+        let start = read_start(&dir.join("text.txt"));
+        Some(PadInfo { id: pad.to_string(), title: kept.title, changed: kept.changed, size, preview: preview(&start), pinned: kept.pinned, ..Default::default() })
     }
 
     pub fn create(&self, user: &str, title: &str, text: &str) -> Result<PadInfo, No> {
@@ -333,9 +346,10 @@ impl Pads {
         self.with(user, pad, |s| s.opened(pad))
     }
 
-    /// Takes an edit from a page. `tell` is called with the edit as everyone hears it, before any later
-    /// edit can be taken, so the news stays in order. The same edit sent twice is taken once.
-    pub fn edit(&self, user: &str, page: &str, send: &PadSend, tell: impl FnOnce(&PadEdit)) -> Result<usize, No> {
+    /// Takes an edit from a page of the person `by` in the pad of `user` (its owner; the same person
+    /// unless it is shared). `tell` is called with the edit as everyone hears it, before any later edit
+    /// can be taken, so the news stays in order. The same edit sent twice is taken once.
+    pub fn edit(&self, user: &str, by: &str, page: &str, send: &PadSend, tell: impl FnOnce(&PadEdit)) -> Result<usize, No> {
         if send.op.base_len() > MOST_TEXT || send.op.target_len() > MOST_TEXT {
             return Err(refused(format!("A pad holds at most {} KB of text.", MOST_TEXT / 1024)));
         }
@@ -343,8 +357,12 @@ impl Pads {
             if send.epoch != s.epoch {
                 return Err(No::Behind);
             }
-            if let Some((counter, revision, _)) = s.seen.get(page) {
-                if *counter == send.counter {
+            // (A page's name is its person's: someone else naming the same one is another page.)
+            let page_key = format!("{by}/{page}");
+            // A resend (its answer was lost) has the same counter and was made before the revision it gave;
+            // the same counter on a later revision is a new edit, from a page that opened the pad again.
+            if let Some((counter, revision, _)) = s.seen.get(&page_key) {
+                if *counter == send.counter && send.revision < *revision {
                     return Ok(*revision);
                 }
             }
@@ -352,7 +370,7 @@ impl Pads {
             if s.seen.len() > 64 {
                 s.seen.retain(|_, (_, _, at)| at.elapsed() < Duration::from_secs(3600));
             }
-            s.seen.insert(page.to_string(), (send.counter, edit.revision, Instant::now()));
+            s.seen.insert(page_key, (send.counter, edit.revision, Instant::now()));
             tell(&edit);
             Ok(edit.revision)
         })?
@@ -420,7 +438,7 @@ impl Pads {
             let Some(kept) = read_kept(&item.path()) else { continue };
             let size = std::fs::metadata(item.path().join("text.txt")).map(|m| m.len()).unwrap_or(0);
             let start = read_start(&item.path().join("text.txt"));
-            pads.push(PadInfo { id: name, title: kept.title, changed: when, size, preview: preview(&start), pinned: kept.pinned });
+            pads.push(PadInfo { id: name, title: kept.title, changed: when, size, preview: preview(&start), pinned: kept.pinned, ..Default::default() });
         }
         pads.sort_by(|a, b| b.changed.cmp(&a.changed).then(a.id.cmp(&b.id)));
         pads
@@ -444,7 +462,7 @@ impl Pads {
         std::fs::rename(&from, &to).map_err(|e| refused(format!("The pad couldn't be brought back: {e}")))?;
         let text = read_start(&to.join("text.txt"));
         let size = std::fs::metadata(to.join("text.txt")).map(|m| m.len()).unwrap_or(0);
-        Ok(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&text), pinned: kept.pinned })
+        Ok(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&text), pinned: kept.pinned, ..Default::default() })
     }
 
     /// The text as it is now.
@@ -612,6 +630,27 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_opens_a_pad_again_is_heard() {
+        let root = scratch("again");
+        let pads = Pads::default();
+        let made = pads.create("alice01", "List", "milk\n").unwrap();
+        let mut page = PadClient::new(&pads.open("alice01", &made.id).unwrap(), "one");
+        page.typed("milk\neggs\n");
+        let first = page.to_send().unwrap();
+        assert_eq!(pads.edit("alice01", "alice01", "one", &first, |_| {}).unwrap(), 1);
+        // Sent again (its answer was lost): taken once.
+        assert_eq!(pads.edit("alice01", "alice01", "one", &first, |_| {}).unwrap(), 1);
+        // The same page opens the pad again: its counting starts anew, and its first edit is still taken.
+        let mut again = PadClient::new(&pads.open("alice01", &made.id).unwrap(), "one");
+        again.typed("milk\neggs\nbread\n");
+        let next = again.to_send().unwrap();
+        assert_eq!(next.counter, first.counter);
+        assert_eq!(pads.edit("alice01", "alice01", "one", &next, |_| {}).unwrap(), 2);
+        assert_eq!(pads.text("alice01", &made.id).unwrap().1, "milk\neggs\nbread\n");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn two_pages_type_in_one_pad() {
         let root = scratch("type");
         let pads = Pads::default();
@@ -626,10 +665,10 @@ mod tests {
         one.typed("milk\neggs\n");
         two.typed("oat milk\n");
         let first = one.to_send().unwrap();
-        assert_eq!(pads.edit("alice01", "one", &first, tell).unwrap(), 1);
-        assert_eq!(pads.edit("alice01", "two", &two.to_send().unwrap(), tell).unwrap(), 2);
+        assert_eq!(pads.edit("alice01", "alice01", "one", &first, tell).unwrap(), 1);
+        assert_eq!(pads.edit("alice01", "alice01", "two", &two.to_send().unwrap(), tell).unwrap(), 2);
         // The same edit sent again (its answer was lost) is taken once.
-        assert_eq!(pads.edit("alice01", "one", &first, tell).unwrap(), 1);
+        assert_eq!(pads.edit("alice01", "alice01", "one", &first, tell).unwrap(), 1);
         assert_eq!(told.borrow().len(), 2);
         for e in told.borrow().iter() {
             one.server(e);
@@ -647,16 +686,16 @@ mod tests {
         let mut bad = first.clone();
         bad.counter = 9;
         bad.revision = 99;
-        assert_eq!(pads.edit("alice01", "one", &bad, tell), Err(No::Behind));
+        assert_eq!(pads.edit("alice01", "alice01", "one", &bad, tell), Err(No::Behind));
         bad.revision = 2;
-        assert!(matches!(pads.edit("alice01", "one", &bad, tell), Err(No::Refused(_))), "made for a text of another length");
+        assert!(matches!(pads.edit("alice01", "alice01", "one", &bad, tell), Err(No::Refused(_))), "made for a text of another length");
         let mut big = OperationSeq::default();
         big.retain(one.text.chars().count() as u64);
         big.insert(&"x".repeat(MOST_TEXT));
         let too_big = PadSend { pad: made.id.clone(), epoch: open.epoch.clone(), revision: 2, counter: 10, op: big };
-        assert!(matches!(pads.edit("alice01", "one", &too_big, tell), Err(No::Refused(_))));
+        assert!(matches!(pads.edit("alice01", "alice01", "one", &too_big, tell), Err(No::Refused(_))));
         bad.epoch = "old".into();
-        assert_eq!(pads.edit("alice01", "one", &bad, tell), Err(No::Behind));
+        assert_eq!(pads.edit("alice01", "alice01", "one", &bad, tell), Err(No::Behind));
         assert_eq!(told.borrow().len(), 2, "nothing of that was told to anyone");
 
         // Written to disk; read again by a server that starts later.
@@ -755,7 +794,7 @@ mod tests {
         pads.write_all();
         assert!(pads.versions("alice01", &made.id).unwrap().is_empty(), "nothing typed, nothing kept");
         page.typed("one\ntwo\n");
-        pads.edit("alice01", "one", &page.to_send().unwrap(), |e| assert_eq!(page.clone().server(e), fileflop_shared::pad::Took::Mine)).unwrap();
+        pads.edit("alice01", "alice01", "one", &page.to_send().unwrap(), |e| assert_eq!(page.clone().server(e), fileflop_shared::pad::Took::Mine)).unwrap();
         pads.write_all();
         let versions = pads.versions("alice01", &made.id).unwrap();
         assert_eq!((versions.len(), versions[0].lines), (1, 2));
