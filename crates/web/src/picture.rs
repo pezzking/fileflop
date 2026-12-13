@@ -40,6 +40,9 @@
 //! trash, for one or three things), for-good|for-good-many (the second question before deleting for good),
 //! rename, new-folder, zip, empty-trash, move ("Move to…"). FILEFLOP_SHOT_DIALOG_FIRST=<one of those>: that
 //! dialog is shown first and FILEFLOP_SHOT_DIALOG takes its place a few frames later (a short dialog after a tall one).
+//! FILEFLOP_SHOT_UPLOAD=start|one|finishing|many|failed|stopped|two: made-up uploads on the uploads card (nothing
+//! is sent): just begun, one big file under way, all of it sent, a folder of 12 files, one of them refused,
+//! stopped by Cancel, and two batches at once.
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
@@ -638,6 +641,11 @@ impl eframe::App for Taker {
                     self.dialog_at = Some(self.frames + 20);
                 }
                 Err(_) => self.app.dialog = std::env::var("FILEFLOP_SHOT_DIALOG").ok().and_then(|d| shot_dialog(&self.app, &d)),
+            }
+        }
+        if self.place_set && self.app.uploads.batches.is_empty() {
+            if let Ok(kind) = std::env::var("FILEFLOP_SHOT_UPLOAD") {
+                crate::uploads::made_up(&mut self.app.uploads, &kind);
             }
         }
         if self.dialog_at == Some(self.frames) {

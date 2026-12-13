@@ -282,14 +282,24 @@ impl Drop for Scratch {
 /// Writes a request's body to a file.
 fn save_body(req: &mut Request, to: &Path) -> Result<u64, Answer> {
     let mut f = std::fs::File::create(to).map_err(|_| problem(500, "The server has no room to work."))?;
-    std::io::copy(req.as_reader(), &mut f).map_err(|_| bad("The upload didn't arrive whole."))
+    let n = std::io::copy(req.as_reader(), &mut f).map_err(|_| bad("The upload didn't arrive whole."))?;
+    whole(req, n)
+}
+
+/// A body cut off on its way (the upload was cancelled, the connection broke) ends early without an error:
+/// it is refused when it is shorter than it said, so nothing half is kept.
+fn whole(req: &Request, n: u64) -> Result<u64, Answer> {
+    match req.body_length() {
+        Some(said) if said as u64 != n => Err(bad("The upload didn't arrive whole.")),
+        _ => Ok(n),
+    }
 }
 
 /// The same, reading at most `most` bytes: None when the body holds more.
 fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u64>, Answer> {
     let mut f = std::fs::File::create(to).map_err(|_| problem(500, "The server has no room to work."))?;
     let n = std::io::copy(&mut req.as_reader().take(most.saturating_add(1)), &mut f).map_err(|_| bad("The upload didn't arrive whole."))?;
-    Ok(if n > most { None } else { Some(n) })
+    Ok(if n > most { None } else { Some(whole(req, n)?) })
 }
 
 // ───────────────────────── the start ─────────────────────────

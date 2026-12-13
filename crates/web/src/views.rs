@@ -196,6 +196,7 @@ impl FileflopApp {
                 self.panel_ui(ui);
                 self.dialogs(&ctx);
                 self.toasts_ui(&ctx);
+                self.uploads_ui(&ctx);
                 return;
             }
             if if self.tiny { self.side_open } else { self.settings.side } {
@@ -241,6 +242,7 @@ impl FileflopApp {
         }
         self.dialogs(&ctx);
         self.toasts_ui(&ctx);
+        self.uploads_ui(&ctx);
         self.undo_ui(&ctx);
         self.drop_hint(&ctx);
     }

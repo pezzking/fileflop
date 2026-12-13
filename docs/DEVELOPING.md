@@ -38,6 +38,7 @@ FILEFLOP_SHOT_MAIL=1 FILEFLOP_SHOT_PLACE=panel:mail cargo run -- --screenshot sh
 FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --screenshot shots/comments.png   # made-up comments; a file's Comments tab
 FILEFLOP_SHOT_ENCRYPT=ask,password FILEFLOP_SHOT_DIALOG=encrypt cargo run -- --screenshot shots/encrypt.png   # when downloads are encrypted, a made-up default password, and the "Download encrypted…" dialog (ask: the one "Ask me every time" shows; made: a made password)
 FILEFLOP_SHOT_DIALOG_FIRST=move FILEFLOP_SHOT_DIALOG=delete cargo run -- --screenshot shots/delete.png   # "Move to…", then "Move to the trash?" in its place (also delete-many, for-good, for-good-many, rename, new-folder, zip, empty-trash)
+FILEFLOP_SHOT_UPLOAD=many cargo run -- --screenshot shots/upload.png   # made-up uploads on the uploads card (also start, one, finishing, failed, stopped, two)
 FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 cargo run -- --screenshot shots/keys.png   # made-up keys, and a new one's box (=1: without it; panel:keys too)
 FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
 FILEFLOP_SHOT_PLACE="look:/Notes/Markdown sample.md" cargo run -- --screenshot shots/md.png   # a file looked at (FILEFLOP_SHOT_MD=text: Markdown as its text); made-up files go in Notes first
@@ -176,12 +177,14 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/editors.rs`, `crates/server/src/editor_names.rs`, `crates/server/edit/`, `crates/web/src/editors.rs`, `crates/web/src/panel/editors.rs` | "Edit in …": the editors Fileflop knows (`editor_names.rs`, the one table of their names and endings), serving `/editors/<name>/`, the page `/edit` (`edit/edit.html`, `.js`, `.css`: the bar, the messages with the editor in its frame, the questions when saving), `GET /api/edit` and `POST /api/edit/save`; the menu row and the details button; the control panel's Editors page; `editors.lock` and `scripts/editors.sh`: the four editors put in the image (plan 026). Tested with a stand-in editor (`crates/server/tests/editor/samplecraft`, known only to debug builds and tests) |
 | `crates/server/src/picture.rs` | `--screenshot`: the private server a picture is taken of |
 | `crates/server/src/tests.rs` | Tests of what touches files, and of the whole server |
+| `crates/server/src/forgood_tests.rs` | Tests of deleting for good at once, without the trash |
 | `crates/shared/src/api.rs` | The messages between page and server |
 | `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting, wording; notes about files, choices, settings |
 | `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; the logo |
 | `crates/web/src/lib.rs` | Starts the page in the browser |
 | `crates/web/src/app.rs` | The page's state and what happens on a click |
 | `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |
+| `crates/web/src/uploads.rs` | Uploads, a few files at a time with an XMLHttpRequest (`fileflopSend` in `start.js`) for their progress, and the card that shows it |
 | `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
 | `crates/web/src/views.rs` | The main screen: side list, top bar, tiles and rows, details panel |
 | `crates/web/src/markdown.rs`, `crates/web/src/syntax.rs`, `crates/web/src/textedit.rs` | Markdown read with pulldown-cmark into blocks and drawn formatted (links only http, https, mailto; HTML as text; pictures beside the file through `/api/preview`); colours for code and data, checking and tidying JSON and XML; the page's own editor for text and code files (`GET /api/text/open`, `POST /api/text/save` in `crates/server/src/editors.rs`: the whole file with its stamp, saved beside it and renamed over it, refused when it changed unless overwriting, at most 2 MB, only in places the person can edit) |
@@ -190,6 +193,6 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/panel/mod.rs` | The control panel for admins: its frame, the list of pages (`PAGES`) and which one is shown |
 | `crates/web/src/panel/*.rs` | One page each: `people.rs`, `groups.rs` (groups, and the rights of people and groups), `sign_in.rs` (OpenID Connect and LDAP), `sections.rs` (shared sections and mounts; a member's mounts in Settings too), `files.rs` (thumbnails), `field_sets.rs` (fields on files), `mail.rs` (e-mail), `log.rs` (the activity log; a person's own sign-ins in Settings) |
 | `crates/web/src/widgets.rs`, `theme.rs`, `themes.rs`, `icons.rs` | Drawing: controls, colours and sizes, the 15 extra themes, icons |
-| `crates/web/static/` | `index.html` and `start.js`, which load the page |
+| `crates/web/static/` | `index.html` and `start.js`, which load the page (and send uploads, and ask before leaving during one) |
 | `Dockerfile`, `scripts/release.sh`, `scripts/web.sh` | The image, its release, the page for local runs |
 | `deploy/` | Examples: Docker Compose and Kubernetes |
