@@ -686,7 +686,20 @@ pub fn try_it(app: &App, admin: &User, n: MailSettings) -> String {
     app.mail.note(&admin.id, MailKind::Test, &r);
     match r {
         Ok(()) => "Sent: the mail server took the test mail for your address. If it doesn't arrive, look in the spam folder.".into(),
-        Err(f) => f.text(),
+        Err(f) => match port_hint(&s) {
+            Some(hint) if matches!(f, Failure::TimedOut | Failure::Tls | Failure::Refused) => format!("{} {hint}", f.text()),
+            _ => f.text(),
+        },
+    }
+}
+
+/// What to try when the port and the security choice are the usual ones of each other: the commonest
+/// reason a mail server gives no answer.
+fn port_hint(s: &Settings) -> Option<&'static str> {
+    match (s.port, s.security) {
+        (465, MailSecurity::StartTls) => Some("Port 465 usually wants SSL/TLS, not STARTTLS: choose SSL/TLS and try again."),
+        (587, MailSecurity::Tls) | (25, MailSecurity::Tls) => Some("That port usually wants STARTTLS, not SSL/TLS: choose STARTTLS and try again."),
+        _ => None,
     }
 }
 

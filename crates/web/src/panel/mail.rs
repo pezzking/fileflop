@@ -84,7 +84,7 @@ impl FileflopApp {
                 env_field(&mut cols[1], &env, MAIL_PORT, "Port (empty: the default)", &mut f.port, false, usual, &pal);
             });
             ui.add_space(4.0);
-            let choices = [("tls", "TLS"), ("starttls", "STARTTLS"), ("none", "None")];
+            let choices = [("tls", "SSL/TLS"), ("starttls", "STARTTLS"), ("none", "None")];
             match env.lock(MAIL_SECURITY) {
                 Some(tip) => {
                     let shown = choices.iter().find(|(k, _)| *k == security_key(f.settings.security)).map(|(_, l)| *l).unwrap_or_default();
@@ -98,8 +98,18 @@ impl FileflopApp {
                             "none" => MailSecurity::None,
                             _ => MailSecurity::Tls,
                         };
+                        // A port that was the usual one of another choice follows the choice (empty: its default).
+                        if matches!(f.port.trim(), "465" | "587" | "25") {
+                            f.port.clear();
+                        }
                     }
-                    small(ui, "Usually TLS on port 465, or STARTTLS on port 587. None is only allowed to a mail server on this computer (127.0.0.1 or localhost).", &pal);
+                    // The commonest mistake: the port of one with the security of the other.
+                    match (f.port.trim(), f.settings.security) {
+                        ("465", MailSecurity::StartTls) => note(ui, "Port 465 usually wants SSL/TLS, not STARTTLS.", true, &pal),
+                        ("587", MailSecurity::Tls) | ("25", MailSecurity::Tls) => note(ui, "That port usually wants STARTTLS, not SSL/TLS.", true, &pal),
+                        _ => {}
+                    }
+                    small(ui, "SSL/TLS (often just called SSL) on port 465, or STARTTLS on port 587. None is only allowed to a mail server on this computer (127.0.0.1 or localhost).", &pal);
                 }
             }
             ui.add_space(2.0);
