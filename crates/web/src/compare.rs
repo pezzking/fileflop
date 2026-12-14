@@ -195,6 +195,7 @@ impl FileflopApp {
     }
 
     /// The comparison of two texts that are already here (the picture tool's made-up ones).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn compare_texts(&mut self, names: [&str; 2], texts: [&str; 2]) {
         let lines = |t: &str| Some(t.lines().map(str::to_string).collect::<Vec<_>>());
         self.compare = Some(Compare { names: names.map(str::to_string), texts: [lines(texts[0]), lines(texts[1])], failed: None, rows: Vec::new(), blocks: Vec::new(), at: 0, jump: None, shift: 0.0, compared: false });
