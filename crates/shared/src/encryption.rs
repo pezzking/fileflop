@@ -39,6 +39,11 @@ pub struct EncPlace {
     pub was: bool,
     /// It can't be reached now.
     pub away: bool,
+    /// Why the switch can't be changed here ("Set by the environment: …"); empty: it can.
+    pub locked: String,
+    /// FTP, S3 or SMB storage: files are encrypted as they are stored, but nothing there can be checked,
+    /// encrypted afterwards or moved to a new key from here.
+    pub remote: bool,
     pub counts: Option<EncCounts>,
     /// Some of the files that can't be opened, as people see them.
     pub stuck: Vec<String>,
@@ -113,5 +118,7 @@ pub enum EncOp {
     Decrypt { place: String },
     /// Moves every file of an earlier key to the key of now.
     NewKey,
+    /// New files in a place are encrypted from now on, or no longer (what was encrypted is still opened).
+    Switch { place: String, on: bool },
     Stop,
 }

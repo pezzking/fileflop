@@ -702,3 +702,50 @@ fn a_place_that_held_encrypted_files_is_remembered_when_its_switch_goes() {
     a.remember_sealed();
     assert!(!a.sections[1].sealed);
 }
+
+#[test]
+fn a_place_is_switched_on_and_off_from_the_page_unless_the_environment_says() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, _alice) = server("switch");
+    let arch = d.join("archive");
+    std::fs::write(arch.join("before.txt"), "was there before").unwrap();
+    let place = |app: &App, id: &str| crate::convert::info(app).places.into_iter().find(|p| p.id == id).unwrap();
+    let switch = |id: &str, on: bool| EncOp::Switch { place: id.into(), on };
+
+    // On: the place encrypts from now on; what was there stays readable until it is asked for.
+    assert!(!place(&app, "s:arch").encrypt);
+    assert_eq!(ask(&app, switch("s:arch", true)), Ok(()));
+    assert!(place(&app, "s:arch").encrypt);
+    assert_eq!(content(&arch.join("before.txt")), "was there before");
+    assert_eq!(ask(&app, EncOp::Encrypt { place: "s:arch".into() }), Ok(()));
+    assert!(is_sealed_on_disk(&arch.join("before.txt.ffenc")));
+    // It is written with the accounts: the next start knows it.
+    let again = Accounts::load_checked().unwrap();
+    assert_eq!(again.sections.iter().find(|s| s.id == "arch").map(|s| (s.encrypt, s.sealed)), Some((true, true)));
+
+    // Off: nothing new is encrypted, the encrypted files are still opened ("was encrypted").
+    assert_eq!(ask(&app, switch("s:arch", false)), Ok(()));
+    let p = place(&app, "s:arch");
+    assert!(!p.encrypt && p.was);
+    assert!(app.accounts.lock().unwrap().sections[0].sealed);
+
+    // Fileflop's own storage has the same switch, kept over a start when the environment says nothing.
+    assert_eq!(ask(&app, switch("own", false)), Ok(()));
+    let mut again = Accounts::load_checked().unwrap();
+    assert_eq!(crate::env::encrypt_own(&mut again, &crate::env::Env::of(&[])).map(|_| (again.encrypt_own, again.sealed_own, again.own_from_env)), Ok((false, true, false)));
+    assert_eq!(ask(&app, switch("own", true)), Ok(()));
+    let mut again = Accounts::load_checked().unwrap();
+    assert_eq!(crate::env::encrypt_own(&mut again, &crate::env::Env::of(&[])).map(|_| again.encrypt_own), Ok(true));
+
+    // What the environment set can't be changed here, and the page is told why.
+    app.accounts.lock().unwrap().own_from_env = true;
+    assert_eq!(place(&app, "own").locked, "Set by the environment: FILEFLOP_ENCRYPT_FILES");
+    assert_eq!(ask(&app, switch("own", false)), Err(400));
+    assert!(app.accounts.lock().unwrap().encrypt_own);
+    // Nor a place that isn't there, nor switching on without a key.
+    assert_eq!(ask(&app, switch("s:nothing", true)), Err(400));
+    sealed::set_keys(Keys::default());
+    assert_eq!(ask(&app, switch("s:arch", true)), Err(400));
+    sealed::set_keys(key());
+    end_server(&d);
+}

@@ -42,7 +42,9 @@ same storage see unreadable files.
    password or a sentence is refused.
 2. Give it to the server as a secret file: `FILEFLOP_ENCRYPTION_KEY_FILE=/run/secrets/fileflop-key`. A file that
    is named but can't be read, or holds no key, stops the start.
-3. Switch it on per place:
+3. Switch it on per place: on the control panel's Encryption page (an On/Off switch for every place), or in the
+   environment. What the environment says is shown on that page and can't be changed there; a section or a mount
+   that is made by the environment takes its switch from the environment only.
    - `FILEFLOP_ENCRYPT_FILES=1`: Fileflop's own storage, that is everyone's My files and the shared sections it
      keeps itself (under `/data/homes` and `/data/sections`).
    - `FILEFLOP_SECTION_<n>_ENCRYPT=1`: a shared section with a folder of its own.
@@ -71,7 +73,8 @@ with an encrypted one.
   from a zip file, uploaded): it would be opened there with the server's key.
 - No key, or the wrong one: nothing can be written into an encrypted place. Nothing is ever written readable
   there instead.
-- `FILEFLOP_ENCRYPT_FILES` taken away again: nothing new is encrypted, what was encrypted is still opened (the
+- `FILEFLOP_ENCRYPT_FILES` taken away again (it is the page's switch from then on, which starts as Off), or a
+  place switched off on the page: nothing new is encrypted, what was encrypted is still opened (the
   same as `read`). So it is for a section or a mount whose `_ENCRYPT` is taken away or set to `0` or `read`:
   Fileflop remembers that the place holds encrypted files, until "Decrypt everything here" (below) has made
   them all readable.
@@ -97,7 +100,8 @@ with an encrypted one.
 The control panel's **Encryption** page (admins) shows whether the server has a key and, after "Check
 everything", for each place how many files are readable, encrypted, encrypted with an earlier key, or can't be
 opened (with some of their names). The places: Fileflop's own storage, each section with a folder of its own,
-each mounted folder and NFS share; inside a place, each person's own files and each section kept there have a
+each mounted folder and NFS share, each with a switch (On: new files there are encrypted; what the environment
+set is shown, not changed there); inside a place, each person's own files and each section kept there have a
 line of their own. Encrypted FTP, S3 and SMB storage isn't looked into.
 
 - **Encrypt what is here now**, in a place where new files are encrypted: every readable file is encrypted where

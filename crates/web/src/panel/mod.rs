@@ -179,6 +179,17 @@ impl FileflopApp {
     fn panel_list(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         ui.spacing_mut().item_spacing.y = 2.0;
+        // As in the files' own side list: the logo and this Fileflop's name; under it, where one is.
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 42.0), egui::Sense::hover());
+        egui::Image::new(&self.logo).paint_at(ui, self.logo_in(egui::Rect::from_min_size(egui::Pos2::new(rect.min.x + 4.0, rect.center().y - 17.0), egui::vec2(34.0, 34.0))));
+        let name = elided(ui.painter(), &self.site_looks().name, display(20.0), pal.text, rect.width() - 52.0);
+        ui.painter().galley(egui::Pos2::new(rect.min.x + 48.0, rect.center().y - name.size().y / 2.0), name, pal.text);
+        ui.add_space(10.0);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
+        ui.painter().rect(r, egui::CornerRadius::same(10), pal.raised, egui::Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
+        crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::Pos2::new(r.min.x + 12.0, r.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Gear, pal.accent);
+        ui.painter().text(egui::Pos2::new(r.min.x + 38.0, r.center().y), egui::Align2::LEFT_CENTER, "Control panel", font(13.5), pal.text);
+        ui.add_space(8.0);
         if nav_row(ui, Icon::Left, "Back to your files", None, false, &pal).clicked() {
             self.back_to_files();
         }

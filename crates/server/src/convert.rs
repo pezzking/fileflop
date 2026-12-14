@@ -56,6 +56,10 @@ struct Spot {
     away: bool,
     /// People's own files and the sections that are inside this place: (name, kind, folder).
     parts: Vec<(String, &'static str, PathBuf)>,
+    /// Why its switch can't be changed on the page (the environment sets it); empty: it can.
+    locked: String,
+    /// FTP, S3 or SMB storage: no folder of the disk, nothing to walk.
+    remote: bool,
 }
 
 fn real(p: &Path) -> PathBuf {
@@ -70,14 +74,19 @@ fn part_of<'a>(parts: &'a [(String, &'static str, PathBuf)], path: &Path) -> Opt
 fn spots(a: &Accounts) -> Vec<Spot> {
     let own = [store::homes_dir(), store::sections_dir()];
     let in_own = |folder: &Path| own.iter().any(|o| real(folder).starts_with(real(o)));
-    let mut v = vec![Spot { id: "own".into(), name: "Fileflop's own storage".into(), kind: "Own storage", roots: own.iter().filter(|d| d.is_dir()).map(|d| real(d)).collect(), encrypt: a.encrypt_own, sealed: a.sealed_own, away: false, parts: Vec::new() }];
+    let mut v = vec![Spot { id: "own".into(), name: "Fileflop's own storage".into(), kind: "Own storage", roots: own.iter().filter(|d| d.is_dir()).map(|d| real(d)).collect(), encrypt: a.encrypt_own, sealed: a.sealed_own, away: false, parts: Vec::new(), locked: if a.own_from_env { format!("Set by the environment: {}", crate::env::ENCRYPT_FILES) } else { String::new() }, remote: false }];
+    let locked = |id: &str| a.env.place(id).map(|p| format!("This place is made by the environment: {}_ENCRYPT says it there", p.var)).unwrap_or_default();
     // (A section kept in Fileflop's own storage belongs to it, unless it has a switch of its own.)
     for s in a.sections.iter().filter(|s| s.sealed || !in_own(&s.folder)) {
-        v.push(Spot { id: format!("s:{}", s.id), name: s.name.clone(), kind: "Section", roots: vec![real(&s.folder)], encrypt: s.encrypt, sealed: s.sealed, away: !s.folder.is_dir(), parts: Vec::new() });
+        v.push(Spot { id: format!("s:{}", s.id), name: s.name.clone(), kind: "Section", roots: vec![real(&s.folder)], encrypt: s.encrypt, sealed: s.sealed, away: !s.folder.is_dir(), parts: Vec::new(), locked: locked(&s.id), remote: false });
     }
     for m in a.mounts.iter().filter(|m| matches!(m.kind, MountKind::Folder | MountKind::Nfs)) {
         let away = !m.folder.is_dir() || (m.kind == MountKind::Nfs && !m.nfs_source.is_empty() && !crate::nfs::is_connected(&m.folder));
-        v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: vec![real(&m.folder)], encrypt: m.encrypt, sealed: m.sealed, away, parts: Vec::new() });
+        v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: vec![real(&m.folder)], encrypt: m.encrypt, sealed: m.sealed, away, parts: Vec::new(), locked: locked(&m.id), remote: false });
+    }
+    // (Storage a member added themselves is never opened with the server's key: not here.)
+    for m in a.mounts.iter().filter(|m| !matches!(m.kind, MountKind::Folder | MountKind::Nfs) && m.owner.is_empty()) {
+        v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: Vec::new(), encrypt: m.encrypt, sealed: m.sealed, away: false, parts: Vec::new(), locked: locked(&m.id), remote: true });
     }
     // Whose files and which sections are inside which place (the deepest place they are in).
     let mut inside: Vec<(String, &'static str, PathBuf)> = a.users.iter().map(|u| (if u.display.is_empty() { u.name.clone() } else { u.display.clone() }, "My files", real(&u.home))).collect();
@@ -94,7 +103,7 @@ fn spots(a: &Accounts) -> Vec<Spot> {
 
 /// Encrypted storage that isn't a folder on the disk: a check can't say what is in it.
 fn unchecked(a: &Accounts) -> Vec<String> {
-    a.mounts.iter().filter(|m| !matches!(m.kind, MountKind::Folder | MountKind::Nfs) && (m.encrypt || m.sealed)).map(|m| m.name.clone()).collect()
+    spots(a).into_iter().filter(|s| s.remote && (s.encrypt || s.sealed)).map(|s| s.name).collect()
 }
 
 /// Fileflop's own files that are kept encrypted when there is a key: single files, and folders with
@@ -464,6 +473,9 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
     let mut found = HashMap::new();
     let mut parts: HashMap<PathBuf, EncCounts> = HashMap::new();
     for spot in &spots {
+        if spot.remote {
+            continue;
+        }
         if spot.away {
             whole = false;
             not.push(format!("\"{}\" (not reachable)", spot.name));
@@ -528,7 +540,7 @@ fn check_one(c: &Convert, spot: &Spot, others: &[PathBuf]) -> Option<EncCounts> 
 fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, Halt> {
     let all = spots(&app.accounts.lock().unwrap());
     let Some(spot) = all.iter().find(|s| s.id == place).cloned() else { return Err(Halt::Place("That place isn't there any more.".into())) };
-    if spot.away {
+    if spot.away || spot.remote {
         return Err(Halt::Place(format!("\"{}\" can't be reached now.", spot.name)));
     }
     let others: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id).flat_map(|s| s.roots.clone()).collect();
@@ -608,7 +620,7 @@ fn new_key(app: &App, c: &Convert) -> Result<String, Halt> {
     };
     let mut ended = own.iter().try_for_each(|f| one(f));
     let roots: Vec<PathBuf> = spots.iter().flat_map(|s| s.roots.clone()).collect();
-    for spot in spots.iter().filter(|s| !s.away && s.sealed) {
+    for spot in spots.iter().filter(|s| !s.away && !s.remote && s.sealed) {
         if ended.is_err() {
             break;
         }
@@ -640,7 +652,7 @@ fn run(app: &App, c: &Convert, op: EncOp) {
         EncOp::Encrypt { place } => turn_spot(app, c, place, true),
         EncOp::Decrypt { place } => turn_spot(app, c, place, false),
         EncOp::NewKey => new_key(app, c),
-        EncOp::Stop => Ok(String::new()),
+        EncOp::Stop | EncOp::Switch { .. } => Ok(String::new()),
     };
     let mut s = c.state.lock().unwrap();
     s.said = match r {
@@ -701,7 +713,7 @@ pub fn info(app: &App) -> EncryptionInfo {
                 let (counts, stuck) = s.found.get(&p.id).cloned().map(|(c, n)| (Some(c), n)).unwrap_or_default();
                 let checked = counts.is_some() && !p.away;
                 let parts = p.parts.iter().map(|(name, kind, folder)| EncPart { name: name.clone(), kind: (*kind).into(), counts: s.parts.get(folder).copied().filter(|_| checked) }).collect();
-                EncPlace { id: p.id, name: p.name, kind: p.kind.into(), encrypt: p.encrypt, was: p.sealed && !p.encrypt, away: p.away, counts: counts.filter(|_| !p.away), stuck, parts }
+                EncPlace { id: p.id, name: p.name, kind: p.kind.into(), encrypt: p.encrypt, was: p.sealed && !p.encrypt, away: p.away, locked: p.locked, remote: p.remote, counts: counts.filter(|_| !p.away && !p.remote), stuck, parts }
             })
             .collect(),
         own: s.own,
@@ -737,6 +749,34 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
         return Ok(());
     }
     let place = |id: &str| spots(&app.accounts.lock().unwrap()).into_iter().find(|s| s.id == id).ok_or_else(|| no("That place isn't there any more."));
+    if let EncOp::Switch { place: id, on } = op {
+        let p = place(id)?;
+        if !p.locked.is_empty() {
+            return Err(no(&format!("{}. It can't be changed here.", p.locked)));
+        }
+        if *on && !sealed::own_can_seal() {
+            return Err(no("This server has no key to encrypt with."));
+        }
+        if c.state.lock().unwrap().job.is_some() {
+            return Err(problem(409, "Work on encryption is going on. Wait for it, or stop it."));
+        }
+        let mut a = app.accounts.lock().unwrap();
+        // (Once on, the place is known to hold encrypted files, also when it is switched off again.)
+        let done = match id.split_once(':') {
+            None => {
+                a.encrypt_own = *on;
+                a.sealed_own |= *on;
+                true
+            }
+            Some(("s", sid)) => a.sections.iter_mut().find(|s| s.id == sid).map(|s| (s.encrypt, s.sealed) = (*on, s.sealed || *on)).is_some(),
+            Some((_, mid)) => a.mounts.iter_mut().find(|m| m.id == mid).map(|m| (m.encrypt, m.sealed) = (*on, m.sealed || *on)).is_some(),
+        };
+        if !done {
+            return Err(no("That place isn't there any more."));
+        }
+        a.remember_sealed();
+        return a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")));
+    }
     match op {
         EncOp::Encrypt { place: id } => {
             let p = place(id)?;

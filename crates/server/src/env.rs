@@ -785,7 +785,19 @@ pub fn encrypt_own(a: &mut Accounts, env: &Env) -> Result<bool, String> {
     if !wrong.is_empty() {
         return Err(format!("{ENCRYPT_FILES} is 1, 0 or read (read: nothing new is encrypted, what was encrypted is still opened). Fileflop doesn't start."));
     }
+    // Not said by the environment: as the control panel's Encryption page left it.
+    if env.plain(ENCRYPT_FILES).is_none() {
+        // (What the environment said at a start before isn't the page's word.)
+        if a.own_from_env {
+            a.encrypt_own = false;
+        }
+        a.own_from_env = false;
+        let save = a.encrypt_own && !a.sealed_own;
+        a.sealed_own |= a.encrypt_own;
+        return Ok(save);
+    }
     let save = open && !a.sealed_own;
+    a.own_from_env = true;
     a.encrypt_own = encrypt;
     a.sealed_own |= open;
     Ok(save)
@@ -793,8 +805,10 @@ pub fn encrypt_own(a: &mut Accounts, env: &Env) -> Result<bool, String> {
 
 pub fn for_disk(a: &Accounts) -> Accounts {
     let mut d = a.clone();
-    // (Whether new files are encrypted is the environment's to say at every start.)
-    d.encrypt_own = false;
+    // (What the environment says about encrypting new files is its to say at every start.)
+    if a.own_from_env {
+        d.encrypt_own = false;
+    }
     let s = &a.env;
     let mut parts = Parts::of(a);
     for name in &s.set {

@@ -447,6 +447,10 @@ pub struct Accounts {
     /// files are encrypted, and with `sealed_own`: encrypted files there are opened. As for a mount.
     pub encrypt_own: bool,
     pub sealed_own: bool,
+    /// `encrypt_own` is what the environment says at this start (then the page can't change it, and it
+    /// isn't written).
+    #[serde(skip)]
+    pub own_from_env: bool,
     /// The sections and mounts (by id) known to hold encrypted files. A place the environment sets isn't
     /// written here as a place, so this is what remembers it when its `_ENCRYPT` goes: its encrypted files
     /// are still opened and shown under their names, until "Decrypt everything here" finds none left.

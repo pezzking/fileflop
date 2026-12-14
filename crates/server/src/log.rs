@@ -445,6 +445,8 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
                 EncOp::Encrypt { place } => (crate::convert::name_of(&a, place), "Began encrypting the files that were there"),
                 EncOp::Decrypt { place } => (crate::convert::name_of(&a, place), "Began decrypting every file there"),
                 EncOp::NewKey => (String::new(), "Began moving files to the new encryption key"),
+                EncOp::Switch { place, on: true } => (crate::convert::name_of(&a, place), "New files are encrypted there from now on"),
+                EncOp::Switch { place, on: false } => (crate::convert::name_of(&a, place), "New files are no longer encrypted there"),
             };
             (LogKind::Settings, at, said.into())
         }
