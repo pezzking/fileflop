@@ -128,15 +128,18 @@ it only if you trust your members: the server then connects to any address they 
 Switched off, what a member added before keeps working for them (so the server still connects there) and they can
 still remove it; they can't add another. An admin can remove it on External storage.
 
-**Encrypted external storage.** Fileflop can encrypt what it puts on an FTP server, S3 bucket or SMB share, with
-one key for the whole server: whoever reads that storage directly sees names and folders, not what is in the files.
-Give the server a key (`openssl rand -base64 32 > fileflop.key`, then `FILEFLOP_ENCRYPTION_KEY_FILE`) and tick
-"Encrypt what Fileflop puts there" when adding the storage, or set `FILEFLOP_MOUNT_<n>_ENCRYPT=1`. Files are
-encrypted as they arrive and stored with `.ffenc` after their name; in Fileflop they look as always. Files that
-were there before stay readable. **Without the key the files are lost: keep a copy of it elsewhere.** It doesn't
-protect against whoever runs the server, and files on the server's own disk (My files, shared sections, mounted
-sources) are not encrypted by Fileflop yet. What it protects, changing the key, the file format and getting files
-out without a server (`fileflop --decrypt`): [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
+**Encrypted files.** Fileflop can encrypt the files it keeps, with one key for the whole server: whoever reads the
+disk or the storage directly sees names and folders, not what is in the files. Give the server a key
+(`openssl rand -base64 32 > fileflop.key`, then `FILEFLOP_ENCRYPTION_KEY_FILE`) and switch it on per place:
+`FILEFLOP_ENCRYPT_FILES=1` for Fileflop's own storage (everyone's My files and the sections it keeps itself),
+`FILEFLOP_SECTION_<n>_ENCRYPT=1` and `FILEFLOP_MOUNT_<n>_ENCRYPT=1` for a section or a mounted folder, NFS share,
+FTP server, S3 bucket or SMB share (or tick "Encrypt what Fileflop puts there" when adding external storage). Files
+are encrypted as they arrive and stored with `.ffenc` after their name; in Fileflop they look and work as always.
+Files that were there before stay readable until they are saved again. **Without the key the files are lost: keep
+a copy of it elsewhere.** It doesn't protect against whoever runs the server. Not encrypted yet: notes, tags and
+comments about files, pads, the activity log; no small pictures are kept of encrypted files and their words aren't
+searched. What it protects, changing the key, the file format and getting files out without a server
+(`fileflop --decrypt`): [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 
 **Your own order.** Drag a place, a fixed row (Photos … Trash) or a collection up or down in the side list, or use
 "Move up" and "Move down" in its menu (right click, or a long press on a touch screen). The order follows you to
@@ -292,7 +295,9 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`, `s3`, `smb`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_MOUNT_<n>_S3_ENDPOINT`, `_S3_REGION`, `_S3_BUCKET`, `_S3_PREFIX`, `_S3_ACCESS_KEY`, `_S3_SECRET_KEY`, `_S3_PATH_STYLE` | An S3 bucket (`_KIND=s3`): the store's address (`https://s3.example.org`; not set: AWS), the region (not set: `us-east-1`), the bucket, a folder in it, the keys; `_S3_PATH_STYLE=0` puts the bucket in the host name (on by default for a store that isn't AWS) |
 | `FILEFLOP_MOUNT_<n>_SMB_SERVER`, `_SMB_PORT`, `_SMB_SHARE`, `_SMB_DIR`, `_SMB_DOMAIN`, `_SMB_USER`, `_SMB_PASSWORD` | A Windows or Samba share (`_KIND=smb`): the server, the port (not set: 445), the share, a folder in it, the domain or workgroup, who signs in |
-| `FILEFLOP_MOUNT_<n>_ENCRYPT` | For `ftp`, `s3` and `smb`: `1` encrypts what Fileflop puts there (the server needs `FILEFLOP_ENCRYPTION_KEY_FILE`; without it nothing can be sent there); `read`: nothing new is encrypted, what was encrypted is still opened; `0` or not set: not encrypted |
+| `FILEFLOP_ENCRYPT_FILES` | `1` encrypts new files in Fileflop's own storage (My files, sections without a folder of their own); `read`: nothing new is encrypted, what was encrypted is still opened. Once it was on, encrypted files stay opened when the variable is taken away. Needs `FILEFLOP_ENCRYPTION_KEY_FILE`: without it nothing can be written there |
+| `FILEFLOP_SECTION_<n>_ENCRYPT` | The same for one shared section with a folder of its own |
+| `FILEFLOP_MOUNT_<n>_ENCRYPT` | For every kind of mount: `1` encrypts what Fileflop puts there (the server needs `FILEFLOP_ENCRYPTION_KEY_FILE`; without it nothing can be sent there); `read`: nothing new is encrypted, what was encrypted is still opened; `0` or not set: not encrypted |
 | `FILEFLOP_ENCRYPTION_KEY_FILE` | A file holding the key files are encrypted with: 32 random bytes as base64 (`openssl rand -base64 32`). Never kept in `/data`. A file that can't be read or holds no key stops the start |
 | `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` | Files with earlier keys (with commas), to still open what was encrypted with them after the key changed |
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |

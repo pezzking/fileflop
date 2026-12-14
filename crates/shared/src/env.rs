@@ -60,7 +60,7 @@ pub const LDAP: &[&str] = &[LDAP_ENABLED, LDAP_ADDRESS, LDAP_STARTTLS, LDAP_BIND
 pub const MAIL: &[&str] = &[MAIL_ENABLED, MAIL_HOST, MAIL_PORT, MAIL_SECURITY, MAIL_USER, MAIL_PASSWORD, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_PUBLIC_URL];
 
 /// The fields of a numbered shared section (`FILEFLOP_SECTION_<n>_<field>`).
-pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS"];
+pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS", "ENCRYPT"];
 /// The fields of a numbered mount (`FILEFLOP_MOUNT_<n>_<field>`).
 pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASSWORD", "FTP_DIR",
     "S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_PREFIX", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_PATH_STYLE",

@@ -145,6 +145,9 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     if applied.save {
         accounts.save()?;
     }
+    if crate::env::encrypt_own(&mut accounts, &env)? {
+        accounts.save()?;
+    }
     accounts.sync_sealed_roots();
     // The key for encrypting files. A key file that is named but can't be used stops the start.
     let (keys, said) = crate::sealed::Keys::from_files(env.plain(crate::sealed::KEY_FILE), env.plain(crate::sealed::OLD_KEY_FILES), &store::config_dir())?;

@@ -1,10 +1,15 @@
 # Encrypted files
 
-Fileflop can encrypt the files it puts on external storage, with one key for the whole server. This page says what
-that protects, how to switch it on, and how the files are written, so they can be read back without Fileflop.
+Fileflop can encrypt the files it keeps, with one key for the whole server. This page says what that protects, how
+to switch it on, and how the files are written, so they can be read back without Fileflop.
 
-For now this covers FTP servers, S3 buckets and SMB shares. Folders on the server's own disk (My files, shared
-sections, mounted sources, NFS) are not encrypted by Fileflop yet: put those on an encrypted disk or volume.
+It covers people's files everywhere: Fileflop's own storage (My files, shared sections), mounted folders and NFS
+shares, FTP servers, S3 buckets and SMB shares. It is switched on per place.
+
+**Not encrypted yet** (kept in `/data`, readable): the notes, tags, ratings, stars and comments about files, and
+their names in them; collections; pads; sharing links; the activity log; accounts and settings. For files in an
+encrypted place Fileflop keeps no small pictures, and doesn't read their words for searching inside files (their
+names are found). An encrypted volume under `/data` covers these.
 
 ## What it protects
 
@@ -22,10 +27,14 @@ same storage see unreadable files.
    password or a sentence is refused.
 2. Give it to the server as a secret file: `FILEFLOP_ENCRYPTION_KEY_FILE=/run/secrets/fileflop-key`. A file that
    is named but can't be read, or holds no key, stops the start.
-3. Switch it on for a storage: "Encrypt what Fileflop puts there" when an admin adds it on External storage, or
-   `FILEFLOP_MOUNT_<n>_ENCRYPT=1`.
+3. Switch it on per place:
+   - `FILEFLOP_ENCRYPT_FILES=1`: Fileflop's own storage, that is everyone's My files and the shared sections it
+     keeps itself (under `/data/homes` and `/data/sections`).
+   - `FILEFLOP_SECTION_<n>_ENCRYPT=1`: a shared section with a folder of its own.
+   - `FILEFLOP_MOUNT_<n>_ENCRYPT=1`, or "Encrypt what Fileflop puts there" when an admin adds it on External
+     storage: a mounted folder, NFS share, FTP server, S3 bucket or SMB share.
 
-From then on every file sent there is encrypted first, as it arrives: its readable content is never written to the
+From then on every file put there is encrypted first, as it arrives: its readable content is never written to the
 server's disk. On the storage it has `.ffenc` after its name; in Fileflop it has its own name and size. Files that
 were there before stay as they are and keep working. Sending a file again replaces a readable one of that name
 with an encrypted one.
@@ -39,7 +48,23 @@ with an encrypted one.
 - A name can't end in `.ffenc` on such a storage.
 - Every download, rename and removal there first reads the folder's list, to find the file under its stored
   name: slower in folders with very many files.
-- "Save to My files" writes a readable copy into the person's own files.
+- Between an encrypted place and one that isn't, files are encrypted or opened on the way, when they are copied
+  or moved. A zip file made in an encrypted place is encrypted itself and holds the files readable; so does a zip
+  file that is downloaded or sent through a sharing link. The trash keeps files as they were.
+- A file ending in `.ffenc` can't be brought into an encrypted place from one that isn't (copied, moved, unpacked
+  from a zip file, uploaded): it would be opened there with the server's key.
+- No key, or the wrong one: nothing can be written into an encrypted place. Nothing is ever written readable
+  there instead.
+- `FILEFLOP_ENCRYPT_FILES` taken away again: nothing new is encrypted, what was encrypted is still opened (the
+  same as `read`). The same word, `read`, does that for a section or a mount; a section or mount of the
+  environment whose `_ENCRYPT` is removed shows its encrypted files as unreadable `.ffenc` files.
+- A file that is there both readable and encrypted under one name (another program put it there, or the server
+  stopped between writing one and removing the other): the one changed last is the file.
+- Helper programs (for the small pictures of PDF, Office and video files) can't read an encrypted file. They get a
+  readable copy in the system's temporary folder, of files up to 300 MB, removed when they are done. Run the
+  image with `/tmp` in memory (`--tmpfs /tmp`, or an `emptyDir` with `medium: Memory`) so that copy never
+  reaches a disk.
+- People's own files kept somewhere else than `/data/homes` follow the switch of the place they are in.
 - Fileflop notes which key it was given (a mark made from the key, in `config/encryption.json`; never the key).
   Started with another key by mistake, it says so and encrypts nothing. To change the key on purpose, give the
   new one as `FILEFLOP_ENCRYPTION_KEY_FILE` and the earlier one as `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` (several:

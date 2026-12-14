@@ -465,10 +465,10 @@ impl FileflopApp {
             if !admin || self.forms.mount_who != "groups" {
                 ui.checkbox(&mut self.forms.mount_writable, "Allow editing");
             }
-            if admin && matches!(self.forms.mount_kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb) {
+            if admin {
                 ui.checkbox(&mut self.forms.mount_encrypt, "Encrypt what Fileflop puts there");
                 if self.forms.mount_encrypt {
-                    small(ui, "Files are encrypted with this server's key before they are sent. Other programs see unreadable files ending in .ffenc; names and folders stay readable. Files already there stay as they are. If the key is lost, so are these files.", &pal);
+                    small(ui, "Files are encrypted with this server's key before they are stored there. Other programs see unreadable files ending in .ffenc; names and folders stay readable. Files already there stay as they are. If the key is lost, so are these files.", &pal);
                 }
             }
             if let Some(e) = &self.forms.place_error {
@@ -495,7 +495,7 @@ impl FileflopApp {
                     // (Path style only means something for a store that isn't AWS.)
                     s3: S3Form { path_style: f.s3.path_style && !f.s3.endpoint.trim().is_empty(), ..f.s3.clone() },
                     smb: f.smb.clone(),
-                    encrypt: admin && f.mount_encrypt && matches!(f.mount_kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb),
+                    encrypt: admin && f.mount_encrypt,
                     // (For groups, each group says; the mount itself stays view only, should it be for everyone later.)
                     writable: f.mount_writable && !(admin && f.mount_who == "groups"),
                     everyone: admin && f.mount_who == "everyone",

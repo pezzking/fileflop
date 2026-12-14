@@ -549,7 +549,7 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
                 }
             }
         };
-        let (name, folder, writable, everyone, groups) = (get("NAME"), get("FOLDER"), get("WRITABLE"), get("EVERYONE"), get("GROUPS"));
+        let (name, folder, writable, everyone, groups, encrypting) = (get("NAME"), get("FOLDER"), get("WRITABLE"), get("EVERYONE"), get("GROUPS"), get("ENCRYPT"));
         let mut flag_of = |field: &str, v: Option<String>| v.and_then(|v| flag(&v).map_err(|e| wrong.push(format!("{p}_{field} {e}"))).ok());
         let (writable, everyone) = (flag_of("WRITABLE", writable).unwrap_or(false), flag_of("EVERYONE", everyone));
         let Some(name) = name else {
@@ -574,6 +574,7 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
                 }
             }
         }
+        let (encrypt, sealed) = encrypt_of(encrypting.as_deref(), &p, &mut wrong);
         if !wrong.is_empty() {
             report(out, &wrong, &p, "shared section");
             continue;
@@ -595,7 +596,7 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
             }
             Ok(folder) => {
                 let id = covered.as_ref().map(|(_, s)| s.id.clone()).unwrap_or(derived);
-                let section = Section { id: id.clone(), name: name.clone(), folder, encrypt: false, sealed: false, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen };
+                let section = Section { id: id.clone(), name: name.clone(), folder, encrypt, sealed, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen };
                 match covered {
                     Some((i, old)) => {
                         out.push(format!("{p}_NAME: the section of that name made in the control panel is set aside while this one is set (it comes back when the variable goes; its folder is untouched)."));
@@ -666,21 +667,7 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         if state.places.iter().any(|x| !x.section && x.name.to_lowercase() == name.to_lowercase()) {
             wrong.push(format!("{p}_NAME: another mount of the environment has the same name."));
         }
-        // Encrypting what is put there (sealed.rs). "read": nothing new is encrypted, what was is still opened.
-        let (encrypt, sealed) = match fields.get("ENCRYPT").map(|v| v.trim().to_lowercase()) {
-            None => (false, false),
-            Some(v) if v == "read" => (false, true),
-            Some(v) => match flag(&v) {
-                Ok(on) => (on, on),
-                Err(_) => {
-                    wrong.push(format!("{p}_ENCRYPT is 1, 0 or read (read: nothing new is encrypted, what was encrypted is still opened)."));
-                    (false, false)
-                }
-            },
-        };
-        if sealed && !matches!(kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb) {
-            wrong.push(format!("{p}_ENCRYPT is for FTP, S3 and SMB storage for now; folders and NFS come later."));
-        }
+        let (encrypt, sealed) = encrypt_of(fields.get("ENCRYPT").map(String::as_str), &p, &mut wrong);
         if !wrong.is_empty() {
             report(out, &wrong, &p, "mount");
             continue;
@@ -771,8 +758,43 @@ fn report(out: &mut Vec<String>, wrong: &[String], p: &str, what: &str) {
 /// The accounts as they are written to their file: sign-in and e-mail with the file's own values where the
 /// environment sets them (so no secret of it is written), without the sections and mounts it made, with
 /// those it set aside back where they were.
+/// `_ENCRYPT` of a section or a mount: encrypting what is put there (sealed.rs). "read": nothing new is
+/// encrypted, what was is still opened. Gives (encrypt, open).
+fn encrypt_of(value: Option<&str>, p: &str, wrong: &mut Vec<String>) -> (bool, bool) {
+    match value.map(|v| v.trim().to_lowercase()) {
+        None => (false, false),
+        Some(v) if v == "read" => (false, true),
+        Some(v) => match flag(&v) {
+            Ok(on) => (on, on),
+            Err(_) => {
+                wrong.push(format!("{p}_ENCRYPT is 1, 0 or read (read: nothing new is encrypted, what was encrypted is still opened)."));
+                (false, false)
+            }
+        },
+    }
+}
+
+/// `FILEFLOP_ENCRYPT_FILES`: the same for Fileflop's own storage (people's own files and the sections it
+/// keeps itself). Once it was on, encrypted files there stay opened also when the variable is taken away
+/// (kept in the accounts), so they never turn up as unreadable files. True: that has to be saved.
+pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
+
+pub fn encrypt_own(a: &mut Accounts, env: &Env) -> Result<bool, String> {
+    let mut wrong = Vec::new();
+    let (encrypt, open) = encrypt_of(env.plain(ENCRYPT_FILES), "FILEFLOP", &mut wrong);
+    if !wrong.is_empty() {
+        return Err(format!("{ENCRYPT_FILES} is 1, 0 or read (read: nothing new is encrypted, what was encrypted is still opened). Fileflop doesn't start."));
+    }
+    let save = open && !a.sealed_own;
+    a.encrypt_own = encrypt;
+    a.sealed_own |= open;
+    Ok(save)
+}
+
 pub fn for_disk(a: &Accounts) -> Accounts {
     let mut d = a.clone();
+    // (Whether new files are encrypted is the environment's to say at every start.)
+    d.encrypt_own = false;
     let s = &a.env;
     let mut parts = Parts::of(a);
     for name in &s.set {
@@ -1237,7 +1259,9 @@ mod tests {
         let with = |value: &str, kind: &str| {
             let a = &mut Accounts::default();
             let folder = d.join("enc").to_string_lossy().to_string();
-            let r = apply(a, &Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Enc"), ("FILEFLOP_MOUNT_1_KIND", kind), ("FILEFLOP_MOUNT_1_FOLDER", &folder), ("FILEFLOP_MOUNT_1_FTP_HOST", "files.example.com"), ("FILEFLOP_MOUNT_1_ENCRYPT", value)]));
+            let r = apply(a, &Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Enc"), ("FILEFLOP_MOUNT_1_KIND", kind), ("FILEFLOP_MOUNT_1_FOLDER", &folder), ("FILEFLOP_MOUNT_1_FTP_HOST", "files.example.com"), ("FILEFLOP_MOUNT_1_ENCRYPT", value), ("FILEFLOP_SECTION_1_NAME", "EncSection"), ("FILEFLOP_SECTION_1_ENCRYPT", value)]));
+            // (A section takes the same word.)
+            assert_eq!(a.sections.iter().find(|s| s.name == "EncSection").map(|s| (s.encrypt, s.sealed)), a.mounts.iter().find(|m| m.name == "Enc").map(|m| (m.encrypt, m.sealed)), "{value} {kind}");
             (a.mounts.iter().find(|m| m.name == "Enc").map(|m| (m.encrypt, m.sealed)), joined(&r))
         };
         assert_eq!(with("1", "ftp").0, Some((true, true)));
@@ -1246,8 +1270,16 @@ mod tests {
         let (made, said) = with("maybe", "ftp");
         assert!(made.is_none() && said.contains("FILEFLOP_MOUNT_1_ENCRYPT is 1, 0 or read"), "{said}");
         std::fs::create_dir_all(d.join("enc")).unwrap();
-        let (made, said) = with("1", "folder");
-        assert!(made.is_none() && said.contains("for FTP, S3 and SMB storage for now"), "{said}");
+        assert_eq!(with("1", "folder").0, Some((true, true)), "a folder of the server too");
+        // Fileflop's own storage: one word for all of it. Once on, what was encrypted stays opened.
+        let own = |a: &mut Accounts, value: &[(&str, &str)]| encrypt_own(a, &Env::of(value)).map(|save| (a.encrypt_own, a.sealed_own, save));
+        let a2 = &mut Accounts::default();
+        assert_eq!(own(a2, &[]), Ok((false, false, false)));
+        assert_eq!(own(a2, &[("FILEFLOP_ENCRYPT_FILES", "1")]), Ok((true, true, true)));
+        assert!(!for_disk(a2).encrypt_own && for_disk(a2).sealed_own);
+        assert_eq!(own(a2, &[]), Ok((false, true, false)), "taken away: nothing new is encrypted, the rest is still opened");
+        assert_eq!(own(&mut Accounts::default(), &[("FILEFLOP_ENCRYPT_FILES", "read")]), Ok((false, true, true)));
+        assert!(own(a2, &[("FILEFLOP_ENCRYPT_FILES", "yes please")]).unwrap_err().contains("is 1, 0 or read"));
         assert!(m("No bucket").is_none() && joined(&r).contains("FILEFLOP_MOUNT_4_"), "{}", joined(&r));
         assert!(!joined(&r).contains(SECRET));
         // Seen like FTP servers: never one of a person's folders.

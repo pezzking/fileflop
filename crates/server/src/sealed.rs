@@ -571,6 +571,37 @@ pub fn copy_one(from: &Path, to: &Path) -> Result<(), String> {
     done
 }
 
+/// Seals every readable file below `dir` where new files are sealed, in place: the sealed one is written
+/// beside it, then the readable one goes. Fileflop's own folders, links and files that are sealed already are
+/// left alone (the trash is not). Gives how many were sealed; stops at the first that can't be.
+pub fn seal_tree(dir: &Path) -> Result<usize, String> {
+    let mut n = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for item in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
+            let path = item.path();
+            if crate::model::is_own(&item.file_name().to_string_lossy()) {
+                // (Of Fileflop's own folder only the trash holds people's files.)
+                let trash = path.join("trash");
+                if d == dir && trash.is_dir() {
+                    stack.push(trash);
+                }
+                continue;
+            }
+            let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
+            if md.is_dir() {
+                stack.push(path);
+            } else if md.is_file() && !crate::model::is_sealed_name(&path) && crate::model::sealing_of(&path) == Some(true) {
+                let to = target(&path)?;
+                copy_one(&path, &to)?;
+                std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+                n += 1;
+            }
+        }
+    }
+    Ok(n)
+}
+
 /// A readable copy of a file for a helper program, under the name people see, in the system's temporary
 /// folder (memory in the image's deployments); it goes when this goes. A file that isn't sealed is given
 /// as it is, with no copy.

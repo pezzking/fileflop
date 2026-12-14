@@ -230,6 +230,8 @@ pub(crate) fn place(app: &App, user: &User, id: &str) -> Result<Place, Answer> {
     if let Some(source) = managed {
         if !nfs::is_connected(&root.folder) {
             nfs::connect(&source, &root.folder).map_err(|e| problem(503, &format!("\"{}\" couldn't be connected. {e}", root.name)))?;
+            // (Where encrypted files are known is said again, now that this folder is there.)
+            app.accounts.lock().unwrap().sync_sealed_roots();
         }
     }
     if root.kind == accounts::RootKind::Shared {
@@ -389,11 +391,18 @@ fn first_run(mut req: Request, app: &App) {
     };
     let _ = crate::homes::ready(&app.accounts, &user);
     crate::log::signed_in(&user, &crate::log::address(&req), "made the first admin");
-    if body.samples {
+    // (Where files are encrypted and there is no key to do it with, no sample files: nothing is written
+    // readable there.)
+    let home = user.home.canonicalize().unwrap_or_else(|_| user.home.clone());
+    if body.samples && sealed::target(&home.join("sample")).is_ok() {
         let mut meta = crate::demo::seed(&user.home);
         // Nothing is shared until the person asks for it.
         meta.links.clear();
         meta.save(&user.home);
+        // They are written like any files, and sealed where files are encrypted.
+        if let Err(e) = sealed::seal_tree(&home) {
+            eprintln!("fileflop: the sample files couldn't be encrypted: {e}");
+        }
     }
     // (The sample files, and the new home, are read for searching inside them.)
     app.search.jobs.everything();
@@ -1720,9 +1729,6 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 if n.encrypt {
                     // Only an admin decides what the server's key opens, and only with a key to encrypt with.
                     only_admin()?;
-                    if !matches!(n.kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb) {
-                        return Err(bad("Encrypting is for FTP, S3 and SMB storage for now."));
-                    }
                     app.keys.for_sealing().map_err(bad)?;
                     (m.encrypt, m.sealed) = (true, true);
                 }

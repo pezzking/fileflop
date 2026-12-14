@@ -374,3 +374,25 @@ fn a_sealed_picture_is_drawn_and_no_picture_of_it_is_kept() {
     assert_eq!(image::load_from_memory(&made).unwrap().width(), 16);
     assert!(std::fs::read_dir(&cache).map(|d| d.count()).unwrap_or(0) == 0, "kept readable");
 }
+
+#[test]
+fn files_that_were_there_are_sealed_in_place_the_trash_too() {
+    let w = world("tree", key());
+    let home = w.home();
+    std::fs::create_dir_all(home.join("Docs")).unwrap();
+    std::fs::write(home.join("Docs/old.txt"), "FROM BEFORE").unwrap();
+    std::fs::write(home.join("top.txt"), "FROM BEFORE").unwrap();
+    sealed::write(&home.join("new.txt"), b"ALREADY").unwrap();
+    w.op(&w.home, Op::Trash { paths: vec!["/top.txt".into()] }).unwrap();
+    assert_eq!(readable_with(&home, "FROM BEFORE").len(), 2);
+    assert_eq!(sealed::seal_tree(&home).unwrap(), 2);
+    assert!(readable_with(&home, "FROM BEFORE").is_empty());
+    assert_eq!(content(&w.find(&w.home, "/Docs/old.txt").unwrap()), "FROM BEFORE");
+    // What Fileflop keeps about the files is still read (it is not sealed by this).
+    let id = crate::store::Meta::load(&home).trash[0].id.clone();
+    w.op(&w.home, Op::Restore { id }).unwrap();
+    assert_eq!(content(&home.join("top.txt.ffenc")), "FROM BEFORE");
+    // Where nothing is encrypted, nothing is touched.
+    std::fs::write(w.d.join("plain/stay.txt"), "STAYS").unwrap();
+    assert_eq!(sealed::seal_tree(&w.d.join("plain")).unwrap(), 0);
+}
