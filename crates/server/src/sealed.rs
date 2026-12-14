@@ -525,6 +525,8 @@ pub fn create(at: &Path, stored: &Path) -> Result<Writer, String> {
 pub fn settle(stored: &Path) {
     if crate::model::sealing_of(stored).is_some() {
         if let Some(twin) = crate::model::sealed_twin(stored).filter(|t| t.symlink_metadata().map(|m| m.is_file()).unwrap_or(false)) {
+            // (The small pictures kept of a readable file go with it.)
+            crate::thumbs::forget(&twin, crate::store::cache_path().as_deref());
             let _ = std::fs::remove_file(twin);
         }
     }
@@ -594,6 +596,7 @@ pub fn seal_tree(dir: &Path) -> Result<usize, String> {
             } else if md.is_file() && !crate::model::is_sealed_name(&path) && crate::model::sealing_of(&path) == Some(true) {
                 let to = target(&path)?;
                 copy_one(&path, &to)?;
+                crate::thumbs::forget(&path, crate::store::cache_path().as_deref());
                 std::fs::remove_file(&path).map_err(|e| e.to_string())?;
                 n += 1;
             }

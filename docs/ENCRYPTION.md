@@ -34,8 +34,9 @@ same storage see unreadable files.
    - `FILEFLOP_MOUNT_<n>_ENCRYPT=1`, or "Encrypt what Fileflop puts there" when an admin adds it on External
      storage: a mounted folder, NFS share, FTP server, S3 bucket or SMB share.
 
-From then on every file put there is encrypted first, as it arrives: its readable content is never written to the
-server's disk. On the storage it has `.ffenc` after its name; in Fileflop it has its own name and size. Files that
+From then on every file put there is encrypted first, as it arrives: an upload, a save from an editor or a file
+unpacked from a zip file is never written to the server's disk readable. (One exception: a file fetched from
+FTP, S3 or SMB storage that isn't encrypted passes through the server's scratch space as it is there.) On the storage it has `.ffenc` after its name; in Fileflop it has its own name and size. Files that
 were there before stay as they are and keep working. Sending a file again replaces a readable one of that name
 with an encrypted one.
 
@@ -65,6 +66,10 @@ with an encrypted one.
   image with `/tmp` in memory (`--tmpfs /tmp`, or an `emptyDir` with `medium: Memory`) so that copy never
   reaches a disk.
 - People's own files kept somewhere else than `/data/homes` follow the switch of the place they are in.
+- Files that already end in `.ffenc` in a folder when it is switched on are taken for encrypted files of this
+  server. Look for such files first when other people could put files in that folder before.
+- In the control panel, External storage and Shared sections show "encrypted" on a place. Nothing there shows
+  it for My files yet: `FILEFLOP_ENCRYPT_FILES` says it.
 - Fileflop notes which key it was given (a mark made from the key, in `config/encryption.json`; never the key).
   Started with another key by mistake, it says so and encrypts nothing. To change the key on purpose, give the
   new one as `FILEFLOP_ENCRYPTION_KEY_FILE` and the earlier one as `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` (several:

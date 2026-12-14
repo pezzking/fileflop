@@ -159,6 +159,12 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         for m in accounts.mounts.iter().filter(|m| m.encrypt) {
             eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be sent to it. {why}", m.name);
         }
+        for s in accounts.sections.iter().filter(|s| s.encrypt) {
+            eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be added to it. {why}", s.name);
+        }
+        if accounts.encrypt_own {
+            eprintln!("fileflop: {} is set, and files can't be encrypted: nothing can be added to people's own files or to Fileflop's sections. {why}", crate::env::ENCRYPT_FILES);
+        }
     }
     let web_dir = std::env::var_os("FILEFLOP_WEB").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/web"));
     let public_url = if alone {

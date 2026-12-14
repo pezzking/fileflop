@@ -399,6 +399,11 @@ pub struct SectionView {
     pub everyone: bool,
     #[serde(default)]
     pub groups: Vec<SectionGroup>,
+    /// New files here are encrypted by the server; or (`opens_encrypted`) they were, and are still opened.
+    #[serde(default)]
+    pub encrypt: bool,
+    #[serde(default)]
+    pub opens_encrypted: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]

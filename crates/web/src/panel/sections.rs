@@ -138,7 +138,15 @@ impl FileflopApp {
                 let who = if admin { crate::panel::groups::access_words(s.everyone, s.writable, &s.groups, &self.admin.groups, false) } else if s.writable { "you can edit".to_string() } else { "you can view".to_string() };
                 let row = Row {
                     name: &s.name,
-                    tags: vec![if own { "Fileflop storage" } else { "Server folder" }],
+                    tags: {
+                        let mut tags = vec![if own { "Fileflop storage" } else { "Server folder" }];
+                        if s.encrypt {
+                            tags.push("encrypted");
+                        } else if s.opens_encrypted {
+                            tags.push("was encrypted");
+                        }
+                        tags
+                    },
                     env: (admin && env.is_place(&s.id)).then_some("Set by the environment: FILEFLOP_SECTION_…"),
                     access: admin && !self.access_open(&s.id),
                     rename: admin && !self.renaming(&s.id),

@@ -590,6 +590,15 @@ impl Accounts {
         crate::model::set_sealed_roots(crate::sealed::owner(), roots);
     }
 
+    /// Is `folder` (of a place) in one of the folders where encrypted files are known, by what is set here?
+    pub fn wants_sealing(&self, folder: &Path) -> bool {
+        let real = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+        let under = |base: &Path| folder.starts_with(base) || base.canonicalize().is_ok_and(|b| real.starts_with(b));
+        (self.sealed_own && (under(&crate::store::homes_dir()) || under(&crate::store::sections_dir())))
+            || self.sections.iter().any(|s| s.sealed && under(&s.folder))
+            || self.mounts.iter().any(|m| m.sealed && matches!(m.kind, MountKind::Folder | MountKind::Nfs) && under(&m.folder))
+    }
+
     pub fn user(&self, id: &str) -> Option<&User> {
         self.users.iter().find(|u| u.id == id)
     }

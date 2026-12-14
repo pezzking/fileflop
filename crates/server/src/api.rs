@@ -234,6 +234,18 @@ pub(crate) fn place(app: &App, user: &User, id: &str) -> Result<Place, Answer> {
             app.accounts.lock().unwrap().sync_sealed_roots();
         }
     }
+    // A place whose files are encrypted must be known as such before anything in it is listed or written
+    // (accounts.rs leaves out a folder it couldn't reach when it last looked): said again now, and refused when
+    // it still isn't, so nothing is written readable there by mistake.
+    {
+        let a = app.accounts.lock().unwrap();
+        if a.wants_sealing(&root.folder) && root.folder.canonicalize().ok().and_then(|f| model::sealing_of(&f)).is_none() {
+            a.sync_sealed_roots();
+            if root.folder.canonicalize().ok().and_then(|f| model::sealing_of(&f)).is_none() {
+                return Err(problem(503, &format!("\"{}\" can't be reached right now.", root.name)));
+            }
+        }
+    }
     if root.kind == accounts::RootKind::Shared {
         // Someone else's folder: it must be really inside their home, after links are followed, and not
         // the home itself. Everything below is then checked against the shared folder alone.
@@ -641,7 +653,11 @@ fn file(req: Request, app: &App, user: &User) {
             Ok((f, len)) => respond(req, Response::new(tiny_http::StatusCode(200), Vec::new(), f, Some(len as usize), None).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Cache-Control", "private, no-cache"))),
             Err(e) => respond(req, unread(e)),
         },
-        _ => send_file(req, &path, &name),
+        // (Why an encrypted file can't be opened is said in words, not as a page that says it isn't there.)
+        _ => match sealed::open_any(&path) {
+            Ok((f, len)) => crate::share::send_from(req, f, len, &name),
+            Err(e) => respond(req, unread(e)),
+        },
     }
 }
 
@@ -1360,17 +1376,25 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
                 let scratch = Scratch::new()?;
                 let tmp = scratch.0.join(&name);
                 let is_sealed = remote::download(&m, &path, &tmp).map_err(|e| problem(502, &e))?;
-                // (Opened here; where My files are encrypted, the move below seals it again with the same key.)
-                let tmp = if is_sealed && sealed::starts_sealed(&tmp) {
-                    let opened = scratch.0.join("opened");
-                    std::fs::create_dir_all(&opened).map_err(|_| problem(500, "The server has no room to work."))?;
-                    sealed::open_file(&tmp, &opened.join(&name), &app.keys).map_err(|e| problem(409, e.sentence()))?;
-                    opened.join(&name)
+                // Read as its content (a sealed file is opened as it is read) and written the way My files are
+                // kept: sealed again where those are encrypted, so a sealed file is never readable on the way.
+                let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
+                let top = home.find("/")?;
+                let like = sealed::target(&top.join(&name)).map_err(bad)?;
+                let (mut from, len): (Box<dyn Read>, u64) = if is_sealed && sealed::starts_sealed(&tmp) {
+                    let (r, len) = sealed::open_path(&tmp, &app.keys).map_err(|e| problem(409, e.sentence()))?;
+                    (Box::new(r), len)
                 } else {
-                    tmp
+                    let f = std::fs::File::open(&tmp).map_err(|e| room(e.to_string()))?;
+                    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+                    (Box::new(f), len)
                 };
-                fits(&app, &home, std::fs::metadata(&tmp).map(|md| md.len()).unwrap_or(0))?;
-                let to = ops::move_into(&tmp, &home.folder).map_err(|e| problem(500, &e))?;
+                fits(app, &home, len)?;
+                let written = scratch.0.join("to-home");
+                let mut w = sealed::create(&written, &like).map_err(room)?;
+                std::io::copy(&mut from, &mut w).map_err(|e| problem(409, &e.to_string()))?;
+                w.finish().map_err(|e| room(e.to_string()))?;
+                let to = ops::place_written(&written, &top, &name).map_err(|e| problem(500, &e))?;
                 format!("Saved \"{}\" to My files", file_name(&to))
             }
         };
@@ -1479,9 +1503,11 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
             .filter_map(|s| {
                 let writable = a.section_for(s, user)?;
                 Some(if admin {
-                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: s.folder.display().to_string(), writable: s.writable, everyone: s.everyone, groups: s.groups.clone() }
+                    // (Its own switch, or the one of Fileflop's storage it is kept in.)
+                    let sealing = s.folder.canonicalize().ok().and_then(|f| model::sealing_of(&f));
+                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: s.folder.display().to_string(), writable: s.writable, everyone: s.everyone, groups: s.groups.clone(), encrypt: sealing == Some(true), opens_encrypted: sealing == Some(false) }
                 } else {
-                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: String::new(), writable, everyone: true, groups: Vec::new() }
+                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: String::new(), writable, everyone: true, groups: Vec::new(), encrypt: false, opens_encrypted: false }
                 })
             })
             .collect(),
