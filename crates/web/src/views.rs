@@ -230,6 +230,19 @@ impl FileflopApp {
                 .show_separator_line(false)
                 .frame(Frame::new().fill(page).inner_margin(Margin::symmetric(18, 0)))
                 .show(ui, |ui| self.topbar(ui));
+            // The Scratchpad beside the files (the split view), at the far right; its left edge is pulled.
+            let split = self.pad_split_wanted();
+            if split {
+                let most = (ui.available_width() - crate::pads::SPLIT_LEAVES).max(crate::pads::SPLIT_LEAST);
+                let width = self.settings.pads_split_width.clamp(crate::pads::SPLIT_LEAST, most);
+                egui::Panel::right("pad-split")
+                    .exact_size(width)
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .frame(Frame::new().fill(page).inner_margin(Margin { left: 14, right: 12, top: 0, bottom: 18 }))
+                    .show(ui, |ui| self.pads_split(ui));
+            }
+            let beside: i8 = if split { 4 } else { 18 };
             let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel) && !self.nothing_to_browse();
             // (Shown always, only while something is selected, or not at all: the person's choice.)
             let wanted = if self.narrow { self.details_open } else { self.settings.details && (!self.settings.details_auto || !self.selection.is_empty()) };
@@ -238,7 +251,7 @@ impl FileflopApp {
                     .exact_size(DETAILS_WIDTH)
                     .resizable(false)
                     .show_separator_line(false)
-                    .frame(Frame::new().fill(page).inner_margin(Margin { left: 0, right: 18, top: 0, bottom: 18 }))
+                    .frame(Frame::new().fill(page).inner_margin(Margin { left: 0, right: beside, top: 0, bottom: 18 }))
                     .show(ui, |ui| {
                         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(16)).show(ui, |ui| {
                             ui.set_min_height(ui.available_height());
@@ -257,7 +270,7 @@ impl FileflopApp {
                         });
                     });
             }
-            egui::CentralPanel::default().frame(Frame::new().fill(page).inner_margin(Margin { left: 18, right: 18, top: 0, bottom: 0 })).show(ui, |ui| match self.place {
+            egui::CentralPanel::default().frame(Frame::new().fill(page).inner_margin(Margin { left: 18, right: beside, top: 0, bottom: 0 })).show(ui, |ui| match self.place {
                 Place::Shared => self.shared_page(ui),
                 Place::Trash => self.trash_page(ui),
                 Place::Settings => self.settings_page(ui),

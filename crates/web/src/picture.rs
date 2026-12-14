@@ -887,11 +887,18 @@ impl eframe::App for Taker {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // What the last frame asked of the server is asked now, between two frames.
         net::run_waiting();
+        // (The split view's pads get colours once they are there.)
+        if self.place_set && self.app.settings.pads_split && self.app.settings.pad_colors.is_empty() {
+            for (i, pad) in self.app.pads.list.iter().take(6).enumerate() {
+                self.app.settings.pad_colors.insert(pad.id.clone(), [5u8, 1, 4, 2, 6, 3][i]);
+            }
+        }
         if !self.place_set && self.frames >= 20 && self.app.settled() {
             self.place_set = true;
             match std::env::var("FILEFLOP_SHOT_PLACE").as_deref() {
                 Ok("settings") => self.app.go(crate::app::Place::Settings),
                 Ok("sign-in-screen") => self.app.sign_out(),
+                Ok("pads-split") => self.app.settings.pads_split = true,
                 Ok("pads") => {
                     self.app.go(crate::app::Place::Pads);
                     self.app.pads.filter = std::env::var("FILEFLOP_SHOT_PAD_FILTER").unwrap_or_default();

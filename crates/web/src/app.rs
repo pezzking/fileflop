@@ -1901,6 +1901,9 @@ impl FileflopApp {
         if place != Place::Search {
             self.search.clear();
         }
+        if place == Place::Pads && !matches!(self.place, Place::Pads | Place::Settings | Place::Search | Place::Panel) {
+            self.pads.from = Some(self.place.clone());
+        }
         if place == Place::Panel && !matches!(self.place, Place::Settings | Place::Search) {
             self.panel.from = Some(self.place.clone());
         }

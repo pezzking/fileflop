@@ -30,6 +30,11 @@ pub struct Prefs {
     pub side: bool,
     /// The Scratchpad's list of pads is shown beside the pad.
     pub pads_list: bool,
+    /// The Scratchpad is shown beside the files (at the right), `pads_split_width` wide.
+    pub pads_split: bool,
+    pub pads_split_width: f32,
+    /// The colour a person gave a pad (by the pad's id): 1 to 6, see the page's `pad_color`.
+    pub pad_colors: std::collections::BTreeMap<String, u8>,
     /// A pad's long lines go on over several rows; off, the text scrolls sideways.
     pub pads_wrap: bool,
     /// The size of a pad's text: 0 small, 1 normal, 2 large (`pad_text_size`).
@@ -106,7 +111,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, side_order: Vec::new() }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, side_order: Vec::new() }
     }
 }
 

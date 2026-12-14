@@ -39,6 +39,53 @@ pub struct PadsState {
     show_removed: bool,
     /// Words the list is filtered by (the field shows once there are more than `FILTER_FROM` pads).
     pub(crate) filter: String,
+    /// The pad is being drawn beside the files (the split view): its top line is the short one.
+    split_now: bool,
+    /// The pads were asked for from the split view (once).
+    asked: bool,
+    /// Where the person was before the Scratchpad took the whole view: the split view goes back there.
+    pub(crate) from: Option<Place>,
+}
+
+/// The split view: the strip of pads at its right, and how narrow and wide the pad may be.
+const STRIP_WIDTH: f32 = 44.0;
+pub const SPLIT_LEAST: f32 = 430.0;
+/// What the files keep beside the pad.
+pub const SPLIT_LEAVES: f32 = 380.0;
+
+/// The right-click menu of a pad: its colour. The number chosen (0: none), if one was.
+fn pad_colour_menu(ui: &mut Ui, now: u8, pal: &crate::theme::Pal) -> Option<u8> {
+    let mut chosen = None;
+    ui.set_width(196.0);
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.label(RichText::new("Colour").font(font(12.0)).color(pal.faint));
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.add_space(6.0);
+        for (i, (name, _)) in crate::theme::PAD_COLORS.iter().enumerate() {
+            let n = i as u8 + 1;
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), Sense::click());
+            let c = crate::theme::pad_color(n).unwrap_or(pal.raised);
+            ui.painter().circle_filled(rect.center(), if resp.hovered() { 10.0 } else { 9.0 }, c);
+            if now == n {
+                ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(1.5, pal.text));
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(*name).clicked() {
+                chosen = Some(n);
+            }
+        }
+    });
+    ui.add_space(2.0);
+    if now != 0 && menu_row(ui, Icon::Close, "No colour", pal, false) {
+        chosen = Some(0);
+    }
+    if chosen.is_some() {
+        ui.close();
+    }
+    chosen
 }
 
 /// With more pads than this, a field above the list filters them.
@@ -728,6 +775,16 @@ impl FileflopApp {
             let rect = Rect::from_min_max(Pos2::new(full.max.x - list_width, full.min.y), full.max);
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| self.pads_list(ui));
         }
+        // The pad's left edge can be pulled to the right: the files come back beside it (the split view).
+        if !narrow && self.dialog.is_none() {
+            let edge = Rect::from_min_max(Pos2::new(full.min.x - 14.0, full.min.y), Pos2::new(full.min.x - 1.0, full.max.y - 14.0));
+            if let Some(x) = self.pad_edge(ui, edge, "Pull to the right: your files beside the pad") {
+                if x > full.min.x + 60.0 {
+                    self.settings.pads_split_width = full.max.x + 18.0 - x;
+                    self.pad_to_split();
+                }
+            }
+        }
         if !list_only {
             let right = full.max.x - if list_width > 0.0 { list_width + 14.0 } else { 0.0 };
             let rect = Rect::from_min_max(full.min, Pos2::new(right, full.max.y - 14.0));
@@ -739,6 +796,138 @@ impl FileflopApp {
             });
         }
         ui.allocate_rect(full, Sense::hover());
+    }
+
+    /// The edge between the files and the pad, to pull: a grip that shows under the pointer. Where the
+    /// pointer is while it is pulled.
+    fn pad_edge(&mut self, ui: &mut Ui, edge: Rect, tip: &str) -> Option<f32> {
+        let pal = self.pal;
+        let resp = ui.interact(edge, egui::Id::unique("pad-edge"), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        let lit = resp.hovered() || resp.dragged();
+        let grip = Rect::from_center_size(edge.center(), egui::vec2(4.0, if lit { 64.0 } else { 36.0 }));
+        ui.painter().rect_filled(grip, CornerRadius::same(2), if lit { pal.accent } else { pal.border });
+        if resp.drag_stopped() {
+            self.save_settings();
+        }
+        let at = resp.interact_pointer_pos().filter(|_| resp.dragged()).map(|p| p.x);
+        resp.on_hover_text(tip);
+        at
+    }
+
+    /// The Scratchpad beside the files, from now on.
+    fn pad_to_split(&mut self) {
+        self.settings.pads_split = true;
+        self.save_settings();
+        let to = self.pads.from.take().unwrap_or_else(|| Place::Files(self.home.clone()));
+        self.actions.push(crate::app::Action::Go(to));
+    }
+
+    /// The split view is shown now: asked for, room for it, and a place that has files beside it.
+    pub fn pad_split_wanted(&self) -> bool {
+        self.settings.pads_split && !self.narrow && self.may().pad && !matches!(self.place, Place::Pads | Place::Settings | Place::Panel)
+    }
+
+    /// The Scratchpad beside the files: the open pad, and at its right a strip with one mark for every pad.
+    pub fn pads_split(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        if !self.pads.loaded && !std::mem::replace(&mut self.pads.asked, true) {
+            self.pads_load();
+        }
+        if self.pads.loaded && self.pads.open.is_none() && self.pads.opening.is_none() {
+            if let Some(first) = self.pads.list.first().map(|p| p.id.clone()) {
+                self.pad_open(&first);
+            }
+        }
+        let full = ui.available_rect_before_wrap();
+        // The edge to pull: wider or narrower.
+        let edge = Rect::from_min_max(Pos2::new(full.min.x - 13.0, full.min.y), Pos2::new(full.min.x - 1.0, full.max.y));
+        if let Some(x) = self.pad_edge(ui, edge, "Pull: more room for the pad, or for your files") {
+            self.settings.pads_split_width = full.max.x + 18.0 - x + 7.0;
+        }
+        let strip = Rect::from_min_max(Pos2::new(full.max.x - STRIP_WIDTH, full.min.y), full.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(strip), |ui| self.pads_strip(ui));
+        let rect = Rect::from_min_max(full.min, Pos2::new(strip.min.x - 8.0, full.max.y));
+        self.pads.split_now = true;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(14)).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                self.pad_view(ui);
+            });
+        });
+        self.pads.split_now = false;
+        ui.allocate_rect(full, Sense::hover());
+    }
+
+    /// Every pad as one small mark in its colour, with the first letter of its title.
+    fn pads_strip(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let open = self.pads.open.as_ref().map(|p| p.id().to_string());
+        let (mut chosen, mut new) = (None, false);
+        let mut colour = None;
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.add_space(4.0);
+            new = icon_button(ui, Icon::Plus, &format!("New pad ({})", keys_said(ui.ctx()).0), &pal, false, true).clicked();
+            ScrollArea::vertical().id_salt("pads-strip").auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for pad in &self.pads.list {
+                        let active = open.as_deref() == Some(pad.id.as_str());
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), Sense::click());
+                        let own = self.settings.pad_colors.get(&pad.id).and_then(|n| crate::theme::pad_color(*n));
+                        let fill = own.unwrap_or(if resp.hovered() { pal.hover } else { pal.raised });
+                        let p = ui.painter();
+                        p.rect(rect.shrink(2.0), CornerRadius::same(9), fill, Stroke::new(1.0, if own.is_some() { fill } else { pal.border }), StrokeKind::Inside);
+                        if active {
+                            p.rect_stroke(rect, CornerRadius::same(11), Stroke::new(2.0, pal.accent), StrokeKind::Inside);
+                        }
+                        let letter = pad.title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "·".into());
+                        // (On a colour: white or dark, whichever reads.)
+                        let ink = match own {
+                            Some(c) if (c.r() as u32 * 30 + c.g() as u32 * 59 + c.b() as u32 * 11) / 100 > 165 => egui::Color32::from_rgb(30, 30, 34),
+                            Some(_) => egui::Color32::WHITE,
+                            None => pal.text,
+                        };
+                        p.text(rect.center(), Align2::CENTER_CENTER, letter, font(13.5), ink);
+                        if pad.pinned {
+                            p.circle_filled(rect.right_top() + egui::vec2(-4.0, 4.0), 3.0, pal.accent);
+                        }
+                        resp.context_menu(|ui| {
+                            if let Some(n) = pad_colour_menu(ui, self.settings.pad_colors.get(&pad.id).copied().unwrap_or(0), &pal) {
+                                colour = Some((pad.id.clone(), n));
+                            }
+                        });
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&pad.title).clicked() {
+                            chosen = Some(pad.id.clone());
+                        }
+                    }
+                });
+            });
+        });
+        if new {
+            self.pad_new("", "");
+        }
+        if let Some((id, n)) = colour {
+            self.pad_colour(&id, n);
+        }
+        if let Some(id) = chosen {
+            self.pad_open(&id);
+        }
+    }
+
+    /// Gives a pad a colour (0: none). It is the person's own choice, also for a pad someone shared.
+    fn pad_colour(&mut self, id: &str, n: u8) {
+        if n == 0 {
+            self.settings.pad_colors.remove(id);
+        } else {
+            self.settings.pad_colors.insert(id.to_string(), n);
+        }
+        // (Colours of pads that are gone don't pile up.)
+        if self.pads.loaded {
+            let (list, removed) = (&self.pads.list, &self.pads.removed);
+            self.settings.pad_colors.retain(|k, _| list.iter().chain(removed.iter()).any(|p| &p.id == k));
+        }
+        self.save_settings();
     }
 
     /// The pads removed in the last month, each with "Bring back".
@@ -822,6 +1011,7 @@ impl FileflopApp {
         }
         let mut chosen = None;
         let mut pin = None;
+        let mut colour = None;
         let (mut share, mut remove) = (None, None);
         let may_share = self.may().share;
         let words = self.pads.filter.clone();
@@ -881,6 +1071,15 @@ impl FileflopApp {
                 if own && may_share && share_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Share with people…").clicked() {
                     share = Some(pad.clone());
                 }
+                // Its colour, as a bar along the left edge.
+                if let Some(c) = self.settings.pad_colors.get(&pad.id).and_then(|n| crate::theme::pad_color(*n)) {
+                    p.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x + 3.0, rect.min.y + 10.0), Pos2::new(rect.min.x + 7.0, rect.max.y - 10.0)), CornerRadius::same(2), c);
+                }
+                resp.context_menu(|ui| {
+                    if let Some(n) = pad_colour_menu(ui, self.settings.pad_colors.get(&pad.id).copied().unwrap_or(0), &pal) {
+                        colour = Some((pad.id.clone(), n));
+                    }
+                });
                 let width = rect.width() - 24.0;
                 // (The title gives way to the buttons while they show.)
                 let beside = if tools { 24.0 + if may_share { 56.0 } else { 28.0 } } else { 24.0 };
@@ -907,6 +1106,9 @@ impl FileflopApp {
         if let Some((id, on)) = pin {
             self.pad_pin(&id, on);
         }
+        if let Some((id, n)) = colour {
+            self.pad_colour(&id, n);
+        }
         if let Some((pad, title)) = remove {
             self.dialog = Some(Dialog::PadRemove { pad, title });
         }
@@ -929,7 +1131,11 @@ impl FileflopApp {
         let may_upload = self.may().upload;
         let may_share = self.may().share;
         let pal = self.pal;
-        let narrow = self.narrow;
+        // (Beside the files there is as little room as in a narrow window: the short top line.)
+        let split = self.pads.split_now;
+        let narrow = self.narrow || split;
+        let can_split = !self.narrow && !split;
+        let (mut to_split, mut to_full, mut hide) = (false, false, false);
         let list_shown = self.settings.pads_list;
         // How the text is shown: wrapped or not, and how big (the menu in the top line).
         let wrap = self.settings.pads_wrap;
@@ -954,22 +1160,52 @@ impl FileflopApp {
             pad.focus_title = false;
         }
         // Ctrl+F (Cmd+F on a Mac) puts the cursor in the find field of the top line; Esc ends the looking.
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+        // (Beside the files the keys are the files'.)
+        if !split && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
             pad.find.focus = true;
+        }
+        // Beside the files the room is small: what is done with the pad has a line of its own above the title.
+        if split {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(RichText::new("Scratchpad").font(font(12.5)).color(pal.faint));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    hide = icon_button(ui, Icon::Close, "Close the Scratchpad here (the button in the side list opens it)", &pal, false, true).clicked();
+                    to_full = icon_button(ui, Icon::Open, "The whole view for the Scratchpad", &pal, false, true).clicked();
+                    ui.add_space(6.0);
+                    if owner {
+                        remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                        share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
+                    } else {
+                        quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
+                    }
+                    to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
+                    if owner {
+                        history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                    }
+                });
+            });
         }
         // The top line: the title, looking for words, what can be done with the pad, and a save that failed.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if narrow && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
+            if narrow && !split && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
                 back = true;
             }
-            let buttons = (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 }) * 36.0 + 8.0 + if narrow { 40.0 } else if list_shown { 46.0 + 96.0 } else { 86.0 + 96.0 };
+            let buttons = if split {
+                // (The eye and the copy; the rest is in the line above.)
+                2.0 * 36.0 + 48.0
+            } else {
+                (if can_split { 40.0 } else { 0.0 }) + (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 }) * 36.0 + 8.0 + if narrow { 40.0 } else if list_shown { 46.0 + 96.0 } else { 86.0 + 96.0 }
+            };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
             // Looking for words: a small field in this line, with the count and the arrows once something is typed.
             let finding = !pad.find.query.is_empty();
-            let find_field = if narrow { 96.0 } else { 230.0 };
+            // (It gives way to the title where the line is short.)
+            let find_field = if narrow { 96.0 } else { (ui.available_width() - buttons - state_width - 22.0 - 200.0).clamp(140.0, 230.0) };
             let find_width = find_field + 22.0 + if !finding { 0.0 } else if narrow { 76.0 } else { 176.0 };
             let title_width = (ui.available_width() - buttons - state_width - find_width).max(80.0);
             let fixed_title = pad.title.clone();
@@ -993,6 +1229,10 @@ impl FileflopApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                if can_split {
+                    to_split = icon_button(ui, Icon::Columns, "Beside your files: the pad stays while you browse", &pal, false, true).clicked();
+                    ui.add_space(2.0);
+                }
                 if !narrow {
                     // The list of pads folds away; while it is away, a new pad is made from here.
                     fold = icon_button(ui, Icon::List, if list_shown { "Hide the list of pads" } else { "Show the list of pads" }, &pal, list_shown, true).clicked();
@@ -1011,15 +1251,17 @@ impl FileflopApp {
                     ui.ctx().copy_text(pad.editor.clone());
                     copied = true;
                 }
-                if owner {
-                    remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
-                    share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
-                } else {
-                    quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
-                }
-                to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
-                if owner {
-                    history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                if !split {
+                    if owner {
+                        remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
+                        share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
+                    } else {
+                        quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
+                    }
+                    to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
+                    if owner {
+                        history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                    }
                 }
                 // How the text is shown, in one small menu.
                 // (Lit while the preview shows, which in a narrow space is in place of the text.)
@@ -1439,6 +1681,16 @@ impl FileflopApp {
         let opened = history && pad.history_open;
         if back {
             self.pads.show_list = true;
+        }
+        if to_split {
+            self.pad_to_split();
+        }
+        if hide || to_full {
+            self.settings.pads_split = false;
+            self.save_settings();
+        }
+        if to_full {
+            self.actions.push(crate::app::Action::Go(Place::Pads));
         }
         if fold {
             self.settings.pads_list = !list_shown;
