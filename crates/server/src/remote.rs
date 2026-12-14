@@ -167,8 +167,9 @@ pub fn rename(m: &Mount, from: &str, to: &str) -> Result<(), String> {
         return Err(sealed::OWN_ENDING.into());
     }
     let (stored, is_sealed) = find(m, from)?;
-    // (Shown without its ending: the new name gets the ending too.)
-    let to = if is_sealed && stored != from { format!("{}{}", to.trim_end_matches('/'), sealed::ENDING) } else { to.to_string() };
+    // A sealed file keeps the ending under its new name, also one shown with it (a file of the same name
+    // without it is there too): without the ending it would never be opened again.
+    let to = if is_sealed { format!("{}{}", to.trim_end_matches('/'), sealed::ENDING) } else { to.to_string() };
     rename_stored(m, &stored, &to)
 }
 

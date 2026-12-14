@@ -1455,6 +1455,15 @@ mod tests {
         assert!(!server.dir().join("plain.txt").exists() && server.dir().join("plain.txt.ffenc").exists());
         assert_eq!(names(&remote::list(&on, "").unwrap()).iter().filter(|n| *n == "plain.txt").count(), 1);
 
+        // Both kinds of one name: the sealed one is shown with its ending, and renamed it stays a sealed file.
+        fs::write(server.dir().join("twice.txt"), b"readable").unwrap();
+        fs::write(server.dir().join("twice.txt.ffenc"), fs::read(server.dir().join("plain.txt.ffenc")).unwrap()).unwrap();
+        assert!(names(&remote::list(&on, "").unwrap()).contains(&"twice.txt.ffenc".to_string()));
+        remote::rename(&on, "twice.txt.ffenc", "once.txt").unwrap();
+        assert!(server.dir().join("once.txt.ffenc").exists() && !server.dir().join("once.txt").exists());
+        assert_eq!(opened(&fetch(&on, "once.txt").1), b"now sealed");
+        assert_eq!(fs::read(server.dir().join("twice.txt")).unwrap(), b"readable");
+
         // The ending is Fileflop's own here.
         assert_eq!(remote::upload(&on, &sealed_copy("up4", b"x"), "mine.ffenc"), Err(sealed::OWN_ENDING.to_string()));
         assert_eq!(remote::rename(&on, "report.txt", "other.ffenc"), Err(sealed::OWN_ENDING.to_string()));

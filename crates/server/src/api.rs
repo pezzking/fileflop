@@ -595,7 +595,7 @@ fn shown_type(name: &str) -> &'static str {
 /// the page is sandboxed (PDFs excepted, which the browser's own viewer shows).
 fn send_inline(req: Request, path: &Path, name: &str) {
     let Ok(file) = std::fs::File::open(path) else { return respond(req, gone()) };
-    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let Ok(len) = file.metadata().map(|m| m.len()) else { return respond(req, gone()) };
     send_inline_from(req, file, len, name)
 }
 

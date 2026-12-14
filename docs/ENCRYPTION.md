@@ -33,7 +33,12 @@ with an encrypted one.
 - Only an admin or the environment switches it on. Storage a member added themselves is never opened with the
   server's key.
 - `FILEFLOP_MOUNT_<n>_ENCRYPT=read`: nothing new is encrypted, what was encrypted is still opened.
+- In the control panel the box can only be ticked when the storage is added. Removing an encrypted storage and
+  adding it again without the box shows its encrypted files as unreadable `.ffenc` files: add it with the box
+  again (or with `_ENCRYPT=read`) and they open as before.
 - A name can't end in `.ffenc` on such a storage.
+- Every download, rename and removal there first reads the folder's list, to find the file under its stored
+  name: slower in folders with very many files.
 - "Save to My files" writes a readable copy into the person's own files.
 - Fileflop notes which key it was given (a mark made from the key, in `config/encryption.json`; never the key).
   Started with another key by mistake, it says so and encrypts nothing. To change the key on purpose, give the

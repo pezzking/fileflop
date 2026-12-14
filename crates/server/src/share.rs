@@ -116,8 +116,10 @@ pub fn attachment(name: &str) -> String {
 pub fn send_file(req: Request, path: &Path, name: &str) {
     match std::fs::File::open(path) {
         Ok(file) => {
-            let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-            send_from(req, file, len, name)
+            match file.metadata() {
+                Ok(md) => send_from(req, file, md.len(), name),
+                Err(_) => not_found(req),
+            }
         }
         Err(_) => not_found(req),
     }
