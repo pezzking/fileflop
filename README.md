@@ -135,8 +135,9 @@ disk or the storage directly sees names and folders, not what is in the files. G
 `FILEFLOP_SECTION_<n>_ENCRYPT=1` and `FILEFLOP_MOUNT_<n>_ENCRYPT=1` for a section or a mounted folder, NFS share,
 FTP server, S3 bucket or SMB share (or tick "Encrypt what Fileflop puts there" when adding external storage). Files
 are encrypted as they arrive and stored with `.ffenc` after their name; in Fileflop they look and work as always.
-Files that were there before stay readable until they are saved again. **Without the key the files are lost: keep
-a copy of it elsewhere.** It doesn't protect against whoever runs the server. A server that has a key also
+Files that were there before stay readable until they are saved again, or until an admin presses "Encrypt what is
+here now" on the control panel's Encryption page; that page also decrypts a place again and moves everything to a
+new key. **Without the key the files are lost: keep a copy of it elsewhere.** It doesn't protect against whoever runs the server. A server that has a key also
 encrypts what it keeps itself in `/data`: accounts and settings, notes, tags and comments about files, pads, the
 small pictures and the words kept for searching. Such a server doesn't start without its key. The activity log
 stays readable (names and actions, never what is in a file). What it protects, changing the key, the file format and getting files out without a server

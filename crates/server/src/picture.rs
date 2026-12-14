@@ -58,6 +58,10 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
             use base64::Engine;
             let key = scratch.join("made-up.key");
             std::fs::write(&key, base64::engine::general_purpose::STANDARD.encode([7u8; 32])).map_err(|e| e.to_string())?;
+            // (=own: Fileflop's own storage is encrypted too.)
+            if std::env::var("FILEFLOP_SHOT_SEALED").as_deref() == Ok("own") {
+                return Ok(crate::env::Env::of(&[(crate::sealed::KEY_FILE, &key.to_string_lossy()), ("FILEFLOP_ENCRYPT_FILES", "1")]));
+            }
             return Ok(crate::env::Env::of(&[(crate::sealed::KEY_FILE, &key.to_string_lossy())]));
         }
         return Ok(crate::env::Env::default());

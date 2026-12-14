@@ -155,7 +155,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     if applied.save {
         accounts.save()?;
     }
-    if crate::env::encrypt_own(&mut accounts, &env)? {
+    if crate::env::encrypt_own(&mut accounts, &env)? | accounts.remember_sealed() {
         accounts.save()?;
     }
     accounts.sync_sealed_roots();

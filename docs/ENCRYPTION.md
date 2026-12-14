@@ -72,8 +72,9 @@ with an encrypted one.
 - No key, or the wrong one: nothing can be written into an encrypted place. Nothing is ever written readable
   there instead.
 - `FILEFLOP_ENCRYPT_FILES` taken away again: nothing new is encrypted, what was encrypted is still opened (the
-  same as `read`). The same word, `read`, does that for a section or a mount; a section or mount of the
-  environment whose `_ENCRYPT` is removed shows its encrypted files as unreadable `.ffenc` files.
+  same as `read`). So it is for a section or a mount whose `_ENCRYPT` is taken away or set to `0` or `read`:
+  Fileflop remembers that the place holds encrypted files, until "Decrypt everything here" (below) has made
+  them all readable.
 - A file that is there both readable and encrypted under one name (another program put it there, or the server
   stopped between writing one and removing the other): the one changed last is the file.
 - Helper programs (for the small pictures of PDF, Office and video files) can't read an encrypted file. They get a
@@ -82,13 +83,40 @@ with an encrypted one.
   reaches a disk.
 - People's own files kept somewhere else than `/data/homes` follow the switch of the place they are in.
 - Files that already end in `.ffenc` in a folder when it is switched on are taken for encrypted files of this
-  server. Look for such files first when other people could put files in that folder before.
-- In the control panel, External storage and Shared sections show "encrypted" on a place. Nothing there shows
-  it for My files yet: `FILEFLOP_ENCRYPT_FILES` says it.
+  server. The Encryption page lists the ones that aren't ("can't be opened"). Look for such files first when
+  other people could put files in that folder before.
+- In the control panel, External storage and Shared sections show "encrypted" on a place, and the Encryption
+  page shows every place, Fileflop's own storage too.
 - Fileflop notes which key it was given (a mark made from the key, in `config/encryption.json`; never the key).
   Started with another key by mistake, it says so and encrypts nothing. To change the key on purpose, give the
   new one as `FILEFLOP_ENCRYPTION_KEY_FILE` and the earlier one as `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` (several:
-  with commas): new files get the new key, earlier files are still opened.
+  with commas): new files get the new key, earlier files are still opened. Then see "Changing the key" below.
+
+## What is already there, and changing the key
+
+The control panel's **Encryption** page (admins) shows whether the server has a key and, after "Check
+everything", for each place how many files are readable, encrypted, encrypted with an earlier key, or can't be
+opened (with some of their names). The places: Fileflop's own storage, each section with a folder of its own,
+each mounted folder and NFS share. Encrypted FTP, S3 and SMB storage isn't looked into.
+
+- **Encrypt what is here now**, in a place where new files are encrypted: every readable file is encrypted where
+  it is, the trash too. **Decrypt everything here**, in a place where new files are no longer encrypted: every
+  encrypted file is made readable again. When none is left, the place is an ordinary one again.
+- One piece of work at a time, in the background. Each file is written beside the old one and put in its place,
+  then the old one goes; the file keeps its date. People can go on working. A file someone saves at that moment
+  is left for the next run; so is a name that is there both readable and encrypted.
+- It can be stopped, and asked again: what is done is skipped. The same after the server stopped in the middle
+  (what a killed run left half-written is tidied up by the next one).
+- It needs room for one more copy of the biggest file, and stops when nothing more can be written.
+- A file that can't be read or opened is counted and left as it is.
+- **Changing the key.** Start with the new key and the earlier one (above). The page says that the key of before
+  is still needed, and offers "Move everything to the new key": only the first 80 bytes of each file are written
+  again (the file's own key, locked with the new one), so it is quick and needs no room. What Fileflop keeps
+  itself is moved first, the accounts before the rest. When a check of everything finds no file of the earlier
+  key, the page says `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` can be taken away. It doesn't say so while a place
+  can't be reached, or while encrypted FTP, S3 or SMB storage is connected: files there keep the key they were
+  written with until they are saved again, so keep the earlier key for those.
+- A server started without an earlier key that is still needed says so at the start.
 
 ## Getting files out without a server
 

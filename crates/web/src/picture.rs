@@ -132,6 +132,11 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) || member || share {
         sample_groups(&picture, share)?;
     }
+    // (The Encryption page shows what a check found.)
+    if std::env::var("FILEFLOP_SHOT_PLACE").as_deref() == Ok("panel:encryption") {
+        ask("/api/admin", &fileflop_shared::api::AdminOp::Encryption(fileflop_shared::encryption::EncOp::Check))?;
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
     let homes = std::env::var("FILEFLOP_SHOT_HOMES").unwrap_or_default();
     if (homes == "off" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || homes == "nowhere" {
         ask("/api/admin", &fileflop_shared::api::AdminOp::SetMemberHomes { on: false })?;

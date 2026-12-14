@@ -447,6 +447,10 @@ pub struct Accounts {
     /// files are encrypted, and with `sealed_own`: encrypted files there are opened. As for a mount.
     pub encrypt_own: bool,
     pub sealed_own: bool,
+    /// The sections and mounts (by id) known to hold encrypted files. A place the environment sets isn't
+    /// written here as a place, so this is what remembers it when its `_ENCRYPT` goes: its encrypted files
+    /// are still opened and shown under their names, until "Decrypt everything here" finds none left.
+    pub sealed_places: Vec<String>,
     /// What the environment sets at this start; never written as it is (`env::for_disk`).
     #[serde(skip)]
     pub env: crate::env::State,
@@ -604,6 +608,25 @@ impl Accounts {
         }
         // (One running server, or one test with its own data folder, replaces only what it said itself.)
         crate::model::set_sealed_roots(crate::sealed::owner(), roots);
+    }
+
+    /// Keeps `sealed_places` and the places' own marks the same (see there). True: something to save.
+    pub fn remember_sealed(&mut self) -> bool {
+        let mut known = std::mem::take(&mut self.sealed_places);
+        let mut changed = false;
+        let ids = self.sections.iter_mut().map(|s| (&s.id, &mut s.sealed)).chain(self.mounts.iter_mut().map(|m| (&m.id, &mut m.sealed)));
+        for (id, sealed) in ids {
+            match (*sealed, known.contains(id)) {
+                (true, false) => {
+                    known.push(id.clone());
+                    changed = true;
+                }
+                (false, true) => *sealed = true,
+                _ => {}
+            }
+        }
+        self.sealed_places = known;
+        changed
     }
 
     /// Is `folder` (of a place) in one of the folders where encrypted files are known, by what is set here?

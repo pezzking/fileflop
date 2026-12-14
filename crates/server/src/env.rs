@@ -777,7 +777,7 @@ fn encrypt_of(value: Option<&str>, p: &str, wrong: &mut Vec<String>) -> (bool, b
 /// `FILEFLOP_ENCRYPT_FILES`: the same for Fileflop's own storage (people's own files and the sections it
 /// keeps itself). Once it was on, encrypted files there stay opened also when the variable is taken away
 /// (kept in the accounts), so they never turn up as unreadable files. True: that has to be saved.
-pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
+pub use fileflop_shared::env::ENCRYPT_FILES;
 
 pub fn encrypt_own(a: &mut Accounts, env: &Env) -> Result<bool, String> {
     let mut wrong = Vec::new();

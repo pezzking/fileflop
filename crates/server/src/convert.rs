@@ -382,12 +382,20 @@ impl Convert {
     }
 }
 
+/// "1 file", "12,345 files".
 fn files(n: u64) -> String {
     if n == 1 {
-        "1 file".into()
-    } else {
-        format!("{n} files")
+        return "1 file".into();
     }
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{out} files")
 }
 
 /// Looks at everything. When all of it could be looked at, the earlier keys no file needs any more are no
@@ -400,22 +408,31 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
     let keys = sealed::server_keys();
     let roots: Vec<PathBuf> = spots.iter().flat_map(|s| s.roots.clone()).collect();
     let (mut marks, mut whole) = (HashSet::new(), unchecked.is_empty());
+    // What couldn't be looked at, for the sentence at the end.
+    let mut not: Vec<String> = unchecked.iter().map(|n| format!("\"{n}\"")).collect();
     let mut found = HashMap::new();
     for spot in &spots {
         if spot.away {
             whole = false;
+            not.push(format!("\"{}\" (not reachable)", spot.name));
             continue;
         }
         c.at(EncWork::Check, &spot.name);
         let others: Vec<PathBuf> = roots.iter().filter(|r| !spot.roots.contains(r)).cloned().collect();
         match check_spot(spot, &others, &keys, &|| c.stopping()) {
             Ok(f) => {
-                whole &= f.unread == 0;
+                if f.unread > 0 {
+                    whole = false;
+                    not.push(format!("some folders of \"{}\"", spot.name));
+                }
                 marks.extend(f.marks);
                 found.insert(spot.id.clone(), (f.counts, f.stuck));
             }
             Err(Halt::Stopped) => return Err(Halt::Stopped),
-            Err(Halt::Place(_)) => whole = false,
+            Err(Halt::Place(_)) => {
+                whole = false;
+                not.push(format!("\"{}\" (not readable)", spot.name));
+            }
         }
     }
     c.at(EncWork::Check, "");
@@ -431,7 +448,7 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
     s.found = found;
     s.own = Some(own_counts);
     s.checked = Some(crate::http::now());
-    Ok(if whole { "Everything was checked.".into() } else { "Checked what could be reached. Not everything could be: see below.".into() })
+    Ok(if whole { "Everything was checked.".into() } else { format!("Checked, except {}.", not.join(", ")) })
 }
 
 /// Checks one place again, after work in it. Gives what was found.
@@ -486,6 +503,8 @@ fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, 
             _ => false,
         };
         if cleared {
+            let id = spot.id.split_once(':').map(|(_, id)| id.to_string()).unwrap_or_default();
+            a.sealed_places.retain(|p| *p != id);
             let _ = a.save();
         }
     }

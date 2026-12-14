@@ -1,6 +1,8 @@
 //! The control panel: the admins' own area, with its list of pages at the left and "Back to your files"
 //! at the top. Each page is one file here; a new page is that file, its `mod` line and one line in `PAGES`.
 
+// Plan 030: the key, what a check finds, and the work on what is already there.
+mod encryption;
 mod field_sets;
 mod files;
 mod groups;
@@ -59,6 +61,7 @@ pub const PAGES: &[Page] = &[
     field_sets::PAGE,
     search::PAGE,
     files::PAGE,
+    encryption::PAGE,
     editors::PAGE,
     // This Fileflop itself.
     looks::PAGE,
