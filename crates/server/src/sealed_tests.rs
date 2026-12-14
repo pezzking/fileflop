@@ -71,6 +71,7 @@ fn world(tag: &str, keys: Keys) -> World {
         public_url: "http://localhost:8080".into(),
         mail: Default::default(),
         search: Default::default(),
+        convert: Default::default(),
         keys: Default::default(),
     };
     let home = format!("home-{}", alice.id);
@@ -481,4 +482,180 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
 
     crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+// ───────────────────────── what is already there, and a new key (convert.rs) ─────────────────────────
+
+/// A server of its own in a scratch data folder: alice, whose files are encrypted, and a section "Archive"
+/// in a folder outside Fileflop's own storage, not encrypted.
+fn server(tag: &str) -> (PathBuf, App, User) {
+    let d = std::env::temp_dir().join(format!("fileflop-test-{}-convert-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("data")).unwrap();
+    let d = d.canonicalize().unwrap();
+    crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.join("data")));
+    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: |p| sealed::own_text(p), write: |p, text| sealed::own_write(p, text.as_bytes()).is_ok() });
+    sealed::set_keys(key());
+    let mut a = Accounts::default();
+    let alice = a.add_user("alice", "Alice", None, Role::Admin, None, &crate::store::homes_dir()).unwrap();
+    std::fs::create_dir_all(&alice.home).unwrap();
+    std::fs::create_dir_all(d.join("archive/sub")).unwrap();
+    a.sections.push(Section { id: "arch".into(), name: "Archive".into(), folder: d.join("archive"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+    (a.encrypt_own, a.sealed_own) = (true, true);
+    a.save().unwrap();
+    let app = App {
+        accounts: Mutex::new(a),
+        settings: Mutex::new(Default::default()),
+        sessions: Mutex::new(Default::default()),
+        pending: Mutex::new(Default::default()),
+        found: Default::default(),
+        hub: Default::default(),
+        pads: Default::default(),
+        web_dir: PathBuf::new(),
+        public_url: "http://localhost:8080".into(),
+        mail: Default::default(),
+        search: Default::default(),
+        convert: Default::default(),
+        keys: Default::default(),
+    };
+    (d, app, alice)
+}
+
+fn end_server(d: &Path) {
+    model::set_sealed_roots(sealed::owner(), Vec::new());
+    crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+fn ask(app: &App, op: fileflop_shared::encryption::EncOp) -> Result<(), u16> {
+    let r = crate::convert::admin(app, &op).map_err(|a| a.status_code().0);
+    crate::convert::catch_up(app);
+    r
+}
+
+fn long_ago(path: &Path) -> std::time::SystemTime {
+    let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000);
+    std::fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+    at
+}
+
+fn changed_at(path: &Path) -> std::time::SystemTime {
+    std::fs::metadata(path).unwrap().modified().unwrap()
+}
+
+#[test]
+fn a_new_key_takes_over_every_file_and_the_key_of_before_is_needed_until_then() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, alice) = server("newkey");
+    let home = alice.home.canonicalize().unwrap();
+    std::fs::create_dir_all(home.join("deep")).unwrap();
+    let big = "many words ".repeat(20_000);
+    let a = sealed::write(&home.join("a.txt"), b"first").unwrap();
+    let b = sealed::write(&home.join("deep/b.txt"), big.as_bytes()).unwrap();
+    crate::with_meta(&home, |m| m.set_rating("a.txt", 4));
+    let at = long_ago(&b);
+    let before = std::fs::read(&b).unwrap();
+
+    // The key changes: the new one, and the one of before as an earlier key (as a start notes it).
+    let new = || Key::from_bytes([9u8; 32]);
+    let sealed::Standing::NoKey(mark) = sealed::standing(&a, &Keys::of(new())) else { panic!("the new key opens nothing yet") };
+    let config = crate::store::config_dir();
+    std::fs::write(config.join("encryption.json"), serde_json::json!({ "key": "new", "earlier": [sealed::mark_text(&mark)] }).to_string()).unwrap();
+    sealed::set_keys(Keys::changed(new(), Key::from_bytes([7u8; 32])));
+    assert_eq!(content(&a), "first", "still opened with the key of before");
+
+    // A place that can't be reached: the work is done, but nobody is told the key of before can go.
+    app.accounts.lock().unwrap().sections.push(Section { id: "gone".into(), name: "Gone".into(), folder: d.join("not-there"), encrypt: true, sealed: true, writable: true, everyone: true, groups: Vec::new() });
+    assert_eq!(ask(&app, EncOp::NewKey), Ok(()));
+    let i = crate::convert::info(&app);
+    assert!(i.said.starts_with("4 files moved"), "{}", i.said);
+    assert!(i.earlier_needed && !i.earlier_missing && i.earlier_given && i.job.is_none());
+    assert_eq!(i.places[0].counts.map(|c| (c.encrypted, c.earlier, c.stuck)), Some((2, 0, 0)));
+    assert!(i.places.iter().any(|p| p.name == "Gone" && p.away && p.counts.is_none()));
+    app.accounts.lock().unwrap().sections.retain(|s| s.id != "gone");
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    let i = crate::convert::info(&app);
+    assert!(!i.earlier_needed, "everything was looked at and nothing needs it");
+    assert_eq!(i.own.map(|c| (c.earlier, c.stuck, c.readable)), Some((0, 0, 0)));
+
+    // Only the first bytes were written again; the date stayed; the new key alone opens everything.
+    let after = std::fs::read(&b).unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after[80..], before[80..]);
+    assert_ne!(after[..80], before[..80]);
+    assert_eq!(changed_at(&b), at);
+    sealed::set_keys(Keys::of(new()));
+    assert_eq!(content(&b), big);
+    assert_eq!(content(&a), "first");
+    assert_eq!(crate::store::Meta::load(&home).rating("a.txt"), 4);
+    assert_eq!(Accounts::load_checked().unwrap().users.len(), 1);
+    assert_eq!(ask(&app, EncOp::NewKey), Ok(()));
+    assert!(crate::convert::info(&app).said.starts_with("0 files moved"));
+    // The key of before alone opens none of it any more.
+    assert!(matches!(sealed::standing(&b, &key()), sealed::Standing::NoKey(_)));
+    end_server(&d);
+}
+
+#[test]
+fn what_is_in_a_place_is_encrypted_and_decrypted_file_by_file() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, _alice) = server("turn");
+    let arch = d.join("archive");
+    std::fs::write(arch.join("x.txt"), "X in the archive").unwrap();
+    std::fs::write(arch.join("sub/y.txt"), "Y ".repeat(100_000)).unwrap();
+    std::fs::create_dir_all(arch.join(".fileflop/trash")).unwrap();
+    std::fs::write(arch.join(".fileflop/trash/t.txt"), "thrown away").unwrap();
+    // A file with the ending that Fileflop didn't encrypt, a leftover of a run that was killed.
+    std::fs::write(arch.join("old.ffenc"), "not ours").unwrap();
+    std::fs::write(arch.join(".fileflop-saving-convert-c1"), "half").unwrap();
+    let at = long_ago(&arch.join("x.txt"));
+    let place = || EncOp::Encrypt { place: "s:arch".into() };
+
+    assert_eq!(ask(&app, place()), Err(400), "not while new files aren't encrypted there");
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    let found = |app: &App| crate::convert::info(app).places.into_iter().find(|p| p.id == "s:arch").unwrap();
+    assert_eq!(found(&app).counts.map(|c| (c.readable, c.encrypted, c.stuck)), Some((4, 0, 0)));
+    let switch = |on: bool| {
+        let mut a = app.accounts.lock().unwrap();
+        let s = a.sections.iter_mut().find(|s| s.id == "arch").unwrap();
+        (s.encrypt, s.sealed) = (on, true);
+        a.save().unwrap();
+    };
+    switch(true);
+    // A name that is there in both kinds is left as it is (the next save settles it).
+    std::fs::write(arch.join("z.txt"), "older").unwrap();
+    sealed::write(&arch.join("z.txt"), b"newer").map(|_| ()).unwrap_or(());
+    std::fs::write(arch.join("z.txt"), "older").unwrap();
+
+    // One piece of work at a time.
+    assert!(crate::convert::admin(&app, &place()).is_ok());
+    assert_eq!(crate::convert::admin(&app, &EncOp::Check).map_err(|a| a.status_code().0), Err(409));
+    crate::convert::catch_up(&app);
+    let p = found(&app);
+    assert_eq!(p.counts.map(|c| (c.readable, c.encrypted, c.stuck)), Some((1, 4, 1)), "{}", crate::convert::info(&app).said);
+    assert_eq!(p.stuck, vec!["old".to_string()]);
+    assert!(!arch.join("x.txt").exists() && is_sealed_on_disk(&arch.join("x.txt.ffenc")) && is_sealed_on_disk(&arch.join("sub/y.txt.ffenc")) && is_sealed_on_disk(&arch.join(".fileflop/trash/t.txt.ffenc")));
+    assert_eq!(content(&arch.join("x.txt.ffenc")), "X in the archive");
+    assert_eq!(changed_at(&arch.join("x.txt.ffenc")), at);
+    assert!(!arch.join(".fileflop-saving-convert-c1").exists());
+    assert!(readable_with(&arch, "X in the archive").is_empty());
+    assert!(crate::convert::info(&app).said.starts_with("3 files encrypted in \"Archive\"."), "{}", crate::convert::info(&app).said);
+
+    // Back: only where new files aren't encrypted any more. The place stays one with encrypted files while
+    // one is left that can't be opened.
+    assert_eq!(ask(&app, EncOp::Decrypt { place: "s:arch".into() }), Err(400));
+    switch(false);
+    assert_eq!(ask(&app, EncOp::Decrypt { place: "s:arch".into() }), Ok(()));
+    assert_eq!(std::fs::read_to_string(arch.join("x.txt")).unwrap(), "X in the archive");
+    assert_eq!(changed_at(&arch.join("x.txt")), at);
+    assert_eq!(std::fs::read_to_string(arch.join(".fileflop/trash/t.txt")).unwrap(), "thrown away");
+    assert!(arch.join("z.txt.ffenc").exists() && arch.join("old.ffenc").exists(), "left: a readable one is there, and one can't be opened");
+    assert!(app.accounts.lock().unwrap().sections[0].sealed);
+    std::fs::remove_file(arch.join("old.ffenc")).unwrap();
+    std::fs::remove_file(arch.join("z.txt")).unwrap();
+    assert_eq!(ask(&app, EncOp::Decrypt { place: "s:arch".into() }), Ok(()));
+    assert_eq!(std::fs::read_to_string(arch.join("z.txt")).unwrap(), "newer");
+    assert!(!app.accounts.lock().unwrap().sections[0].sealed, "an ordinary place again");
+    assert!(std::fs::read_dir(&arch).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".ffenc")));
+    end_server(&d);
 }

@@ -1,0 +1,689 @@
+//! Encryption for what is already there: a check of every place (how many files are readable, encrypted,
+//! of an earlier key, or can't be opened), "encrypt what is here now" and "decrypt everything here" for one
+//! place, and moving everything to a new key. One piece of work at a time, in a thread of its own, file by
+//! file: the new file is written beside the old one and put in its place, then the old one goes. It can be
+//! stopped, and asked again: what is done is skipped.
+
+use crate::accounts::{Accounts, MountKind};
+use crate::http::{json, problem, respond, Answer, App};
+use crate::model::{self, OWN_DIR, SAVING_PREFIX};
+use crate::sealed::{self, Keys, Standing};
+use crate::store;
+use fileflop_shared::encryption::{EncCounts, EncJob, EncOp, EncPlace, EncWork, EncryptionInfo, KeyState};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+
+/// A file being made by this work has this at the start of its name (hidden like every file being saved).
+fn part_prefix() -> String {
+    format!("{SAVING_PREFIX}convert-")
+}
+
+/// How many names of files that can't be opened are kept per place, for the page.
+const STUCK_MOST: usize = 20;
+
+#[derive(Default)]
+pub struct Convert {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    order: Option<EncOp>,
+    job: Option<EncJob>,
+    stop: bool,
+    found: HashMap<String, (EncCounts, Vec<String>)>,
+    own: Option<EncCounts>,
+    said: String,
+    checked: Option<u64>,
+}
+
+/// One place with files of people: Fileflop's own storage, a section, or a folder that was mounted.
+#[derive(Clone)]
+struct Spot {
+    id: String,
+    name: String,
+    kind: &'static str,
+    roots: Vec<PathBuf>,
+    encrypt: bool,
+    sealed: bool,
+    away: bool,
+}
+
+fn real(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn spots(a: &Accounts) -> Vec<Spot> {
+    let own = [store::homes_dir(), store::sections_dir()];
+    let in_own = |folder: &Path| own.iter().any(|o| real(folder).starts_with(real(o)));
+    let mut v = vec![Spot { id: "own".into(), name: "Fileflop's own storage".into(), kind: "Own storage", roots: own.iter().filter(|d| d.is_dir()).map(|d| real(d)).collect(), encrypt: a.encrypt_own, sealed: a.sealed_own, away: false }];
+    // (A section kept in Fileflop's own storage belongs to it, unless it has a switch of its own.)
+    for s in a.sections.iter().filter(|s| s.sealed || !in_own(&s.folder)) {
+        v.push(Spot { id: format!("s:{}", s.id), name: s.name.clone(), kind: "Section", roots: vec![real(&s.folder)], encrypt: s.encrypt, sealed: s.sealed, away: !s.folder.is_dir() });
+    }
+    for m in a.mounts.iter().filter(|m| matches!(m.kind, MountKind::Folder | MountKind::Nfs)) {
+        let away = !m.folder.is_dir() || (m.kind == MountKind::Nfs && !m.nfs_source.is_empty() && !crate::nfs::is_connected(&m.folder));
+        v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: vec![real(&m.folder)], encrypt: m.encrypt, sealed: m.sealed, away });
+    }
+    v
+}
+
+/// Encrypted storage that isn't a folder on the disk: a check can't say what is in it.
+fn unchecked(a: &Accounts) -> Vec<String> {
+    a.mounts.iter().filter(|m| !matches!(m.kind, MountKind::Folder | MountKind::Nfs) && (m.encrypt || m.sealed)).map(|m| m.name.clone()).collect()
+}
+
+/// Fileflop's own files that are kept encrypted when there is a key: single files, and folders with
+/// everything below them. The accounts come first.
+pub fn own_files(a: &Accounts) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut files: Vec<PathBuf> = store::accounts_path().into_iter().collect();
+    // (Everything in the configuration but the mark of the key, which says which key this is.)
+    let config = store::config_dir();
+    for dir in [config.clone(), config.join("prefs")] {
+        let mut here: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json") && p.file_name().is_some_and(|n| n != "encryption.json")).collect();
+        here.sort();
+        here.retain(|p| !files.contains(p));
+        files.extend(here);
+    }
+    let places = a.users.iter().map(|u| u.home.clone()).chain(a.sections.iter().map(|s| s.folder.clone())).chain(a.mounts.iter().filter(|m| matches!(m.kind, MountKind::Folder | MountKind::Nfs)).map(|m| m.folder.clone()));
+    for place in places {
+        files.extend(["meta.json", "comments.json", "collections.json"].map(|f| place.join(OWN_DIR).join(f)));
+    }
+    (files, vec![store::pads_dir()].into_iter().chain(store::cache_path()).chain([store::index_dir()]).collect())
+}
+
+fn all_own(a: &Accounts) -> Vec<PathBuf> {
+    let (mut files, folders) = own_files(a);
+    let mut stack = folders;
+    while let Some(d) = stack.pop() {
+        for item in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            match std::fs::symlink_metadata(item.path()) {
+                Ok(md) if md.is_dir() => stack.push(item.path()),
+                Ok(md) if md.is_file() => files.push(item.path()),
+                _ => {}
+            }
+        }
+    }
+    files.retain(|f| std::fs::symlink_metadata(f).map(|m| m.is_file()).unwrap_or(false));
+    files
+}
+
+// ───────────────────────── walking a place ─────────────────────────
+
+/// Why the work on a place ends before its last file.
+enum Halt {
+    Stopped,
+    /// The place can't be read or written: said as it is.
+    Place(String),
+}
+
+/// Every file of people below `root` (the trash too; not Fileflop's own files, not links, not the folders
+/// that are another place), each given to `each`. Gives how many folders couldn't be read.
+fn walk(root: &Path, others: &[PathBuf], tidy: bool, each: &mut dyn FnMut(&Path, &std::fs::Metadata) -> Result<(), Halt>) -> Result<u64, Halt> {
+    let first = std::fs::read_dir(root).map_err(|e| Halt::Place(format!("The folder can't be read ({e}).")))?;
+    let mut unread = 0;
+    let mut stack: Vec<(PathBuf, Option<std::fs::ReadDir>)> = vec![(root.to_path_buf(), Some(first))];
+    while let Some((dir, rd)) = stack.pop() {
+        let Some(rd) = rd.or_else(|| std::fs::read_dir(&dir).ok()) else {
+            unread += 1;
+            continue;
+        };
+        for item in rd.flatten() {
+            let path = item.path();
+            let name = item.file_name().to_string_lossy().to_string();
+            let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
+            if model::is_own(&name) {
+                // (Of Fileflop's own folder only the trash holds people's files.)
+                if name == OWN_DIR && path.join("trash").is_dir() {
+                    stack.push((path.join("trash"), None));
+                } else if tidy && md.is_file() && name.starts_with(&part_prefix()) {
+                    // What a run that was killed left behind.
+                    let _ = std::fs::remove_file(&path);
+                }
+                continue;
+            }
+            if md.is_dir() {
+                if !others.contains(&path) {
+                    stack.push((path, None));
+                }
+            } else if md.is_file() {
+                each(&path, &md)?;
+            }
+        }
+    }
+    Ok(unread)
+}
+
+fn shown_in(root: &Path, path: &Path) -> String {
+    model::shown_path(path).strip_prefix(root).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| model::shown_name(path))
+}
+
+/// What a check of one place finds.
+#[derive(Default)]
+struct Found {
+    counts: EncCounts,
+    stuck: Vec<String>,
+    /// The marks of the other keys files here are encrypted with.
+    marks: HashSet<String>,
+    unread: u64,
+}
+
+fn check_spot(spot: &Spot, others: &[PathBuf], keys: &Keys, stop: &dyn Fn() -> bool) -> Result<Found, Halt> {
+    let mut f = Found::default();
+    for root in &spot.roots {
+        f.unread += walk(root, others, false, &mut |path, _| {
+            if stop() {
+                return Err(Halt::Stopped);
+            }
+            if !model::is_sealed_name(path) {
+                f.counts.readable += 1;
+                return Ok(());
+            }
+            match sealed::standing(path, keys) {
+                Standing::Now => f.counts.encrypted += 1,
+                Standing::Earlier(mark) => {
+                    f.counts.earlier += 1;
+                    f.marks.insert(sealed::mark_text(&mark));
+                }
+                other => {
+                    if let Standing::NoKey(mark) = other {
+                        f.marks.insert(sealed::mark_text(&mark));
+                    }
+                    f.counts.stuck += 1;
+                    if f.stuck.len() < STUCK_MOST {
+                        f.stuck.push(shown_in(root, path));
+                    }
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(f)
+}
+
+fn check_own(files: &[PathBuf], keys: &Keys) -> (EncCounts, HashSet<String>) {
+    let (mut c, mut marks) = (EncCounts::default(), HashSet::new());
+    for f in files {
+        match sealed::standing(f, keys) {
+            Standing::Plain => c.readable += 1,
+            Standing::Now => c.encrypted += 1,
+            Standing::Earlier(mark) => {
+                c.earlier += 1;
+                marks.insert(sealed::mark_text(&mark));
+            }
+            Standing::NoKey(mark) => {
+                c.stuck += 1;
+                marks.insert(sealed::mark_text(&mark));
+            }
+            Standing::Broken | Standing::Unreadable => c.stuck += 1,
+        }
+    }
+    (c, marks)
+}
+
+// ───────────────────────── one file ─────────────────────────
+
+/// What became of one file.
+enum Did {
+    Done,
+    /// Left as it is, for a reason that passes or that a person must look at (it isn't a failure of the work).
+    Left,
+    Failed,
+}
+
+fn unchanged(path: &Path, md: &std::fs::Metadata) -> bool {
+    std::fs::symlink_metadata(path).map(|now| now.len() == md.len() && now.modified().ok() == md.modified().ok()).unwrap_or(false)
+}
+
+/// Puts the finished file `part` at `to`, never over a file that is there. False: one is there.
+fn put(part: &Path, to: &Path) -> std::io::Result<bool> {
+    match std::fs::hard_link(part, to) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(part);
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = std::fs::remove_file(part);
+            Ok(false)
+        }
+        // (Storage that knows no second name for a file.)
+        Err(_) if to.symlink_metadata().is_ok() => {
+            let _ = std::fs::remove_file(part);
+            Ok(false)
+        }
+        Err(_) => std::fs::rename(part, to).map(|()| true),
+    }
+}
+
+/// Copies `from` into `out`, telling apart what couldn't be read (this file's trouble) from what couldn't be
+/// written (the place's: full, or gone).
+fn pour(from: &mut dyn Read, out: &mut dyn Write) -> Result<Result<(), ()>, String> {
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = match from.read(&mut buf) {
+            Ok(0) => return Ok(Ok(())),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Ok(Err(())),
+        };
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+    }
+}
+
+/// Makes the other kind of `path` beside it: sealed from readable (`seal`), or readable from sealed. The
+/// file keeps its date. Nothing is done when the other kind is there already, or when the file changed
+/// while it was read (a person saved it: it is found again at the next run).
+fn turn(path: &Path, md: &std::fs::Metadata, seal: bool, keys: &Keys) -> Result<Did, Halt> {
+    let Some(dir) = path.parent() else { return Ok(Did::Failed) };
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let to = if seal { dir.join(format!("{name}{}", sealed::ENDING)) } else { model::shown_path(path) };
+    if to == path || to.symlink_metadata().is_ok() {
+        return Ok(Did::Left);
+    }
+    let part = dir.join(format!("{}{}", part_prefix(), crate::accounts::new_id("c")));
+    let full = |e: String| Halt::Place(format!("Nothing more can be written there ({e})."));
+    let gone = |part: &Path| {
+        let _ = std::fs::remove_file(part);
+    };
+    let file = if seal {
+        let Ok(key) = keys.for_sealing() else { return Err(Halt::Place("This server has no key to encrypt with.".into())) };
+        let Ok(mut from) = std::fs::File::open(path) else { return Ok(Did::Failed) };
+        let out = std::fs::File::create(&part).map_err(|e| full(e.to_string()))?;
+        let mut w = sealed::SealWriter::new(std::io::BufWriter::new(out), key).map_err(|e| full(e.to_string()))?;
+        match pour(&mut from, &mut w) {
+            Ok(Ok(())) => {}
+            Ok(Err(())) => {
+                gone(&part);
+                return Ok(Did::Failed);
+            }
+            Err(e) => {
+                gone(&part);
+                return Err(full(e));
+            }
+        }
+        w.finish().and_then(|b| b.into_inner().map_err(|e| e.into_error()))
+    } else {
+        let mut from = match sealed::open_path(path, keys) {
+            Ok((r, _)) => r,
+            Err(_) => return Ok(Did::Failed),
+        };
+        let mut out = std::fs::File::create(&part).map_err(|e| full(e.to_string()))?;
+        match pour(&mut from, &mut out) {
+            Ok(Ok(())) => {}
+            Ok(Err(())) => {
+                gone(&part);
+                return Ok(Did::Failed);
+            }
+            Err(e) => {
+                gone(&part);
+                return Err(full(e));
+            }
+        }
+        Ok(out)
+    };
+    let done = file.and_then(|f| {
+        if let Ok(at) = md.modified() {
+            let _ = f.set_modified(at);
+        }
+        f.sync_all()
+    });
+    if let Err(e) = done {
+        gone(&part);
+        return Err(full(e.to_string()));
+    }
+    if !unchanged(path, md) {
+        gone(&part);
+        return Ok(Did::Left);
+    }
+    match put(&part, &to) {
+        Ok(true) => {}
+        Ok(false) => return Ok(Did::Left),
+        Err(e) => {
+            gone(&part);
+            return Err(full(e.to_string()));
+        }
+    }
+    crate::thumbs::forget(path, store::cache_path().as_deref());
+    if std::fs::remove_file(path).is_err() {
+        // Both kinds are there now; the newer one is the file (they are as old: the sealed one).
+        return Ok(Did::Failed);
+    }
+    Ok(Did::Done)
+}
+
+// ───────────────────────── the work ─────────────────────────
+
+impl Convert {
+    fn stopping(&self) -> bool {
+        self.state.lock().unwrap().stop
+    }
+
+    fn at(&self, work: EncWork, place: &str) {
+        let mut s = self.state.lock().unwrap();
+        let (done, failed) = s.job.as_ref().map(|j| (j.done, j.failed)).unwrap_or_default();
+        s.job = Some(EncJob { work, place: place.to_string(), done, failed, stopping: s.stop });
+    }
+
+    fn count(&self, did: &Did) {
+        if let Some(j) = self.state.lock().unwrap().job.as_mut() {
+            match did {
+                Did::Done => j.done += 1,
+                Did::Failed => j.failed += 1,
+                Did::Left => {}
+            }
+        }
+    }
+
+    fn numbers(&self) -> (u64, u64) {
+        self.state.lock().unwrap().job.as_ref().map(|j| (j.done, j.failed)).unwrap_or_default()
+    }
+}
+
+fn files(n: u64) -> String {
+    if n == 1 {
+        "1 file".into()
+    } else {
+        format!("{n} files")
+    }
+}
+
+/// Looks at everything. When all of it could be looked at, the earlier keys no file needs any more are no
+/// longer noted as needed. Gives what to say.
+fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
+    let (spots, own, unchecked) = {
+        let a = app.accounts.lock().unwrap();
+        (spots(&a), all_own(&a), unchecked(&a))
+    };
+    let keys = sealed::server_keys();
+    let roots: Vec<PathBuf> = spots.iter().flat_map(|s| s.roots.clone()).collect();
+    let (mut marks, mut whole) = (HashSet::new(), unchecked.is_empty());
+    let mut found = HashMap::new();
+    for spot in &spots {
+        if spot.away {
+            whole = false;
+            continue;
+        }
+        c.at(EncWork::Check, &spot.name);
+        let others: Vec<PathBuf> = roots.iter().filter(|r| !spot.roots.contains(r)).cloned().collect();
+        match check_spot(spot, &others, &keys, &|| c.stopping()) {
+            Ok(f) => {
+                whole &= f.unread == 0;
+                marks.extend(f.marks);
+                found.insert(spot.id.clone(), (f.counts, f.stuck));
+            }
+            Err(Halt::Stopped) => return Err(Halt::Stopped),
+            Err(Halt::Place(_)) => whole = false,
+        }
+    }
+    c.at(EncWork::Check, "");
+    let (own_counts, own_marks) = check_own(&own, &keys);
+    marks.extend(own_marks);
+    let config = store::config_dir();
+    let noted = sealed::earlier_noted(&config);
+    let still: Vec<String> = noted.iter().filter(|m| !whole || marks.contains(*m)).cloned().collect();
+    if still != noted {
+        sealed::note_earlier(&config, &still);
+    }
+    let mut s = c.state.lock().unwrap();
+    s.found = found;
+    s.own = Some(own_counts);
+    s.checked = Some(crate::http::now());
+    Ok(if whole { "Everything was checked.".into() } else { "Checked what could be reached. Not everything could be: see below.".into() })
+}
+
+/// Checks one place again, after work in it. Gives what was found.
+fn check_one(c: &Convert, spot: &Spot, others: &[PathBuf]) -> Option<EncCounts> {
+    let f = check_spot(spot, others, &sealed::server_keys(), &|| false).ok()?;
+    let whole = f.unread == 0;
+    let counts = f.counts;
+    c.state.lock().unwrap().found.insert(spot.id.clone(), (f.counts, f.stuck));
+    whole.then_some(counts)
+}
+
+fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, Halt> {
+    let all = spots(&app.accounts.lock().unwrap());
+    let Some(spot) = all.iter().find(|s| s.id == place).cloned() else { return Err(Halt::Place("That place isn't there any more.".into())) };
+    if spot.away {
+        return Err(Halt::Place(format!("\"{}\" can't be reached now.", spot.name)));
+    }
+    let others: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id).flat_map(|s| s.roots.clone()).collect();
+    let keys = sealed::server_keys();
+    c.at(if seal { EncWork::Encrypt } else { EncWork::Decrypt }, &spot.name);
+    let mut ended = Ok(());
+    for root in &spot.roots {
+        let r = walk(root, &others, true, &mut |path, md| {
+            if c.stopping() {
+                return Err(Halt::Stopped);
+            }
+            // (The folder decides, file by file: a place in this one can have its own switch.)
+            let mine = match (model::is_sealed_name(path), model::sealing_of(path)) {
+                (false, Some(true)) => seal,
+                (true, Some(false)) => !seal,
+                _ => false,
+            };
+            if mine {
+                c.count(&turn(path, md, seal, &keys)?);
+            }
+            Ok(())
+        });
+        if let Err(e) = r {
+            ended = Err(e);
+            break;
+        }
+    }
+    let (done, failed) = c.numbers();
+    let left = check_one(c, &spot, &others);
+    // Nothing encrypted is left where nothing is encrypted any more: the place is an ordinary one again.
+    if !seal && ended.is_ok() && left.is_some_and(|l| l.encrypted + l.earlier + l.stuck == 0) {
+        let mut a = app.accounts.lock().unwrap();
+        let cleared = match spot.id.split_once(':') {
+            None if !a.encrypt_own => std::mem::take(&mut a.sealed_own),
+            Some(("s", id)) => a.sections.iter_mut().find(|s| s.id == id && !s.encrypt).map(|s| std::mem::take(&mut s.sealed)).unwrap_or(false),
+            Some(("m", id)) => a.mounts.iter_mut().find(|m| m.id == id && !m.encrypt).map(|m| std::mem::take(&mut m.sealed)).unwrap_or(false),
+            _ => false,
+        };
+        if cleared {
+            let _ = a.save();
+        }
+    }
+    app.search.jobs.everything();
+    let what = if seal { "encrypted" } else { "decrypted" };
+    let mut said = format!("{} {what} in \"{}\".", files(done), spot.name);
+    if failed > 0 {
+        said.push_str(&format!(" {} couldn't be and {} as {} were.", files(failed), if failed == 1 { "is" } else { "are" }, if failed == 1 { "it" } else { "they" }));
+    }
+    match ended {
+        Ok(()) => Ok(said),
+        Err(Halt::Stopped) => Ok(format!("Stopped. {said} The rest is as it was.")),
+        Err(Halt::Place(e)) => Err(Halt::Place(format!("{said} Then it stopped: {e}"))),
+    }
+}
+
+/// Moves everything to the key of now: Fileflop's own files first (the accounts before the rest), then the
+/// files of every place that can be reached.
+fn new_key(app: &App, c: &Convert) -> Result<String, Halt> {
+    let (spots, own) = {
+        let a = app.accounts.lock().unwrap();
+        (spots(&a), all_own(&a))
+    };
+    let keys = sealed::server_keys();
+    c.at(EncWork::NewKey, "");
+    let one = |path: &Path| -> Result<(), Halt> {
+        if c.stopping() {
+            return Err(Halt::Stopped);
+        }
+        match sealed::rewrap(path, &keys) {
+            Ok(true) => c.count(&Did::Done),
+            Ok(false) => {}
+            Err(_) => c.count(&Did::Failed),
+        }
+        Ok(())
+    };
+    let mut ended = own.iter().try_for_each(|f| one(f));
+    let roots: Vec<PathBuf> = spots.iter().flat_map(|s| s.roots.clone()).collect();
+    for spot in spots.iter().filter(|s| !s.away && s.sealed) {
+        if ended.is_err() {
+            break;
+        }
+        c.at(EncWork::NewKey, &spot.name);
+        let others: Vec<PathBuf> = roots.iter().filter(|r| !spot.roots.contains(r)).cloned().collect();
+        for root in &spot.roots {
+            // (A place that can't be read is found by the check that follows.)
+            match walk(root, &others, false, &mut |path, _| if model::is_sealed_name(path) { one(path) } else { Ok(()) }) {
+                Err(Halt::Stopped) => ended = Err(Halt::Stopped),
+                _ => {}
+            }
+        }
+    }
+    let (done, failed) = c.numbers();
+    let mut said = format!("{} moved to the new key.", files(done));
+    if failed > 0 {
+        said.push_str(&format!(" {} couldn't be.", files(failed)));
+    }
+    if matches!(ended, Err(Halt::Stopped)) {
+        return Ok(format!("Stopped. {said}"));
+    }
+    check_all(app, c)?;
+    Ok(said)
+}
+
+fn run(app: &App, c: &Convert, op: EncOp) {
+    let r = match &op {
+        EncOp::Check => check_all(app, c),
+        EncOp::Encrypt { place } => turn_spot(app, c, place, true),
+        EncOp::Decrypt { place } => turn_spot(app, c, place, false),
+        EncOp::NewKey => new_key(app, c),
+        EncOp::Stop => Ok(String::new()),
+    };
+    let mut s = c.state.lock().unwrap();
+    s.said = match r {
+        Ok(said) => said,
+        Err(Halt::Stopped) => "Stopped.".into(),
+        Err(Halt::Place(e)) => e,
+    };
+    s.job = None;
+    s.stop = false;
+}
+
+/// Starts the thread that does the work.
+pub fn start(app: Arc<App>) {
+    std::thread::spawn(move || loop {
+        let op = {
+            let c = &app.convert;
+            let mut s = c.state.lock().unwrap();
+            loop {
+                if let Some(op) = s.order.take() {
+                    break op;
+                }
+                s = c.wake.wait(s).unwrap();
+            }
+        };
+        run(&app, &app.convert, op);
+    });
+}
+
+/// Does what was asked, in this thread (for tests: without the thread).
+#[cfg(test)]
+pub fn catch_up(app: &App) {
+    let op = app.convert.state.lock().unwrap().order.take();
+    if let Some(op) = op {
+        run(app, &app.convert, op);
+    }
+}
+
+// ───────────────────────── asked by the page ─────────────────────────
+
+pub fn info(app: &App) -> EncryptionInfo {
+    let a = app.accounts.lock().unwrap();
+    let keys = sealed::server_keys();
+    let noted = sealed::earlier_noted(&store::config_dir());
+    let s = app.convert.state.lock().unwrap();
+    EncryptionInfo {
+        key: match keys.state() {
+            (false, _) => KeyState::None,
+            (true, true) => KeyState::Wrong,
+            (true, false) => KeyState::Given,
+        },
+        earlier_given: keys.has_earlier(),
+        earlier_needed: !noted.is_empty(),
+        earlier_missing: noted.iter().any(|m| !keys.has_mark(m)),
+        places: spots(&a)
+            .into_iter()
+            .map(|p| {
+                let (counts, stuck) = s.found.get(&p.id).cloned().map(|(c, n)| (Some(c), n)).unwrap_or_default();
+                EncPlace { id: p.id, name: p.name, kind: p.kind.into(), encrypt: p.encrypt, was: p.sealed && !p.encrypt, away: p.away, counts: counts.filter(|_| !p.away), stuck }
+            })
+            .collect(),
+        own: s.own,
+        unchecked: unchecked(&a),
+        job: s.job.clone().map(|mut j| {
+            j.stopping = s.stop;
+            j
+        }),
+        said: s.said.clone(),
+        checked: s.checked,
+    }
+}
+
+pub fn state(req: tiny_http::Request, app: &App, user: &crate::accounts::User) {
+    if !user.is_admin() {
+        return respond(req, problem(403, "You may not do that."));
+    }
+    respond(req, json(&info(app)));
+}
+
+/// The control panel's asks. Work is only begun when none is going on.
+pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
+    let c = &app.convert;
+    let no = |text: &str| problem(400, text);
+    if *op == EncOp::Stop {
+        let mut s = c.state.lock().unwrap();
+        s.stop = s.job.is_some() || s.order.is_some();
+        return Ok(());
+    }
+    let place = |id: &str| spots(&app.accounts.lock().unwrap()).into_iter().find(|s| s.id == id).ok_or_else(|| no("That place isn't there any more."));
+    match op {
+        EncOp::Encrypt { place: id } => {
+            let p = place(id)?;
+            if !p.encrypt {
+                return Err(no("New files aren't encrypted in this place. Switch that on first."));
+            }
+            if !sealed::own_can_seal() {
+                return Err(no("This server has no key to encrypt with."));
+            }
+            if p.away {
+                return Err(no("This place can't be reached now."));
+            }
+        }
+        EncOp::Decrypt { place: id } => {
+            let p = place(id)?;
+            if p.encrypt {
+                return Err(no("New files are encrypted in this place. Switch that off first."));
+            }
+            if p.away {
+                return Err(no("This place can't be reached now."));
+            }
+        }
+        EncOp::NewKey if !sealed::own_can_seal() => return Err(no("This server has no key to encrypt with.")),
+        _ => {}
+    }
+    let mut s = c.state.lock().unwrap();
+    if s.job.is_some() || s.order.is_some() {
+        return Err(problem(409, "Other work on encryption is going on. Wait for it, or stop it."));
+    }
+    let work = match op {
+        EncOp::Encrypt { .. } => EncWork::Encrypt,
+        EncOp::Decrypt { .. } => EncWork::Decrypt,
+        EncOp::NewKey => EncWork::NewKey,
+        _ => EncWork::Check,
+    };
+    s.job = Some(EncJob { work, place: String::new(), done: 0, failed: 0, stopping: false });
+    s.stop = false;
+    s.said.clear();
+    s.order = Some(op.clone());
+    c.wake.notify_all();
+    Ok(())
+}

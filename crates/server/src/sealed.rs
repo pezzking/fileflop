@@ -106,6 +106,12 @@ impl Keys {
         Keys { now: Some(key), old: Vec::new(), wrong: false }
     }
 
+    /// A new key, with the key of before still given.
+    #[cfg(test)]
+    pub fn changed(now: Key, before: Key) -> Keys {
+        Keys { now: Some(now), old: vec![before], wrong: false }
+    }
+
     /// The key to seal with, or the sentence that says why there is none.
     pub fn for_sealing(&self) -> Result<&Key, &'static str> {
         match &self.now {
@@ -113,6 +119,20 @@ impl Keys {
             Some(k) => Ok(k),
             None => Err(NO_KEY),
         }
+    }
+
+    /// (A key was given, it is the wrong one.)
+    pub fn state(&self) -> (bool, bool) {
+        (self.now.is_some(), self.wrong)
+    }
+
+    pub fn has_earlier(&self) -> bool {
+        !self.old.is_empty()
+    }
+
+    /// Is the key with this mark (as `mark_text` writes it) among the ones given?
+    pub fn has_mark(&self, mark: &str) -> bool {
+        self.now.iter().chain(self.old.iter()).any(|k| hex(&k.mark) == mark)
     }
 
     fn find(&self, mark: &[u8]) -> Option<&Key> {
@@ -137,16 +157,20 @@ impl Keys {
         }
         let note = config.join("encryption.json");
         let noted: Option<String> = std::fs::read_to_string(&note).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get("key").and_then(|k| k.as_str()).map(str::to_string));
-        let write = |key: &Key| {
+        let mut earlier = earlier_noted(config);
+        let write = |key: &Key, earlier: &[String]| {
             let _ = std::fs::create_dir_all(config);
-            let _ = std::fs::write(&note, serde_json::json!({ "key": hex(&key.mark) }).to_string());
+            let _ = std::fs::write(&note, serde_json::json!({ "key": hex(&key.mark), "earlier": earlier }).to_string());
         };
         let mut wrong = false;
         match (&now, noted) {
-            (Some(k), None) => write(k),
+            (Some(k), None) => write(k, &earlier),
             (Some(k), Some(n)) if n == hex(&k.mark) => {}
             (Some(k), Some(n)) if old.iter().any(|o| hex(&o.mark) == n) => {
-                write(k);
+                // (Files of the key of before are still here until they are moved to the new one.)
+                earlier.retain(|m| *m != n && *m != hex(&k.mark));
+                earlier.push(n);
+                write(k, &earlier);
                 lines.push(format!("{KEY_FILE} holds a new key. New files are encrypted with it; files of the earlier key are still opened while {OLD_KEY_FILES} gives that key."));
             }
             (Some(_), Some(_)) => {
@@ -156,6 +180,10 @@ impl Keys {
             (None, Some(_)) => lines.push(format!("Files were encrypted here before, and no key is given now ({KEY_FILE}). Encrypted files can't be opened and nothing new is encrypted.")),
             (None, None) => {}
         }
+        let given = |m: &String| now.iter().chain(old.iter()).any(|k| hex(&k.mark) == *m);
+        if now.is_some() && !wrong && earlier.iter().any(|m| !given(m)) {
+            lines.push(format!("The key was changed, and files encrypted with the key of before may still be here; that key isn't given now ({OLD_KEY_FILES}), so those files can't be opened. Give it until the control panel's Encryption page says no file needs it."));
+        }
         if now.is_some() && !wrong {
             lines.push("Encryption: a key is given. Files are encrypted in the places where it is switched on.".to_string());
         }
@@ -164,6 +192,111 @@ impl Keys {
 }
 
 // ───────────────────────── sealing ─────────────────────────
+
+/// The first bytes of a sealed file: what it is, the mark of the key, the salt, and the file's own key locked
+/// with the server's.
+fn head_of(key: &Key, file_key: &[u8; 32], salt: &[u8; 16]) -> io::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(HEADER);
+    head.extend_from_slice(&MAGIC);
+    head.extend_from_slice(&key.mark);
+    head.extend_from_slice(salt);
+    let locked = key.wrapper(salt).encrypt(&[0u8; 12].into(), Payload { msg: file_key.as_slice(), aad: &head }).map_err(|_| io::Error::other("couldn't encrypt"))?;
+    head.extend_from_slice(&locked);
+    Ok(head)
+}
+
+/// How a file on the disk stands with this server's keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Standing {
+    /// It doesn't start as a sealed file does.
+    Plain,
+    /// Sealed with the key new files are sealed with.
+    Now,
+    /// Sealed with another key this server was given: opened, and a key change moves it to the new key.
+    Earlier([u8; 8]),
+    /// Sealed with a key this server doesn't have.
+    NoKey([u8; 8]),
+    Broken,
+    Unreadable,
+}
+
+/// Reads the first bytes of `path` and says how it stands. (The rest of the file isn't checked.)
+pub fn standing(path: &Path, keys: &Keys) -> Standing {
+    let Ok(mut f) = std::fs::File::open(path) else { return Standing::Unreadable };
+    let Ok(head) = read_most(&mut f, HEADER) else { return Standing::Unreadable };
+    if head.len() < MAGIC.len() || head[..MAGIC.len()] != MAGIC {
+        return Standing::Plain;
+    }
+    if head.len() < HEADER {
+        return Standing::Broken;
+    }
+    let mark: [u8; 8] = head[8..16].try_into().expect("eight bytes");
+    let Some(key) = keys.find(&mark) else { return Standing::NoKey(mark) };
+    if key.wrapper(&head[16..32]).decrypt(&[0u8; 12].into(), Payload { msg: &head[32..], aad: &head[..32] }).is_err() {
+        return Standing::Broken;
+    }
+    match keys.for_sealing() {
+        Ok(now) if now.mark == mark => Standing::Now,
+        _ => Standing::Earlier(mark),
+    }
+}
+
+/// Moves a sealed file to the key new files are sealed with: only its first bytes are written again (the
+/// file's own key, locked with the new key), in one write; the content and the file's date stay. Ok(false):
+/// nothing to do (not sealed, or with the new key already).
+pub fn rewrap(path: &Path, keys: &Keys) -> Result<bool, String> {
+    let now = keys.for_sealing().map_err(str::to_string)?;
+    let e = |e: io::Error| e.to_string();
+    let mut f = std::fs::File::options().read(true).write(true).open(path).map_err(e)?;
+    let head = read_most(&mut f, HEADER).map_err(e)?;
+    if head.len() < MAGIC.len() || head[..MAGIC.len()] != MAGIC {
+        return Ok(false);
+    }
+    if head.len() < HEADER {
+        return Err(BROKEN.into());
+    }
+    if head[8..16] == now.mark {
+        return Ok(false);
+    }
+    let key = keys.find(&head[8..16]).ok_or(OTHER_KEY)?;
+    let file_key = key.wrapper(&head[16..32]).decrypt(&[0u8; 12].into(), Payload { msg: &head[32..], aad: &head[..32] }).map_err(|_| BROKEN)?;
+    let file_key: [u8; 32] = file_key.try_into().map_err(|_| BROKEN)?;
+    let mut salt = [0u8; 16];
+    getrandom::fill(&mut salt).map_err(|_| "no random numbers")?;
+    let new = head_of(now, &file_key, &salt).map_err(e)?;
+    let modified = f.metadata().and_then(|m| m.modified()).ok();
+    f.seek(SeekFrom::Start(0)).map_err(e)?;
+    f.write_all(&new).map_err(e)?;
+    f.sync_data().map_err(e)?;
+    if let Some(at) = modified {
+        let _ = f.set_modified(at);
+    }
+    Ok(true)
+}
+
+/// This server's keys (the ones its own files and its places are sealed with).
+pub fn server_keys() -> std::sync::Arc<Keys> {
+    own_keys()
+}
+
+/// The marks of earlier keys that files here may still be sealed with (noted when the key changed, until a
+/// check of everything found none), as written in `config/encryption.json`.
+pub fn earlier_noted(config: &Path) -> Vec<String> {
+    let v: Option<serde_json::Value> = std::fs::read_to_string(config.join("encryption.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+    v.and_then(|v| v.get("earlier").and_then(|e| e.as_array()).map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_string)).collect())).unwrap_or_default()
+}
+
+/// Notes which earlier keys are still needed (see `earlier_noted`): only those of `still`.
+pub fn note_earlier(config: &Path, still: &[String]) {
+    let note = config.join("encryption.json");
+    let Some(mut v) = std::fs::read_to_string(&note).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return };
+    v["earlier"] = serde_json::json!(still);
+    let _ = std::fs::write(&note, v.to_string());
+}
+
+pub fn mark_text(mark: &[u8; 8]) -> String {
+    hex(mark)
+}
 
 /// Seals what is written to it. `finish` must be called: without it the last block is missing and the file
 /// is refused when opened.
@@ -184,13 +317,7 @@ impl<W: Write> SealWriter<W> {
 
     /// With the file's own key and the salt given (tests: so the bytes can be compared).
     fn with(mut out: W, key: &Key, file_key: [u8; 32], salt: [u8; 16]) -> io::Result<SealWriter<W>> {
-        let mut head = Vec::with_capacity(HEADER);
-        head.extend_from_slice(&MAGIC);
-        head.extend_from_slice(&key.mark);
-        head.extend_from_slice(&salt);
-        let locked = key.wrapper(&salt).encrypt(&[0u8; 12].into(), Payload { msg: &file_key, aad: &head }).map_err(|_| io::Error::other("couldn't encrypt"))?;
-        head.extend_from_slice(&locked);
-        out.write_all(&head)?;
+        out.write_all(&head_of(key, &file_key, &salt)?)?;
         Ok(SealWriter { out, cipher: cipher(&file_key), buf: Vec::with_capacity(BLOCK), n: 0 })
     }
 

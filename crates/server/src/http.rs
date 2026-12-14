@@ -51,6 +51,8 @@ pub struct App {
     pub mail: crate::mail::Mailer,
     /// The index for searching inside files.
     pub search: crate::search::Search,
+    /// Encrypting and decrypting what is already there (convert.rs).
+    pub convert: crate::convert::Convert,
     /// The key files are encrypted with, when the server was given one (sealed.rs).
     pub keys: crate::sealed::Keys,
 }
@@ -163,17 +165,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         if crate::store::accounts_path().is_some_and(|p| p.is_file() && !crate::sealed::starts_sealed(&p)) {
             accounts.save()?;
         }
-        let own = fileflop_shared::model::OWN_DIR;
-        let mut files: Vec<PathBuf> = Vec::new();
-        let places = accounts.users.iter().map(|u| u.home.clone()).chain(accounts.sections.iter().map(|s| s.folder.clone())).chain(accounts.mounts.iter().filter(|m| matches!(m.kind, crate::accounts::MountKind::Folder | crate::accounts::MountKind::Nfs)).map(|m| m.folder.clone()));
-        for place in places {
-            files.extend(["meta.json", "comments.json", "collections.json"].map(|f| place.join(own).join(f)));
-        }
-        // (Everything in the configuration but the mark of the key, which says which key this is.)
-        let config = store::config_dir();
-        for dir in [config.clone(), config.join("prefs")] {
-            files.extend(std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json") && p.file_name().is_some_and(|n| n != "encryption.json")));
-        }
+        let (files, _) = crate::convert::own_files(&accounts);
         let n = crate::sealed::seal_own(&files, &[store::pads_dir()]);
         if n > 0 {
             eprintln!("fileflop: Encryption: {n} of Fileflop's own files (accounts, settings, notes, pads) were readable and are encrypted now.");
@@ -212,6 +204,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         public_url,
         mail: if alone { crate::mail::Mailer::silent() } else { Default::default() },
         search: crate::search::Search::new(&data),
+        convert: Default::default(),
         keys,
     });
     // (The mail log's place is fixed now, on this thread.)
@@ -222,6 +215,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     crate::live::watch(app.clone());
     crate::pads::watch(app.clone());
     crate::search::start(app.clone());
+    crate::convert::start(app.clone());
     // `FILEFLOP_LDAP_SYNC_HOURS` (sync.rs).
     if !alone {
         let hours = crate::sync::hours(env);

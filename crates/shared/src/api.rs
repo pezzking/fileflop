@@ -654,6 +654,8 @@ pub enum AdminOp {
     SetMembersAddStorage { on: bool },
     /// Reads every file again for searching inside them.
     RebuildSearch,
+    /// Encryption of what is already there (the Encryption page).
+    Encryption(crate::encryption::EncOp),
 }
 
 /// A folder on the server, offered when choosing one for a shared section or a mount.

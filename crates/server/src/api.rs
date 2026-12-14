@@ -1662,6 +1662,10 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 only_admin()?;
                 return crate::search::admin(app, &body);
             }
+            AdminOp::Encryption(op) => {
+                only_admin()?;
+                return crate::convert::admin(app, &op);
+            }
             AdminOp::Disconnect { id } => {
                 let folder = {
                     let a = app.accounts.lock().unwrap();
@@ -1939,7 +1943,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}
             AdminOp::SaveFieldSet(_) | AdminOp::RemoveFieldSet { .. } => {}
-            AdminOp::SetSearch { .. } | AdminOp::RebuildSearch => {}
+            AdminOp::SetSearch { .. } | AdminOp::RebuildSearch | AdminOp::Encryption(_) => {}
         }
         a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")))
     })();
@@ -2141,6 +2145,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("links/all", false) => crate::control::links_for_admin(req, app, &user),
         ("search", false) => crate::search::answer(req, app, &user),
         ("search/state", false) => crate::search::state(req, app, &user),
+        ("encryption", false) => crate::convert::state(req, app, &user),
         // "Edit in …" (editors.rs).
         ("edit", false) => crate::editors::info(req, app, &user),
         ("edit/save", true) => crate::editors::save(req, app, &user),

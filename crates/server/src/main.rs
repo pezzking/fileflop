@@ -19,6 +19,7 @@ mod api;
 mod collections;
 mod comments;
 mod control;
+mod convert;
 mod demo;
 mod download;
 mod env;

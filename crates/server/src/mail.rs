@@ -861,6 +861,7 @@ mod tests {
             public_url: "http://192.0.2.5:8080".into(),
             mail: Mailer::with(log, vec![Duration::from_millis(20), Duration::from_millis(20)]),
             search: Default::default(),
+            convert: Default::default(),
             keys: Default::default(),
         }
     }

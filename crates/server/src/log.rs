@@ -438,6 +438,16 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => return None,
         AdminOp::SetSearch { on } => (LogKind::Settings, String::new(), if *on { "Switched full-text search on".into() } else { "Switched full-text search off".into() }),
         AdminOp::RebuildSearch => (LogKind::Settings, String::new(), "Rebuilt the search index".into()),
+        AdminOp::Encryption(op) => {
+            use fileflop_shared::encryption::EncOp;
+            let said = match op {
+                EncOp::Check | EncOp::Stop => return None,
+                EncOp::Encrypt { .. } => "Began encrypting the files of a place",
+                EncOp::Decrypt { .. } => "Began decrypting the files of a place",
+                EncOp::NewKey => "Began moving files to the new encryption key",
+            };
+            (LogKind::Settings, String::new(), said.into())
+        }
         AdminOp::SetMemberHomes { on } => (LogKind::Settings, String::new(), if *on { "Switched My files on for members".into() } else { "Switched My files off for members".into() }),
         AdminOp::SetMembersAddStorage { on } => (LogKind::Settings, String::new(), if *on { "Members may add external storage".into() } else { "Only admins add external storage".into() }),
     };

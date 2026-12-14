@@ -1,0 +1,100 @@
+//! What the control panel's Encryption page is told and can ask: the key, each place with what a check
+//! found there, and the work that encrypts or decrypts what is already there or moves it to a new key.
+
+use serde::{Deserialize, Serialize};
+
+/// How the server stands with its key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum KeyState {
+    /// No key was given: nothing is encrypted.
+    #[default]
+    None,
+    Given,
+    /// A key was given, but not the one files were encrypted with before: nothing is encrypted with it.
+    Wrong,
+}
+
+/// What a check found in one place (or among Fileflop's own files).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EncCounts {
+    pub readable: u64,
+    pub encrypted: u64,
+    /// Encrypted with an earlier key the server still has.
+    pub earlier: u64,
+    /// Encrypted files the server can't open (another key, damaged, or not encrypted by Fileflop at all).
+    pub stuck: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EncPlace {
+    pub id: String,
+    pub name: String,
+    /// "Own storage", "Section" or "Storage".
+    pub kind: String,
+    /// New files are encrypted here.
+    pub encrypt: bool,
+    /// Not any more, but encrypted files here are still opened.
+    pub was: bool,
+    /// It can't be reached now.
+    pub away: bool,
+    pub counts: Option<EncCounts>,
+    /// Some of the files that can't be opened, as people see them.
+    pub stuck: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum EncWork {
+    Check,
+    Encrypt,
+    Decrypt,
+    NewKey,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EncJob {
+    pub work: EncWork,
+    /// The place it is at (empty: Fileflop's own files).
+    pub place: String,
+    pub done: u64,
+    pub failed: u64,
+    pub stopping: bool,
+}
+
+/// `GET /api/encryption` (admins).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EncryptionInfo {
+    pub key: KeyState,
+    /// Earlier keys were given too (`FILEFLOP_ENCRYPTION_OLD_KEY_FILES`).
+    pub earlier_given: bool,
+    /// The key changed, and files of the key of before may still be here.
+    pub earlier_needed: bool,
+    /// … and that key isn't given: those files can't be opened.
+    pub earlier_missing: bool,
+    pub places: Vec<EncPlace>,
+    /// Fileflop's own files (accounts, settings, notes, pads, small pictures, words for searching).
+    pub own: Option<EncCounts>,
+    /// Encrypted storage a check doesn't look into (FTP, S3, SMB), by name.
+    pub unchecked: Vec<String>,
+    pub job: Option<EncJob>,
+    /// How the last work ended.
+    pub said: String,
+    /// When everything was last checked (seconds since 1970).
+    pub checked: Option<u64>,
+}
+
+/// `AdminOp::Encryption`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum EncOp {
+    /// Looks at every file's first bytes, everywhere.
+    Check,
+    /// Encrypts the readable files of a place where new files are encrypted.
+    Encrypt { place: String },
+    /// Makes the encrypted files of a place readable again, where new files are no longer encrypted.
+    Decrypt { place: String },
+    /// Moves every file of an earlier key to the key of now.
+    NewKey,
+    Stop,
+}
