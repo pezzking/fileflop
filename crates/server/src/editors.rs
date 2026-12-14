@@ -634,7 +634,7 @@ pub fn info(req: Request, app: &App, user: &User) {
         if !md.is_file() {
             return Err(problem(400, "Only files can be opened in an editor."));
         }
-        let name = real.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = model::shown_name(&real);
         let editor = for_name(&name).ok_or_else(|| problem(404, &format!("No editor for {} files is set up here. An admin can add one in the control panel, under Editors.", ending_words(&name))))?;
         let rights = api::rights(app, user);
         let may_save = p.root.writable && rights.upload;
@@ -777,8 +777,10 @@ pub fn save(mut req: Request, app: &App, user: &User) {
         };
         ops::valid_name(&name).map_err(|e| problem(400, &e))?;
         let name = name.trim().to_string();
-        let target = dir.join(&name);
-        // What is there now under that name (never through a link: the page names real files).
+        // Where a new file of that name is written (with the ending where files are encrypted), and what is
+        // there now under that name, of either kind (never through a link: the page names real files).
+        let fresh = crate::sealed::target(&dir.join(&name)).map_err(|e| problem(400, &e))?;
+        let target = model::stored_of(&dir.join(&name));
         let there = std::fs::symlink_metadata(&target).ok();
         if there.as_ref().is_some_and(|m| m.file_type().is_symlink() || m.is_dir()) {
             return Err(problem(400, &format!("\"{name}\" here is a folder or a link, not a file. Save it under another name.")));
@@ -795,34 +797,37 @@ pub fn save(mut req: Request, app: &App, user: &User) {
             return Err(too_big(&p, room, freed));
         }
         let mut incoming = Incoming { path: dir.join(format!("{}{}", model::SAVING_PREFIX, crate::accounts::new_id(""))), done: false };
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&incoming.path).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
+        // (Sealed as it arrives where files are encrypted.)
+        let mut file = crate::sealed::create(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
         let n = std::io::copy(&mut req.as_reader().take(most + 1), &mut file).map_err(|_| problem(400, "The file didn't arrive whole. Nothing was changed."))?;
         if n > most {
             return Err(too_big(&p, room, freed));
         }
-        file.flush().and_then(|_| file.sync_all()).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
-        drop(file);
+        file.finish_kept().map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
         // Looked at again and put in place, one save at a time.
         let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         let there = std::fs::symlink_metadata(&target).ok();
         check(how, there.as_ref(), &stamp, &name)?;
         let made = match how {
+            // (Over the file of that name: when it was of the other kind, that one goes, so the name is there once.)
             How::Save => {
-                std::fs::rename(&incoming.path, &target).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
-                target.clone()
+                std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
+                crate::sealed::settle(&fresh);
+                fresh.clone()
             }
             How::Overwrite => {
                 if there.is_some() {
                     crate::with_meta(&p.base, |meta| ops::trash_copy(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
                 }
-                std::fs::rename(&incoming.path, &target).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
-                target.clone()
+                std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
+                crate::sealed::settle(&fresh);
+                fresh.clone()
             }
             How::New => {
-                if !place_new(&mut incoming, &target) {
+                if !place_new(&mut incoming, &fresh) {
                     return Err(conflict("exists", format!("\"{name}\" already exists here.")));
                 }
-                target.clone()
+                fresh.clone()
             }
             How::Replace => {
                 if there.is_some() {
@@ -833,15 +838,15 @@ pub fn save(mut req: Request, app: &App, user: &User) {
                     follow.removed.push(rel);
                     crate::sharing::follow(app, user, follow);
                 }
-                if !place_new(&mut incoming, &target) {
+                if !place_new(&mut incoming, &fresh) {
                     return Err(conflict("exists", format!("\"{name}\" already exists here.")));
                 }
-                target.clone()
+                fresh.clone()
             }
             How::Copy | How::Keep => {
                 let mut made = None;
                 for _ in 0..1000 {
-                    let free = ops::free_path(&dir, &name);
+                    let free = crate::sealed::target(&ops::free_path(&dir, &name)).map_err(|e| problem(400, &e))?;
                     if place_new(&mut incoming, &free) {
                         made = Some(free);
                         break;
@@ -858,7 +863,7 @@ pub fn save(mut req: Request, app: &App, user: &User) {
         drop(_one);
         let md = std::fs::metadata(&made).map_err(|_| problem(500, "The file was saved but can't be read back."))?;
         let virt = p.virt(&made);
-        let made_name = made.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let made_name = model::shown_name(&made);
         crate::log::saved_in_editor(user, &crate::log::shown_place(&p.root), &virt.to_string_lossy(), editor.name);
         app.hub.changed(&app.accounts.lock().unwrap(), &[dir.clone()], None, &page);
         let text = match how {
@@ -936,17 +941,18 @@ pub fn open_text(req: Request, app: &App, user: &User) {
         let p = place(app, user, &root)?;
         let real = p.find(&http::query(&req, "path").unwrap_or_default())?;
         let md = std::fs::metadata(&real).map_err(|_| problem(404, "That isn't there any more."))?;
-        let name = real.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = model::shown_name(&real);
         if !md.is_file() || !is_text(&name) {
             return Err(problem(400, TEXT_ONLY));
         }
-        if md.len() > fileflop_shared::api::TEXT_EDIT_MOST {
+        let (file, len) = crate::sealed::open_any(&real).map_err(|e| problem(409, e.sentence()))?;
+        if len > fileflop_shared::api::TEXT_EDIT_MOST {
             return Err(too_big_to_edit());
         }
         // (The stamp is taken first: a change made while reading makes the later save ask, never the other way.)
         let stamp = stamp_of(&md);
         let mut bytes = Vec::new();
-        std::fs::File::open(&real).and_then(|f| f.take(fileflop_shared::api::TEXT_EDIT_MOST + 1).read_to_end(&mut bytes)).map_err(|e| problem(400, &format!("This file couldn't be read: {e}")))?;
+        file.take(fileflop_shared::api::TEXT_EDIT_MOST + 1).read_to_end(&mut bytes).map_err(|e| problem(400, &format!("This file couldn't be read: {e}")))?;
         if bytes.len() as u64 > fileflop_shared::api::TEXT_EDIT_MOST {
             return Err(too_big_to_edit());
         }
@@ -981,7 +987,8 @@ pub fn save_text(mut req: Request, app: &App, user: &User) {
         p.writable()?;
         let shown = s.path.rsplit('/').next().unwrap_or_default().to_string();
         let target = p.find(&s.path).map_err(|_| conflict("gone", format!("\"{shown}\" was moved, renamed or removed since you opened it.")))?;
-        let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = model::shown_name(&target);
+        let fresh = crate::sealed::target(&model::shown_path(&target)).map_err(|e| problem(400, &e))?;
         let md = std::fs::metadata(&target).map_err(|_| conflict("gone", format!("\"{name}\" was moved, renamed or removed since you opened it.")))?;
         if !md.is_file() || !is_text(&name) {
             return Err(problem(400, TEXT_ONLY));
@@ -997,9 +1004,8 @@ pub fn save_text(mut req: Request, app: &App, user: &User) {
             }
         }
         let mut incoming = Incoming { path: dir.join(format!("{}{}", model::SAVING_PREFIX, crate::accounts::new_id(""))), done: false };
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&incoming.path).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
-        file.write_all(s.text.as_bytes()).and_then(|_| file.flush()).and_then(|_| file.sync_all()).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
-        drop(file);
+        let mut file = crate::sealed::create(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
+        file.write_all(s.text.as_bytes()).and_then(|_| file.finish_kept()).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
         // Looked at again and put in place, one save at a time.
         let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
         let there = std::fs::symlink_metadata(&target).ok();
@@ -1007,7 +1013,9 @@ pub fn save_text(mut req: Request, app: &App, user: &User) {
         if how == How::Overwrite && there.is_some() {
             crate::with_meta(&p.base, |meta| ops::trash_copy(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
         }
-        std::fs::rename(&incoming.path, &target).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
+        std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
+        crate::sealed::settle(&fresh);
+        let target = fresh;
         incoming.done = true;
         drop(incoming);
         drop(_one);

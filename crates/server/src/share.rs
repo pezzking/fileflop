@@ -97,7 +97,19 @@ fn not_found(req: Request) {
 /// file on its way in.
 pub fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
     let root = root.canonicalize().ok()?;
-    let real = path.canonicalize().ok()?;
+    // A sealed file is asked for by its name without the ending (sealed.rs): where sealed files are known, the
+    // file of that name is the one with the ending when that is what is there, or the newer of the two.
+    let real = match path.canonicalize() {
+        Ok(real) => match model::sealed_twin(&real).filter(|t| !model::is_sealed_name(&real) && model::is_sealed_name(t) && t.symlink_metadata().is_ok()) {
+            Some(_) => model::newer_of_twins(&real)?.canonicalize().ok()?,
+            None => real,
+        },
+        Err(_) => {
+            let mut name = path.file_name()?.to_os_string();
+            name.push(model::SEALED_ENDING);
+            path.with_file_name(name).canonicalize().ok().filter(|r| model::is_sealed_name(r))?
+        }
+    };
     if !real.starts_with(&root) {
         return None;
     }
@@ -114,13 +126,9 @@ pub fn attachment(name: &str) -> String {
 }
 
 pub fn send_file(req: Request, path: &Path, name: &str) {
-    match std::fs::File::open(path) {
-        Ok(file) => {
-            match file.metadata() {
-                Ok(md) => send_from(req, file, md.len(), name),
-                Err(_) => not_found(req),
-            }
-        }
+    // (A sealed file is sent as its content.)
+    match crate::sealed::open_any(path) {
+        Ok((file, len)) => send_from(req, file, len, name),
         Err(_) => not_found(req),
     }
 }
@@ -168,7 +176,7 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool) -> Option<(PathBu
         not_found(req);
         return None;
     };
-    let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+    let name = Some(model::shown_name(&target)).filter(|n| !n.is_empty()).unwrap_or_else(|| "file".into());
     let count = |_: ()| {
         crate::with_meta(&home, |meta| {
             if let Some(l) = meta.links.iter_mut().find(|l| l.token == token) {
@@ -187,7 +195,7 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool) -> Option<(PathBu
             not_found(req);
             return None;
         }
-        let size = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        let size = model::Entry::from_path(&target).map(|e| e.size).unwrap_or(0);
         let body = format!("<h1>{}</h1><p>{}</p><a class=\"btn\" href=\"/s/{}/download\">Download</a>", esc(&name), model::human_size(size), esc(&token));
         respond_page(req, 200, &esc(&name), &body);
         return None;
@@ -199,7 +207,7 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool) -> Option<(PathBu
         return match inside(&target, &wanted) {
             Some(p) if p.is_file() => {
                 count(());
-                let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let n = model::shown_name(&p);
                 send_file(req, &p, &n);
                 Some((home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &p)))
             }

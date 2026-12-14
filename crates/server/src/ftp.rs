@@ -1423,7 +1423,7 @@ mod tests {
         };
         let opened = |stored: &[u8]| {
             let mut out = Vec::new();
-            sealed::OpenReader::open(stored, &keys).unwrap().read_to_end(&mut out).unwrap();
+            sealed::OpenReader::open(std::io::Cursor::new(stored), &keys).unwrap().read_to_end(&mut out).unwrap();
             out
         };
         // A file another program put there stays readable and is shown as it is.

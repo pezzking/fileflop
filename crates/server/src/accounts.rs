@@ -238,6 +238,12 @@ pub struct Section {
     pub id: String,
     pub name: String,
     pub folder: PathBuf,
+    /// New files here are encrypted (sealed.rs), and with `sealed`: encrypted files here are opened and shown
+    /// under their names. As for a mount: `sealed` stays when `encrypt` goes.
+    #[serde(default)]
+    pub encrypt: bool,
+    #[serde(default)]
+    pub sealed: bool,
     /// For everyone: may members change what's in it? (Admins always may.)
     pub writable: bool,
     /// False: only members of `groups` see it (none left: only admins). Files of before: everyone.
@@ -437,6 +443,10 @@ pub struct Accounts {
     /// share), so the server connects where they say. False (the default, and for accounts files of before):
     /// only admins add any; what a member added earlier still works for them, and they may remove it.
     pub members_add_storage: bool,
+    /// Fileflop's own storage (people's files under `homes`, sections without a folder of their own): new
+    /// files are encrypted, and with `sealed_own`: encrypted files there are opened. As for a mount.
+    pub encrypt_own: bool,
+    pub sealed_own: bool,
     /// What the environment sets at this start; never written as it is (`env::for_disk`).
     #[serde(skip)]
     pub env: crate::env::State,
@@ -553,7 +563,31 @@ impl Accounts {
             let mut f = options.open(&tmp).map_err(|e| e.to_string())?;
             std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| e.to_string())?;
         }
-        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+        self.sync_sealed_roots();
+        Ok(())
+    }
+
+    /// Tells the naming of files (`model::set_sealed_roots`) in which folders encrypted files are known:
+    /// Fileflop's own storage, sections, and mounted folders, each when its switch is or was on. Said again at
+    /// every save, at the start, and when a network folder is connected. A folder that can't be reached now
+    /// is left out until then.
+    pub fn sync_sealed_roots(&self) {
+        let mut roots = Vec::new();
+        if self.sealed_own {
+            for dir in [crate::store::homes_dir(), crate::store::sections_dir()] {
+                let _ = std::fs::create_dir_all(&dir);
+                roots.extend(dir.canonicalize().ok().map(|d| (d, self.encrypt_own)));
+            }
+        }
+        for s in self.sections.iter().filter(|s| s.sealed) {
+            roots.extend(s.folder.canonicalize().ok().map(|d| (d, s.encrypt)));
+        }
+        for m in self.mounts.iter().filter(|m| m.sealed && matches!(m.kind, MountKind::Folder | MountKind::Nfs)) {
+            roots.extend(m.folder.canonicalize().ok().map(|d| (d, m.encrypt)));
+        }
+        // (One running server, or one test with its own data folder, replaces only what it said itself.)
+        crate::model::set_sealed_roots(crate::sealed::owner(), roots);
     }
 
     pub fn user(&self, id: &str) -> Option<&User> {

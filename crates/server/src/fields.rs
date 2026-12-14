@@ -219,7 +219,7 @@ mod tests {
         std::fs::create_dir_all(d.join("look")).unwrap();
         std::fs::write(d.join("look/e.pdf"), "PDF").unwrap();
         // A section everyone may only look at (admins may change it).
-        a.sections.push(Section { id: "look".into(), name: "Look".into(), folder: d.join("look"), writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "look".into(), name: "Look".into(), folder: d.join("look"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
         a.give(&alice.id, "Shared/Ro", &riley.id, false).unwrap();
         a.give(&alice.id, "Shared/Rw", &riley.id, true).unwrap();
         let app = app_with(a);

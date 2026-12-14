@@ -18,7 +18,7 @@
 //!
 //! Nothing here ever prints, logs or returns a key.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -26,13 +26,13 @@ use aes_gcm::Aes256Gcm;
 use base64::Engine;
 
 /// What a sealed file's name ends in on the storage. Fileflop never shows it.
-pub const ENDING: &str = ".ffenc";
+pub const ENDING: &str = crate::model::SEALED_ENDING;
 const MAGIC: [u8; 8] = *b"FFENC1\n\0";
 /// The content of one block.
-pub const BLOCK: usize = 64 * 1024;
-const TAG: usize = 16;
+pub const BLOCK: usize = crate::model::SEALED_BLOCK as usize;
+const TAG: usize = crate::model::SEALED_TAG as usize;
 /// Everything before the first block.
-pub const HEADER: usize = 80;
+pub const HEADER: usize = crate::model::SEALED_HEADER as usize;
 
 pub const KEY_FILE: &str = "FILEFLOP_ENCRYPTION_KEY_FILE";
 pub const OLD_KEY_FILES: &str = "FILEFLOP_ENCRYPTION_OLD_KEY_FILES";
@@ -256,21 +256,29 @@ fn read_most<R: Read>(r: &mut R, most: usize) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Gives the plain content of a sealed file. Each block is checked before any of it is given.
-pub struct OpenReader<R: Read> {
+/// Gives the plain content of a sealed file, from any place in it: only the blocks that are asked for are
+/// read, and each is checked before any of it is given.
+pub struct OpenReader<R: Read + Seek> {
     inner: R,
     cipher: Aes256Gcm,
-    n: u64,
-    /// The stored bytes of the block after the one given now; empty when that was the last.
-    next: Vec<u8>,
+    /// How many blocks there are, and how long the stored blocks are together.
+    blocks: u64,
+    body: u64,
+    /// How long the content is, and where in it the next read starts.
+    len: u64,
+    pos: u64,
+    /// The block held in `plain`.
+    held: Option<u64>,
     plain: Vec<u8>,
-    at: usize,
-    done: bool,
 }
 
-impl<R: Read> OpenReader<R> {
+const STRIDE: u64 = (BLOCK + TAG) as u64;
+
+impl<R: Read + Seek> OpenReader<R> {
     /// Reads the first bytes and the first block, so a wrong key or a damaged start is known at once.
     pub fn open(mut inner: R, keys: &Keys) -> Result<OpenReader<R>, NotOpened> {
+        let stored = inner.seek(SeekFrom::End(0)).map_err(|_| NotOpened::Unreadable)?;
+        inner.seek(SeekFrom::Start(0)).map_err(|_| NotOpened::Unreadable)?;
         let head = read_most(&mut inner, HEADER).map_err(|_| NotOpened::Unreadable)?;
         if head.len() < MAGIC.len() || head[..MAGIC.len()] != MAGIC {
             return Err(NotOpened::Plain);
@@ -281,36 +289,334 @@ impl<R: Read> OpenReader<R> {
         let key = keys.find(&head[8..16]).ok_or(NotOpened::OtherKey)?;
         let file_key = key.wrapper(&head[16..32]).decrypt(&[0u8; 12].into(), Payload { msg: &head[32..], aad: &head[..32] }).map_err(|_| NotOpened::Broken)?;
         let file_key: [u8; 32] = file_key.try_into().map_err(|_| NotOpened::Broken)?;
-        let next = read_most(&mut inner, BLOCK + TAG).map_err(|_| NotOpened::Unreadable)?;
-        let mut r = OpenReader { inner, cipher: cipher(&file_key), n: 0, next, plain: Vec::new(), at: 0, done: false };
-        r.fill().map_err(|e| if e.kind() == io::ErrorKind::InvalidData { NotOpened::Broken } else { NotOpened::Unreadable })?;
+        // The blocks must add up: full ones, then one that holds at least its check bytes.
+        let body = stored - HEADER as u64;
+        let len = plain_size(stored).ok_or(NotOpened::Broken)?;
+        let rest = body % STRIDE;
+        if rest != 0 && rest < TAG as u64 {
+            return Err(NotOpened::Broken);
+        }
+        let mut r = OpenReader { inner, cipher: cipher(&file_key), blocks: body.div_ceil(STRIDE), body, len, pos: 0, held: None, plain: Vec::new() };
+        r.hold(0).map_err(|e| if e.kind() == io::ErrorKind::InvalidData { NotOpened::Broken } else { NotOpened::Unreadable })?;
         Ok(r)
     }
 
-    fn fill(&mut self) -> io::Result<()> {
-        let now = std::mem::take(&mut self.next);
-        self.next = read_most(&mut self.inner, BLOCK + TAG)?;
-        let last = self.next.is_empty();
-        self.plain = self.cipher.decrypt(&nonce(self.n, last).into(), now.as_slice()).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, BROKEN))?;
-        self.at = 0;
-        self.n += 1;
-        self.done = last;
+    /// How long the content is.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Reads and checks block `n`.
+    fn hold(&mut self, n: u64) -> io::Result<()> {
+        let broken = || io::Error::new(io::ErrorKind::InvalidData, BROKEN);
+        if n >= self.blocks {
+            return Err(broken());
+        }
+        let last = n == self.blocks - 1;
+        let want = if last { self.body - n * STRIDE } else { STRIDE };
+        self.inner.seek(SeekFrom::Start(HEADER as u64 + n * STRIDE))?;
+        let stored = read_most(&mut self.inner, want as usize)?;
+        if stored.len() as u64 != want {
+            return Err(broken());
+        }
+        self.plain = self.cipher.decrypt(&nonce(n, last).into(), stored.as_slice()).map_err(|_| broken())?;
+        self.held = Some(n);
         Ok(())
     }
 }
 
-impl<R: Read> Read for OpenReader<R> {
+impl<R: Read + Seek> Read for OpenReader<R> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        while self.at == self.plain.len() {
-            if self.done {
-                return Ok(0);
-            }
-            self.fill()?;
+        if self.pos >= self.len || out.is_empty() {
+            return Ok(0);
         }
-        let take = (self.plain.len() - self.at).min(out.len());
-        out[..take].copy_from_slice(&self.plain[self.at..self.at + take]);
-        self.at += take;
+        let n = self.pos / BLOCK as u64;
+        if self.held != Some(n) {
+            self.hold(n)?;
+        }
+        let at = (self.pos % BLOCK as u64) as usize;
+        if at >= self.plain.len() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, BROKEN));
+        }
+        let take = (self.plain.len() - at).min(out.len());
+        out[..take].copy_from_slice(&self.plain[at..at + take]);
+        self.pos += take as u64;
         Ok(take)
+    }
+}
+
+impl<R: Read + Seek> Seek for OpenReader<R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let pos = match to {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(d) => self.len.checked_add_signed(d),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+        };
+        self.pos = pos.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "before the start"))?;
+        Ok(self.pos)
+    }
+}
+
+/// A file of either kind, read as its content.
+pub enum AnyFile {
+    Plain(std::fs::File),
+    Sealed(Box<OpenReader<io::BufReader<std::fs::File>>>),
+}
+
+impl Read for AnyFile {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        match self {
+            AnyFile::Plain(f) => f.read(out),
+            AnyFile::Sealed(r) => r.read(out),
+        }
+    }
+}
+
+impl Seek for AnyFile {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        match self {
+            AnyFile::Plain(f) => f.seek(to),
+            AnyFile::Sealed(r) => r.seek(to),
+        }
+    }
+}
+
+// ───────────────────────── files in folders on the disk ─────────────────────────
+//
+// In which folders sealed files are known is kept with the naming of files (`model::set_sealed_roots`, said
+// by accounts.rs); the keys of the server that said so are kept here. So every spot that reads or writes a
+// person's file asks by the path alone.
+
+static KEYS: std::sync::RwLock<Vec<(u64, std::sync::Arc<Keys>)>> = std::sync::RwLock::new(Vec::new());
+
+/// This server among the ones in this program (one, or one per test with its own data folder).
+pub fn owner() -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    crate::store::data_dir().hash(&mut h);
+    h.finish().max(1)
+}
+
+/// The keys this server opens and seals the files in its folders with.
+pub fn set_keys(keys: Keys) {
+    set_keys_of(owner(), keys)
+}
+
+/// The same for the server (or the test) known as `owner` in `model::set_sealed_roots`.
+pub fn set_keys_of(owner: u64, keys: Keys) {
+    let mut all = KEYS.write().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(o, _)| *o != owner);
+    all.push((owner, std::sync::Arc::new(keys)));
+}
+
+/// The keys for a path: those of the server whose folder it is in; none anywhere else.
+fn keys_at(path: &Path) -> std::sync::Arc<Keys> {
+    let owner = crate::model::sealing_at(path).map(|(o, _)| o);
+    let all = KEYS.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|(o, _)| Some(*o) == owner).map(|(_, k)| k.clone()).unwrap_or_default()
+}
+
+/// Opens a file of a place as its content, and says how long that is. A file is opened as a sealed one only
+/// when its name says so, in a folder where sealed files are known (`model::is_sealed_name`), and it starts
+/// as one; any other file is given as it is.
+pub fn open_any(path: &Path) -> Result<(AnyFile, u64), NotOpened> {
+    if crate::model::is_sealed_name(path) {
+        match open_path(path, &keys_at(path)) {
+            Ok((r, len)) => return Ok((AnyFile::Sealed(Box::new(r)), len)),
+            Err(NotOpened::Plain) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let file = std::fs::File::open(path).map_err(|_| NotOpened::Unreadable)?;
+    let len = file.metadata().map_err(|_| NotOpened::Unreadable)?.len();
+    Ok((AnyFile::Plain(file), len))
+}
+
+/// The whole content of a file of either kind, when it is at most `most` bytes long.
+pub fn read_any(path: &Path, most: u64) -> Result<Vec<u8>, NotOpened> {
+    let (mut f, len) = open_any(path)?;
+    if len > most {
+        return Err(NotOpened::Unreadable);
+    }
+    let mut out = Vec::with_capacity(len as usize);
+    f.read_to_end(&mut out).map_err(|e| if e.kind() == io::ErrorKind::InvalidData { NotOpened::Broken } else { NotOpened::Unreadable })?;
+    Ok(out)
+}
+
+/// Where a new file that people will see as `shown` is written: with the ending where new files are
+/// sealed. Refused where the server has no key to seal with (never written readable instead), and for a
+/// name that ends in `.ffenc` where sealed files are opened (a sealed file brought in from elsewhere would
+/// be opened as if this server had made it).
+pub fn target(shown: &Path) -> Result<PathBuf, String> {
+    let Some(encrypt) = crate::model::sealing_of(shown) else { return Ok(shown.to_path_buf()) };
+    let name = shown.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if name.ends_with(ENDING) {
+        return Err(OWN_ENDING.into());
+    }
+    if !encrypt {
+        return Ok(shown.to_path_buf());
+    }
+    keys_at(shown).for_sealing().map_err(str::to_string)?;
+    Ok(shown.with_file_name(format!("{name}{ENDING}")))
+}
+
+/// A file being written, sealed or as it is.
+pub enum Writer {
+    Plain(std::fs::File),
+    Sealed(Box<SealWriter<io::BufWriter<std::fs::File>>>),
+}
+
+impl Write for Writer {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        match self {
+            Writer::Plain(f) => f.write(data),
+            Writer::Sealed(w) => w.write(data),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Writer::Plain(f) => f.flush(),
+            Writer::Sealed(w) => w.flush(),
+        }
+    }
+}
+
+impl Writer {
+    /// Must be called: a sealed file is only whole with its last block.
+    pub fn finish(self) -> io::Result<()> {
+        self.end(false)
+    }
+
+    /// The same, and the file is on the disk for sure before this answers.
+    pub fn finish_kept(self) -> io::Result<()> {
+        self.end(true)
+    }
+
+    fn end(self, kept: bool) -> io::Result<()> {
+        let file = match self {
+            Writer::Plain(mut f) => {
+                f.flush()?;
+                f
+            }
+            Writer::Sealed(w) => w.finish()?.into_inner().map_err(|e| e.into_error())?,
+        };
+        if kept {
+            file.sync_all()?;
+        }
+        Ok(())
+    }
+}
+
+/// Starts writing the file at `at`, which is or will become the file `stored` (the same path, or a file
+/// written beside it or in scratch space and then moved there): sealed when `stored` is a sealed file's name.
+pub fn create(at: &Path, stored: &Path) -> Result<Writer, String> {
+    let room = |e: io::Error| e.to_string();
+    if !crate::model::is_sealed_name(stored) {
+        return Ok(Writer::Plain(std::fs::File::create(at).map_err(room)?));
+    }
+    let keys = keys_at(stored);
+    let key = keys.for_sealing().map_err(str::to_string)?;
+    let file = std::fs::File::create(at).map_err(room)?;
+    Ok(Writer::Sealed(Box::new(SealWriter::new(io::BufWriter::new(file), key).map_err(room)?)))
+}
+
+/// After a file was written at `stored`: the other kind of the same name goes (see `model::sealed_twin`), so
+/// a name is there once.
+pub fn settle(stored: &Path) {
+    if crate::model::sealing_of(stored).is_some() {
+        if let Some(twin) = crate::model::sealed_twin(stored).filter(|t| t.symlink_metadata().map(|m| m.is_file()).unwrap_or(false)) {
+            let _ = std::fs::remove_file(twin);
+        }
+    }
+}
+
+/// Writes a whole new file that people will see as `shown`; gives where it is.
+pub fn write(shown: &Path, content: &[u8]) -> Result<PathBuf, String> {
+    let stored = target(shown)?;
+    let done = (|| {
+        let mut w = create(&stored, &stored)?;
+        w.write_all(content).map_err(|e| e.to_string())?;
+        w.finish().map_err(|e| e.to_string())
+    })();
+    if let Err(e) = done {
+        let _ = std::fs::remove_file(&stored);
+        return Err(e);
+    }
+    settle(&stored);
+    Ok(stored)
+}
+
+/// Copies one file to `to`, which already has the name it must have there: as it is when both are the same
+/// kind, opened or sealed on the way when not.
+pub fn copy_one(from: &Path, to: &Path) -> Result<(), String> {
+    let e = |e: io::Error| e.to_string();
+    let done = match (crate::model::is_sealed_name(from), crate::model::is_sealed_name(to)) {
+        (true, false) => (|| {
+            let (mut r, _) = open_any(from).map_err(|e| e.sentence().to_string())?;
+            let mut w = std::fs::File::create(to).map_err(e)?;
+            io::copy(&mut r, &mut w).map_err(e)?;
+            Ok(())
+        })(),
+        (false, true) => (|| {
+            let mut r = std::fs::File::open(from).map_err(e)?;
+            let mut w = create(to, to)?;
+            io::copy(&mut r, &mut w).map_err(e)?;
+            w.finish().map_err(e)
+        })(),
+        _ => std::fs::copy(from, to).map(|_| ()).map_err(e),
+    };
+    if done.is_err() {
+        let _ = std::fs::remove_file(to);
+    }
+    done
+}
+
+/// A readable copy of a file for a helper program, under the name people see, in the system's temporary
+/// folder (memory in the image's deployments); it goes when this goes. A file that isn't sealed is given
+/// as it is, with no copy.
+pub struct PlainCopy {
+    pub path: PathBuf,
+    dir: Option<PathBuf>,
+}
+
+impl Drop for PlainCopy {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// The most a readable copy may hold: helper programs get no bigger sealed file.
+pub const PLAIN_COPY_MOST: u64 = 300 * 1024 * 1024;
+
+pub fn plain_copy(path: &Path) -> Result<PlainCopy, NotOpened> {
+    if !crate::model::is_sealed_name(path) || !starts_sealed(path) {
+        return Ok(PlainCopy { path: path.to_path_buf(), dir: None });
+    }
+    let (mut r, len) = open_any(path)?;
+    if len > PLAIN_COPY_MOST {
+        return Err(NotOpened::Unreadable);
+    }
+    let mut id = [0u8; 12];
+    getrandom::fill(&mut id).map_err(|_| NotOpened::Unreadable)?;
+    let dir = std::env::temp_dir().join(format!("fileflop-open-{}", id.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    let made = (|| {
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        b.create(&dir)?;
+        let to = dir.join(crate::model::shown_name(path));
+        let mut w = std::fs::File::create(&to)?;
+        io::copy(&mut r, &mut w)?;
+        Ok::<_, io::Error>(to)
+    })();
+    match made {
+        Ok(to) => Ok(PlainCopy { path: to, dir: Some(dir) }),
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            Err(NotOpened::Unreadable)
+        }
     }
 }
 
@@ -318,12 +624,7 @@ impl<R: Read> Read for OpenReader<R> {
 
 /// How long the content of a sealed file is, from its size on the storage. None: too short to be one.
 pub fn plain_size(stored: u64) -> Option<u64> {
-    let body = stored.checked_sub(HEADER as u64)?;
-    let blocks = body.div_ceil((BLOCK + TAG) as u64);
-    if blocks == 0 {
-        return None;
-    }
-    body.checked_sub(blocks * TAG as u64)
+    crate::model::sealed_plain_size(stored)
 }
 
 /// The name shown for a stored name that ends in `.ffenc`; None for any other name.
@@ -340,10 +641,9 @@ pub fn starts_sealed(path: &Path) -> bool {
 /// A sealed file on this computer, as its plain content and how long that is.
 pub fn open_path(path: &Path, keys: &Keys) -> Result<(OpenReader<io::BufReader<std::fs::File>>, u64), NotOpened> {
     let file = std::fs::File::open(path).map_err(|_| NotOpened::Unreadable)?;
-    let stored = file.metadata().map_err(|_| NotOpened::Unreadable)?.len();
-    // (Opened first: a file that isn't sealed is told apart from one that is too short.)
     let reader = OpenReader::open(io::BufReader::new(file), keys)?;
-    Ok((reader, plain_size(stored).ok_or(NotOpened::Broken)?))
+    let len = reader.len();
+    Ok((reader, len))
 }
 
 /// Writes the plain content of the sealed file `from` to the new file `to`. Nothing is left when it fails.
@@ -493,9 +793,20 @@ mod tests {
     }
 
     fn open(stored: &[u8], keys: &Keys) -> Result<Vec<u8>, NotOpened> {
-        let mut r = OpenReader::open(stored, keys)?;
+        let mut r = OpenReader::open(io::Cursor::new(stored), keys)?;
         let mut out = Vec::new();
         r.read_to_end(&mut out).map_err(|_| NotOpened::Broken)?;
+        // From the end backwards in odd steps: the same content, whatever the order of reading.
+        let mut again = vec![0u8; out.len()];
+        let mut at = out.len();
+        while at > 0 {
+            let from = at.saturating_sub(50_021);
+            r.seek(SeekFrom::Start(from as u64)).unwrap();
+            r.read_exact(&mut again[from..at]).map_err(|_| NotOpened::Broken)?;
+            at = from;
+        }
+        assert!(again == out, "read backwards");
+        assert_eq!(r.seek(SeekFrom::End(0)).unwrap(), out.len() as u64);
         Ok(out)
     }
 

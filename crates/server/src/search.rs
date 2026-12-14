@@ -581,6 +581,10 @@ fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, mo
             let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
             if md.is_dir() {
                 stack.push(path);
+            } else if model::is_sealed_name(&path) {
+                // A sealed file's words aren't read yet: what is kept for searching isn't sealed, and would
+                // hold them readable. (Its name is found like any other.)
+                continue;
             } else if md.is_file() && md.len() > 0 {
                 if let Some(reader) = reader_of(&name) {
                     let (dev, ino) = inode(&md);
@@ -1229,7 +1233,7 @@ mod tests {
         a.set_members(&g.id, std::slice::from_ref(&riley.id)).unwrap();
         std::fs::create_dir_all(d.join("design")).unwrap();
         std::fs::write(d.join("design/brief.txt"), "brief about the albatross\n").unwrap();
-        a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), writable: true, everyone: false, groups: vec![fileflop_shared::api::SectionGroup { id: g.id.clone(), writable: false }] });
+        a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![fileflop_shared::api::SectionGroup { id: g.id.clone(), writable: false }] });
         std::fs::create_dir_all(d.join("data")).unwrap();
         let app = app_with(a, &d.join("data"));
         let _ = app.hub.search.set(app.search.jobs.clone());

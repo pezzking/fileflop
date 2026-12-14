@@ -217,7 +217,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
 
 /// How a photo must be turned to stand upright (the camera's note in the file), 1..=8.
 fn orientation(path: &Path) -> u32 {
-    let Ok(file) = std::fs::File::open(path) else { return 1 };
+    let Ok((file, _)) = crate::sealed::open_any(path) else { return 1 };
     let mut reader = std::io::BufReader::new(file);
     exif::Reader::new()
         .read_from_container(&mut reader)
@@ -239,20 +239,43 @@ fn upright(img: image::DynamicImage, orientation: u32) -> image::DynamicImage {
     }
 }
 
+/// A picture file ready to be read, whether it is sealed or not: its kind from the name people see, or from
+/// how it starts.
+fn reader(path: &Path) -> Option<image::ImageReader<std::io::BufReader<crate::sealed::AnyFile>>> {
+    let (file, _) = crate::sealed::open_any(path).ok()?;
+    let mut r = image::ImageReader::new(std::io::BufReader::new(file));
+    if let Ok(format) = image::ImageFormat::from_path(fileflop_shared::model::shown_name(path)) {
+        r.set_format(format);
+    }
+    r.with_guessed_format().ok()
+}
+
+/// How many pixels wide and high a picture is.
+pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
+    reader(path)?.into_dimensions().ok()
+}
+
+/// The most of a 3D model that is read to draw it.
+const MODEL_MOST: u64 = 300 * 1024 * 1024;
+
 /// The picture of a file, at most `edge` pixels on its longest side.
 pub fn picture(path: &Path, kind: Kind, edge: u32, helpers: &Helpers) -> Option<image::RgbaImage> {
     let img = match kind {
         Kind::Image => {
-            let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+            let img = reader(path)?.decode().ok()?;
             upright(img, orientation(path))
         }
         Kind::Model3d => {
-            let mesh = fileflop_shared::stl::load(path).ok()?;
+            let mesh = fileflop_shared::stl::parse(&crate::sealed::read_any(path, MODEL_MOST).ok()?).ok()?;
             let n = edge.min(900) as usize;
             let px = fileflop_shared::stl::render(&mesh, n, 0.0, 0.0);
             image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(n as u32, n as u32, px)?)
         }
-        _ => helper_picture(path, kind, edge, helpers)?,
+        _ => {
+            // (A helper program can't read a sealed file: it gets a readable copy that goes when it is done.)
+            let copy = crate::sealed::plain_copy(path).ok()?;
+            helper_picture(&copy.path, kind, edge, helpers)?
+        }
     };
     let img = if img.width() > edge || img.height() > edge {
         if edge <= THUMB_EDGE {
@@ -318,7 +341,8 @@ fn fnv(text: &str) -> u64 {
 /// under a name made from the file's place, time and size, so a changed file gets a new picture.
 pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Option<Vec<u8>> {
     let md = std::fs::metadata(path).ok()?;
-    let cached = cache.map(|d| cache_file(d, path, &md, edge));
+    // (No picture of a sealed file is kept: the kept pictures aren't sealed yet.)
+    let cached = cache.filter(|_| !fileflop_shared::model::is_sealed_name(path)).map(|d| cache_file(d, path, &md, edge));
     if let Some(bytes) = cached.as_ref().and_then(|p| std::fs::read(p).ok()) {
         return Some(bytes);
     }
@@ -372,7 +396,7 @@ pub fn forget(path: &Path, cache: Option<&Path>) {
 /// Photo details read from the file: camera, lens settings, when it was taken.
 pub fn photo_details(path: &Path) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let Ok(file) = std::fs::File::open(path) else { return out };
+    let Ok((file, _)) = crate::sealed::open_any(path) else { return out };
     let mut reader = std::io::BufReader::new(file);
     let Ok(data) = exif::Reader::new().read_from_container(&mut reader) else { return out };
     let mut add = |label: &str, tag: exif::Tag| {

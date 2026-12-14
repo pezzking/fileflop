@@ -105,7 +105,7 @@ fn shown_name(p: &Place, path: &Path) -> String {
     if path == p.folder {
         p.root.name.clone()
     } else {
-        path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.root.name.clone())
+        Some(crate::model::shown_name(path)).filter(|n| !n.is_empty()).unwrap_or_else(|| p.root.name.clone())
     }
 }
 

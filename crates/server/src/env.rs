@@ -595,7 +595,7 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
             }
             Ok(folder) => {
                 let id = covered.as_ref().map(|(_, s)| s.id.clone()).unwrap_or(derived);
-                let section = Section { id: id.clone(), name: name.clone(), folder, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen };
+                let section = Section { id: id.clone(), name: name.clone(), folder, encrypt: false, sealed: false, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen };
                 match covered {
                     Some((i, old)) => {
                         out.push(format!("{p}_NAME: the section of that name made in the control panel is set aside while this one is set (it comes back when the variable goes; its folder is untouched)."));
@@ -1161,7 +1161,7 @@ mod tests {
             ("FILEFLOP_MOUNT_4_FTP_HOST", "files.example.com"),
             ("FILEFLOP_MOUNT_4_FTP_PASSWORD", SECRET),
         ]);
-        a.sections.push(Section { id: "s1".into(), name: "Panel".into(), folder: d.join("panel"), writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Panel".into(), folder: d.join("panel"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
         let r = apply(&mut a, &env);
         assert!(r.save, "a new list of places is written");
         let s = a.sections.iter().find(|s| s.name == "Handbook").expect("made");
@@ -1360,8 +1360,8 @@ mod tests {
         for f in ["team-old", "team-new", "taken"] {
             std::fs::create_dir_all(d.join(f)).unwrap();
         }
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team-old"), writable: false, everyone: true, groups: Vec::new() });
-        a.sections.push(Section { id: "s2".into(), name: "Taken".into(), folder: d.join("taken"), writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team-old"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s2".into(), name: "Taken".into(), folder: d.join("taken"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
         a.save().unwrap();
         let team_new = d.join("team-new").to_string_lossy().to_string();
         let taken = d.join("taken").to_string_lossy().to_string();

@@ -310,13 +310,6 @@ fn whole(req: &Request, n: u64) -> Result<u64, Answer> {
     }
 }
 
-/// The same, reading at most `most` bytes: None when the body holds more.
-fn save_body_within(req: &mut Request, to: &Path, most: u64) -> Result<Option<u64>, Answer> {
-    let mut f = std::fs::File::create(to).map_err(|_| problem(500, "The server has no room to work."))?;
-    let n = std::io::copy(&mut req.as_reader().take(most.saturating_add(1)), &mut f).map_err(|_| bad("The upload didn't arrive whole."))?;
-    Ok(if n > most { None } else { Some(whole(req, n)?) })
-}
-
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
@@ -488,7 +481,7 @@ fn meta(req: Request, app: &App, user: &User) {
 fn picture(req: Request, app: &App, user: &User, edge: u32) {
     let r = (|| {
         let (_, path) = item_of(&req, app, user)?;
-        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = model::shown_name(&path);
         let k = model::kind_of(&name, path.is_dir());
         thumbs::png(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).ok_or_else(|| problem(404, "No picture can be made of this."))
     })();
@@ -501,15 +494,15 @@ fn picture(req: Request, app: &App, user: &User, edge: u32) {
 fn detail(req: Request, app: &App, user: &User) {
     let r = (|| {
         let (_, path) = item_of(&req, app, user)?;
-        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = model::shown_name(&path);
         let mut d = Detail::default();
         match model::kind_of(&name, path.is_dir()) {
             Kind::Image => {
-                d.size = image::image_dimensions(&path).ok();
+                d.size = thumbs::dimensions(&path);
                 d.photo = thumbs::photo_details(&path);
             }
-            Kind::Model3d if std::fs::metadata(&path).map(|m| m.len() < 60_000_000).unwrap_or(false) => {
-                if let Ok(m) = crate::stl::load(&path) {
+            Kind::Model3d => {
+                if let Some(m) = sealed::read_any(&path, 60_000_000).ok().and_then(|b| crate::stl::parse(&b).ok()) {
                     d.model = Some((m.tris.len(), m.bounds()));
                 }
             }
@@ -529,7 +522,7 @@ struct Text {
 fn text(req: Request, app: &App, user: &User) {
     let r = (|| {
         let (_, path) = item_of(&req, app, user)?;
-        let f = std::fs::File::open(&path).map_err(|_| gone())?;
+        let (f, _) = sealed::open_any(&path).map_err(unread)?;
         let mut bytes = Vec::new();
         f.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| bad(format!("This file couldn't be read: {e}")))?;
         let cut = bytes.len() > TEXT_BYTES;
@@ -544,14 +537,14 @@ fn text(req: Request, app: &App, user: &User) {
 fn head(req: Request, app: &App, user: &User) {
     let r = (|| {
         let (_, path) = item_of(&req, app, user)?;
-        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = model::shown_name(&path);
         if !matches!(model::kind_of(&name, path.is_dir()), Kind::Text | Kind::Code) {
             return Err(bad("Only text files have first lines to show."));
         }
         if !std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
             return Err(gone());
         }
-        let f = std::fs::File::open(&path).map_err(|_| gone())?;
+        let (f, _) = sealed::open_any(&path).map_err(unread)?;
         let mut bytes = Vec::new();
         f.take(model::HEAD_BYTES as u64).read_to_end(&mut bytes).map_err(|e| bad(format!("This file couldn't be read: {e}")))?;
         Ok(fileflop_shared::api::Head { lines: model::head_lines(&bytes) })
@@ -594,9 +587,10 @@ fn shown_type(name: &str) -> &'static str {
 /// Sends a file for the browser to show in a tab of its own. It can't run anything as Fileflop:
 /// the page is sandboxed (PDFs excepted, which the browser's own viewer shows).
 fn send_inline(req: Request, path: &Path, name: &str) {
-    let Ok(file) = std::fs::File::open(path) else { return respond(req, gone()) };
-    let Ok(len) = file.metadata().map(|m| m.len()) else { return respond(req, gone()) };
-    send_inline_from(req, file, len, name)
+    match sealed::open_any(path) {
+        Ok((file, len)) => send_inline_from(req, file, len, name),
+        Err(e) => respond(req, unread(e)),
+    }
 }
 
 /// The same from anything that can be read, `len` bytes long (a sealed file being opened).
@@ -618,7 +612,7 @@ fn file(req: Request, app: &App, user: &User) {
         if !looking {
             need(rights(app, user).download, NO_DOWNLOAD)?;
         }
-        let name = if path == p.folder { p.root.name.clone() } else { path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() };
+        let name = if path == p.folder { p.root.name.clone() } else { model::shown_name(&path) };
         if q(&req, "mode") != "raw" {
             crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(&path).to_string_lossy());
         }
@@ -634,9 +628,9 @@ fn file(req: Request, app: &App, user: &User) {
     }
     match q(&req, "mode").as_str() {
         "inline" => send_inline(req, &path, &name),
-        "raw" => match std::fs::File::open(&path) {
-            Ok(f) => respond(req, Response::from_file(f).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Cache-Control", "private, no-cache"))),
-            Err(_) => respond(req, gone()),
+        "raw" => match sealed::open_any(&path) {
+            Ok((f, len)) => respond(req, Response::new(tiny_http::StatusCode(200), Vec::new(), f, Some(len as usize), None).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Cache-Control", "private, no-cache"))),
+            Err(e) => respond(req, unread(e)),
         },
         _ => send_file(req, &path, &name),
     }
@@ -653,7 +647,16 @@ fn count_words(n: usize) -> String {
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+    // (The name people know: a sealed file's without its ending.)
+    model::shown_name(p)
+}
+
+/// Why a file couldn't be read, as an answer.
+fn unread(e: sealed::NotOpened) -> Answer {
+    match e {
+        sealed::NotOpened::Unreadable | sealed::NotOpened::Plain => gone(),
+        e => problem(409, e.sentence()),
+    }
 }
 
 fn op(mut req: Request, app: &App, user: &User) {
@@ -842,7 +845,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             fits(app, &p, size_of(&paths)?)?;
             let dir = paths.first().and_then(|x| x.parent()).ok_or_else(|| bad("Nothing to zip."))?.to_path_buf();
             let name = if name.to_lowercase().ends_with(".zip") { name.trim().to_string() } else { format!("{}.zip", name.trim()) };
-            let dest = ops::free_path(&dir, &name);
+            let dest = sealed::target(&ops::free_path(&dir, &name)).map_err(bad)?;
             ops::zip_paths(&paths, &dest, &p.folder).map_err(|e| problem(500, &e))?;
             select.push(p.virt(&dest));
             format!("Made \"{}\"", file_name(&dest))
@@ -861,6 +864,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             need(may.upload, NO_UPLOAD)?;
             let path = p.new_in(&dir.to_string_lossy(), &name)?;
+            ops::allowed_at(&path).map_err(bad)?;
             if ops::taken(&path) {
                 return Err(bad(format!("\"{}\" already exists here.", name.trim())));
             }
@@ -876,7 +880,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             if ops::taken(&path) {
                 return Err(bad(format!("\"{name}\" already exists here.")));
             }
-            std::fs::write(&path, "").map_err(|e| problem(500, &e.to_string()))?;
+            let path = sealed::write(&path, b"").map_err(bad)?;
             select.push(p.virt(&path));
             String::new()
         }
@@ -1047,23 +1051,28 @@ fn upload(mut req: Request, app: &App, user: &User) {
             q(&req, "sub")
         };
         let dir = folders_in(&p, &top, &sub)?;
+        // Where files are encrypted, the upload is sealed as it arrives: it is never on the disk readable. (Asked
+        // before anything is read: a name that can't be here, or no key to seal with.)
+        let like = sealed::target(&dir.join(name.trim())).map_err(bad)?;
         let scratch = Scratch::new()?;
-        let tmp = scratch.0.join(name.trim());
-        match room_left(app, &p)? {
-            None => {
-                save_body(&mut req, &tmp)?;
-            }
-            Some((left, limit)) => {
-                // Said before reading when the browser says how big it is; and never read past what fits.
-                if req.body_length().map(|n| n as u64 > left).unwrap_or(false) {
-                    return Err(no_room(&p, left, limit));
-                }
-                if save_body_within(&mut req, &tmp, left)?.is_none() {
-                    return Err(no_room(&p, left, limit));
-                }
+        let tmp = scratch.0.join("upload");
+        let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
+        let mut w = sealed::create(&tmp, &like).map_err(room)?;
+        let left = room_left(app, &p)?;
+        if let Some((left, limit)) = left {
+            // Said before reading when the browser says how big it is; and never read past what fits.
+            if req.body_length().map(|n| n as u64 > left).unwrap_or(false) {
+                return Err(no_room(&p, left, limit));
             }
         }
-        let made = ops::move_into(&tmp, &dir).map_err(|e| problem(500, &e))?;
+        let most = left.map(|(l, _)| l).unwrap_or(u64::MAX);
+        let n = std::io::copy(&mut req.as_reader().take(most.saturating_add(1)), &mut w).map_err(|_| bad("The upload didn't arrive whole."))?;
+        w.finish().map_err(|e| room(e.to_string()))?;
+        if let Some((left, limit)) = left.filter(|(l, _)| n > *l) {
+            return Err(no_room(&p, left, limit));
+        }
+        whole(&req, n)?;
+        let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
         app.hub.changed(&app.accounts.lock().unwrap(), &[top.clone(), dir.clone()], None, &http::page_of(&req));
         crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(&made).to_string_lossy());
         Ok(OpResult { text: format!("Added \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
@@ -1077,6 +1086,7 @@ fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
     // (Every name first: a refused one further on leaves no folders behind.)
     for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
         ops::valid_name(part).map_err(bad)?;
+        ops::allowed_at(&top.join(part.trim())).map_err(bad)?;
     }
     let mut dir = top.to_path_buf();
     for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
@@ -1215,8 +1225,8 @@ fn pad_to_file(mut req: Request, app: &App, user: &User) {
         let (_, text) = app.pads.text(&access.owner, &f.pad).map_err(no)?;
         fits(app, &p, text.len() as u64)?;
         let dir = wanted.parent().ok_or_else(gone)?.to_path_buf();
-        let made = ops::free_path(&dir, &file_name(&wanted));
-        std::fs::write(&made, text).map_err(|e| problem(500, &format!("The file couldn't be written: {e}")))?;
+        let name = wanted.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let made = sealed::write(&ops::free_path(&dir, &name), text.as_bytes()).map_err(|e| problem(500, &format!("The file couldn't be written: {e}")))?;
         app.hub.changed(&app.accounts.lock().unwrap(), &[dir], None, &page);
         Ok(OpResult { text: format!("Saved a copy as \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
     });
@@ -1229,13 +1239,14 @@ fn pad_from_file(mut req: Request, app: &App, user: &User) {
     let r = read_json::<PadFile>(&mut req).and_then(|f| {
         let p = place(app, user, &f.root)?;
         let path = p.find(&f.path)?;
-        let size = std::fs::metadata(&path).map_err(|_| gone())?.len();
+        let size = sealed::open_any(&path).map_err(unread)?.1;
         if !path.is_file() || size > fileflop_shared::pad::MOST_TEXT as u64 {
             return Err(bad(format!("Only text files of at most {} KB can become a pad.", fileflop_shared::pad::MOST_TEXT / 1024)));
         }
-        let bytes = std::fs::read(&path).map_err(|_| gone())?;
+        let bytes = sealed::read_any(&path, fileflop_shared::pad::MOST_TEXT as u64).map_err(unread)?;
         let text = String::from_utf8(bytes).map_err(|_| bad("That file isn't plain text."))?;
-        let title = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let shown = file_name(&path);
+        let title = Path::new(&shown).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         app.pads.create(&user.id, &title, &text.replace("\r\n", "\n")).map_err(no)
     });
     if r.is_ok() {
@@ -1340,7 +1351,7 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
                 let scratch = Scratch::new()?;
                 let tmp = scratch.0.join(&name);
                 let is_sealed = remote::download(&m, &path, &tmp).map_err(|e| problem(502, &e))?;
-                // (A sealed file arrives readable in My files: folders of this computer aren't encrypted yet.)
+                // (Opened here; where My files are encrypted, the move below seals it again with the same key.)
                 let tmp = if is_sealed && sealed::starts_sealed(&tmp) {
                     let opened = scratch.0.join("opened");
                     std::fs::create_dir_all(&opened).map_err(|_| problem(500, "The server has no room to work."))?;
@@ -1689,7 +1700,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let groups = section_groups(&a, groups)?;
                 // No folder given: one of its own, in Fileflop's storage.
                 let folder = if folder.trim().is_empty() { folder_of_its_own(&a, &name) } else { free_folder(&a, &folder) }.map_err(bad)?;
-                a.sections.push(Section { id: accounts::new_id("s"), name, folder, writable, everyone, groups });
+                a.sections.push(Section { id: accounts::new_id("s"), name, folder, encrypt: false, sealed: false, writable, everyone, groups });
             }
             AdminOp::AddMount(n) => {
                 // A member's own FTP, S3 or SMB makes the server connect where they say: only when an admin allows it.

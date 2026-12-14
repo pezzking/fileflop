@@ -288,7 +288,7 @@ mod tests {
         for f in [alice.home.join("Projects"), riley.home.clone(), d.join("team")] {
             std::fs::create_dir_all(f).unwrap();
         }
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), writable: true, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
         let real = |p: &Path| p.canonicalize().unwrap();
 
         let hub = Hub::default();

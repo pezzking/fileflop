@@ -145,11 +145,13 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     if applied.save {
         accounts.save()?;
     }
+    accounts.sync_sealed_roots();
     // The key for encrypting files. A key file that is named but can't be used stops the start.
     let (keys, said) = crate::sealed::Keys::from_files(env.plain(crate::sealed::KEY_FILE), env.plain(crate::sealed::OLD_KEY_FILES), &store::config_dir())?;
     for line in &said {
         eprintln!("fileflop: {line}");
     }
+    crate::sealed::set_keys(keys.clone());
     if let Err(why) = keys.for_sealing() {
         for m in accounts.mounts.iter().filter(|m| m.encrypt) {
             eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be sent to it. {why}", m.name);

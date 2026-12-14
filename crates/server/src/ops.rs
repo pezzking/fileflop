@@ -11,15 +11,23 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 
 /// Is there anything at all at `path`? A link counts, even one that leads nowhere (so nothing is ever
 /// written through it).
+/// Where sealed files are known (sealed.rs), a name is also taken by the other kind of it: "a.txt" by
+/// "a.txt.ffenc" and the other way round, so the same shown name is never there twice.
 pub fn taken(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok()
+    let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    there(path) || (model::sealing_of(path).is_some() && model::sealed_twin(path).is_some_and(|t| there(&t)))
 }
 
 /// A name that isn't taken in `dir`: "Report.pdf", then "Report (2).pdf", "Report (3).pdf"...
+/// A sealed file's name keeps its ending: "Report.pdf.ffenc", then "Report (2).pdf.ffenc".
 pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !taken(&first) {
         return first;
+    }
+    if model::is_sealed_name(&first) {
+        let free = free_path(dir, &model::shown_name(&first));
+        return free.with_file_name(format!("{}{}", free.file_name().unwrap_or_default().to_string_lossy(), model::SEALED_ENDING));
     }
     let p = Path::new(name);
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
@@ -48,6 +56,39 @@ pub fn valid_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Where sealed files are opened (sealed.rs), nothing is made or brought in under a name ending in `.ffenc`:
+/// a sealed file from elsewhere would be opened there as if this server had made it.
+pub fn allowed_at(path: &Path) -> Result<(), String> {
+    let ends = path.file_name().is_some_and(|n| n.to_string_lossy().ends_with(model::SEALED_ENDING));
+    if ends && model::sealing_of(path).is_some() {
+        return Err(crate::sealed::OWN_ENDING.into());
+    }
+    Ok(())
+}
+
+/// The name `src` gets on the disk when it is copied or moved into `dir`. A sealed file stays as it is
+/// among folders where sealed files are known, and gets its own name back anywhere else; a readable file
+/// gets the ending where new files are sealed (and is sealed on the way, see `sealed::copy_one`).
+fn arriving_name(src: &Path, dir: &Path) -> Result<String, String> {
+    let name = src.file_name().ok_or("no name")?.to_string_lossy().to_string();
+    let sealed = model::is_sealed_name(src);
+    match model::sealing_of(dir) {
+        None => Ok(if sealed { model::shown_name(src) } else { name }),
+        Some(_) if sealed => Ok(name),
+        Some(encrypt) => {
+            allowed_at(&dir.join(&name))?;
+            let is_dir = std::fs::metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+            Ok(if encrypt && !is_dir { format!("{name}{}", model::SEALED_ENDING) } else { name })
+        }
+    }
+}
+
+/// Of a name that is there both readable and sealed, is this the one that isn't the file (see
+/// `model::newer_of_twins`)? It is left out of copies and zip files.
+fn loser(path: &Path) -> bool {
+    model::sealing_of(path).is_some() && model::sealed_twin(path).is_some_and(|t| std::fs::symlink_metadata(&t).is_ok()) && model::newer_of_twins(path).is_some_and(|w| w != path)
+}
+
 /// Copies a file or folder. A link is copied as what it points to only when that is a file inside
 /// `within` (the folder of the place it is copied from); other links are left out, so a copy never brings
 /// in what lies outside. Without `within`, links are left out.
@@ -56,40 +97,56 @@ fn copy_tree(from: &Path, to: &Path, within: Option<&Path>) -> Result<(), String
     if md.is_dir() {
         std::fs::create_dir_all(to).map_err(err)?;
         for item in std::fs::read_dir(from).map_err(err)?.flatten() {
-            if model::is_own(&item.file_name().to_string_lossy()) {
+            if model::is_own(&item.file_name().to_string_lossy()) || loser(&item.path()) {
                 continue;
             }
-            copy_tree(&item.path(), &to.join(item.file_name()), within)?;
+            copy_tree(&item.path(), &to.join(arriving_name(&item.path(), to)?), within)?;
         }
         Ok(())
     } else if md.file_type().is_symlink() {
         match within.and_then(|w| crate::share::inside(w, from)) {
-            Some(real) if real.is_file() => std::fs::copy(real, to).map(|_| ()).map_err(err),
+            Some(real) if real.is_file() => crate::sealed::copy_one(&real, to),
             _ => Ok(()),
         }
     } else {
-        std::fs::copy(from, to).map(|_| ()).map_err(err)
+        crate::sealed::copy_one(from, to)
     }
 }
 
 /// Copies a file or folder into `dir` under a free name; returns the new path. `within`: the folder of
 /// the place it comes from (see `copy_tree`).
 pub fn copy_into(src: &Path, dir: &Path, within: &Path) -> Result<PathBuf, String> {
-    let name = src.file_name().ok_or("no name")?.to_string_lossy().to_string();
     if src.is_dir() && dir.starts_with(src) {
-        return Err(format!("\"{name}\" can't be copied into itself."));
+        return Err(format!("\"{}\" can't be copied into itself.", model::shown_name(src)));
     }
-    let dest = free_path(dir, &name);
-    copy_tree(src, &dest, Some(within))?;
+    let dest = free_path(dir, &arriving_name(src, dir)?);
+    if let Err(e) = copy_tree(src, &dest, Some(within)) {
+        // (Nothing half is left: a folder that could only be copied in part goes again.)
+        if std::fs::symlink_metadata(&dest).map(|m| m.is_dir()).unwrap_or(false) {
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        return Err(e);
+    }
     Ok(dest)
 }
 
+/// `dest` already has the name `src` must have there (`arriving_name`).
 fn move_path(src: &Path, dest: &Path) -> Result<(), String> {
-    if std::fs::rename(src, dest).is_ok() {
+    // As it is, when nothing has to be sealed or opened on the way: a file that keeps its kind, a folder that
+    // stays among folders with the same rule. (Homes and sections are on one disk: without this look a move
+    // from an encrypted place to a readable one would be a plain rename, and leave sealed files there.)
+    let is_dir = std::fs::symlink_metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+    let as_it_is = if is_dir { model::sealing_of(src) == model::sealing_of(dest) } else { model::is_sealed_name(src) == model::is_sealed_name(dest) };
+    if as_it_is && std::fs::rename(src, dest).is_ok() {
         return Ok(());
     }
-    // Another disk: copy, then remove.
-    copy_tree(src, dest, None)?;
+    // Another disk, or another rule: copy, then remove.
+    if let Err(e) = copy_tree(src, dest, None) {
+        if is_dir {
+            let _ = std::fs::remove_dir_all(dest);
+        }
+        return Err(e);
+    }
     if src.is_dir() {
         std::fs::remove_dir_all(src).map_err(err)
     } else {
@@ -99,27 +156,45 @@ fn move_path(src: &Path, dest: &Path) -> Result<(), String> {
 
 /// Moves a file or folder into `dir`; returns the new path.
 pub fn move_into(src: &Path, dir: &Path) -> Result<PathBuf, String> {
-    let name = src.file_name().ok_or("no name")?.to_string_lossy().to_string();
     if src.parent() == Some(dir) {
         return Ok(src.to_path_buf());
     }
     if src.is_dir() && dir.starts_with(src) {
-        return Err(format!("\"{name}\" can't be moved into itself."));
+        return Err(format!("\"{}\" can't be moved into itself.", model::shown_name(src)));
     }
-    let dest = free_path(dir, &name);
+    let dest = free_path(dir, &arriving_name(src, dir)?);
     move_path(src, &dest)?;
+    Ok(dest)
+}
+
+/// Puts a file that was written in scratch space the way `stored_as` says (`sealed::create`) into `dir`
+/// under the name people will see, `shown` (a free one when that is taken); returns where it is.
+pub fn place_written(tmp: &Path, dir: &Path, shown: &str) -> Result<PathBuf, String> {
+    let dest = crate::sealed::target(&free_path(dir, shown))?;
+    if std::fs::rename(tmp, &dest).is_err() {
+        std::fs::copy(tmp, &dest).map_err(|e| {
+            let _ = std::fs::remove_file(&dest);
+            err(e)
+        })?;
+        let _ = std::fs::remove_file(tmp);
+    }
     Ok(dest)
 }
 
 pub fn rename(src: &Path, new_name: &str) -> Result<PathBuf, String> {
     valid_name(new_name)?;
-    let dest = src.parent().ok_or("no folder")?.join(new_name.trim());
+    let mut dest = src.parent().ok_or("no folder")?.join(new_name.trim());
+    allowed_at(&dest)?;
+    // (A sealed file stays one: it keeps its ending on the disk under the new name.)
+    if model::is_sealed_name(src) {
+        dest = dest.with_file_name(format!("{}{}", new_name.trim(), model::SEALED_ENDING));
+    }
     if dest == src {
         return Ok(dest);
     }
     // (On a disk that ignores capitals, "a.txt" to "A.txt" is the same file: allowed.)
     let same_file = dest.to_string_lossy().to_lowercase() == src.to_string_lossy().to_lowercase();
-    if dest.exists() && !same_file {
+    if taken(&dest) && !same_file {
         return Err(format!("\"{}\" already exists here.", new_name.trim()));
     }
     std::fs::rename(src, &dest).map_err(err)?;
@@ -179,8 +254,13 @@ fn trash_dir(home: &Path) -> PathBuf {
     home.join(OWN_DIR).join("trash")
 }
 
+/// Where a trashed item is kept: under its name, or (a sealed file) its name with the ending.
 pub fn trash_path(home: &Path, item: &TrashItem) -> PathBuf {
-    trash_dir(home).join(&item.id).join(&item.name)
+    let plain = trash_dir(home).join(&item.id).join(&item.name);
+    match model::sealed_twin(&plain).filter(|t| model::is_sealed_name(t) && std::fs::symlink_metadata(&plain).is_err() && std::fs::symlink_metadata(t).is_ok()) {
+        Some(sealed) => sealed,
+        None => plain,
+    }
 }
 
 fn new_id() -> String {
@@ -191,13 +271,15 @@ fn new_id() -> String {
 
 /// Moves a file or folder to Fileflop's trash (inside the home folder), from where it can be put back.
 pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
-    let name = path.file_name().ok_or("no name")?.to_string_lossy().to_string();
+    // (In the trash a file stays as it is on the disk; the list of the trash has the name people know.)
+    let stored = path.file_name().ok_or("no name")?.to_string_lossy().to_string();
+    let name = model::shown_name(path);
     let id = new_id();
     let dir = trash_dir(home).join(&id);
     std::fs::create_dir_all(&dir).map_err(err)?;
     let is_dir = path.is_dir();
     let size = tree_size(path);
-    move_path(path, &dir.join(&name))?;
+    move_path(path, &dir.join(&stored))?;
     let from = model::rel(home, path);
     // Sharing links to it stop; stars, tags and notes wait for it to come back. Its comments are put aside
     // with it, so something new of the same name doesn't get them.
@@ -211,11 +293,12 @@ pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
 /// Puts a copy of a file in the trash and leaves the file where it is, so its stars, notes, comments and
 /// links stay with it (an editor's save over a file that changed meanwhile, see editors.rs).
 pub fn trash_copy(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
-    let name = path.file_name().ok_or("no name")?.to_string_lossy().to_string();
+    let stored = path.file_name().ok_or("no name")?.to_string_lossy().to_string();
+    let name = model::shown_name(path);
     let id = new_id();
     let dir = trash_dir(home).join(&id);
     std::fs::create_dir_all(&dir).map_err(err)?;
-    let size = std::fs::copy(path, dir.join(&name)).map_err(|e| {
+    let size = std::fs::copy(path, dir.join(&stored)).map_err(|e| {
         let _ = std::fs::remove_dir_all(&dir);
         err(e)
     })?;
@@ -230,8 +313,9 @@ pub fn restore(home: &Path, meta: &mut Meta, id: &str) -> Result<PathBuf, String
     let was = model::abs(home, &item.from);
     let dir = was.parent().unwrap_or(home).to_path_buf();
     std::fs::create_dir_all(&dir).map_err(err)?;
-    let dest = free_path(&dir, &item.name);
-    move_path(&trash_path(home, &item), &dest)?;
+    let kept = trash_path(home, &item);
+    let dest = free_path(&dir, &arriving_name(&kept, &dir)?);
+    move_path(&kept, &dest)?;
     let _ = std::fs::remove_dir(trash_dir(home).join(&item.id));
     meta.trash.remove(i);
     let now_rel = model::rel(home, &dest);
@@ -294,10 +378,11 @@ fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, na
         let mut items: Vec<_> = std::fs::read_dir(path).map_err(err)?.flatten().collect();
         items.sort_by_key(|i| i.file_name());
         for item in items {
-            let n = item.file_name().to_string_lossy().to_string();
-            if model::is_own(&n) {
+            if model::is_own(&item.file_name().to_string_lossy()) || loser(&item.path()) {
                 continue;
             }
+            // (A sealed file goes in readable, under its own name.)
+            let n = model::shown_name(&item.path());
             zip_add(zw, &item.path(), &format!("{name}/{n}"), skip, within, password)?;
         }
     } else {
@@ -306,7 +391,7 @@ fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, na
             None => zw.start_file(name, plain),
         }
         .map_err(err)?;
-        let mut f = std::fs::File::open(path).map_err(err)?;
+        let (mut f, _) = crate::sealed::open_any(path).map_err(|e| format!("\"{}\": {}", model::shown_name(path), e.sentence()))?;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
             let n = f.read(&mut buf).map_err(err)?;
@@ -321,15 +406,20 @@ fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, na
 
 /// Packs files and folders into a new zip file at `dest`. `within`: the folder of the place they are in
 /// (links are only followed to files inside it).
+/// `dest` is where it is on the disk (`sealed::target`): a sealed zip file is written as it is made, without
+/// going back in it.
 pub fn zip_paths(paths: &[PathBuf], dest: &Path, within: &Path) -> Result<(), String> {
-    let file = std::fs::File::create(dest).map_err(err)?;
-    let mut zw = zip::ZipWriter::new(file);
-    for p in paths {
-        let name = p.file_name().ok_or("no name")?.to_string_lossy().to_string();
-        zip_add(&mut zw, p, &name, dest, within, None)?;
+    let done = (|| {
+        let mut zw = zip::ZipWriter::new_stream(crate::sealed::create(dest, dest)?);
+        for p in paths {
+            zip_add(&mut zw, p, &model::shown_name(p), dest, within, None)?;
+        }
+        zw.finish().map_err(err)?.into_inner().finish().map_err(err)
+    })();
+    if done.is_err() {
+        let _ = std::fs::remove_file(dest);
     }
-    zw.finish().map_err(err)?;
-    Ok(())
+    done
 }
 
 /// One thing to stream into a zip: its real path, and the folder of the place it is in (links are only
@@ -346,7 +436,7 @@ pub fn zip_stream<W: Write>(items: &[ZipItem], out: W, password: Option<&str>) -
     let mut zw = zip::ZipWriter::new_stream(out);
     let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
     for item in items {
-        let name = item.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "files".into());
+        let name = Some(model::shown_name(&item.path)).filter(|n| !n.is_empty()).unwrap_or_else(|| "files".into());
         let name = free_name(&name, |n| names.contains(&n.to_lowercase()));
         names.insert(name.to_lowercase());
         zip_add(&mut zw, &item.path, &name, Path::new(""), &item.within, password)?;
@@ -368,7 +458,7 @@ fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 
 /// What's inside a zip file: (name, size, is a folder).
 pub fn zip_list(path: &Path, cap: usize) -> Result<Vec<(String, u64, bool)>, String> {
-    let file = std::fs::File::open(path).map_err(err)?;
+    let (file, _) = crate::sealed::open_any(path).map_err(|e| e.sentence().to_string())?;
     let mut za = zip::ZipArchive::new(file).map_err(err)?;
     let mut out = Vec::new();
     for i in 0..za.len().min(cap) {
@@ -398,9 +488,10 @@ pub fn unzip_within(path: &Path, most: Option<u64>) -> Result<PathBuf, String> {
 pub const TOO_BIG: &str = "It holds more than there is room for.";
 
 fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<PathBuf>, String)> {
-    let file = std::fs::File::open(path).map_err(|e| (None, err(e)))?;
+    let (file, _) = crate::sealed::open_any(path).map_err(|e| (None, e.sentence().to_string()))?;
     let mut za = zip::ZipArchive::new(file).map_err(|e| (None, err(e)))?;
-    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Unzipped".into());
+    let shown = model::shown_name(path);
+    let stem = Path::new(&shown).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Unzipped".into());
     let dest = free_path(path.parent().ok_or((None, "no folder".to_string()))?, &stem);
     std::fs::create_dir_all(&dest).map_err(|e| (None, err(e)))?;
     let fail = |e: String| (Some(dest.clone()), e);
@@ -408,16 +499,25 @@ fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<Pat
     for i in 0..za.len() {
         let mut f = za.by_index(i).map_err(|e| fail(err(e)))?;
         let Some(inner) = f.enclosed_name() else { continue };
-        let out = dest.join(inner);
+        let out = dest.join(&inner);
+        // (No name in it may end in `.ffenc` where sealed files are opened: see `allowed_at`.)
+        let mut step = dest.clone();
+        for part in inner.components() {
+            step.push(part);
+            allowed_at(&step).map_err(&fail)?;
+        }
         if f.is_dir() {
             std::fs::create_dir_all(&out).map_err(|e| fail(err(e)))?;
         } else {
             if let Some(dir) = out.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| fail(err(e)))?;
             }
-            let mut w = std::fs::File::create(&out).map_err(|e| fail(err(e)))?;
+            let out = crate::sealed::target(&out).map_err(&fail)?;
+            let mut w = crate::sealed::create(&out, &out).map_err(&fail)?;
             let left = most.map(|m| m.saturating_sub(written)).unwrap_or(u64::MAX);
             let n = std::io::copy(&mut std::io::Read::take(&mut f, left.saturating_add(1)), &mut w).map_err(|e| fail(err(e)))?;
+            w.finish().map_err(|e| fail(err(e)))?;
+            crate::sealed::settle(&out);
             written += n;
             if n > left {
                 return Err(fail(TOO_BIG.into()));

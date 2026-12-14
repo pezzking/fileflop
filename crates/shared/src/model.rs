@@ -15,6 +15,117 @@ pub fn is_own(name: &str) -> bool {
     name == OWN_DIR || name.starts_with(SAVING_PREFIX)
 }
 
+// ───────────────────────── files Fileflop encrypts itself ─────────────────────────
+//
+// In a folder where encryption is (or was) switched on, a file can be on the disk under its name with
+// `.ffenc` after it (the server's sealed.rs). Everything the page sees and everything kept about a file (stars,
+// notes, comments, collections, links) uses the name without the ending. That is decided here, by the name
+// and the folder alone, never by what is on the disk: so the key of a file that was just moved or removed is
+// still the same.
+
+/// What a sealed file's name ends in on the disk.
+pub const SEALED_ENDING: &str = ".ffenc";
+/// The content of one block of a sealed file, the check bytes after each block, and what is before the first.
+pub const SEALED_BLOCK: u64 = 64 * 1024;
+pub const SEALED_TAG: u64 = 16;
+pub const SEALED_HEADER: u64 = 80;
+
+/// How long the content of a sealed file is, from its size on the disk. None: too short to be one.
+pub fn sealed_plain_size(stored: u64) -> Option<u64> {
+    let body = stored.checked_sub(SEALED_HEADER)?;
+    let blocks = body.div_ceil(SEALED_BLOCK + SEALED_TAG);
+    if blocks == 0 {
+        return None;
+    }
+    body.checked_sub(blocks * SEALED_TAG)
+}
+
+/// One folder where sealed files are shown under their names and opened; `encrypt`: new files are sealed.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug, PartialEq)]
+struct SealedRoot {
+    /// Who said so (one running server, or 0 for a test's own): a server replaces only its own.
+    owner: u64,
+    folder: PathBuf,
+    encrypt: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static SEALED_ROOTS: std::sync::RwLock<Vec<SealedRoot>> = std::sync::RwLock::new(Vec::new());
+
+/// The folders of one server where sealed files are known, replacing what that server said before. The
+/// folders must be as `canonicalize` gives them: paths are compared with them as they are.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_sealed_roots(owner: u64, roots: Vec<(PathBuf, bool)>) {
+    let mut all = SEALED_ROOTS.write().unwrap_or_else(|e| e.into_inner());
+    all.retain(|r| r.owner != owner);
+    all.extend(roots.into_iter().map(|(folder, encrypt)| SealedRoot { owner, folder, encrypt }));
+}
+
+/// Whether sealed files are known at `path` (the deepest such folder it is in decides): Some(true) when new
+/// files are sealed there too, Some(false) when they are only opened, None when not at all.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sealing_of(path: &Path) -> Option<bool> {
+    sealing_at(path).map(|(_, encrypt)| encrypt)
+}
+
+/// The same, with the server that said so (it holds the key).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sealing_at(path: &Path) -> Option<(u64, bool)> {
+    let all = SEALED_ROOTS.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().filter(|r| path.starts_with(&r.folder)).max_by_key(|r| r.folder.as_os_str().len()).map(|r| (r.owner, r.encrypt))
+}
+
+/// Is `path` the name of a sealed file: ending in `.ffenc`, in a folder where sealed files are known?
+#[cfg(not(target_arch = "wasm32"))]
+pub fn is_sealed_name(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| {
+        let n = n.to_string_lossy();
+        n.len() > SEALED_ENDING.len() && n.ends_with(SEALED_ENDING)
+    }) && sealing_of(path).is_some()
+}
+
+/// The name of a file or folder as people see it: a sealed file's without the ending.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn shown_name(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if is_sealed_name(path) {
+        name[..name.len() - SEALED_ENDING.len()].to_string()
+    } else {
+        name
+    }
+}
+
+/// `path` as people see it: with a sealed file's ending dropped.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn shown_path(path: &Path) -> PathBuf {
+    if is_sealed_name(path) {
+        path.with_file_name(shown_name(path))
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// The file on the disk that people see as `shown`: that path, or where sealed files are known the same
+/// name with the ending when that is what is there (the newer of the two when both are).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn stored_of(shown: &Path) -> PathBuf {
+    if sealing_of(shown).is_none() {
+        return shown.to_path_buf();
+    }
+    newer_of_twins(shown).unwrap_or_else(|| shown.to_path_buf())
+}
+
+/// The other kind of the same shown name: `a.txt.ffenc` for `a.txt` and the other way round.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sealed_twin(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().to_string();
+    Some(match name.strip_suffix(SEALED_ENDING).filter(|n| !n.is_empty()) {
+        Some(plain) => path.with_file_name(plain),
+        None => path.with_file_name(format!("{name}{SEALED_ENDING}")),
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Kind {
     Folder,
@@ -111,14 +222,23 @@ pub struct Entry {
 impl Entry {
     pub fn from_path(path: &Path) -> Option<Entry> {
         let md = std::fs::metadata(path).ok()?;
-        let name = path.file_name()?.to_string_lossy().to_string();
+        path.file_name()?;
+        // A sealed file: under its own name, with the size of its content.
+        let sealed = is_sealed_name(path);
+        let name = shown_name(path);
         let is_dir = md.is_dir();
         Some(Entry {
             path: path.to_path_buf(),
             kind: kind_of(&name, is_dir),
             name,
             is_dir,
-            size: if is_dir { 0 } else { md.len() },
+            size: if is_dir {
+                0
+            } else if sealed {
+                sealed_plain_size(md.len()).unwrap_or(md.len())
+            } else {
+                md.len()
+            },
             modified: md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0),
         })
     }
@@ -143,7 +263,34 @@ pub fn list_dir(dir: &Path, show_hidden: bool) -> Vec<Entry> {
             out.push(e);
         }
     }
+    // Both kinds of one name (a crash between writing one and removing the other, or another program): the
+    // newer one is the file, as `newer_of_twins` says for every other request too.
+    if sealing_of(dir).is_some() {
+        let twins: Vec<PathBuf> = out.iter().filter(|e| is_sealed_name(&e.path)).filter_map(|e| sealed_twin(&e.path)).filter(|plain| out.iter().any(|o| &o.path == plain)).collect();
+        for plain in twins {
+            let loser = match newer_of_twins(&plain) {
+                Some(winner) if winner == plain => sealed_twin(&plain),
+                _ => Some(plain),
+            };
+            out.retain(|e| Some(&e.path) != loser.as_ref());
+        }
+    }
     out
+}
+
+/// Of a name that is there both plain and sealed, the one that is the file: the one changed last (the sealed
+/// one when they are as old). None when neither is there. `path` is either of the two.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn newer_of_twins(path: &Path) -> Option<PathBuf> {
+    let twin = sealed_twin(path)?;
+    let (plain, sealed) = if path.to_string_lossy().ends_with(SEALED_ENDING) { (twin, path.to_path_buf()) } else { (path.to_path_buf(), twin) };
+    let time = |p: &Path| std::fs::symlink_metadata(p).ok().map(|m| m.modified().unwrap_or(std::time::UNIX_EPOCH));
+    match (time(&plain), time(&sealed)) {
+        (Some(a), Some(b)) => Some(if a > b { plain } else { sealed }),
+        (Some(_), None) => Some(plain),
+        (None, Some(_)) => Some(sealed),
+        (None, None) => None,
+    }
 }
 
 /// Everything below a folder (folders included), up to `cap` entries.
@@ -302,6 +449,11 @@ pub fn day_text(day: &str) -> String {
 
 /// A path inside the home folder, written with "/" (the key for stars, tags, notes and links).
 pub fn rel(home: &Path, path: &Path) -> String {
+    // (A sealed file is known by its name without the ending, everywhere.)
+    #[cfg(not(target_arch = "wasm32"))]
+    let shown = shown_path(path);
+    #[cfg(not(target_arch = "wasm32"))]
+    let path = shown.as_path();
     path.strip_prefix(home).unwrap_or(path).components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/")
 }
 
