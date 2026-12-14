@@ -55,6 +55,10 @@ pub enum Dialog {
     /// Take a shared section (`section`) or a mount out of Fileflop; its files stay where they are.
     RemovePlace { id: String, name: String, section: bool },
     NewFolder { name: String },
+    /// A new folder in the folder shown, with the selected files and folders moved into it.
+    NewFolderWith { name: String, paths: Vec<PathBuf> },
+    /// An empty text file in the folder shown ("notes.txt", "notes.md").
+    NewFile { name: String },
     PadToFile { name: String },
     PadRemove { pad: String, title: String },
     Rename { path: PathBuf, name: String },
@@ -2687,6 +2691,39 @@ impl FileflopApp {
             return Err(format!("\"{}\" already exists here.", name.trim()));
         }
         self.op(Op::NewFolder { dir: self.current_dir(), name: name.trim().to_string() }, |_, _| {});
+        Ok(())
+    }
+
+    /// A new folder beside the chosen files and folders, and these moved into it.
+    pub fn do_new_folder_with(&mut self, name: &str, paths: &[PathBuf]) -> Result<(), String> {
+        valid_name(name)?;
+        self.check_writable()?;
+        let name = name.trim().to_string();
+        if self.items.iter().any(|e| e.name == name) {
+            return Err(format!("\"{name}\" already exists here."));
+        }
+        let dir = self.current_dir();
+        let (target, paths) = (dir.join(&name), paths.to_vec());
+        self.op(Op::NewFolder { dir, name }, move |app, _| {
+            app.selection.clear();
+            app.op(Op::Move { paths, target }, |_, _| {});
+        });
+        Ok(())
+    }
+
+    /// An empty text file in the folder shown. Without an ending it is a ".txt".
+    pub fn do_new_file(&mut self, name: &str) -> Result<(), String> {
+        valid_name(name)?;
+        self.check_writable()?;
+        if self.shown_collection().is_some() {
+            self.go(Place::Files(self.home.clone()));
+        }
+        let name = name.trim();
+        let name = if std::path::Path::new(name).extension().is_some() { name.to_string() } else { format!("{name}.txt") };
+        if self.items.iter().any(|e| e.name == name) {
+            return Err(format!("\"{name}\" already exists here."));
+        }
+        self.op(Op::NewNote { dir: self.current_dir(), name }, |_, _| {});
         Ok(())
     }
 

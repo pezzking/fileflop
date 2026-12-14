@@ -176,6 +176,20 @@ mod browser {
         a.click();
     }
 
+    /// Lets the browser save a text the page has (a pad) as a file of this name; nothing goes to the server.
+    pub fn download_text(name: &str, text: &str) {
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
+        let parts = js_sys::Array::of1(&JsValue::from_str(text));
+        let Ok(blob) = web_sys::Blob::new_with_str_sequence(&parts) else { return };
+        let Ok(address) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
+        if let Ok(a) = doc.create_element("a").and_then(|a| a.dyn_into::<web_sys::HtmlAnchorElement>().map_err(Into::into)) {
+            a.set_href(&address);
+            a.set_download(name);
+            a.click();
+        }
+        // (The address is left alone: taking it back at once stops the download in some browsers.)
+    }
+
     /// What follows `#` in the page's address (a link from a mail), or empty.
     pub fn fragment() -> String {
         window().and_then(|w| w.location().hash().ok()).unwrap_or_default()
@@ -480,6 +494,7 @@ mod local {
     pub fn own_find(_on: bool) {}
     pub fn takes_paste(_on: bool) {}
     pub fn download(_address: &str) {}
+    pub fn download_text(_name: &str, _text: &str) {}
     pub fn open_tab(_address: &str) {}
     pub fn go_to(_address: &str) {}
     pub fn fragment() -> String {

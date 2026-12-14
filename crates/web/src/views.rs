@@ -308,6 +308,12 @@ impl FileflopApp {
             if menu_row(ui, Icon::FolderPlus, "New folder", &pal, false) {
                 self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
             }
+            if menu_row(ui, Icon::File, "New text file", &pal, false) {
+                self.dialog = Some(Dialog::NewFile { name: "New file.txt".into() });
+            }
+            if menu_row(ui, Icon::File, "New Markdown file", &pal, false) {
+                self.dialog = Some(Dialog::NewFile { name: "New file.md".into() });
+            }
         }
         if may.pad && menu_row(ui, Icon::Pencil, "New pad", &pal, false) {
             self.pad_new("", "");
@@ -1062,6 +1068,12 @@ impl FileflopApp {
             if may.upload && menu_row(ui, Icon::FolderPlus, "New folder", &pal, false) {
                 self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
             }
+            if may.upload && menu_row(ui, Icon::File, "New text file", &pal, false) {
+                self.dialog = Some(Dialog::NewFile { name: "New file.txt".into() });
+            }
+            if may.upload && menu_row(ui, Icon::File, "New Markdown file", &pal, false) {
+                self.dialog = Some(Dialog::NewFile { name: "New file.md".into() });
+            }
             if may.pad && menu_row(ui, Icon::Pencil, "New pad", &pal, false) {
                 self.pad_new("", "");
             }
@@ -1454,6 +1466,9 @@ impl FileflopApp {
         }
         if menu_row(ui, Icon::Copy, "Make a copy", &pal, false) {
             self.actions.push(Action::Duplicate(paths.clone()));
+        }
+        if matches!(self.place, Place::Files(_)) && self.may().upload && menu_row(ui, Icon::FolderPlus, if one { "New folder with this…" } else { "New folder with these…" }, &pal, false) {
+            self.dialog = Some(Dialog::NewFolderWith { name: "New folder".into(), paths: paths.clone() });
         }
         if menu_row(ui, Icon::Move, "Move to…", &pal, false) {
             self.actions.push(Action::AskTarget(paths.clone(), false));

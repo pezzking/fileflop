@@ -365,9 +365,14 @@ list goes straight to it): it asks once more, then deletes at once, without the 
 to empty the trash, and isn't offered in a folder someone else shared with you (what you remove there waits in
 their trash). It is written in the audit log as deleted for good.
 
+**New** in the sidebar also makes an empty text or Markdown file in the folder shown. A right click on a selection
+has "New folder with these…": a new folder here, with the selection moved into it.
+
 The **Scratchpad** (the big button in the sidebar) holds pads of plain text. It can also sit beside your files: pull
 its left edge to the right, or press "Beside your files"; the pad then stays while you browse, with one small mark per
-pad at the right. A right click on a pad gives it a colour. What you type is kept by itself and
+pad at the right. A right click on a pad gives it a colour. A pad has two ways out: "Download"
+hands the text to your browser as a file, without keeping it in Fileflop; "Save a copy in your files" makes a file of
+it in the folder you were in. What you type is kept by itself and
 shows at once in every browser you have a pad open in; two browsers can type at the same time. A pad keeps its
 history (a version a few minutes after you stop typing; all of the last day, then one an hour for a month, then one
 a day) and any version can be looked at, brought back or copied to a new pad. A pad's text can be saved as a file in

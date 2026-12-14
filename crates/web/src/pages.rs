@@ -986,8 +986,31 @@ impl FileflopApp {
                     }
                     keep &= !cancel;
                 }
+                Dialog::NewFolderWith { name, paths } => {
+                    title(ui, "New folder with the selection");
+                    let n = paths.len();
+                    body(ui, &format!("A new folder is made here and {} moved into it.", if n == 1 { "the selected one is".to_string() } else { format!("the {n} selected are") }));
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Make folder", false);
+                    if ok || enter {
+                        keep = problem(ui, self.do_new_folder_with(name, paths));
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::NewFile { name } => {
+                    title(ui, "New file");
+                    body(ui, "An empty text file in this folder. Open it to write in it.");
+                    name_box(ui, name);
+                    show_error(ui);
+                    let (ok, cancel) = buttons(ui, "Make file", false);
+                    if ok || enter {
+                        keep = problem(ui, self.do_new_file(name));
+                    }
+                    keep &= !cancel;
+                }
                 Dialog::PadToFile { name } => {
-                    title(ui, "Save a copy as a file");
+                    title(ui, "Save a copy in your files");
                     let dir = self.current_dir();
                     let folder = if dir == self.home { self.root_name() } else { dir.file_name().unwrap_or_default().to_string_lossy().to_string() };
                     body(ui, &format!("The pad's text goes into \"{folder}\" as a file. The pad stays as it is. A name that is taken isn't overwritten."));

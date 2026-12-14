@@ -1136,6 +1136,8 @@ impl FileflopApp {
         let narrow = self.narrow || split;
         let can_split = !self.narrow && !split;
         let (mut to_split, mut to_full, mut hide) = (false, false, false);
+        let may_download = self.may().download;
+        let mut download = false;
         let list_shown = self.settings.pads_list;
         // How the text is shown: wrapped or not, and how big (the menu in the top line).
         let wrap = self.settings.pads_wrap;
@@ -1180,7 +1182,8 @@ impl FileflopApp {
                     } else {
                         quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
                     }
-                    to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
+                    to_file = may_upload && icon_button(ui, Icon::Move, "Save a copy in your files…", &pal, false, true).clicked();
+                    download = may_download && icon_button(ui, Icon::Download, "Download this pad as a file", &pal, false, true).clicked();
                     if owner {
                         history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
                     }
@@ -1197,7 +1200,7 @@ impl FileflopApp {
                 // (The eye and the copy; the rest is in the line above.)
                 2.0 * 36.0 + 48.0
             } else {
-                (if can_split { 40.0 } else { 0.0 }) + (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 }) * 36.0 + 8.0 + if narrow { 40.0 } else if list_shown { 46.0 + 96.0 } else { 86.0 + 96.0 }
+                (if can_split { 40.0 } else { 0.0 }) + (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 } + if may_download { 1.0 } else { 0.0 }) * 36.0 + 8.0 + if narrow { 40.0 } else if list_shown { 46.0 + 96.0 } else { 86.0 + 96.0 }
             };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
             let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
@@ -1258,7 +1261,8 @@ impl FileflopApp {
                     } else {
                         quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
                     }
-                    to_file = may_upload && icon_button(ui, Icon::Download, "Save a copy as a file…", &pal, false, true).clicked();
+                    to_file = may_upload && icon_button(ui, Icon::Move, "Save a copy in your files…", &pal, false, true).clicked();
+                    download = may_download && icon_button(ui, Icon::Download, "Download this pad as a file", &pal, false, true).clicked();
                     if owner {
                         history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
                     }
@@ -1681,6 +1685,16 @@ impl FileflopApp {
         let opened = history && pad.history_open;
         if back {
             self.pads.show_list = true;
+        }
+        // Straight to the computer: the text as it is on the page now, never by way of "My files".
+        if download {
+            if let Some(pad) = &self.pads.open {
+                let name: String = pad.title.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+                let name = if name.is_empty() { "pad".to_string() } else { name };
+                let name = if std::path::Path::new(&name).extension().is_some_and(|e| e == "md" || e == "txt") { name } else { format!("{name}.md") };
+                crate::net::download_text(&name, &pad.editor);
+                self.toast(format!("Downloading \"{name}\""));
+            }
         }
         if to_split {
             self.pad_to_split();
