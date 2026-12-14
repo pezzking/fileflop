@@ -169,9 +169,12 @@ impl FileflopApp {
                         ask = Some(EncOp::NewKey);
                     }
                 }
-            } else if i.earlier_given && can {
+            } else if i.earlier_given && can && i.earlier_clear {
                 ui.add_space(8.0);
                 note(ui, "No file needs an earlier key any more. FILEFLOP_ENCRYPTION_OLD_KEY_FILES can be taken away.", false, &pal);
+            } else if i.earlier_given && can {
+                ui.add_space(8.0);
+                small(ui, "An earlier key is given too. Press \"Check everything\" to learn whether a file still needs it.", &pal);
             }
         });
         ui.add_space(10.0);
@@ -194,7 +197,7 @@ impl FileflopApp {
                     });
                 });
                 if job.work != EncWork::Check {
-                    let mut words = format!("{} done", files(job.done));
+                    let mut words = if job.total > 0 { format!("{} of {} done", number(job.done.min(job.total)), files(job.total)) } else { format!("{} done", files(job.done)) };
                     if job.failed > 0 {
                         words.push_str(&format!(", {} couldn't be", number(job.failed)));
                     }

@@ -3375,7 +3375,8 @@ fn searching_inside_files(port: u16, root: &std::path::Path, home: &str, session
     assert!(found(&[("Cookie", session)], home, "heliotrope", "/sun.txt"), "found under its new name");
     // The control panel's page and its changes: admins only.
     assert_eq!(ask(port, "GET", "/api/search/state", &[("Cookie", member)], b"").0, 403);
-    for op in [r#"{"SetSearch":{"on":false}}"#, r#""RebuildSearch""#] {
+    assert_eq!(ask(port, "GET", "/api/encryption", &[("Cookie", member)], b"").0, 403);
+    for op in [r#"{"SetSearch":{"on":false}}"#, r#""RebuildSearch""#, r#"{"Encryption":"Check"}"#, r#"{"Encryption":{"Decrypt":{"place":"own"}}}"#] {
         assert_eq!(ask(port, "POST", "/api/admin", &riley, op.as_bytes()).0, 403, "{op}");
     }
     let (status, _, body) = ask(port, "GET", "/api/search/state", &[("Cookie", session)], b"");

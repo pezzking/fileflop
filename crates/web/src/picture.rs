@@ -132,8 +132,19 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) || member || share {
         sample_groups(&picture, share)?;
     }
-    // (The Encryption page shows what a check found.)
+    // (The Encryption page shows what a check found. With a key: also a storage "Vault" where new files are
+    // encrypted and three were there before.)
     if std::env::var("FILEFLOP_SHOT_PLACE").as_deref() == Ok("panel:encryption") {
+        if std::env::var("FILEFLOP_SHOT_SEALED").is_ok() {
+            use fileflop_shared::api::{AdminOp, MountKind, NewMount};
+            let vault = picture.sections.join("Vault");
+            std::fs::create_dir_all(&vault).map_err(|e| e.to_string())?;
+            for name in ["Contract.txt", "Budget.txt", "Notes.txt"] {
+                std::fs::write(vault.join(name), "made-up").map_err(|e| e.to_string())?;
+            }
+            let none = String::new;
+            ask("/api/admin", &AdminOp::AddMount(NewMount { name: "Vault".into(), kind: MountKind::Folder, folder: vault.to_string_lossy().to_string(), nfs_source: none(), ftp_host: none(), ftp_port: none(), ftp_user: none(), ftp_password: none(), ftp_dir: none(), s3: Default::default(), smb: Default::default(), encrypt: true, writable: true, everyone: true, for_groups: false, groups: Vec::new() }))?;
+        }
         ask("/api/admin", &fileflop_shared::api::AdminOp::Encryption(fileflop_shared::encryption::EncOp::Check))?;
         std::thread::sleep(std::time::Duration::from_millis(400));
     }

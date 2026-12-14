@@ -38,6 +38,8 @@ struct State {
     own: Option<EncCounts>,
     said: String,
     checked: Option<u64>,
+    /// The last check looked at everything and found no file of an earlier key.
+    clear: bool,
 }
 
 /// One place with files of people: Fileflop's own storage, a section, or a folder that was mounted.
@@ -168,6 +170,8 @@ struct Found {
     stuck: Vec<String>,
     /// The marks of the other keys files here are encrypted with.
     marks: HashSet<String>,
+    /// Those of them this server has the key of.
+    opened: HashSet<String>,
     unread: u64,
 }
 
@@ -187,6 +191,7 @@ fn check_spot(spot: &Spot, others: &[PathBuf], keys: &Keys, stop: &dyn Fn() -> b
                 Standing::Earlier(mark) => {
                     f.counts.earlier += 1;
                     f.marks.insert(sealed::mark_text(&mark));
+                    f.opened.insert(sealed::mark_text(&mark));
                 }
                 other => {
                     if let Standing::NoKey(mark) = other {
@@ -204,8 +209,8 @@ fn check_spot(spot: &Spot, others: &[PathBuf], keys: &Keys, stop: &dyn Fn() -> b
     Ok(f)
 }
 
-fn check_own(files: &[PathBuf], keys: &Keys) -> (EncCounts, HashSet<String>) {
-    let (mut c, mut marks) = (EncCounts::default(), HashSet::new());
+fn check_own(files: &[PathBuf], keys: &Keys) -> (EncCounts, HashSet<String>, HashSet<String>) {
+    let (mut c, mut marks, mut opened) = (EncCounts::default(), HashSet::new(), HashSet::new());
     for f in files {
         match sealed::standing(f, keys) {
             Standing::Plain => c.readable += 1,
@@ -213,6 +218,7 @@ fn check_own(files: &[PathBuf], keys: &Keys) -> (EncCounts, HashSet<String>) {
             Standing::Earlier(mark) => {
                 c.earlier += 1;
                 marks.insert(sealed::mark_text(&mark));
+                opened.insert(sealed::mark_text(&mark));
             }
             Standing::NoKey(mark) => {
                 c.stuck += 1;
@@ -221,7 +227,7 @@ fn check_own(files: &[PathBuf], keys: &Keys) -> (EncCounts, HashSet<String>) {
             Standing::Broken | Standing::Unreadable => c.stuck += 1,
         }
     }
-    (c, marks)
+    (c, marks, opened)
 }
 
 // ───────────────────────── one file ─────────────────────────
@@ -325,6 +331,8 @@ fn turn(path: &Path, md: &std::fs::Metadata, seal: bool, keys: &Keys) -> Result<
         Ok(out)
     };
     let done = file.and_then(|f| {
+        // (The file stays as closed or open to others as it was.)
+        let _ = f.set_permissions(md.permissions());
         if let Ok(at) = md.modified() {
             let _ = f.set_modified(at);
         }
@@ -364,7 +372,8 @@ impl Convert {
     fn at(&self, work: EncWork, place: &str) {
         let mut s = self.state.lock().unwrap();
         let (done, failed) = s.job.as_ref().map(|j| (j.done, j.failed)).unwrap_or_default();
-        s.job = Some(EncJob { work, place: place.to_string(), done, failed, stopping: s.stop });
+        let total = s.job.as_ref().map(|j| j.total).unwrap_or(0);
+        s.job = Some(EncJob { work, place: place.to_string(), done, total, failed, stopping: s.stop });
     }
 
     fn count(&self, did: &Did) {
@@ -408,6 +417,7 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
     let keys = sealed::server_keys();
     let roots: Vec<PathBuf> = spots.iter().flat_map(|s| s.roots.clone()).collect();
     let (mut marks, mut whole) = (HashSet::new(), unchecked.is_empty());
+    let mut opened: HashSet<String> = HashSet::new();
     // What couldn't be looked at, for the sentence at the end.
     let mut not: Vec<String> = unchecked.iter().map(|n| format!("\"{n}\"")).collect();
     let mut found = HashMap::new();
@@ -426,6 +436,7 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
                     not.push(format!("some folders of \"{}\"", spot.name));
                 }
                 marks.extend(f.marks);
+                opened.extend(f.opened);
                 found.insert(spot.id.clone(), (f.counts, f.stuck));
             }
             Err(Halt::Stopped) => return Err(Halt::Stopped),
@@ -436,15 +447,22 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
         }
     }
     c.at(EncWork::Check, "");
-    let (own_counts, own_marks) = check_own(&own, &keys);
+    let (own_counts, own_marks, own_opened) = check_own(&own, &keys);
     marks.extend(own_marks);
+    opened.extend(own_opened);
+    // The earlier keys still needed: those noted before, unless everything was looked at and no file of them
+    // was found; and every earlier key a file was found of now (files can come back, from a backup).
     let config = store::config_dir();
     let noted = sealed::earlier_noted(&config);
-    let still: Vec<String> = noted.iter().filter(|m| !whole || marks.contains(*m)).cloned().collect();
+    let mut still: Vec<String> = noted.iter().filter(|m| !whole || marks.contains(*m)).cloned().collect();
+    let mut new: Vec<String> = opened.iter().filter(|m| !still.contains(m)).cloned().collect();
+    new.sort();
+    still.extend(new);
     if still != noted {
         sealed::note_earlier(&config, &still);
     }
     let mut s = c.state.lock().unwrap();
+    s.clear = whole && still.is_empty();
     s.found = found;
     s.own = Some(own_counts);
     s.checked = Some(crate::http::now());
@@ -628,6 +646,7 @@ pub fn info(app: &App) -> EncryptionInfo {
         },
         earlier_given: keys.has_earlier(),
         earlier_needed: !noted.is_empty(),
+        earlier_clear: s.clear && noted.is_empty(),
         earlier_missing: noted.iter().any(|m| !keys.has_mark(m)),
         places: spots(&a)
             .into_iter()
@@ -645,6 +664,11 @@ pub fn info(app: &App) -> EncryptionInfo {
         said: s.said.clone(),
         checked: s.checked,
     }
+}
+
+/// The name of a place of this page, for the log.
+pub fn name_of(a: &Accounts, id: &str) -> String {
+    spots(a).into_iter().find(|s| s.id == id).map(|s| s.name).unwrap_or_default()
 }
 
 pub fn state(req: tiny_http::Request, app: &App, user: &crate::accounts::User) {
@@ -699,7 +723,13 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
         EncOp::NewKey => EncWork::NewKey,
         _ => EncWork::Check,
     };
-    s.job = Some(EncJob { work, place: String::new(), done: 0, failed: 0, stopping: false });
+    let of = |id: &str| s.found.get(id).map(|(c, _)| c);
+    let total = match op {
+        EncOp::Encrypt { place } => of(place).map(|c| c.readable),
+        EncOp::Decrypt { place } => of(place).map(|c| c.encrypted + c.earlier),
+        _ => None,
+    };
+    s.job = Some(EncJob { work, place: String::new(), done: 0, total: total.unwrap_or(0), failed: 0, stopping: false });
     s.stop = false;
     s.said.clear();
     s.order = Some(op.clone());

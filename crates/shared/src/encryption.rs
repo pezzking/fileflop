@@ -58,6 +58,9 @@ pub struct EncJob {
     /// The place it is at (empty: Fileflop's own files).
     pub place: String,
     pub done: u64,
+    /// How many there are to do, by the last check (0: not known).
+    #[serde(default)]
+    pub total: u64,
     pub failed: u64,
     pub stopping: bool,
 }
@@ -71,6 +74,8 @@ pub struct EncryptionInfo {
     pub earlier_given: bool,
     /// The key changed, and files of the key of before may still be here.
     pub earlier_needed: bool,
+    /// Everything was checked since this server started, and no file of an earlier key was found.
+    pub earlier_clear: bool,
     /// … and that key isn't given: those files can't be opened.
     pub earlier_missing: bool,
     pub places: Vec<EncPlace>,

@@ -440,13 +440,13 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::RebuildSearch => (LogKind::Settings, String::new(), "Rebuilt the search index".into()),
         AdminOp::Encryption(op) => {
             use fileflop_shared::encryption::EncOp;
-            let said = match op {
+            let (at, said) = match op {
                 EncOp::Check | EncOp::Stop => return None,
-                EncOp::Encrypt { .. } => "Began encrypting the files of a place",
-                EncOp::Decrypt { .. } => "Began decrypting the files of a place",
-                EncOp::NewKey => "Began moving files to the new encryption key",
+                EncOp::Encrypt { place } => (crate::convert::name_of(&a, place), "Began encrypting the files that were there"),
+                EncOp::Decrypt { place } => (crate::convert::name_of(&a, place), "Began decrypting every file there"),
+                EncOp::NewKey => (String::new(), "Began moving files to the new encryption key"),
             };
-            (LogKind::Settings, String::new(), said.into())
+            (LogKind::Settings, at, said.into())
         }
         AdminOp::SetMemberHomes { on } => (LogKind::Settings, String::new(), if *on { "Switched My files on for members".into() } else { "Switched My files off for members".into() }),
         AdminOp::SetMembersAddStorage { on } => (LogKind::Settings, String::new(), if *on { "Members may add external storage".into() } else { "Only admins add external storage".into() }),

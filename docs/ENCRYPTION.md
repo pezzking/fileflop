@@ -109,6 +109,8 @@ each mounted folder and NFS share. Encrypted FTP, S3 and SMB storage isn't looke
   (what a killed run left half-written is tidied up by the next one).
 - It needs room for one more copy of the biggest file, and stops when nothing more can be written.
 - A file that can't be read or opened is counted and left as it is.
+- Encrypting removes the readable file; it doesn't wipe it. Snapshots and backups made before still hold the
+  readable copy, and so may the disk until the room is used again.
 - **Changing the key.** Start with the new key and the earlier one (above). The page says that the key of before
   is still needed, and offers "Move everything to the new key": only the first 80 bytes of each file are written
   again (the file's own key, locked with the new one), so it is quick and needs no room. What Fileflop keeps

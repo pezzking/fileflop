@@ -578,6 +578,18 @@ fn a_new_key_takes_over_every_file_and_the_key_of_before_is_needed_until_then() 
     assert!(!i.earlier_needed, "everything was looked at and nothing needs it");
     assert_eq!(i.own.map(|c| (c.earlier, c.stuck, c.readable)), Some((0, 0, 0)));
 
+    assert!(i.earlier_clear);
+    // A file of the key of before comes back (from a backup): the next check notes that key as needed again.
+    let back = home.join("back.txt.ffenc");
+    std::fs::write(&back, &before).unwrap();
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    let i = crate::convert::info(&app);
+    assert!(i.earlier_needed && !i.earlier_clear && !i.earlier_missing, "needed again");
+    assert_eq!(i.places[0].counts.map(|c| c.earlier), Some(1));
+    std::fs::remove_file(&back).unwrap();
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    assert!(crate::convert::info(&app).earlier_clear);
+
     // Only the first bytes were written again; the date stayed; the new key alone opens everything.
     let after = std::fs::read(&b).unwrap();
     assert_eq!(after.len(), before.len());
@@ -609,6 +621,11 @@ fn what_is_in_a_place_is_encrypted_and_decrypted_file_by_file() {
     std::fs::write(arch.join("old.ffenc"), "not ours").unwrap();
     std::fs::write(arch.join(".fileflop-saving-convert-c1"), "half").unwrap();
     let at = long_ago(&arch.join("x.txt"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(arch.join("x.txt"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     let place = || EncOp::Encrypt { place: "s:arch".into() };
 
     assert_eq!(ask(&app, place()), Err(400), "not while new files aren't encrypted there");
@@ -637,6 +654,11 @@ fn what_is_in_a_place_is_encrypted_and_decrypted_file_by_file() {
     assert!(!arch.join("x.txt").exists() && is_sealed_on_disk(&arch.join("x.txt.ffenc")) && is_sealed_on_disk(&arch.join("sub/y.txt.ffenc")) && is_sealed_on_disk(&arch.join(".fileflop/trash/t.txt.ffenc")));
     assert_eq!(content(&arch.join("x.txt.ffenc")), "X in the archive");
     assert_eq!(changed_at(&arch.join("x.txt.ffenc")), at);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(arch.join("x.txt.ffenc")).unwrap().permissions().mode() & 0o777, 0o600, "as closed to others as it was");
+    }
     assert!(!arch.join(".fileflop-saving-convert-c1").exists());
     assert!(readable_with(&arch, "X in the archive").is_empty());
     assert!(crate::convert::info(&app).said.starts_with("3 files encrypted in \"Archive\"."), "{}", crate::convert::info(&app).said);
@@ -658,4 +680,23 @@ fn what_is_in_a_place_is_encrypted_and_decrypted_file_by_file() {
     assert!(!app.accounts.lock().unwrap().sections[0].sealed, "an ordinary place again");
     assert!(std::fs::read_dir(&arch).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".ffenc")));
     end_server(&d);
+}
+
+#[test]
+fn a_place_that_held_encrypted_files_is_remembered_when_its_switch_goes() {
+    let section = |sealed: bool| Section { id: "env1".into(), name: "Team".into(), folder: PathBuf::from("/nowhere/team"), encrypt: sealed, sealed, writable: true, everyone: true, groups: Vec::new() };
+    // A start with the switch on: noted, to be saved.
+    let mut a = Accounts::default();
+    a.sections.push(section(true));
+    assert!(a.remember_sealed());
+    assert_eq!(a.sealed_places, vec!["env1".to_string()]);
+    assert!(!a.remember_sealed(), "once");
+    // The next start, the environment sets the place without the switch: its encrypted files are still opened.
+    a.sections = vec![section(false)];
+    assert!(!a.remember_sealed());
+    assert!(a.sections[0].sealed && !a.sections[0].encrypt);
+    // A place nothing is known of stays an ordinary one.
+    a.sections.push(Section { id: "other".into(), ..section(false) });
+    a.remember_sealed();
+    assert!(!a.sections[1].sealed);
 }
