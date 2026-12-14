@@ -9,6 +9,7 @@ mod app;
 mod brand;
 mod collections;
 mod columns;
+mod compare;
 mod comments;
 mod editors;
 mod fields;

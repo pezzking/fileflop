@@ -658,6 +658,8 @@ pub struct FileflopApp {
     pub viewer: Option<Viewer>,
     /// The page's own editor for a text or code file (`textedit.rs`), over everything else while open.
     pub text_editor: Option<crate::textedit::TextEditor>,
+    /// Two text files being compared (the whole window).
+    pub compare: Option<crate::compare::Compare>,
     /// Markdown is shown as its text, not formatted (the "Formatted | Text" switch; for this visit only).
     pub md_as_text: bool,
     /// Pictures that Markdown shows, by place and path.
@@ -759,6 +761,7 @@ impl FileflopApp {
             tiny: false,
             viewer: None,
             text_editor: None,
+            compare: None,
             md_as_text: false,
             md_pictures: HashMap::new(),
             dialog: None,
@@ -2924,6 +2927,9 @@ impl FileflopApp {
             return;
         }
         // The text editor has keys of its own, and nothing behind it moves while it is open.
+        if self.compare.is_some() {
+            return self.compare_keys(ctx);
+        }
         if self.text_editor.is_some() {
             self.text_editor_keys(ctx);
             return;

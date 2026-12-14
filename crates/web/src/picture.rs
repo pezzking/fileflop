@@ -898,6 +898,11 @@ impl eframe::App for Taker {
             match std::env::var("FILEFLOP_SHOT_PLACE").as_deref() {
                 Ok("settings") => self.app.go(crate::app::Place::Settings),
                 Ok("sign-in-screen") => self.app.sign_out(),
+                Ok("compare") => {
+                    let old = "# Garden plan\n\nA plan for the spring beds.\n\n## This week\n\n- Order seeds\n- Clean the shed\n- Dig the north bed\n\n## Beds\n\nNorth: beans, 4 rows\nSouth: tomatoes, 6 rows\nEast: lettuce, 12 rows\n\nWater early in the morning.\n";
+                    let new = "# Garden plan\n\nA plan for the spring and summer beds.\n\n## This week\n\n- Order seeds\n- Dig the north bed\n- Plant the beans\n- Mend the fence\n\n## Beds\n\nNorth: beans, 4 rows\nSouth: tomatoes, 8 rows\nEast: lettuce, 12 rows\n\nWater early in the morning.\nNever at noon.\n";
+                    self.app.compare_texts(["Garden plan (March).md", "Garden plan.md"], [old, new]);
+                }
                 Ok("pads-split") => self.app.settings.pads_split = true,
                 Ok("pads") => {
                     self.app.go(crate::app::Place::Pads);

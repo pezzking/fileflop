@@ -365,6 +365,10 @@ list goes straight to it): it asks once more, then deletes at once, without the 
 to empty the trash, and isn't offered in a folder someone else shared with you (what you remove there waits in
 their trash). It is written in the audit log as deleted for good.
 
+**Compare**: select two text files, right click, "Compare the two". They show side by side with the lines that
+differ marked (red: only at the left, green: only at the right, and within a changed line the part that changed);
+the arrows, or Alt+Down and Alt+Up, go from one difference to the next. Nothing is changed in either file.
+
 **New** in the sidebar also makes an empty text or Markdown file in the folder shown. A right click on a selection
 has "New folder with these…": a new folder here, with the selection moved into it.
 

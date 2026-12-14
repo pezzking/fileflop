@@ -180,7 +180,9 @@ impl FileflopApp {
             self.toasts_ui(&ctx);
             return;
         }
-        if self.text_editor.is_some() {
+        if self.compare.is_some() {
+            egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| self.compare_ui(ui));
+        } else if self.text_editor.is_some() {
             egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| self.text_editor_ui(ui));
         } else if self.viewer.is_some() {
             egui::CentralPanel::default().frame(Frame::new().fill(pal.bg)).show(ui, |ui| self.viewer_ui(ui));
@@ -1453,6 +1455,13 @@ impl FileflopApp {
         }
         if may.download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
             self.actions.push(Action::SaveEncrypted(paths.clone()));
+        }
+        // Two text files: side by side, with what differs marked.
+        if paths.len() == 2 {
+            let two: Vec<Entry> = paths.iter().filter_map(|p| self.items.iter().find(|e| &e.path == p).cloned()).filter(|e| !e.is_dir && matches!(e.kind, Kind::Text | Kind::Code)).collect();
+            if two.len() == 2 && menu_row(ui, Icon::Columns, "Compare the two", &pal, false) {
+                self.compare_open(&two[0], &two[1]);
+            }
         }
         menu_line(ui, &pal);
         // The name as text, for a message or a search elsewhere (several: one on each line).
