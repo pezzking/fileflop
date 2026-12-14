@@ -227,3 +227,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 pictures in `docs/images/`. The pictures are made with `fileflop --screenshot` from the made-up sample files, at
 `FILEFLOP_SHOT_SIZE=1440x820` (the top one 1440x560), and scaled to 1800 wide with `sips -Z 1800`. Take them again
 when a screen they show changes.
+
+The video at the top (`docs/video/fileflop.mp4`, with `poster.jpg`) is stills with a caption each, put together by
+`scripts/tour-video.py <stills> <mp4> <poster> assets/fonts <icon>` (it needs Python with Pillow, and ffmpeg). The
+stills are 1600x900 pictures from `fileflop --screenshot`, named as the script's list names them (`01.png` …).

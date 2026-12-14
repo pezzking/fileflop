@@ -26,7 +26,7 @@
   }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  img { max-width: 100%; height: auto; display: block; }
+  img, video { max-width: 100%; height: auto; display: block; }
   code, kbd {
     font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     background: var(--code); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px;
@@ -109,9 +109,12 @@
     </div>
     <p class="small" style="margin-top:14px">Open source, no account elsewhere, no statistics.</p>
     <div class="shot">
-      <a href="images/files.png"><img src="images/files.png" width="1800" height="700" alt="A folder of pictures shown as tiles, one selected, with its details"></a>
+      <video controls playsinline preload="none" poster="video/poster.jpg" width="1920" height="1080"
+        aria-label="Fileflop in 54 seconds, with made-up sample files">
+        <source src="video/fileflop.mp4" type="video/mp4">
+      </video>
     </div>
-    <p class="small" style="margin-top:10px">The pictures on this page show made-up sample files.</p>
+    <p class="small" style="margin-top:10px">Fileflop in 54 seconds. The video and the pictures show made-up sample files.</p>
   </div>
 
   <section>
