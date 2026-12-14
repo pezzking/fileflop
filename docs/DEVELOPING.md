@@ -231,3 +231,7 @@ when a screen they show changes.
 The video at the top (`docs/video/fileflop.mp4`, with `poster.jpg`) is stills with a caption each, put together by
 `scripts/tour-video.py <stills> <mp4> <poster> assets/fonts <icon>` (it needs Python with Pillow, and ffmpeg). The
 stills are 1600x900 pictures from `fileflop --screenshot`, named as the script's list names them (`01.png` …).
+
+The page's Kubernetes example names a release (`?ref=v<version>`): raise it with each release. Its Compose files
+were started with `docker compose` and its `kustomization.yaml` rendered with `kubectl kustomize` before they went on
+the page; do that again when they change.

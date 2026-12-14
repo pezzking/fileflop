@@ -78,6 +78,20 @@
     margin: 8px 0 0; padding: 10px 12px; background: var(--code); border: 1px solid var(--line);
     border-radius: 8px; overflow-x: auto; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+  .install h3.sub { margin: 40px 0 6px; font-size: 22px; scroll-margin-top: 16px; }
+  .two { display: grid; gap: 8px 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); align-items: start; }
+  .two > div { min-width: 0; }
+  .cap { margin: 0; font-size: 15px; color: var(--muted); }
+  .cap b { color: var(--text); }
+  .two .small { margin: 10px 0 0; }
+  .notes { margin: 14px 0 0; padding-left: 18px; color: var(--muted); font-size: 15.5px; }
+  .notes li { margin-bottom: 8px; }
+  .notes b { color: var(--text); }
+  .cap { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .cap span { flex: 1; }
+  .copy { padding: 3px 10px; font: 600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .copy:hover { color: var(--text); }
   footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--muted); font-size: 14.5px; }
   footer .wrap { display: flex; gap: 8px 22px; flex-wrap: wrap; }
   @media (max-width: 560px) { nav a.hide { display: none; } .hero { padding-top: 36px; } }
@@ -195,15 +209,200 @@
       </div></div>
       <div class="card"><div class="body">
         <h3>Docker Compose</h3>
-        <p>An example with the settings most people change, in the repository:</p>
-        <pre>docker compose -f deploy/docker-compose.yaml up -d</pre>
+        <p>Save <a href="#compose">the file below</a> as <code>compose.yaml</code>, then:</p>
+        <pre>docker compose up -d</pre>
       </div></div>
       <div class="card"><div class="body">
         <h3>Kubernetes</h3>
-        <p>Manifests with a volume claim, a network policy and an ingress to adapt:</p>
-        <pre>kubectl apply -k deploy/kubernetes</pre>
+        <p>The manifests of the repository, as they are (<a href="#kubernetes">or with your own settings</a>):</p>
+        <pre>git clone https://github.com/pezzking/fileflop
+kubectl apply -k fileflop/deploy/kubernetes</pre>
       </div></div>
     </div>
+
+    <h3 class="sub" id="compose">Docker Compose</h3>
+    <p class="lead">The first file is all it needs. The second sets Fileflop up from the file: what is set there wins at
+      every start and shows with a lock in the control panel; everything else stays changeable there.</p>
+    <div class="two">
+      <div>
+        <p class="cap"><span><b>compose.yaml</b>, to start with</span></p>
+        <pre>services:
+  fileflop:
+    image: ghcr.io/pezzking/fileflop
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      FILEFLOP_PUBLIC_URL: http://localhost:8080
+      HOME: /tmp
+    volumes:
+      - fileflop-data:/data
+    tmpfs:
+      - /tmp:size=2g,uid=10001,gid=10001
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  fileflop-data:</pre>
+        <p class="small">The page asks for the first admin account. Files and settings are in the volume
+          <code>fileflop-data</code>. The last four lines of the service keep the container from writing anywhere but
+          <code>/data</code> and <code>/tmp</code>.</p>
+      </div>
+      <div>
+        <p class="cap"><span><b>compose.yaml</b>, with configuration</span></p>
+        <pre>services:
+  fileflop:
+    image: ghcr.io/pezzking/fileflop
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      HOME: /tmp
+      # The address people use; a proxy with HTTPS is in front
+      FILEFLOP_PUBLIC_URL: https://files.example.com
+      FILEFLOP_TRUST_PROXY: "1"
+
+      # Sign-in through your organisation, for two groups only
+      FILEFLOP_OIDC_ISSUER: https://login.example.com/realms/office
+      FILEFLOP_OIDC_CLIENT_ID: fileflop
+      FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc-secret
+      FILEFLOP_OIDC_CREATE_ACCOUNTS: "1"
+      FILEFLOP_OIDC_GROUPS: staff,design
+
+      # A shared section everyone may change, in a folder here
+      FILEFLOP_SECTION_1_NAME: Team
+      FILEFLOP_SECTION_1_FOLDER: /mnt/team
+      FILEFLOP_SECTION_1_WRITABLE: "1"
+
+      # E-mail, for "a folder was shared with you" and the like
+      FILEFLOP_MAIL_HOST: mail.example.com
+      FILEFLOP_MAIL_PORT: "587"
+      FILEFLOP_MAIL_SECURITY: starttls
+      FILEFLOP_MAIL_USER: fileflop
+      FILEFLOP_MAIL_PASSWORD_FILE: /run/secrets/mail-password
+      FILEFLOP_MAIL_FROM_ADDRESS: fileflop@example.com
+
+      # How it looks until someone chooses a theme of their own
+      FILEFLOP_THEME_LIGHT: fileflop-day
+      FILEFLOP_THEME_DARK: fileflop-night
+      FILEFLOP_SIGN_IN_BACKGROUND: scenic
+    secrets: [oidc-secret, mail-password]
+    volumes:
+      - fileflop-data:/data
+      - /srv/team:/mnt/team
+    tmpfs:
+      - /tmp:size=2g,uid=10001,gid=10001
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  fileflop-data:
+
+secrets:
+  oidc-secret:
+    file: ./oidc-secret.txt
+  mail-password:
+    file: ./mail-password.txt</pre>
+        <p class="small">Each secret is a file beside <code>compose.yaml</code> holding only the secret; user 10001 in
+          the container must be able to read it, and to write in <code>/srv/team</code>. Leave out the parts you
+          don't use. A wrong value is named in <code>docker compose logs</code> by its variable, never by its value.</p>
+      </div>
+    </div>
+
+    <h3 class="sub" id="kubernetes">Kubernetes</h3>
+    <p class="lead">The repository's manifests give a namespace at the strictest pod security level, a volume claim,
+      a Deployment that runs as user 10001 with a read-only root, a Service, an Ingress (ingress-nginx with
+      cert-manager) and a network policy. Build on them from a folder of your own, without copying them:</p>
+    <div class="two">
+      <div>
+        <p class="cap"><span><b>kustomization.yaml</b></span></p>
+        <pre>apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: fileflop
+
+resources:
+  - https://github.com/pezzking/fileflop//deploy/kubernetes?ref=v0.3.1
+
+# Plain settings: every name is in the README
+configMapGenerator:
+  - name: fileflop-settings
+    behavior: merge
+    literals:
+      - FILEFLOP_OIDC_ISSUER=https://login.example.com/realms/office
+      - FILEFLOP_OIDC_CLIENT_ID=fileflop
+      - FILEFLOP_OIDC_CLIENT_SECRET_FILE=/run/secrets/fileflop/oidc-secret
+      - FILEFLOP_OIDC_GROUPS=staff,design
+      - FILEFLOP_SECTION_1_NAME=Team
+      - FILEFLOP_SECTION_1_WRITABLE=1
+      - FILEFLOP_TRUST_PROXY=1
+
+# Secrets, each a file kept out of git
+secretGenerator:
+  - name: fileflop-secrets
+    files:
+      - oidc-secret=oidc-secret.txt
+    options:
+      disableNameSuffixHash: true
+
+patches:
+  # Your address, in the Deployment and the Ingress
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: fileflop
+      spec:
+        template:
+          spec:
+            containers:
+              - name: fileflop
+                env:
+                  - name: FILEFLOP_PUBLIC_URL
+                    value: https://files.example.org
+  - target:
+      kind: Ingress
+      name: fileflop
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: files.example.org
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: files.example.org
+  # How much room the files get
+  - target:
+      kind: PersistentVolumeClaim
+      name: fileflop-data
+    patch: |-
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 200Gi</pre>
+      </div>
+      <div>
+        <p class="cap"><span>Then</span></p>
+        <pre>printf '%s' 'the client secret' &gt; oidc-secret.txt
+kubectl apply -k .
+kubectl -n fileflop rollout status deploy/fileflop</pre>
+        <ul class="notes">
+          <li><b>Plain settings</b> go into the ConfigMap <code>fileflop-settings</code>, <b>secrets</b> into the Secret
+            <code>fileflop-secrets</code>, read as files through the <code>…_FILE</code> variables.</li>
+          <li><b>After changing a setting</b>, apply again and restart:
+            <code>kubectl -n fileflop rollout restart deploy/fileflop</code>.</li>
+          <li><b>One pod.</b> Fileflop keeps its state in <code>/data</code> (a ReadWriteOnce volume) and sessions in
+            memory, so the Deployment has one replica and replaces it, never two at once.</li>
+          <li><b>Another ingress controller?</b> Change the class and annotations with one more patch, and the
+            namespace label in the network policy if the controller lives elsewhere.</li>
+          <li><b>The first admin.</b> The page asks for it at the first visit; or put a password in a Secret
+            <code>fileflop-admin</code> (key <code>password</code>), read only while no account exists.</li>
+          <li><b>A folder of the cluster as a shared section</b> (an NFS share, another claim): mount it under
+            <code>/mnt</code> with a patch and name it in <code>FILEFLOP_SECTION_1_FOLDER</code>. Without a folder,
+            the section is kept in the data volume, as here.</li>
+        </ul>
+      </div>
+    </div>
+
     <p style="margin-top:22px"><a class="btn main" href="https://github.com/pezzking/fileflop#readme">Read how to set it up</a></p>
     <p class="small">Put HTTPS in front of it before others reach it, and set <code>FILEFLOP_PUBLIC_URL</code> to the address people use.
       <a href="https://github.com/pezzking/fileflop/releases">Release notes</a></p>
@@ -219,6 +418,21 @@
     <a href="https://github.com/pezzking/fileflop/pkgs/container/fileflop">The image</a>
   </div>
 </footer>
+<script>
+  // A copy button above every long block of commands or configuration.
+  document.querySelectorAll('.cap').forEach(function (cap) {
+    var pre = cap.nextElementSibling;
+    if (!navigator.clipboard || !pre || pre.tagName !== 'PRE') return;
+    var b = document.createElement('button');
+    b.className = 'copy'; b.type = 'button'; b.textContent = 'Copy';
+    b.addEventListener('click', function () {
+      navigator.clipboard.writeText(pre.textContent + '\n').then(function () {
+        b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600);
+      });
+    });
+    cap.appendChild(b);
+  });
+</script>
 
 </body>
 </html>

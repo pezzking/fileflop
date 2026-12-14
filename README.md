@@ -138,8 +138,6 @@ egui in WebAssembly. No image has been published yet.
 
 ## Run it
 
-Once the image is released:
-
 ```sh
 docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data ghcr.io/pezzking/fileflop
 ```
@@ -325,7 +323,8 @@ On Kubernetes, plain settings come from a ConfigMap and secrets from a Secret mo
           secret: { secretName: fileflop-secrets, defaultMode: 0440 }   # key oidc-secret
 ```
 
-Examples to start from, in [deploy/](deploy/):
+A Compose file with configuration and a Kubernetes example that builds on these manifests from a folder of your
+own are on [the site](https://pezzking.github.io/fileflop/#run). Examples to start from, in [deploy/](deploy/):
 
 - **One machine:** `docker compose -f deploy/docker-compose.yaml up -d`
 - **Kubernetes:** set your host in `deploy/kubernetes/ingress.yaml` and `deployment.yaml`, then
