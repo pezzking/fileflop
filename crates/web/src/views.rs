@@ -1430,6 +1430,12 @@ impl FileflopApp {
             self.actions.push(Action::SaveEncrypted(paths.clone()));
         }
         menu_line(ui, &pal);
+        // The name as text, for a message or a search elsewhere (several: one on each line).
+        if menu_row(ui, Icon::Copy, if paths.len() == 1 { "Copy the name" } else { "Copy the names" }, &pal, false) {
+            let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).collect();
+            self.toast(if names.len() == 1 { format!("Copied: {}", names[0]) } else { format!("Copied {} names", names.len()) });
+            ui.ctx().copy_text(names.join("\n"));
+        }
         if one && menu_row(ui, Icon::Pencil, "Rename…", &pal, false) {
             self.actions.push(Action::AskRename(e.path.clone()));
         }

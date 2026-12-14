@@ -294,9 +294,16 @@ impl FileflopApp {
             self.actions.push(Action::SaveCopy(paths.clone()));
         }
         if self.may().download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
-            self.actions.push(Action::SaveEncrypted(paths));
+            self.actions.push(Action::SaveEncrypted(paths.clone()));
         }
         menu_line(ui, &pal);
+        // The name as text, for a message or a search elsewhere (several: one on each line).
+        if menu_row(ui, Icon::Copy, if paths.len() == 1 { "Copy the name" } else { "Copy the names" }, &pal, false) {
+            let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).collect();
+            self.toast(if names.len() == 1 { format!("Copied: {}", names[0]) } else { format!("Copied {} names", names.len()) });
+            ui.ctx().copy_text(names.join("\n"));
+        }
+
         let tip = "It is in another place: open its folder first (\"Go to its folder\").";
         menu_row_off(ui, Icon::Pencil, "Rename…", tip, &pal);
         menu_row_off(ui, Icon::Link, "Sharing link…", tip, &pal);
