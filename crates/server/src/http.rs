@@ -51,6 +51,8 @@ pub struct App {
     pub mail: crate::mail::Mailer,
     /// The index for searching inside files.
     pub search: crate::search::Search,
+    /// The key files are encrypted with, when the server was given one (sealed.rs).
+    pub keys: crate::sealed::Keys,
 }
 
 impl App {
@@ -143,6 +145,16 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     if applied.save {
         accounts.save()?;
     }
+    // The key for encrypting files. A key file that is named but can't be used stops the start.
+    let (keys, said) = crate::sealed::Keys::from_files(env.plain(crate::sealed::KEY_FILE), env.plain(crate::sealed::OLD_KEY_FILES), &store::config_dir())?;
+    for line in &said {
+        eprintln!("fileflop: {line}");
+    }
+    if let Err(why) = keys.for_sealing() {
+        for m in accounts.mounts.iter().filter(|m| m.encrypt) {
+            eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be sent to it. {why}", m.name);
+        }
+    }
     let web_dir = std::env::var_os("FILEFLOP_WEB").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("target/web"));
     let public_url = if alone {
         format!("http://127.0.0.1:{port}")
@@ -161,6 +173,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         public_url,
         mail: if alone { crate::mail::Mailer::silent() } else { Default::default() },
         search: crate::search::Search::new(&data),
+        keys,
     });
     // (The mail log's place is fixed now, on this thread.)
     app.mail.log_path();

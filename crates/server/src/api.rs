@@ -5,7 +5,7 @@ use crate::accounts::{self, Mount, MountKind as AMount, Role, Root, Section, Use
 use crate::http::{self, json, problem, read_json, respond, signed_in, Answer, App};
 use crate::model::{self, Entry, Kind, OWN_DIR};
 use crate::share::{header, inside, send_file, url_encode};
-use crate::{ftp, nfs, ops, remote, s3, smb, store, thumbs};
+use crate::{ftp, nfs, ops, remote, s3, sealed, smb, store, thumbs};
 use fileflop_shared::api::*;
 use fileflop_shared::pad::{PadFile, PadNew, PadPin, PadRef, PadRename, PadSend};
 use fileflop_shared::meta::{Link, Meta, Prefs, ServerSettings};
@@ -288,6 +288,16 @@ impl Drop for Scratch {
 fn save_body(req: &mut Request, to: &Path) -> Result<u64, Answer> {
     let mut f = std::fs::File::create(to).map_err(|_| problem(500, "The server has no room to work."))?;
     let n = std::io::copy(req.as_reader(), &mut f).map_err(|_| bad("The upload didn't arrive whole."))?;
+    whole(req, n)
+}
+
+/// Writes a request's body to a file, sealed (sealed.rs).
+fn save_body_sealed(req: &mut Request, to: &Path, key: &sealed::Key) -> Result<u64, Answer> {
+    let room = |_| problem(500, "The server has no room to work.");
+    let f = std::fs::File::create(to).map_err(room)?;
+    let mut w = sealed::SealWriter::new(std::io::BufWriter::new(f), key).map_err(room)?;
+    let n = std::io::copy(req.as_reader(), &mut w).map_err(|_| bad("The upload didn't arrive whole."))?;
+    w.finish().map_err(room)?;
     whole(req, n)
 }
 
@@ -585,9 +595,15 @@ fn shown_type(name: &str) -> &'static str {
 /// the page is sandboxed (PDFs excepted, which the browser's own viewer shows).
 fn send_inline(req: Request, path: &Path, name: &str) {
     let Ok(file) = std::fs::File::open(path) else { return respond(req, gone()) };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    send_inline_from(req, file, len, name)
+}
+
+/// The same from anything that can be read, `len` bytes long (a sealed file being opened).
+fn send_inline_from<R: Read + Send + 'static>(req: Request, from: R, len: u64, name: &str) {
     let kind = shown_type(name);
     let disposition = format!("inline; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"));
-    let mut r = Response::from_file(file).with_header(header("Content-Type", kind)).with_header(header("Content-Disposition", &disposition)).with_header(header("Cache-Control", "private, no-cache"));
+    let mut r = Response::new(tiny_http::StatusCode(200), Vec::new(), from, Some(len as usize), None).with_header(header("Content-Type", kind)).with_header(header("Content-Disposition", &disposition)).with_header(header("Cache-Control", "private, no-cache"));
     if kind != "application/pdf" {
         r = r.with_header(header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"));
     }
@@ -1271,18 +1287,18 @@ fn remote_file(req: Request, app: &App, user: &User) {
         let name = remote::clean_name(&path).ok_or_else(|| bad("That name can't be used."))?;
         let scratch = Scratch::new()?;
         let to = scratch.0.join(&name);
-        remote::download(&m, &path, &to).map_err(|e| problem(502, &e))?;
+        let is_sealed = remote::download(&m, &path, &to).map_err(|e| problem(502, &e))?;
+        // A sealed file is opened while it is sent: its readable content is never written down here.
+        let opened = if is_sealed && sealed::starts_sealed(&to) { Some(sealed::open_path(&to, &app.keys).map_err(|e| problem(409, e.sentence()))?) } else { None };
         crate::log::file(user, crate::log::Kind::Download, &m.name, &path);
-        Ok((scratch, to, name))
+        Ok((scratch, to, name, opened))
     })();
+    let inline = q(&req, "mode") == "inline";
     match got {
-        Ok((_scratch, to, name)) => {
-            if q(&req, "mode") == "inline" {
-                send_inline(req, &to, &name)
-            } else {
-                send_file(req, &to, &name)
-            }
-        }
+        Ok((_scratch, _, name, Some((reader, len)))) if inline => send_inline_from(req, reader, len, &name),
+        Ok((_scratch, _, name, Some((reader, len)))) => crate::share::send_from(req, reader, len, &name),
+        Ok((_scratch, to, name, None)) if inline => send_inline(req, &to, &name),
+        Ok((_scratch, to, name, None)) => send_file(req, &to, &name),
         Err(a) => respond(req, a),
     }
 }
@@ -1305,6 +1321,9 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
             }
             RemoteOp::Rename { from, to } => {
                 change(&m)?;
+                if m.sealed && sealed::shown_name(to.trim_end_matches('/')).is_some() {
+                    return Err(bad(sealed::OWN_ENDING));
+                }
                 remote::rename(&m, &from, &to).map_err(|e| problem(502, &e))?;
                 "Renamed".to_string()
             }
@@ -1320,7 +1339,16 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
                 // Fetched aside first, so it is only kept when it fits.
                 let scratch = Scratch::new()?;
                 let tmp = scratch.0.join(&name);
-                remote::download(&m, &path, &tmp).map_err(|e| problem(502, &e))?;
+                let is_sealed = remote::download(&m, &path, &tmp).map_err(|e| problem(502, &e))?;
+                // (A sealed file arrives readable in My files: folders of this computer aren't encrypted yet.)
+                let tmp = if is_sealed && sealed::starts_sealed(&tmp) {
+                    let opened = scratch.0.join("opened");
+                    std::fs::create_dir_all(&opened).map_err(|_| problem(500, "The server has no room to work."))?;
+                    sealed::open_file(&tmp, &opened.join(&name), &app.keys).map_err(|e| problem(409, e.sentence()))?;
+                    opened.join(&name)
+                } else {
+                    tmp
+                };
                 fits(&app, &home, std::fs::metadata(&tmp).map(|md| md.len()).unwrap_or(0))?;
                 let to = ops::move_into(&tmp, &home.folder).map_err(|e| problem(500, &e))?;
                 format!("Saved \"{}\" to My files", file_name(&to))
@@ -1340,9 +1368,18 @@ fn remote_upload(mut req: Request, app: &App, user: &User) {
         }
         need(rights(app, user).upload, NO_UPLOAD)?;
         let name = remote::clean_name(&q(&req, "name")).ok_or_else(|| bad("That name can't be used."))?;
+        if m.sealed && sealed::shown_name(&name).is_some() {
+            return Err(bad(sealed::OWN_ENDING));
+        }
+        // Where encrypting is on, nothing is sent without the key: never readable by mistake.
+        let key = if m.encrypt { Some(app.keys.for_sealing().map_err(|e| problem(409, e))?) } else { None };
         let scratch = Scratch::new()?;
         let tmp = scratch.0.join(&name);
-        save_body(&mut req, &tmp)?;
+        match key {
+            // Sealed while it arrives: the readable content is never written down here.
+            Some(key) => save_body_sealed(&mut req, &tmp, key)?,
+            None => save_body(&mut req, &tmp)?,
+        };
         remote::upload(&m, &tmp, &join(&q(&req, "path"), &name)).map_err(|e| problem(502, &e))?;
         crate::log::file(user, crate::log::Kind::Upload, &m.name, &join(&q(&req, "path"), &name));
         Ok(OpResult { text: format!("Sent \"{name}\" to {}", there(&m)), problems: Vec::new(), select: Vec::new(), meta: Meta::default() })
@@ -1379,6 +1416,8 @@ fn mount_view(m: &Mount, owner: String) -> MountView {
         groups: m.groups.clone(),
         managed,
         connected: managed && nfs::is_connected(&m.folder),
+        encrypt: m.encrypt,
+        opens_encrypted: m.sealed && !m.encrypt,
     }
 }
 
@@ -1666,7 +1705,16 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let for_groups = admin && !n.everyone && n.for_groups;
                 let groups = if for_groups { section_groups(&a, n.groups)? } else { Vec::new() };
                 let owner = if for_groups { String::new() } else { user.id.clone() };
-                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: n.writable, everyone: admin && n.everyone, owner, groups };
+                let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: n.writable, everyone: admin && n.everyone, owner, groups };
+                if n.encrypt {
+                    // Only an admin decides what the server's key opens, and only with a key to encrypt with.
+                    only_admin()?;
+                    if !matches!(n.kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb) {
+                        return Err(bad("Encrypting is for FTP, S3 and SMB storage for now."));
+                    }
+                    app.keys.for_sealing().map_err(bad)?;
+                    (m.encrypt, m.sealed) = (true, true);
+                }
                 match n.kind {
                     MountKind::Folder => {
                         // A folder of the server: only an admin decides who sees which of those.

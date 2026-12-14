@@ -448,6 +448,12 @@ pub struct MountView {
     /// A network folder Fileflop connects itself, and whether it is connected now.
     pub managed: bool,
     pub connected: bool,
+    /// What Fileflop puts there is encrypted first.
+    #[serde(default)]
+    pub encrypt: bool,
+    /// Not encrypting any more, but what was encrypted there is still opened.
+    #[serde(default)]
+    pub opens_encrypted: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -512,6 +518,9 @@ pub struct NewMount {
     pub s3: S3Form,
     #[serde(default)]
     pub smb: SmbForm,
+    /// Admins, for FTP, S3 and SMB: encrypt what Fileflop puts there (the server needs its key for it).
+    #[serde(default)]
+    pub encrypt: bool,
     pub writable: bool,
     pub everyone: bool,
     /// Admins: for the `groups` only (not for everyone, and of no one person).

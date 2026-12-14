@@ -40,6 +40,8 @@ suppaftp = "6"
 roxmltree = "0.21"
 # SMB 2 and 3 shares: a client in Rust, blocking (no async runtime on Linux), NTLM, signing and encryption.
 smb = { version = "0.13", default-features = false, features = ["multi_threaded", "sign", "encrypt"] }
+# Files encrypted by Fileflop itself (sealed.rs). The same crate and version `smb` already brings.
+aes-gcm = "0.11.1"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 # Sign-in through an LDAP directory: its blocking connection, TLS by rustls with ring (as ureq), no OpenSSL.
 ldap3 = { version = "0.12", default-features = false, features = ["sync", "tls-rustls-ring"] }

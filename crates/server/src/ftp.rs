@@ -1394,6 +1394,88 @@ mod tests {
         assert!(server.saw("RETR") && server.saw("PASV") && !server.saw("EPSV"));
     }
 
+    /// Encrypted storage, the whole way (remote.rs and sealed.rs) against the stand-in server: what is on
+    /// the server is looked at as its bytes, not only fetched back.
+    #[test]
+    fn encrypted_storage_holds_sealed_files_under_their_shown_names() {
+        use crate::accounts::{Mount, MountKind};
+        use crate::{remote, sealed};
+        use std::io::{Read, Write};
+        let server = Server::start(Setup::new(Feat::Mlsd));
+        let local = TempDir::new("sealed");
+        let key = sealed::Key::from_bytes([9; 32]);
+        let keys = sealed::Keys::of(key.clone());
+        let mount = |encrypt: bool, is_sealed: bool| Mount { id: "m".into(), name: "Server".into(), kind: MountKind::Ftp, folder: Default::default(), nfs_source: String::new(), ftp: server.target(), s3: Default::default(), smb: Default::default(), encrypt, sealed: is_sealed, writable: true, everyone: true, owner: String::new(), groups: Vec::new() };
+        let on = mount(true, true);
+        let secret = b"The secret report: nobody but Fileflop reads this.".repeat(3000);
+        let sealed_copy = |name: &str, content: &[u8]| {
+            let p = local.path().join(name);
+            let mut w = sealed::SealWriter::new(fs::File::create(&p).unwrap(), &key).unwrap();
+            w.write_all(content).unwrap();
+            w.finish().unwrap();
+            p
+        };
+        let fetch = |m: &Mount, path: &str| {
+            let to = local.path().join("fetched");
+            let _ = fs::remove_file(&to);
+            let is_sealed = remote::download(m, path, &to).unwrap();
+            (is_sealed, fs::read(&to).unwrap())
+        };
+        let opened = |stored: &[u8]| {
+            let mut out = Vec::new();
+            sealed::OpenReader::open(stored, &keys).unwrap().read_to_end(&mut out).unwrap();
+            out
+        };
+        // A file another program put there stays readable and is shown as it is.
+        fs::write(server.dir().join("plain.txt"), b"from another program").unwrap();
+        fs::create_dir(server.dir().join("docs")).unwrap();
+
+        remote::upload(&on, &sealed_copy("up", &secret), "report.txt").unwrap();
+        let stored = fs::read(server.dir().join("report.txt.ffenc")).expect("stored with the ending");
+        assert!(stored.starts_with(b"FFENC1") && !server.dir().join("report.txt").exists());
+        assert!(!stored.windows(17).any(|w| w == b"The secret report"), "nothing readable on the server");
+        assert_eq!(summary(&remote::list(&on, "").unwrap()), vec![row("docs", true, 0), row("plain.txt", false, 20), row("report.txt", false, secret.len() as u64)], "shown without the ending, with the content's size");
+        let (is_sealed, bytes) = fetch(&on, "report.txt");
+        assert!(is_sealed && opened(&bytes) == secret);
+        assert_eq!(fetch(&on, "plain.txt"), (false, b"from another program".to_vec()));
+
+        // In a folder; renamed and moved, it stays sealed; removed by its shown name.
+        remote::upload(&on, &sealed_copy("up2", b"inside"), "docs/note.txt").unwrap();
+        assert!(server.dir().join("docs/note.txt.ffenc").exists());
+        remote::rename(&on, "docs/note.txt", "final note.txt").unwrap();
+        assert!(server.dir().join("final note.txt.ffenc").exists() && !server.dir().join("docs/note.txt.ffenc").exists());
+        assert_eq!(opened(&fetch(&on, "final note.txt").1), b"inside");
+        remote::remove(&on, "final note.txt", false).unwrap();
+        assert!(!server.dir().join("final note.txt.ffenc").exists());
+        remote::rename(&on, "docs", "papers").unwrap();
+        assert!(server.dir().join("papers").is_dir(), "a folder is renamed as before");
+
+        // Sent again over a plain file of that name: the plain one goes, so the name is there once.
+        remote::upload(&on, &sealed_copy("up3", b"now sealed"), "plain.txt").unwrap();
+        assert!(!server.dir().join("plain.txt").exists() && server.dir().join("plain.txt.ffenc").exists());
+        assert_eq!(names(&remote::list(&on, "").unwrap()).iter().filter(|n| *n == "plain.txt").count(), 1);
+
+        // The ending is Fileflop's own here.
+        assert_eq!(remote::upload(&on, &sealed_copy("up4", b"x"), "mine.ffenc"), Err(sealed::OWN_ENDING.to_string()));
+        assert_eq!(remote::rename(&on, "report.txt", "other.ffenc"), Err(sealed::OWN_ENDING.to_string()));
+
+        // Storage where encryption was never switched on (a member's own): the stored names and bytes, as they
+        // are. The server's key opens nothing there.
+        let never = mount(false, false);
+        assert!(names(&remote::list(&never, "").unwrap()).contains(&"report.txt.ffenc".to_string()));
+        assert_eq!(fetch(&never, "report.txt.ffenc"), (false, stored.clone()));
+        assert!(remote::download(&never, "report.txt", &local.path().join("no")).is_err());
+
+        // Switched off again: what was sealed is still shown and opened, and what is sent now is plain.
+        let read_only = mount(false, true);
+        assert!(fetch(&read_only, "report.txt").0);
+        let plain = local.path().join("plain copy");
+        fs::write(&plain, b"readable again").unwrap();
+        remote::upload(&read_only, &plain, "report.txt").unwrap();
+        assert_eq!(fs::read(server.dir().join("report.txt")).unwrap(), b"readable again");
+        assert!(!server.dir().join("report.txt.ffenc").exists(), "the sealed one of that name is gone");
+    }
+
     #[test]
     fn upload_puts_the_same_bytes_on_the_server() {
         let server = Server::start(Setup::new(Feat::NoMlsd));

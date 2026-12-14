@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn only_folders_on_this_server_can_hold_someones_files() {
         for (kind, can) in [(MountKind::Folder, true), (MountKind::Nfs, true), (MountKind::Ftp, false), (MountKind::S3, false), (MountKind::Smb, false)] {
-            let m = Mount { id: "m".into(), name: "M".into(), kind, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, owner: String::new(), groups: Vec::new() };
+            let m = Mount { id: "m".into(), name: "M".into(), kind, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone: false, owner: String::new(), groups: Vec::new() };
             assert_eq!(why_not(&m).is_none(), can, "{kind:?}");
         }
     }

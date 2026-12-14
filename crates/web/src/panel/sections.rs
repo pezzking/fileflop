@@ -297,6 +297,11 @@ impl FileflopApp {
                 if m.managed {
                     tags.push(if m.connected { "connected" } else { "not connected" });
                 }
+                if m.encrypt {
+                    tags.push("encrypted");
+                } else if m.opens_encrypted {
+                    tags.push("was encrypted");
+                }
                 let row = Row {
                     name: &m.name,
                     tags,
@@ -460,6 +465,12 @@ impl FileflopApp {
             if !admin || self.forms.mount_who != "groups" {
                 ui.checkbox(&mut self.forms.mount_writable, "Allow editing");
             }
+            if admin && matches!(self.forms.mount_kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb) {
+                ui.checkbox(&mut self.forms.mount_encrypt, "Encrypt what Fileflop puts there");
+                if self.forms.mount_encrypt {
+                    small(ui, "Files are encrypted with this server's key before they are sent. Other programs see unreadable files ending in .ffenc; names and folders stay readable. Files already there stay as they are. If the key is lost, so are these files.", &pal);
+                }
+            }
             if let Some(e) = &self.forms.place_error {
                 note(ui, e, true, &pal);
             }
@@ -484,6 +495,7 @@ impl FileflopApp {
                     // (Path style only means something for a store that isn't AWS.)
                     s3: S3Form { path_style: f.s3.path_style && !f.s3.endpoint.trim().is_empty(), ..f.s3.clone() },
                     smb: f.smb.clone(),
+                    encrypt: admin && f.mount_encrypt && matches!(f.mount_kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb),
                     // (For groups, each group says; the mount itself stays view only, should it be for everyone later.)
                     writable: f.mount_writable && !(admin && f.mount_who == "groups"),
                     everyone: admin && f.mount_who == "everyone",
@@ -507,6 +519,7 @@ impl FileflopApp {
                             f.smb = Default::default();
                             f.place_error = None;
                             f.mount_who = "everyone";
+                            f.mount_encrypt = false;
                             f.groups.new_mount_groups.clear();
                             f.adding = None;
                         }

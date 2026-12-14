@@ -301,6 +301,14 @@ pub struct Mount {
     pub s3: s3::Target,
     #[serde(default)]
     pub smb: smb::Target,
+    /// What Fileflop puts here is encrypted first (sealed.rs). Only an admin or the environment says so,
+    /// and only for FTP, S3 and SMB storage for now.
+    #[serde(default)]
+    pub encrypt: bool,
+    /// Encrypted files here are opened. It stays when `encrypt` goes, so what was encrypted is still read.
+    /// Never set for storage a member added: else anyone could have Fileflop open a stolen encrypted file.
+    #[serde(default)]
+    pub sealed: bool,
     /// For everyone: may they change what's in it (admins too)? For its owner: may they?
     pub writable: bool,
     /// Seen by everyone; else only by `owner`; else (no owner: added by an admin, or by the environment)

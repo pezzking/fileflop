@@ -116,11 +116,17 @@ pub fn attachment(name: &str) -> String {
 pub fn send_file(req: Request, path: &Path, name: &str) {
     match std::fs::File::open(path) {
         Ok(file) => {
-            let disposition = attachment(name);
-            let _ = req.respond(Response::from_file(file).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Content-Disposition", &disposition)).with_header(header("X-Content-Type-Options", "nosniff")));
+            let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+            send_from(req, file, len, name)
         }
         Err(_) => not_found(req),
     }
+}
+
+/// Sends `len` bytes from anything that can be read, to be saved under `name` (a sealed file being opened).
+pub fn send_from<R: std::io::Read + Send + 'static>(req: Request, from: R, len: u64, name: &str) {
+    let disposition = attachment(name);
+    let _ = req.respond(Response::new(tiny_http::StatusCode(200), Vec::new(), from, Some(len as usize), None).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Content-Disposition", &disposition)).with_header(header("X-Content-Type-Options", "nosniff")));
 }
 
 /// Answers `/s/...`. `places`: every folder a link can be made in (homes, sections, mounts).

@@ -366,7 +366,7 @@ fn sample_comments(picture: &Picture, password: &str, add_riley: bool) -> Result
 fn sample_own_storage(picture: &Picture, password: &str) -> Result<(), String> {
     use fileflop_shared::api::{AdminOp, MountKind, NewMount};
     ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
-    let ftp = NewMount { name: "Riley's FTP".into(), kind: MountKind::Ftp, folder: String::new(), nfs_source: String::new(), ftp_host: "192.0.2.10".into(), ftp_port: String::new(), ftp_user: "riley".into(), ftp_password: "made-up".into(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, for_groups: false, groups: Vec::new() };
+    let ftp = NewMount { name: "Riley's FTP".into(), kind: MountKind::Ftp, folder: String::new(), nfs_source: String::new(), ftp_host: "192.0.2.10".into(), ftp_port: String::new(), ftp_user: "riley".into(), ftp_password: "made-up".into(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), encrypt: false, writable: true, everyone: false, for_groups: false, groups: Vec::new() };
     ask("/api/admin", &AdminOp::AddMount(ftp))?;
     ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
     ask("/api/admin", &AdminOp::SetMembersAddStorage { on: false })
@@ -590,6 +590,7 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
         ftp_dir: String::new(),
         s3: Default::default(),
         smb: Default::default(),
+        encrypt: false,
         writable: false,
         everyone,
         for_groups: !groups.is_empty(),
@@ -599,7 +600,7 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
     ask("/api/admin", &AdminOp::AddMount(mount("Drawings", fileflop_shared::api::MountKind::Folder, drawings.to_string_lossy().to_string(), "", false, for_groups)))?;
     ask("/api/admin", &AdminOp::AddMount(mount("Old server", fileflop_shared::api::MountKind::Ftp, String::new(), "files.example.org", true, Vec::new())))?;
     let s3 = fileflop_shared::api::S3Form { endpoint: "https://s3.example.org".into(), bucket: "team-files".into(), prefix: "office".into(), access_key: "made-up".into(), secret_key: "made-up".into(), path_style: true, ..Default::default() };
-    ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { s3, ..mount("Bucket", fileflop_shared::api::MountKind::S3, String::new(), "", true, Vec::new()) }))?;
+    ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { s3, encrypt: std::env::var("FILEFLOP_SHOT_SEALED").is_ok(), ..mount("Bucket", fileflop_shared::api::MountKind::S3, String::new(), "", true, Vec::new()) }))?;
     let smb = fileflop_shared::api::SmbForm { server: "files.example.org".into(), share: "team".into(), user: "alice".into(), password: "made-up".into(), ..Default::default() };
     ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { smb, ..mount("Windows share", fileflop_shared::api::MountKind::Smb, String::new(), "", true, Vec::new()) }))?;
     if share {

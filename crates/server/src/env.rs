@@ -43,6 +43,11 @@ impl Env {
         Env(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
     }
 
+    /// A variable as it is given, for the few read outside this file (the encryption key's files).
+    pub fn plain(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(String::as_str).filter(|v| !v.is_empty() && *v != NOT_TEXT)
+    }
+
     /// Whether `name` (or its file) is given at all. An empty variable counts as not given.
     fn given(&self, name: &str) -> bool {
         self.0.get(name).is_some_and(|v| !v.is_empty()) || (is_secret(name) && self.0.get(&format!("{name}_FILE")).is_some_and(|v| !v.is_empty()))
@@ -661,6 +666,21 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         if state.places.iter().any(|x| !x.section && x.name.to_lowercase() == name.to_lowercase()) {
             wrong.push(format!("{p}_NAME: another mount of the environment has the same name."));
         }
+        // Encrypting what is put there (sealed.rs). "read": nothing new is encrypted, what was is still opened.
+        let (encrypt, sealed) = match fields.get("ENCRYPT").map(|v| v.trim().to_lowercase()) {
+            None => (false, false),
+            Some(v) if v == "read" => (false, true),
+            Some(v) => match flag(&v) {
+                Ok(on) => (on, on),
+                Err(_) => {
+                    wrong.push(format!("{p}_ENCRYPT is 1, 0 or read (read: nothing new is encrypted, what was encrypted is still opened)."));
+                    (false, false)
+                }
+            },
+        };
+        if sealed && !matches!(kind, MountKind::Ftp | MountKind::S3 | MountKind::Smb) {
+            wrong.push(format!("{p}_ENCRYPT is for FTP, S3 and SMB storage for now; folders and NFS come later."));
+        }
         if !wrong.is_empty() {
             report(out, &wrong, &p, "mount");
             continue;
@@ -671,7 +691,7 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
         let id = covered.as_ref().map(|(_, m)| m.id.clone()).unwrap_or_else(|| id_from_name("m", &name));
         // Without `_GROUPS`: for everyone, as before.
         let everyone = everyone.unwrap_or(chosen.is_empty());
-        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable, everyone, owner: String::new(), groups: chosen };
+        let mut m = Mount { id: id.clone(), name: name.clone(), kind, folder: Default::default(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt, sealed, writable, everyone, owner: String::new(), groups: chosen };
         // The same checks as for a mount added in the control panel.
         let made: Result<(), String> = match kind {
             MountKind::Folder if field("FOLDER").is_empty() => Err(format!("{p}_FOLDER is missing: a mount of a folder needs it.")),
@@ -1212,6 +1232,22 @@ mod tests {
         assert!(!m("AWS").unwrap().s3.path_style, "off for AWS");
         let share = m("Windows share").expect("made");
         assert!(share.kind == MountKind::Smb && share.smb.password == SECRET && share.smb.domain == "EXAMPLE" && share.smb.port == crate::smb::DEFAULT_PORT);
+        assert!(!bucket.encrypt && !bucket.sealed && !share.sealed, "nothing is encrypted unless it is said");
+        // `_ENCRYPT`: 1 encrypts and opens, read only opens, anything else (and a folder) makes no mount.
+        let with = |value: &str, kind: &str| {
+            let a = &mut Accounts::default();
+            let folder = d.join("enc").to_string_lossy().to_string();
+            let r = apply(a, &Env::of(&[("FILEFLOP_MOUNT_1_NAME", "Enc"), ("FILEFLOP_MOUNT_1_KIND", kind), ("FILEFLOP_MOUNT_1_FOLDER", &folder), ("FILEFLOP_MOUNT_1_FTP_HOST", "files.example.com"), ("FILEFLOP_MOUNT_1_ENCRYPT", value)]));
+            (a.mounts.iter().find(|m| m.name == "Enc").map(|m| (m.encrypt, m.sealed)), joined(&r))
+        };
+        assert_eq!(with("1", "ftp").0, Some((true, true)));
+        assert_eq!(with("read", "ftp").0, Some((false, true)));
+        assert_eq!(with("0", "ftp").0, Some((false, false)));
+        let (made, said) = with("maybe", "ftp");
+        assert!(made.is_none() && said.contains("FILEFLOP_MOUNT_1_ENCRYPT is 1, 0 or read"), "{said}");
+        std::fs::create_dir_all(d.join("enc")).unwrap();
+        let (made, said) = with("1", "folder");
+        assert!(made.is_none() && said.contains("for FTP, S3 and SMB storage for now"), "{said}");
         assert!(m("No bucket").is_none() && joined(&r).contains("FILEFLOP_MOUNT_4_"), "{}", joined(&r));
         assert!(!joined(&r).contains(SECRET));
         // Seen like FTP servers: never one of a person's folders.

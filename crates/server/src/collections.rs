@@ -485,6 +485,7 @@ mod tests {
             public_url: "http://localhost:8080".into(),
             mail: Default::default(),
             search: Default::default(),
+            keys: Default::default(),
         }
     }
 

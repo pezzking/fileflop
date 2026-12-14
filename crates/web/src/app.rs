@@ -319,6 +319,8 @@ pub struct Forms {
     pub s3: fileflop_shared::api::S3Form,
     pub smb: fileflop_shared::api::SmbForm,
     pub mount_writable: bool,
+    /// Admins, for FTP, S3 and SMB: encrypt what Fileflop puts there.
+    pub mount_encrypt: bool,
     /// Who sees a new mount (admins choose): "everyone", "groups" (`groups.new_mount_groups`) or "me".
     pub mount_who: &'static str,
     pub place_error: Option<String>,
@@ -374,6 +376,7 @@ impl Default for Forms {
             s3: fileflop_shared::api::S3Form { path_style: true, ..Default::default() },
             smb: Default::default(),
             mount_writable: true,
+            mount_encrypt: false,
             mount_who: "everyone",
             place_error: None,
             renaming: None,

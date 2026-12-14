@@ -65,7 +65,7 @@ pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", 
 pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASSWORD", "FTP_DIR",
     "S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_PREFIX", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_PATH_STYLE",
     "SMB_SERVER", "SMB_PORT", "SMB_SHARE", "SMB_DIR", "SMB_DOMAIN", "SMB_USER", "SMB_PASSWORD",
-    "WRITABLE", "EVERYONE", "GROUPS"];
+    "WRITABLE", "EVERYONE", "GROUPS", "ENCRYPT"];
 
 /// Secrets: each also taken from a file named by `<name>_FILE`, and never written down or shown.
 pub fn is_secret(name: &str) -> bool {

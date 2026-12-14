@@ -244,6 +244,7 @@ mod tests {
             public_url: "http://localhost:8080".into(),
             mail: Default::default(),
             search: Default::default(),
+            keys: Default::default(),
         }
     }
 
@@ -261,7 +262,7 @@ mod tests {
         std::fs::write(nas.join("users/Alice/old.txt"), "FROM THE OLD SERVER").unwrap();
         let mut a = Accounts::default();
         a.add_user("root", "", Some("a long password"), Role::Admin, None, &store::homes_dir()).unwrap();
-        a.mounts.push(Mount { id: "m1".into(), name: "NAS".into(), kind: MountKind::Folder, folder: nas.clone(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, owner: String::new(), groups: Vec::new() });
+        a.mounts.push(Mount { id: "m1".into(), name: "NAS".into(), kind: MountKind::Folder, folder: nas.clone(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone: false, owner: String::new(), groups: Vec::new() });
         (d, a, nas)
     }
 

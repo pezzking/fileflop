@@ -372,9 +372,9 @@ fn people_see_only_their_own_folders() {
     assert!(a.check_password("sam", "").is_err());
 
     a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), writable: false, everyone: true, groups: Vec::new() });
-    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: false, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
-    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: false, owner: sam.id.clone(), groups: Vec::new() });
-    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable: true, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: false, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone: false, owner: sam.id.clone(), groups: Vec::new() });
+    a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
 
     let sams: Vec<String> = a.roots_for(&sam).iter().map(|r| r.name.clone()).collect();
     assert_eq!(sams, ["My files", "Team", "Archive", "Sam only"]);
@@ -639,7 +639,7 @@ fn mounts_for_groups_follow_the_rules_of_sections() {
     let look = a.add_group("Lookers").unwrap();
     let change = a.add_group("Changers").unwrap();
     a.set_members(&look.id, &[riley.id.clone(), casey.id.clone()]).unwrap();
-    let mount = |id: &str, kind: MountKind, everyone: bool, owner: &str, writable: bool, groups: Vec<SectionGroup>| Mount { id: id.into(), name: id.into(), kind, folder: d.join(id), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), writable, everyone, owner: owner.into(), groups };
+    let mount = |id: &str, kind: MountKind, everyone: bool, owner: &str, writable: bool, groups: Vec<SectionGroup>| Mount { id: id.into(), name: id.into(), kind, folder: d.join(id), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable, everyone, owner: owner.into(), groups };
     let g = |id: &str, writable: bool| SectionGroup { id: id.into(), writable };
     a.mounts.push(mount("folder", MountKind::Folder, false, "", false, vec![g(&look.id, false), g(&change.id, true)]));
     a.mounts.push(mount("ftp", MountKind::Ftp, false, "", false, vec![g(&change.id, true)]));
@@ -1738,7 +1738,7 @@ fn the_server_lets_in_only_who_signed_in() {
     // A member never mounts a folder of the server or a network folder (nor, unless an admin allows it, their
     // own FTP, S3 or SMB: `members_add_storage_is_a_switch`).
     for kind in [fileflop_shared::api::MountKind::Folder, fileflop_shared::api::MountKind::Nfs] {
-        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), writable: true, everyone: true, for_groups: false, groups: Vec::new() };
+        let n = fileflop_shared::api::NewMount { name: "Root".into(), kind, folder: "/".into(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), encrypt: false, writable: true, everyone: true, for_groups: false, groups: Vec::new() };
         let op = serde_json::to_string(&fileflop_shared::api::AdminOp::AddMount(n)).unwrap();
         assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
     }
@@ -2214,6 +2214,13 @@ fn members_add_storage_is_a_switch(port: u16, session: &str, member: &str) {
     // Only an admin switches it.
     assert_eq!(switch(&riley, true), 403);
     assert!(!view_of(session).members_add_storage);
+    // Encrypting what is put there: this server has no key, so an admin's storage with it is refused with the
+    // reason and nothing is kept (never storage that looks encrypted and isn't).
+    let encrypted = ftp("Encrypted FTP").replace(r#""writable":true"#, r#""encrypt":true,"writable":true"#);
+    let (status, _, body) = ask(port, "POST", "/api/admin", &admin, encrypted.as_bytes());
+    assert_eq!(status, 400, "{}", text(&body));
+    assert!(text(&body).contains("FILEFLOP_ENCRYPTION_KEY_FILE"), "{}", text(&body));
+    assert!(view_of(session).mounts.iter().all(|m| m.name != "Encrypted FTP" && !m.encrypt && !m.opens_encrypted));
 
     // On: riley adds an FTP server of their own, and the page is told.
     assert_eq!(switch(&admin, true), 200);

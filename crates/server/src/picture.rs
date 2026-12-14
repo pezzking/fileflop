@@ -52,6 +52,14 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
         return users_env(scratch, &how);
     }
     if std::env::var("FILEFLOP_SHOT_ENV").is_err() {
+        // (With FILEFLOP_SHOT_SEALED=1, the server has a made-up key for encrypting files: the sample
+        // bucket of FILEFLOP_SHOT_GROUPS is then an encrypted one.)
+        if std::env::var("FILEFLOP_SHOT_SEALED").is_ok() {
+            use base64::Engine;
+            let key = scratch.join("made-up.key");
+            std::fs::write(&key, base64::engine::general_purpose::STANDARD.encode([7u8; 32])).map_err(|e| e.to_string())?;
+            return Ok(crate::env::Env::of(&[(crate::sealed::KEY_FILE, &key.to_string_lossy())]));
+        }
         return Ok(crate::env::Env::default());
     }
     let (handbook, archive) = (scratch.join("env").join("Policies"), scratch.join("env").join("Archive"));

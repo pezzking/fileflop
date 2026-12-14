@@ -389,7 +389,7 @@ pub(crate) fn editing_holds(port: u16, root: &Path, home: &str, session: &str, m
     for f in [editors.clone(), folder.clone(), data.clone()] {
         let add = format!(r#"{{"AddSection":{{"name":"Tools","folder":"{}","writable":true,"everyone":true,"groups":[]}}}}"#, f.display());
         assert_eq!(ask(port, "POST", "/api/admin", &admin, add.as_bytes()).0, 400, "{}", f.display());
-        let n = fileflop_shared::api::NewMount { name: "Tools".into(), kind: fileflop_shared::api::MountKind::Folder, folder: f.display().to_string(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), writable: true, everyone: true, for_groups: false, groups: Vec::new() };
+        let n = fileflop_shared::api::NewMount { name: "Tools".into(), kind: fileflop_shared::api::MountKind::Folder, folder: f.display().to_string(), nfs_source: String::new(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), encrypt: false, writable: true, everyone: true, for_groups: false, groups: Vec::new() };
         let op = serde_json::to_string(&fileflop_shared::api::AdminOp::AddMount(n)).unwrap();
         assert_eq!(ask(port, "POST", "/api/admin", &admin, op.as_bytes()).0, 400, "{}", f.display());
     }

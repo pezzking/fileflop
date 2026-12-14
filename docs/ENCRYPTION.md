@@ -1,0 +1,91 @@
+# Encrypted files
+
+Fileflop can encrypt the files it puts on external storage, with one key for the whole server. This page says what
+that protects, how to switch it on, and how the files are written, so they can be read back without Fileflop.
+
+For now this covers FTP servers, S3 buckets and SMB shares. Folders on the server's own disk (My files, shared
+sections, mounted sources, NFS) are not encrypted by Fileflop yet: put those on an encrypted disk or volume.
+
+## What it protects
+
+Whoever reads the storage directly (its owner, someone with a copy or a backup of it) sees the names of files and
+folders, roughly how big they are and when they changed. They can't read what is in a file.
+
+It doesn't protect against whoever runs the Fileflop server: the key is there. And other programs that read the
+same storage see unreadable files.
+
+**Without the key the files are lost.** Keep a copy of the key somewhere other than the storage and the server.
+
+## Switching it on
+
+1. Make a key, once: `openssl rand -base64 32 > fileflop.key`. A key is 32 random bytes written as base64; a
+   password or a sentence is refused.
+2. Give it to the server as a secret file: `FILEFLOP_ENCRYPTION_KEY_FILE=/run/secrets/fileflop-key`. A file that
+   is named but can't be read, or holds no key, stops the start.
+3. Switch it on for a storage: "Encrypt what Fileflop puts there" when an admin adds it on External storage, or
+   `FILEFLOP_MOUNT_<n>_ENCRYPT=1`.
+
+From then on every file sent there is encrypted first, as it arrives: its readable content is never written to the
+server's disk. On the storage it has `.ffenc` after its name; in Fileflop it has its own name and size. Files that
+were there before stay as they are and keep working. Sending a file again replaces a readable one of that name
+with an encrypted one.
+
+- Only an admin or the environment switches it on. Storage a member added themselves is never opened with the
+  server's key.
+- `FILEFLOP_MOUNT_<n>_ENCRYPT=read`: nothing new is encrypted, what was encrypted is still opened.
+- A name can't end in `.ffenc` on such a storage.
+- "Save to My files" writes a readable copy into the person's own files.
+- Fileflop notes which key it was given (a mark made from the key, in `config/encryption.json`; never the key).
+  Started with another key by mistake, it says so and encrypts nothing. To change the key on purpose, give the
+  new one as `FILEFLOP_ENCRYPTION_KEY_FILE` and the earlier one as `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` (several:
+  with commas): new files get the new key, earlier files are still opened.
+
+## Getting files out without a server
+
+The image can decrypt on its own:
+
+```sh
+docker run --rm --user "$(id -u)" -v "$PWD:/work" ghcr.io/pezzking/fileflop \
+  --decrypt --key-file /work/fileflop.key /work/from-the-storage /work/readable
+```
+
+`<from>` is one encrypted file or a folder (with everything in it); `<to>` must not be there yet. In a folder,
+files that aren't encrypted are copied as they are. It ends with a count, and with 1 when something wasn't done.
+
+## The format
+
+Everything needed to read a file with any other program. Numbers are big end first.
+
+| Bytes | What |
+|---|---|
+| 0–7 | `FFENC1\n\0` |
+| 8–15 | The key's mark: the first 8 bytes of HMAC-SHA256(key, `fileflop key mark`) |
+| 16–31 | A random salt |
+| 32–79 | The file's own random 32-byte key, encrypted with AES-256-GCM (16 check bytes at its end). The key for this is HMAC-SHA256(key, `fileflop wrap` + salt), the nonce is twelve zero bytes, and bytes 0–31 are the associated data |
+| 80– | The content in blocks of 65536 bytes, each encrypted with AES-256-GCM under the file's own key and followed by its 16 check bytes. The nonce of block *n* (from 0) is three zero bytes, *n* as eight bytes, then one byte: 1 for the last block, 0 for the others |
+
+There is always a last block: an empty file is one empty block, and a content of exactly 65536 bytes is one full
+block marked last. So a file that was cut short, had blocks swapped or left out, or had one byte changed is
+refused. The length of the content is the file's length, less 80, less 16 for each block.
+
+In Python, with the `cryptography` package:
+
+```python
+import hmac, hashlib
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+def decrypt(key: bytes, stored: bytes) -> bytes:
+    assert stored[:8] == b"FFENC1\n\0"
+    wrap = hmac.new(key, b"fileflop wrap" + stored[16:32], hashlib.sha256).digest()
+    file_key = AESGCM(wrap).decrypt(bytes(12), stored[32:80], stored[:32])
+    body, out, n = stored[80:], b"", 0
+    while True:
+        block, body = body[:65552], body[65552:]
+        nonce = bytes(3) + n.to_bytes(8, "big") + (b"\x00" if body else b"\x01")
+        out += AESGCM(file_key).decrypt(nonce, block, None)
+        if not body:
+            return out
+        n += 1
+```
+
+(`key` is the 32 bytes the key file holds as base64.)

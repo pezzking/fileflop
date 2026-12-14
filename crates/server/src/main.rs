@@ -3,6 +3,8 @@
 //!   fileflop             serve (FILEFLOP_ADDR, default 0.0.0.0:8080)
 //!   fileflop --health    ask the server on this machine whether it's well (for the image's health check)
 //!   fileflop --version
+//!   fileflop --decrypt --key-file <key file> <from> <to>   readable copies of encrypted files, with no
+//!                        server running (see `sealed.rs`)
 //!   fileflop --screenshot <file.png>   a picture of the page with the sample files, then exit
 //!                        (for checking how it looks; not in the image, see `picture.rs`)
 //!
@@ -42,6 +44,7 @@ mod remote;
 mod picture;
 mod search;
 mod s3;
+mod sealed;
 mod share;
 mod sharing;
 mod smb;
@@ -82,6 +85,9 @@ fn main() {
     }
     if args.iter().any(|a| a == "--health") {
         std::process::exit(if http::healthy() { 0 } else { 1 });
+    }
+    if args.iter().any(|a| a == "--decrypt") {
+        std::process::exit(sealed::tool(&args[1..]));
     }
     if let Some(at) = args.iter().position(|a| a == "--screenshot") {
         let Some(file) = args.get(at + 1) else {
