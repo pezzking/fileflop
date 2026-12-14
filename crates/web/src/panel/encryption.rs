@@ -257,6 +257,24 @@ impl FileflopApp {
                     (None, _) => small(ui, "Not checked yet.", &pal),
                     (Some(c), _) => small(ui, &found_words(c), &pal),
                 }
+                // Whose files these are, one by one.
+                for part in &p.parts {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.add_space(14.0);
+                        let words = match &part.counts {
+                            Some(c) => found_words(c),
+                            None => String::new(),
+                        };
+                        let room = text_width(ui.painter(), &words, font(12.5)) + text_width(ui.painter(), &part.kind, font(11.5)) + 44.0;
+                        ui.scope(|ui| {
+                            ui.set_max_width((ui.available_width() - room).max(80.0));
+                            ui.add(egui::Label::new(RichText::new(&part.name).font(font(13.0)).color(pal.text)).truncate());
+                        });
+                        tag(ui, &part.kind, &pal);
+                        ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.subtle)).truncate());
+                    });
+                }
                 if !p.stuck.is_empty() {
                     let more = if c.stuck as usize > p.stuck.len() { format!(" and {} more", number(c.stuck - p.stuck.len() as u64)) } else { String::new() };
                     ui.add(egui::Label::new(RichText::new(format!("Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {}{more}.", p.stuck.join(", "))).font(font(12.5)).color(pal.danger)).wrap());

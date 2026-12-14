@@ -97,7 +97,8 @@ with an encrypted one.
 The control panel's **Encryption** page (admins) shows whether the server has a key and, after "Check
 everything", for each place how many files are readable, encrypted, encrypted with an earlier key, or can't be
 opened (with some of their names). The places: Fileflop's own storage, each section with a folder of its own,
-each mounted folder and NFS share. Encrypted FTP, S3 and SMB storage isn't looked into.
+each mounted folder and NFS share; inside a place, each person's own files and each section kept there have a
+line of their own. Encrypted FTP, S3 and SMB storage isn't looked into.
 
 - **Encrypt what is here now**, in a place where new files are encrypted: every readable file is encrypted where
   it is, the trash too. **Decrypt everything here**, in a place where new files are no longer encrypted: every

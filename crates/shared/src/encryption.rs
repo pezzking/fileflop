@@ -42,6 +42,18 @@ pub struct EncPlace {
     pub counts: Option<EncCounts>,
     /// Some of the files that can't be opened, as people see them.
     pub stuck: Vec<String>,
+    /// What is in this place, one by one: each person's own files, each section kept there.
+    pub parts: Vec<EncPart>,
+}
+
+/// One person's own files, or one section, inside a place.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EncPart {
+    pub name: String,
+    /// "My files" or "Section".
+    pub kind: String,
+    pub counts: Option<EncCounts>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

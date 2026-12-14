@@ -571,6 +571,8 @@ fn a_new_key_takes_over_every_file_and_the_key_of_before_is_needed_until_then() 
     assert!(i.said.starts_with("4 files moved"), "{}", i.said);
     assert!(i.earlier_needed && !i.earlier_missing && i.earlier_given && i.job.is_none());
     assert_eq!(i.places[0].counts.map(|c| (c.encrypted, c.earlier, c.stuck)), Some((2, 0, 0)));
+    // Each person's own files are shown inside the place they are in.
+    assert_eq!(i.places[0].parts.iter().map(|p| (p.name.as_str(), p.kind.as_str(), p.counts.map(|c| c.encrypted))).collect::<Vec<_>>(), vec![("Alice", "My files", Some(2))]);
     assert!(i.places.iter().any(|p| p.name == "Gone" && p.away && p.counts.is_none()));
     app.accounts.lock().unwrap().sections.retain(|s| s.id != "gone");
     assert_eq!(ask(&app, EncOp::Check), Ok(()));

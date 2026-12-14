@@ -9,7 +9,7 @@ use crate::http::{json, problem, respond, Answer, App};
 use crate::model::{self, OWN_DIR, SAVING_PREFIX};
 use crate::sealed::{self, Keys, Standing};
 use crate::store;
-use fileflop_shared::encryption::{EncCounts, EncJob, EncOp, EncPlace, EncWork, EncryptionInfo, KeyState};
+use fileflop_shared::encryption::{EncCounts, EncJob, EncOp, EncPart, EncPlace, EncWork, EncryptionInfo, KeyState};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -35,6 +35,8 @@ struct State {
     job: Option<EncJob>,
     stop: bool,
     found: HashMap<String, (EncCounts, Vec<String>)>,
+    /// What a check found in each part of a place (by the part's folder).
+    parts: HashMap<PathBuf, EncCounts>,
     own: Option<EncCounts>,
     said: String,
     checked: Option<u64>,
@@ -52,23 +54,40 @@ struct Spot {
     encrypt: bool,
     sealed: bool,
     away: bool,
+    /// People's own files and the sections that are inside this place: (name, kind, folder).
+    parts: Vec<(String, &'static str, PathBuf)>,
 }
 
 fn real(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// The folder of `parts` that `path` is in (the deepest), if any.
+fn part_of<'a>(parts: &'a [(String, &'static str, PathBuf)], path: &Path) -> Option<&'a PathBuf> {
+    parts.iter().map(|(_, _, folder)| folder).filter(|f| path.starts_with(f)).max_by_key(|f| f.components().count())
+}
+
 fn spots(a: &Accounts) -> Vec<Spot> {
     let own = [store::homes_dir(), store::sections_dir()];
     let in_own = |folder: &Path| own.iter().any(|o| real(folder).starts_with(real(o)));
-    let mut v = vec![Spot { id: "own".into(), name: "Fileflop's own storage".into(), kind: "Own storage", roots: own.iter().filter(|d| d.is_dir()).map(|d| real(d)).collect(), encrypt: a.encrypt_own, sealed: a.sealed_own, away: false }];
+    let mut v = vec![Spot { id: "own".into(), name: "Fileflop's own storage".into(), kind: "Own storage", roots: own.iter().filter(|d| d.is_dir()).map(|d| real(d)).collect(), encrypt: a.encrypt_own, sealed: a.sealed_own, away: false, parts: Vec::new() }];
     // (A section kept in Fileflop's own storage belongs to it, unless it has a switch of its own.)
     for s in a.sections.iter().filter(|s| s.sealed || !in_own(&s.folder)) {
-        v.push(Spot { id: format!("s:{}", s.id), name: s.name.clone(), kind: "Section", roots: vec![real(&s.folder)], encrypt: s.encrypt, sealed: s.sealed, away: !s.folder.is_dir() });
+        v.push(Spot { id: format!("s:{}", s.id), name: s.name.clone(), kind: "Section", roots: vec![real(&s.folder)], encrypt: s.encrypt, sealed: s.sealed, away: !s.folder.is_dir(), parts: Vec::new() });
     }
     for m in a.mounts.iter().filter(|m| matches!(m.kind, MountKind::Folder | MountKind::Nfs)) {
         let away = !m.folder.is_dir() || (m.kind == MountKind::Nfs && !m.nfs_source.is_empty() && !crate::nfs::is_connected(&m.folder));
-        v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: vec![real(&m.folder)], encrypt: m.encrypt, sealed: m.sealed, away });
+        v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: vec![real(&m.folder)], encrypt: m.encrypt, sealed: m.sealed, away, parts: Vec::new() });
+    }
+    // Whose files and which sections are inside which place (the deepest place they are in).
+    let mut inside: Vec<(String, &'static str, PathBuf)> = a.users.iter().map(|u| (if u.display.is_empty() { u.name.clone() } else { u.display.clone() }, "My files", real(&u.home))).collect();
+    inside.extend(a.sections.iter().filter(|s| !s.sealed && in_own(&s.folder)).map(|s| (s.name.clone(), "Section", real(&s.folder))));
+    inside.sort_by(|x, y| (x.1, x.0.to_lowercase()).cmp(&(y.1, y.0.to_lowercase())));
+    for part in inside {
+        let at = v.iter().enumerate().filter(|(_, s)| s.roots.iter().any(|r| part.2.starts_with(r) && part.2 != *r)).max_by_key(|(_, s)| s.roots.iter().map(|r| r.components().count()).max().unwrap_or(0)).map(|(i, _)| i);
+        if let Some(i) = at {
+            v[i].parts.push(part);
+        }
     }
     v
 }
@@ -172,24 +191,45 @@ struct Found {
     marks: HashSet<String>,
     /// Those of them this server has the key of.
     opened: HashSet<String>,
+    /// The same counts for each part of the place.
+    parts: HashMap<PathBuf, EncCounts>,
     unread: u64,
 }
 
 fn check_spot(spot: &Spot, others: &[PathBuf], keys: &Keys, stop: &dyn Fn() -> bool) -> Result<Found, Halt> {
     let mut f = Found::default();
+    for (_, _, folder) in &spot.parts {
+        f.parts.insert(folder.clone(), EncCounts::default());
+    }
+    // (Files come folder by folder: the part of the last file is mostly the part of the next.)
+    let mut last: Option<(PathBuf, Option<PathBuf>)> = None;
     for root in &spot.roots {
         f.unread += walk(root, others, false, &mut |path, _| {
             if stop() {
                 return Err(Halt::Stopped);
             }
+            let dir = path.parent().unwrap_or(root);
+            if last.as_ref().is_none_or(|(d, _)| d != dir) {
+                last = Some((dir.to_path_buf(), part_of(&spot.parts, dir).cloned()));
+            }
+            let mut none = EncCounts::default();
+            let part = match last.as_ref().and_then(|(_, p)| p.as_ref()) {
+                Some(p) => f.parts.get_mut(p).unwrap_or(&mut none),
+                None => &mut none,
+            };
             if !model::is_sealed_name(path) {
                 f.counts.readable += 1;
+                part.readable += 1;
                 return Ok(());
             }
             match sealed::standing(path, keys) {
-                Standing::Now => f.counts.encrypted += 1,
+                Standing::Now => {
+                    f.counts.encrypted += 1;
+                    part.encrypted += 1;
+                }
                 Standing::Earlier(mark) => {
                     f.counts.earlier += 1;
+                    part.earlier += 1;
                     f.marks.insert(sealed::mark_text(&mark));
                     f.opened.insert(sealed::mark_text(&mark));
                 }
@@ -198,6 +238,7 @@ fn check_spot(spot: &Spot, others: &[PathBuf], keys: &Keys, stop: &dyn Fn() -> b
                         f.marks.insert(sealed::mark_text(&mark));
                     }
                     f.counts.stuck += 1;
+                    part.stuck += 1;
                     if f.stuck.len() < STUCK_MOST {
                         f.stuck.push(shown_in(root, path));
                     }
@@ -421,6 +462,7 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
     // What couldn't be looked at, for the sentence at the end.
     let mut not: Vec<String> = unchecked.iter().map(|n| format!("\"{n}\"")).collect();
     let mut found = HashMap::new();
+    let mut parts: HashMap<PathBuf, EncCounts> = HashMap::new();
     for spot in &spots {
         if spot.away {
             whole = false;
@@ -437,6 +479,7 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
                 }
                 marks.extend(f.marks);
                 opened.extend(f.opened);
+                parts.extend(f.parts);
                 found.insert(spot.id.clone(), (f.counts, f.stuck));
             }
             Err(Halt::Stopped) => return Err(Halt::Stopped),
@@ -464,6 +507,7 @@ fn check_all(app: &App, c: &Convert) -> Result<String, Halt> {
     let mut s = c.state.lock().unwrap();
     s.clear = whole && still.is_empty();
     s.found = found;
+    s.parts = parts;
     s.own = Some(own_counts);
     s.checked = Some(crate::http::now());
     Ok(if whole { "Everything was checked.".into() } else { format!("Checked, except {}.", not.join(", ")) })
@@ -474,7 +518,10 @@ fn check_one(c: &Convert, spot: &Spot, others: &[PathBuf]) -> Option<EncCounts> 
     let f = check_spot(spot, others, &sealed::server_keys(), &|| false).ok()?;
     let whole = f.unread == 0;
     let counts = f.counts;
-    c.state.lock().unwrap().found.insert(spot.id.clone(), (f.counts, f.stuck));
+    let mut s = c.state.lock().unwrap();
+    s.parts.extend(f.parts);
+    s.found.insert(spot.id.clone(), (f.counts, f.stuck));
+    drop(s);
     whole.then_some(counts)
 }
 
@@ -652,7 +699,9 @@ pub fn info(app: &App) -> EncryptionInfo {
             .into_iter()
             .map(|p| {
                 let (counts, stuck) = s.found.get(&p.id).cloned().map(|(c, n)| (Some(c), n)).unwrap_or_default();
-                EncPlace { id: p.id, name: p.name, kind: p.kind.into(), encrypt: p.encrypt, was: p.sealed && !p.encrypt, away: p.away, counts: counts.filter(|_| !p.away), stuck }
+                let checked = counts.is_some() && !p.away;
+                let parts = p.parts.iter().map(|(name, kind, folder)| EncPart { name: name.clone(), kind: (*kind).into(), counts: s.parts.get(folder).copied().filter(|_| checked) }).collect();
+                EncPlace { id: p.id, name: p.name, kind: p.kind.into(), encrypt: p.encrypt, was: p.sealed && !p.encrypt, away: p.away, counts: counts.filter(|_| !p.away), stuck, parts }
             })
             .collect(),
         own: s.own,
