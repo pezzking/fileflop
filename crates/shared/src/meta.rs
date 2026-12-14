@@ -300,7 +300,12 @@ impl Meta {
     }
 
     pub fn load(home: &Path) -> Meta {
-        std::fs::read_to_string(Self::path(home)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let path = Self::path(home);
+        let text = match OWN_IO.get() {
+            Some(io) => (io.read)(&path),
+            None => std::fs::read_to_string(&path).ok(),
+        };
+        text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
     pub fn save(&self, home: &Path) {
@@ -309,9 +314,33 @@ impl Meta {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, text);
+            match OWN_IO.get() {
+                Some(io) => {
+                    (io.write)(&path, &text);
+                }
+                None => {
+                    let _ = std::fs::write(path, text);
+                }
+            }
         }
     }
+}
+
+/// How the notes are read from and written to the disk, when the program has its own way (the server keeps
+/// them encrypted when it has a key). `read`: None when there is nothing to read; `write`: whether it was kept.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct OwnIo {
+    pub read: fn(&Path) -> Option<String>,
+    pub write: fn(&Path, &str) -> bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static OWN_IO: std::sync::OnceLock<OwnIo> = std::sync::OnceLock::new();
+
+/// Said once, at the start.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_own_io(io: OwnIo) {
+    let _ = OWN_IO.set(io);
 }
 
 impl Meta {

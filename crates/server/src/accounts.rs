@@ -538,9 +538,24 @@ fn same_place(a: &Path, b: &Path) -> bool {
 }
 
 impl Accounts {
+    #[cfg(test)]
     pub fn load() -> Accounts {
-        let Some(path) = crate::store::accounts_path() else { return Accounts::default() };
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        Self::load_checked().unwrap_or_default()
+    }
+
+    /// The same, saying so when the accounts are there and can't be read: they are kept encrypted when the
+    /// server has a key (sealed.rs), and a server that started as if nobody had an account yet would let the
+    /// first visitor make the first admin.
+    pub fn load_checked() -> Result<Accounts, String> {
+        let Some(path) = crate::store::accounts_path() else { return Ok(Accounts::default()) };
+        if std::fs::symlink_metadata(&path).is_err() {
+            return Ok(Accounts::default());
+        }
+        let text = crate::sealed::own_read(&path).map_err(|e| match e {
+            crate::sealed::NotOpened::Unreadable => format!("{} can't be read.", path.display()),
+            e => format!("The accounts ({}) are encrypted and can't be opened: {} Give the key they were encrypted with ({}).", path.display(), e.sentence(), crate::sealed::KEY_FILE),
+        })?;
+        serde_json::from_slice(&text).map_err(|e| format!("{} isn't what Fileflop wrote there: {e}", path.display()))
     }
 
     /// The file holds scrambled passwords and the FTP and provider secrets: only this computer's user may read it.
@@ -551,6 +566,7 @@ impl Accounts {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let text = serde_json::to_string_pretty(&crate::env::for_disk(self)).map_err(|e| e.to_string())?;
+        let text = crate::sealed::own_bytes(&path, text.as_bytes())?;
         let tmp = path.with_extension("json.new");
         {
             let mut options = std::fs::OpenOptions::new();
@@ -561,7 +577,7 @@ impl Accounts {
                 options.mode(0o600);
             }
             let mut f = options.open(&tmp).map_err(|e| e.to_string())?;
-            std::io::Write::write_all(&mut f, text.as_bytes()).map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut f, &text).map_err(|e| e.to_string())?;
         }
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
         self.sync_sealed_roots();

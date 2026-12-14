@@ -349,7 +349,8 @@ impl Search {
         }
         ix.loaded = true;
         let Some(d) = &self.dir else { return };
-        let table: Table = std::fs::read(d.join("files.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // (The list and the kept words are sealed when the server has a key; what can't be opened is read again.)
+        let table: Table = crate::sealed::own_read(&d.join("files.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         ix.next_stored = table.next;
         ix.before = table.docs.into_iter().map(|d| (d.path.clone(), d)).collect();
     }
@@ -384,6 +385,9 @@ fn make_private_dir(d: &Path) -> std::io::Result<()> {
 
 /// Writes a file only Fileflop's user may read, by way of a new file put in its place.
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // (Sealed when the server has a key. The index can always be made again, so what is there is written
+    // over, whatever it is: `own_bytes` is asked about a path where nothing is.)
+    let bytes = &crate::sealed::own_bytes(&path.with_extension("new"), bytes).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("new");
     {
         let mut options = std::fs::OpenOptions::new();
@@ -581,11 +585,12 @@ fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, mo
             let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
             if md.is_dir() {
                 stack.push(path);
-            } else if model::is_sealed_name(&path) {
-                // A sealed file's words aren't read yet: what is kept for searching isn't sealed, and would
-                // hold them readable. (Its name is found like any other.)
+            } else if model::is_sealed_name(&path) && !crate::sealed::own_can_seal() {
+                // The words of a sealed file aren't kept by a server that can't seal them. (Its name is found.)
                 continue;
             } else if md.is_file() && md.len() > 0 {
+                // (A sealed file is read by the kind its own name says.)
+                let name = model::shown_name(&path);
                 if let Some(reader) = reader_of(&name) {
                     let (dev, ino) = inode(&md);
                     out.push(Seen { path, size: md.len(), modified: nanos(&md), dev, ino, reader });
@@ -711,7 +716,7 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
     if let Some(b) = before {
         match (b.how.searched(), b.stored) {
             (true, Some(n)) => {
-                if let Some(text) = s.text_path(n).and_then(|p| read_text(&p).ok()) {
+                if let Some(text) = s.text_path(n).and_then(|p| kept_text(&p)) {
                     return Some((b, Some(text)));
                 }
             }
@@ -771,17 +776,23 @@ fn cut_text(mut text: String) -> (String, bool) {
     (text, true)
 }
 
-/// The start of a file as text (one byte more than `TEXT_MOST`, so a cut is noticed).
+/// The start of a person's file as text (one byte more than `TEXT_MOST`, so a cut is noticed). A sealed
+/// file is read as its content.
 fn read_text(path: &Path) -> std::io::Result<String> {
-    let f = std::fs::File::open(path)?;
+    let (f, _) = crate::sealed::open_any(path).map_err(|e| std::io::Error::other(e.sentence()))?;
     let mut bytes = Vec::new();
     f.take(TEXT_MOST as u64 + 1).read_to_end(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The words kept of a file (one of Fileflop's own files: sealed when the server has a key).
+fn kept_text(path: &Path) -> Option<String> {
+    crate::sealed::own_text(path)
+}
+
 /// A file of no known kind is text when its start has no zero bytes and is UTF-8. None: not readable.
 fn looks_like_text(path: &Path) -> Option<bool> {
-    let f = std::fs::File::open(path).ok()?;
+    let (f, _) = crate::sealed::open_any(path).ok()?;
     let mut bytes = Vec::new();
     f.take(4096).read_to_end(&mut bytes).ok()?;
     if bytes.contains(&0) {
@@ -797,6 +808,9 @@ fn looks_like_text(path: &Path) -> Option<bool> {
 /// The text of a PDF, by Ghostscript. Ok(None): Ghostscript isn't there or isn't allowed.
 fn pdf_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
     let Some(gs) = &h.gs else { return Ok(None) };
+    // (A helper program can't read a sealed file: it gets a readable copy that goes when it is done.)
+    let copy = crate::sealed::plain_copy(path).map_err(|_| How::Failed)?;
+    let path = copy.path.as_path();
     let dir = thumbs::scratch_dir();
     let out = dir.join("out.txt");
     let ran = thumbs::run_within(std::process::Command::new(gs).args(["-q", "-dSAFER", "-dNOPAUSE", "-dBATCH", "-sDEVICE=txtwrite"]).arg(format!("-sOutputFile={}", out.display())).arg(path), HELPER_TIME);
@@ -813,6 +827,8 @@ fn pdf_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
 /// Ok(None): LibreOffice isn't there or isn't allowed.
 fn old_office_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
     let Some(soffice) = &h.soffice else { return Ok(None) };
+    let copy = crate::sealed::plain_copy(path).map_err(|_| How::Failed)?;
+    let path = copy.path.as_path();
     let to = match model::ext_of(&path.to_string_lossy()).as_str() {
         "xls" => "xlsx",
         "ppt" => "pptx",
@@ -834,7 +850,7 @@ fn old_office_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
 
 /// The text of a Word, Excel or PowerPoint file, or an OpenDocument one: the words in its XML parts.
 fn zipped_text(path: &Path) -> Option<String> {
-    let f = std::fs::File::open(path).ok()?;
+    let (f, _) = crate::sealed::open_any(path).ok()?;
     let mut zip = zip::ZipArchive::new(f).ok()?;
     let mut names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
     let number = |n: &str| n.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0);
@@ -1057,7 +1073,7 @@ pub(crate) fn inside(app: &App, user: &User, root: &str, q: &str) -> Result<Insi
             continue;
         }
         let text = match d.stored {
-            Some(n) => s.text_path(n).and_then(|t| read_text(&t).ok()),
+            Some(n) => s.text_path(n).and_then(|t| kept_text(&t)),
             None => read_text(&real).ok().map(|t| cut_text(t).0),
         };
         let Some(text) = text else { continue };

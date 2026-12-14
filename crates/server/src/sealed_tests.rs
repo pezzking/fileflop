@@ -372,6 +372,7 @@ fn a_sealed_picture_is_drawn_and_no_picture_of_it_is_kept() {
     let helpers = crate::thumbs::Helpers::default();
     let made = crate::thumbs::png(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).expect("a picture");
     assert_eq!(image::load_from_memory(&made).unwrap().width(), 16);
+    // (This server opens the file, but has no key of its own to seal what it keeps: no picture is kept.)
     assert!(std::fs::read_dir(&cache).map(|d| d.count()).unwrap_or(0) == 0, "kept readable");
 }
 
@@ -395,4 +396,68 @@ fn files_that_were_there_are_sealed_in_place_the_trash_too() {
     // Where nothing is encrypted, nothing is touched.
     std::fs::write(w.d.join("plain/stay.txt"), "STAYS").unwrap();
     assert_eq!(sealed::seal_tree(&w.d.join("plain")).unwrap(), 0);
+}
+
+/// What Fileflop keeps itself (step 3): with a key nothing of it is readable in the data folder, and without
+/// the key it is neither read as empty and written over, nor taken for a server nobody has an account on.
+#[test]
+fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
+    let d = std::env::temp_dir().join(format!("fileflop-test-{}-sealed-own", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let d = d.canonicalize().unwrap();
+    crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.clone()));
+    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: |p| sealed::own_text(p), write: |p, text| sealed::own_write(p, text.as_bytes()).is_ok() });
+    sealed::set_keys(key());
+    const MARK: &str = "MARMALADE-ZEPPELIN";
+
+    // Accounts (a mount's password among them), a person's choices and download password.
+    let mut a = Accounts::default();
+    let alice = a.add_user("alice", MARK, None, Role::Admin, None, &crate::store::homes_dir()).unwrap();
+    std::fs::create_dir_all(&alice.home).unwrap();
+    a.save().unwrap();
+    crate::store::set_zip_password(&alice.id, Some(MARK)).unwrap();
+    crate::store::save_prefs(&alice.id, &Default::default()).unwrap();
+    // Notes about files, a pad with a version, a kept small picture.
+    crate::with_meta(&alice.home, |m| m.set_rating(&format!("{MARK}.txt"), 3));
+    let pads = crate::pads::Pads::default();
+    let pad = pads.create(&alice.id, MARK, &format!("a pad about {MARK}")).unwrap_or_else(|_| panic!("pad"));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([1, 2, 3, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    std::fs::write(alice.home.join("p.png"), png.into_inner()).unwrap();
+    let cache = crate::store::cache_path().unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    let first = crate::thumbs::png(&alice.home.join("p.png"), model::Kind::Image, 16, &Default::default(), Some(&cache)).unwrap();
+    let kept: Vec<_> = std::fs::read_dir(&cache).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(kept.len(), 1);
+    assert!(is_sealed_on_disk(&kept[0]), "the kept picture");
+    assert_eq!(crate::thumbs::png(&alice.home.join("p.png"), model::Kind::Image, 16, &Default::default(), Some(&cache)).unwrap(), first, "read back from the kept one");
+
+    assert!(readable_with(&d, MARK).is_empty(), "{:?}", readable_with(&d, MARK));
+    // All of it is read back.
+    assert_eq!(Accounts::load_checked().unwrap().users[0].display, MARK);
+    assert_eq!(crate::store::zip_password(&alice.id).as_deref(), Some(MARK));
+    assert_eq!(crate::store::Meta::load(&alice.home).rating(&format!("{MARK}.txt")), 3);
+    assert_eq!(crate::pads::Pads::default().info_of(&alice.id, &pad.id).map(|p| p.title), Some(MARK.to_string()));
+
+    // The server started without its key: the accounts are said to be unreadable (not "nobody yet"), the
+    // notes look empty, and saving them doesn't write over what is there.
+    sealed::set_keys(Keys::none());
+    assert!(Accounts::load_checked().unwrap_err().contains("FILEFLOP_ENCRYPTION_KEY_FILE"));
+    assert_eq!(crate::store::Meta::load(&alice.home).rating(&format!("{MARK}.txt")), 0);
+    crate::with_meta(&alice.home, |m| m.set_rating("other.txt", 5));
+    assert!(Accounts::default().save().is_err());
+    sealed::set_keys(key());
+    assert_eq!(crate::store::Meta::load(&alice.home).rating(&format!("{MARK}.txt")), 3, "still there with the key back");
+    assert_eq!(Accounts::load_checked().unwrap().users.len(), 1);
+
+    // No key at all, from the start: everything is kept readable, as before.
+    sealed::set_keys(Keys::none());
+    let riley = alice.home.with_file_name("riley-home");
+    std::fs::create_dir_all(&riley).unwrap();
+    crate::with_meta(&riley, |m| m.set_rating("plain.txt", 2));
+    assert!(std::fs::read_to_string(riley.join(".fileflop/meta.json")).unwrap().contains("plain.txt"));
+
+    crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -120,7 +120,15 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     }
     // A secret's file that can't be read stops the start: better than running without it.
     crate::env::files_readable(env)?;
-    let mut accounts = Accounts::load();
+    // The key for encrypting files, before anything of Fileflop's own is read: the accounts and the rest are
+    // kept sealed with it. A key file that is named but can't be used stops the start.
+    let (keys, said) = crate::sealed::Keys::from_files(env.plain(crate::sealed::KEY_FILE), env.plain(crate::sealed::OLD_KEY_FILES), &store::config_dir())?;
+    for line in &said {
+        eprintln!("fileflop: {line}");
+    }
+    crate::sealed::set_keys(keys.clone());
+    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: |p| crate::sealed::own_text(p), write: |p, text| crate::sealed::own_write(p, text.as_bytes()).is_ok() });
+    let mut accounts = Accounts::load_checked().map_err(|e| format!("{e} Fileflop doesn't start."))?;
     if accounts.users.is_empty() && !alone {
         // The first admin can be made from the environment (the image's way of starting ready).
         // (Also from a file: FILEFLOP_ADMIN_PASSWORD_FILE.)
@@ -149,12 +157,6 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         accounts.save()?;
     }
     accounts.sync_sealed_roots();
-    // The key for encrypting files. A key file that is named but can't be used stops the start.
-    let (keys, said) = crate::sealed::Keys::from_files(env.plain(crate::sealed::KEY_FILE), env.plain(crate::sealed::OLD_KEY_FILES), &store::config_dir())?;
-    for line in &said {
-        eprintln!("fileflop: {line}");
-    }
-    crate::sealed::set_keys(keys.clone());
     if let Err(why) = keys.for_sealing() {
         for m in accounts.mounts.iter().filter(|m| m.encrypt) {
             eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be sent to it. {why}", m.name);

@@ -573,6 +573,86 @@ pub fn copy_one(from: &Path, to: &Path) -> Result<(), String> {
     done
 }
 
+// ───────────────────────── what Fileflop keeps itself ─────────────────────────
+//
+// The notes about files, comments, collections, pads, the small pictures and the words kept for searching, the
+// accounts and settings: sealed under their own names (no ending) whenever this server has a key to seal with,
+// and told apart by how a file starts. A file that is sealed and can't be opened is never written over: with
+// the key back, it is all there again.
+
+fn own_keys() -> std::sync::Arc<Keys> {
+    let owner = owner();
+    let all = KEYS.read().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|(o, _)| *o == owner).map(|(_, k)| k.clone()).unwrap_or_default()
+}
+
+/// Does this server seal what it keeps itself? When not, nothing made from a sealed file (a small picture,
+/// its words for searching) is kept: it would be readable.
+pub fn own_can_seal() -> bool {
+    own_keys().for_sealing().is_ok()
+}
+
+/// One of Fileflop's own files as its content, and how long that is. Never for a person's file: this opens
+/// by how the file starts, not by where it is.
+pub fn own_open(path: &Path) -> Result<(AnyFile, u64), NotOpened> {
+    match open_path(path, &own_keys()) {
+        Ok((r, len)) => Ok((AnyFile::Sealed(Box::new(r)), len)),
+        Err(NotOpened::Plain) => {
+            let file = std::fs::File::open(path).map_err(|_| NotOpened::Unreadable)?;
+            let len = file.metadata().map_err(|_| NotOpened::Unreadable)?.len();
+            Ok((AnyFile::Plain(file), len))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The whole of one of Fileflop's own files. `Unreadable`: it isn't there.
+pub fn own_read(path: &Path) -> Result<Vec<u8>, NotOpened> {
+    let (mut f, len) = own_open(path)?;
+    let mut out = Vec::with_capacity(len as usize);
+    f.read_to_end(&mut out).map_err(|e| if e.kind() == io::ErrorKind::InvalidData { NotOpened::Broken } else { NotOpened::Unreadable })?;
+    Ok(out)
+}
+
+pub fn own_text(path: &Path) -> Option<String> {
+    String::from_utf8(own_read(path).ok()?).ok()
+}
+
+/// How long the content of one of Fileflop's own files is (0 when it isn't there).
+pub fn own_len(path: &Path) -> u64 {
+    let stored = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if starts_sealed(path) {
+        plain_size(stored).unwrap_or(0)
+    } else {
+        stored
+    }
+}
+
+/// What to write so that `at` holds `content`: sealed when this server has a key to seal with, as it is when
+/// it has none. Refused when the file that is at `at` now is sealed and can't be opened (see above).
+pub fn own_bytes(at: &Path, content: &[u8]) -> Result<Vec<u8>, String> {
+    let keys = own_keys();
+    if starts_sealed(at) {
+        if let Err(e) = open_path(at, &keys) {
+            return Err(format!("{} What is kept there wasn't changed.", e.sentence()));
+        }
+    }
+    let Ok(key) = keys.for_sealing() else { return Ok(content.to_vec()) };
+    let mut w = SealWriter::new(Vec::with_capacity(content.len() + HEADER + TAG), key).map_err(|e| e.to_string())?;
+    w.write_all(content).map_err(|e| e.to_string())?;
+    w.finish().map_err(|e| e.to_string())
+}
+
+/// Writes one of Fileflop's own files: beside it first, then in its place.
+pub fn own_write(path: &Path, content: &[u8]) -> Result<(), String> {
+    let bytes = own_bytes(path, content)?;
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".new");
+    let tmp = path.with_file_name(name);
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 /// Seals every readable file below `dir` where new files are sealed, in place: the sealed one is written
 /// beside it, then the readable one goes. Fileflop's own folders, links and files that are sealed already are
 /// left alone (the trash is not). Gives how many were sealed; stops at the first that can't be.

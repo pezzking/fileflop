@@ -136,9 +136,10 @@ disk or the storage directly sees names and folders, not what is in the files. G
 FTP server, S3 bucket or SMB share (or tick "Encrypt what Fileflop puts there" when adding external storage). Files
 are encrypted as they arrive and stored with `.ffenc` after their name; in Fileflop they look and work as always.
 Files that were there before stay readable until they are saved again. **Without the key the files are lost: keep
-a copy of it elsewhere.** It doesn't protect against whoever runs the server. Not encrypted yet: notes, tags and
-comments about files, pads, the activity log; no small pictures are kept of encrypted files and their words aren't
-searched. What it protects, changing the key, the file format and getting files out without a server
+a copy of it elsewhere.** It doesn't protect against whoever runs the server. A server that has a key also
+encrypts what it keeps itself in `/data`: accounts and settings, notes, tags and comments about files, pads, the
+small pictures and the words kept for searching. Such a server doesn't start without its key. The activity log
+stays readable (names and actions, never what is in a file). What it protects, changing the key, the file format and getting files out without a server
 (`fileflop --decrypt`): [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 
 **Your own order.** Drag a place, a fixed row (Photos … Trash) or a collection up or down in the side list, or use

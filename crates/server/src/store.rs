@@ -115,7 +115,8 @@ pub fn index_dir() -> PathBuf {
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    // (Kept sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
+    crate::sealed::own_text(path).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 fn write<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
@@ -123,8 +124,9 @@ fn write<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    let bytes = crate::sealed::own_bytes(path, text.as_bytes())?;
     let tmp = path.with_extension("json.new");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
@@ -189,6 +191,7 @@ pub fn set_zip_password(user: &str, password: Option<&str>) -> Result<(), String
         std::fs::create_dir_all(dir).map_err(failed)?;
     }
     let text = serde_json::to_string(&Secret { zip_password: password.to_string() }).map_err(|_| "The password couldn't be kept.".to_string())?;
+    let text = crate::sealed::own_bytes(&path, text.as_bytes()).map_err(|_| "The password couldn't be kept.".to_string())?;
     let tmp = path.with_extension("json.new");
     {
         let mut options = std::fs::OpenOptions::new();
@@ -199,7 +202,7 @@ pub fn set_zip_password(user: &str, password: Option<&str>) -> Result<(), String
             options.mode(0o600);
         }
         let mut f = options.open(&tmp).map_err(failed)?;
-        std::io::Write::write_all(&mut f, text.as_bytes()).map_err(failed)?;
+        std::io::Write::write_all(&mut f, &text).map_err(failed)?;
     }
     std::fs::rename(&tmp, &path).map_err(failed)
 }

@@ -109,6 +109,8 @@ fn pad_dir(user: &str, pad: &str) -> Result<PathBuf, No> {
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    // (Pads are kept sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
+    let bytes = crate::sealed::own_bytes(path, bytes)?;
     let tmp = path.with_extension("new");
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
@@ -121,7 +123,7 @@ fn write_pad(dir: &Path, kept: &Kept, text: &str) -> Result<(), String> {
 }
 
 fn read_kept(dir: &Path) -> Option<Kept> {
-    serde_json::from_str(&std::fs::read_to_string(dir.join("pad.json")).ok()?).ok()
+    serde_json::from_str(&crate::sealed::own_text(&dir.join("pad.json"))?).ok()
 }
 
 /// A title as it is kept: one line, not too long, never empty.
@@ -158,7 +160,7 @@ fn kept_versions(dir: &Path) -> Vec<(u64, u64, u64, PathBuf)> {
         }
         let Some((at, lines)) = stem.split_once('_') else { continue };
         let (Ok(at), Ok(lines)) = (at.parse::<u64>(), lines.parse::<u64>()) else { continue };
-        let size = item.metadata().map(|m| m.len()).unwrap_or(0);
+        let size = crate::sealed::own_len(&path);
         v.push((at, lines, size, path));
     }
     v.sort();
@@ -200,7 +202,7 @@ fn keep_version(dir: &Path, text: &str, now: u64) -> Result<(), String> {
     let history = dir.join("history");
     let versions = kept_versions(dir);
     if let Some((_, _, size, path)) = versions.last() {
-        if *size == text.len() as u64 && std::fs::read_to_string(path).map(|t| t == text).unwrap_or(false) {
+        if *size == text.len() as u64 && crate::sealed::own_text(path).map(|t| t == text).unwrap_or(false) {
             return Ok(());
         }
     }
@@ -223,7 +225,7 @@ fn keep_version(dir: &Path, text: &str, now: u64) -> Result<(), String> {
 impl Session {
     fn load(dir: &Path) -> Option<Session> {
         let kept = read_kept(dir)?;
-        let text = std::fs::read_to_string(dir.join("text.txt")).unwrap_or_default();
+        let text = crate::sealed::own_text(&dir.join("text.txt")).unwrap_or_default();
         let now = Instant::now();
         Some(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, pinned: kept.pinned, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
     }
@@ -321,7 +323,7 @@ impl Pads {
             return Some(p);
         }
         let kept = read_kept(&dir)?;
-        let size = std::fs::metadata(dir.join("text.txt")).map(|m| m.len()).unwrap_or(0);
+        let size = crate::sealed::own_len(&dir.join("text.txt"));
         let start = read_start(&dir.join("text.txt"));
         Some(PadInfo { id: pad.to_string(), title: kept.title, changed: kept.changed, size, preview: preview(&start), pinned: kept.pinned, ..Default::default() })
     }
@@ -436,7 +438,7 @@ impl Pads {
             let name = item.file_name().to_string_lossy().to_string();
             let Some((when, _)) = removed_name(&name) else { continue };
             let Some(kept) = read_kept(&item.path()) else { continue };
-            let size = std::fs::metadata(item.path().join("text.txt")).map(|m| m.len()).unwrap_or(0);
+            let size = crate::sealed::own_len(&item.path().join("text.txt"));
             let start = read_start(&item.path().join("text.txt"));
             pads.push(PadInfo { id: name, title: kept.title, changed: when, size, preview: preview(&start), pinned: kept.pinned, ..Default::default() });
         }
@@ -461,7 +463,7 @@ impl Pads {
         let to = pad_dir(user, &id)?;
         std::fs::rename(&from, &to).map_err(|e| refused(format!("The pad couldn't be brought back: {e}")))?;
         let text = read_start(&to.join("text.txt"));
-        let size = std::fs::metadata(to.join("text.txt")).map(|m| m.len()).unwrap_or(0);
+        let size = crate::sealed::own_len(&to.join("text.txt"));
         Ok(PadInfo { id, title: kept.title, changed: kept.changed, size, preview: preview(&text), pinned: kept.pinned, ..Default::default() })
     }
 
@@ -484,7 +486,7 @@ impl Pads {
         if version.is_empty() || version.len() > 40 || !version.chars().all(|c| c.is_ascii_digit() || c == '_') {
             return Err(No::Gone);
         }
-        std::fs::read_to_string(dir.join("history").join(format!("{version}.txt"))).map_err(|_| No::Gone)
+        crate::sealed::own_text(&dir.join("history").join(format!("{version}.txt"))).ok_or(No::Gone)
     }
 
     /// Makes an earlier version the pad's text again. What the pad held is kept as a version first, so
@@ -570,7 +572,7 @@ impl Pads {
 fn read_start(path: &Path) -> String {
     use std::io::Read;
     let mut bytes = Vec::new();
-    if let Ok(f) = std::fs::File::open(path) {
+    if let Ok((f, _)) = crate::sealed::own_open(path) {
         let _ = f.take(1200).read_to_end(&mut bytes);
     }
     String::from_utf8_lossy(&bytes).to_string()

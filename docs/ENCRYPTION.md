@@ -6,10 +6,22 @@ to switch it on, and how the files are written, so they can be read back without
 It covers people's files everywhere: Fileflop's own storage (My files, shared sections), mounted folders and NFS
 shares, FTP servers, S3 buckets and SMB shares. It is switched on per place.
 
-**Not encrypted yet** (kept in `/data`, readable): the notes, tags, ratings, stars and comments about files, and
-their names in them; collections; pads; sharing links; the activity log; accounts and settings. For files in an
-encrypted place Fileflop keeps no small pictures, and doesn't read their words for searching inside files (their
-names are found). An encrypted volume under `/data` covers these.
+**What Fileflop keeps itself** is encrypted too, whenever the server has a key (whether or not any place is
+switched on): the accounts and settings (with the passwords of external storage, the sign-in provider and
+e-mail), people's choices, the notes, tags, ratings, stars and comments about files, collections, sharing
+links, pads and their earlier versions, the small pictures, and the words kept for searching inside files.
+These files keep their names; they are written encrypted the next time they change, so on a server that gets a
+key later the earlier ones stay readable until then.
+
+- **A server whose accounts are encrypted doesn't start without the key they were encrypted with**, and says
+  so. (Otherwise it would look like a new server, where the first visitor makes the first admin.)
+- A file of Fileflop's own that is encrypted and can't be opened is never written over.
+- **Stays readable:** the activity log (who did what to which name; never what is in a file), the log of sent
+  e-mail (to whom and about what), the picture of the branding, the mark of the
+  key in `config/encryption.json` (not the key), and the names of files and folders on the disk. An encrypted
+  volume under `/data` covers those.
+- When the server can open encrypted files but has no key to encrypt with (only earlier keys), it keeps no
+  small pictures of them and doesn't read their words for searching.
 
 ## What it protects
 

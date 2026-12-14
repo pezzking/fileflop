@@ -341,9 +341,10 @@ fn fnv(text: &str) -> u64 {
 /// under a name made from the file's place, time and size, so a changed file gets a new picture.
 pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Option<Vec<u8>> {
     let md = std::fs::metadata(path).ok()?;
-    // (No picture of a sealed file is kept: the kept pictures aren't sealed yet.)
-    let cached = cache.filter(|_| !fileflop_shared::model::is_sealed_name(path)).map(|d| cache_file(d, path, &md, edge));
-    if let Some(bytes) = cached.as_ref().and_then(|p| std::fs::read(p).ok()) {
+    // (The kept pictures are sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
+    // No picture of a sealed file is kept by a server that can't seal it.
+    let cached = cache.filter(|_| !fileflop_shared::model::is_sealed_name(path) || crate::sealed::own_can_seal()).map(|d| cache_file(d, path, &md, edge));
+    if let Some(bytes) = cached.as_ref().and_then(|p| crate::sealed::own_read(p).ok()) {
         return Some(bytes);
     }
     let img = {
@@ -357,7 +358,10 @@ pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(p, &bytes);
+        // (Written over whatever is there: a picture can always be made again.)
+        if let Ok(kept) = crate::sealed::own_bytes(&p.with_extension("none"), &bytes) {
+            let _ = std::fs::write(p, kept);
+        }
     }
     Some(bytes)
 }

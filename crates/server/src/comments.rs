@@ -47,7 +47,7 @@ fn file(base: &Path) -> PathBuf {
 }
 
 fn load(base: &Path) -> Book {
-    std::fs::read_to_string(file(base)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    crate::sealed::own_text(&file(base)).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 /// Written whole to a file beside it first, then put in its place, so a reader never finds half of it.
@@ -57,6 +57,7 @@ fn save(base: &Path, book: &Book) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(book).map_err(|e| e.to_string())?;
+    let text = crate::sealed::own_bytes(&path, text.as_bytes())?;
     let tmp = path.with_extension(format!("json.{}", accounts::new_id("t")));
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|e| {
