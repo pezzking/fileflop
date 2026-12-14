@@ -131,6 +131,8 @@ pub struct Place {
     pub var: String,
     pub name: String,
     pub section: bool,
+    /// Its `_ENCRYPT` is set: then the control panel's Encryption page can't change it.
+    pub encrypt_said: bool,
 }
 
 /// What the environment set at this start, kept with the accounts in memory (never written as it is).
@@ -605,7 +607,7 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
                     }
                     None => a.sections.push(section),
                 }
-                state.places.push(Place { id, var: p.clone(), name, section: true });
+                state.places.push(Place { id, var: p.clone(), name, section: true, encrypt_said: encrypting.is_some() });
             }
         }
     }
@@ -741,7 +743,7 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
                     }
                     None => a.mounts.push(m),
                 }
-                state.places.push(Place { id, var: p, name, section: false });
+                state.places.push(Place { id, var: p, name, section: false, encrypt_said: fields.contains_key("ENCRYPT") });
             }
         }
     }

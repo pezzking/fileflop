@@ -39,6 +39,10 @@ pub struct EncPlace {
     pub was: bool,
     /// It can't be reached now.
     pub away: bool,
+    /// The storage its folder is inside (its name), for a section on a mounted folder; empty: none.
+    pub inside: String,
+    /// It is encrypted because the place it is inside is (that place's name); its own switch says nothing then.
+    pub by: String,
     /// Why the switch can't be changed here ("Set by the environment: …"); empty: it can.
     pub locked: String,
     /// FTP, S3 or SMB storage: files are encrypted as they are stored, but nothing there can be checked,

@@ -749,3 +749,61 @@ fn a_place_is_switched_on_and_off_from_the_page_unless_the_environment_says() {
     sealed::set_keys(key());
     end_server(&d);
 }
+
+#[test]
+fn a_place_of_the_environment_is_switched_on_the_page_unless_the_environment_says_and_what_is_inside_goes_with_it() {
+    use crate::env::{apply, Env};
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, _alice) = server("around");
+    let share = d.join("share");
+    std::fs::create_dir_all(share.join("team")).unwrap();
+    let folder = share.to_string_lossy().to_string();
+    let mount = |extra: &[(&'static str, &'static str)]| {
+        let mut v = vec![("FILEFLOP_MOUNT_1_NAME", "Share"), ("FILEFLOP_MOUNT_1_KIND", "folder"), ("FILEFLOP_MOUNT_1_FOLDER", folder.as_str())];
+        v.extend_from_slice(extra);
+        Env::of(&v)
+    };
+    let id = {
+        let mut a = app.accounts.lock().unwrap();
+        apply(&mut a, &mount(&[]));
+        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: share.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+        a.mounts.iter().find(|m| m.name == "Share").expect("the mount is made").id.clone()
+    };
+    let place = |app: &App, id: &str| crate::convert::info(app).places.into_iter().find(|p| p.id == id).unwrap();
+    let mid = format!("m:{id}");
+    // The environment made it but says nothing of encryption: the page has the switch.
+    assert_eq!(place(&app, &mid).locked, "");
+    let team = place(&app, "s:team");
+    assert_eq!((team.inside.as_str(), team.by.as_str(), team.encrypt), ("Share", "", false));
+    assert_eq!(ask(&app, EncOp::Switch { place: mid.clone(), on: true }), Ok(()));
+    assert!(place(&app, &mid).encrypt);
+    // What is inside it is encrypted with it, and has no switch of its own meanwhile.
+    let team = place(&app, "s:team");
+    assert_eq!((team.by.as_str(), team.encrypt), ("Share", true));
+    assert_eq!(ask(&app, EncOp::Switch { place: "s:team".into(), on: false }), Err(400));
+    std::fs::write(share.join("team/plan.txt"), "the team's plan").unwrap();
+    assert_eq!(ask(&app, EncOp::Encrypt { place: "s:team".into() }), Ok(()));
+    assert!(is_sealed_on_disk(&share.join("team/plan.txt.ffenc")));
+    // The next start: the environment makes the mount anew, the page's switch comes back.
+    let mut again = Accounts::load_checked().unwrap();
+    apply(&mut again, &mount(&[]));
+    assert!(!again.mounts.iter().find(|m| m.id == id).unwrap().encrypt);
+    again.page_switches();
+    assert_eq!(again.mounts.iter().find(|m| m.id == id).map(|m| (m.encrypt, m.sealed)), Some((true, true)));
+    // The environment says it itself: that wins, and the page can't change it.
+    let mut said = Accounts::load_checked().unwrap();
+    apply(&mut said, &mount(&[("FILEFLOP_MOUNT_1_ENCRYPT", "0")]));
+    said.page_switches();
+    assert!(!said.mounts.iter().find(|m| m.id == id).unwrap().encrypt);
+    *app.accounts.lock().unwrap() = said;
+    assert_eq!(place(&app, &mid).locked, "Set by the environment: FILEFLOP_MOUNT_1_ENCRYPT");
+    assert_eq!(ask(&app, EncOp::Switch { place: mid.clone(), on: true }), Err(400));
+    // Switched off on the page: forgotten for the next start.
+    let mut a = Accounts::load_checked().unwrap();
+    apply(&mut a, &mount(&[]));
+    a.page_switches();
+    *app.accounts.lock().unwrap() = a;
+    assert_eq!(ask(&app, EncOp::Switch { place: mid.clone(), on: false }), Ok(()));
+    assert!(app.accounts.lock().unwrap().encrypt_places.is_empty());
+    end_server(&d);
+}

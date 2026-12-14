@@ -145,6 +145,13 @@ pub fn take(picture: Picture) -> Result<(), String> {
             let none = String::new;
             ask("/api/admin", &AdminOp::AddMount(NewMount { name: "Vault".into(), kind: MountKind::Folder, folder: vault.to_string_lossy().to_string(), nfs_source: none(), ftp_host: none(), ftp_port: none(), ftp_user: none(), ftp_password: none(), ftp_dir: none(), s3: Default::default(), smb: Default::default(), encrypt: true, writable: true, everyone: true, for_groups: false, groups: Vec::new() }))?;
         }
+        // (A section whose folder is inside that storage: shown under it.)
+        if std::env::var("FILEFLOP_SHOT_SEALED").is_ok() {
+            let inside = picture.sections.join("Vault").join("Contracts");
+            std::fs::create_dir_all(&inside).map_err(|e| e.to_string())?;
+            std::fs::write(inside.join("Lease.txt"), "made-up").map_err(|e| e.to_string())?;
+            let _ = ask("/api/admin", &fileflop_shared::api::AdminOp::AddSection { name: "Contracts".into(), folder: inside.to_string_lossy().to_string(), writable: true, everyone: true, groups: Vec::new() });
+        }
         ask("/api/admin", &fileflop_shared::api::AdminOp::Encryption(fileflop_shared::encryption::EncOp::Check))?;
         std::thread::sleep(std::time::Duration::from_millis(400));
     }

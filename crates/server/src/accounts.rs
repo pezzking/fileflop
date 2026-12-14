@@ -447,6 +447,10 @@ pub struct Accounts {
     /// files are encrypted, and with `sealed_own`: encrypted files there are opened. As for a mount.
     pub encrypt_own: bool,
     pub sealed_own: bool,
+    /// Sections and mounts made by the environment (by id) whose encryption was switched on on the control
+    /// panel's Encryption page, the environment not saying it: they are made anew at every start, so it is kept here.
+    #[serde(default)]
+    pub encrypt_places: Vec<String>,
     /// `encrypt_own` is what the environment says at this start (then the page can't change it, and it
     /// isn't written).
     #[serde(skip)]
@@ -604,14 +608,42 @@ impl Accounts {
                 roots.extend(dir.canonicalize().ok().map(|d| (d, self.encrypt_own)));
             }
         }
+        // (A section inside a mounted folder that encrypts is encrypted with it, whatever its own switch says.)
         for s in self.sections.iter().filter(|s| s.sealed) {
-            roots.extend(s.folder.canonicalize().ok().map(|d| (d, s.encrypt)));
+            roots.extend(s.folder.canonicalize().ok().map(|d| (d, s.encrypt || self.encrypts_around(&s.folder).is_some())));
         }
         for m in self.mounts.iter().filter(|m| m.sealed && matches!(m.kind, MountKind::Folder | MountKind::Nfs)) {
             roots.extend(m.folder.canonicalize().ok().map(|d| (d, m.encrypt)));
         }
         // (One running server, or one test with its own data folder, replaces only what it said itself.)
         crate::model::set_sealed_roots(crate::sealed::owner(), roots);
+    }
+
+    /// A mounted folder (or Fileflop's own storage) that encrypts and holds `folder` inside it: its name.
+    pub fn encrypts_around(&self, folder: &Path) -> Option<String> {
+        let real = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+        let inside = |base: &Path| base.canonicalize().is_ok_and(|b| real != b && real.starts_with(&b));
+        if let Some(m) = self.mounts.iter().find(|m| m.encrypt && matches!(m.kind, MountKind::Folder | MountKind::Nfs) && inside(&m.folder)) {
+            return Some(m.name.clone());
+        }
+        (self.encrypt_own && (inside(&crate::store::homes_dir()) || inside(&crate::store::sections_dir()))).then(|| "Fileflop's own storage".to_string())
+    }
+
+    /// The mounted folder that holds `folder` inside it, whatever its switch: its id and name.
+    pub fn mount_around(&self, folder: &Path) -> Option<(String, String)> {
+        let real = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+        self.mounts.iter().filter(|m| matches!(m.kind, MountKind::Folder | MountKind::Nfs)).find(|m| m.folder.canonicalize().is_ok_and(|b| real != b && real.starts_with(&b))).map(|m| (m.id.clone(), m.name.clone()))
+    }
+
+    /// The places of the environment that were switched on on the Encryption page encrypt again (at a start,
+    /// after the environment made them anew). What the environment says itself wins.
+    pub fn page_switches(&mut self) {
+        let on: Vec<String> = self.encrypt_places.iter().filter(|id| self.env.place(id).is_some_and(|p| !p.encrypt_said)).cloned().collect();
+        for (id, encrypt, sealed) in self.sections.iter_mut().map(|s| (&s.id, &mut s.encrypt, &mut s.sealed)).chain(self.mounts.iter_mut().map(|m| (&m.id, &mut m.encrypt, &mut m.sealed))) {
+            if on.contains(id) {
+                (*encrypt, *sealed) = (true, true);
+            }
+        }
     }
 
     /// Keeps `sealed_places` and the places' own marks the same (see there). True: something to save.

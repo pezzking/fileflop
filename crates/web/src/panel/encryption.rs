@@ -230,108 +230,130 @@ impl FileflopApp {
                 small(ui, &i.said, &pal);
                 ui.add_space(4.0);
             }
-            for p in &i.places {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.set_min_height(32.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // The switch: new files here are encrypted, or not. The environment's word can't be changed here.
-                        if p.locked.is_empty() && (can || p.encrypt) {
-                            if let Some(pick) = ui.push_id(("switch", &p.id), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if p.encrypt { "on" } else { "off" }, &pal)).inner {
-                                if (pick == "on") != p.encrypt && idle {
-                                    ask = Some(EncOp::Switch { place: p.id.clone(), on: pick == "on" });
+            // A section on a mounted folder comes right under that storage, set in a little.
+            let mut order: Vec<&EncPlace> = Vec::new();
+            for p in i.places.iter().filter(|p| p.inside.is_empty()) {
+                order.push(p);
+                order.extend(i.places.iter().filter(|c| !c.inside.is_empty() && c.inside == p.name));
+            }
+            order.extend(i.places.iter().filter(|c| !c.inside.is_empty() && !i.places.iter().any(|p| p.inside.is_empty() && p.name == c.inside)));
+            for p in order {
+                let mut draw = |ui: &mut Ui| {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(32.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // The switch: new files here are encrypted, or not. The environment's word can't be changed here.
+                            if p.locked.is_empty() && p.by.is_empty() && (can || p.encrypt) {
+                                if let Some(pick) = ui.push_id(("switch", &p.id), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if p.encrypt { "on" } else { "off" }, &pal)).inner {
+                                    if (pick == "on") != p.encrypt && idle {
+                                        ask = Some(EncOp::Switch { place: p.id.clone(), on: pick == "on" });
+                                    }
                                 }
                             }
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let tags = [p.kind.as_str(), state_tag(p)];
-                            let room: f32 = tags.iter().map(|t| text_width(ui.painter(), t, font(11.5)) + 22.0).sum::<f32>() + if p.away { 90.0 } else { 0.0 };
-                            ui.scope(|ui| {
-                                ui.set_max_width((ui.available_width() - room).max(60.0));
-                                ui.add(egui::Label::new(RichText::new(&p.name).font(font(14.0)).color(pal.text)).truncate());
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                let tags = [p.kind.as_str(), state_tag(p)];
+                                let room: f32 = tags.iter().map(|t| text_width(ui.painter(), t, font(11.5)) + 22.0).sum::<f32>() + if p.away { 90.0 } else { 0.0 };
+                                ui.scope(|ui| {
+                                    ui.set_max_width((ui.available_width() - room).max(60.0));
+                                    ui.add(egui::Label::new(RichText::new(&p.name).font(font(14.0)).color(pal.text)).truncate());
+                                });
+                                tag(ui, &p.kind, &pal);
+                                if p.encrypt {
+                                    tag_ink(ui, state_tag(p), pal.good, &pal);
+                                } else {
+                                    tag(ui, state_tag(p), &pal);
+                                }
+                                if p.away {
+                                    tag_ink(ui, "not reachable", pal.danger, &pal);
+                                }
                             });
-                            tag(ui, &p.kind, &pal);
-                            if p.encrypt {
-                                tag_ink(ui, state_tag(p), pal.good, &pal);
-                            } else {
-                                tag(ui, state_tag(p), &pal);
-                            }
-                            if p.away {
-                                tag_ink(ui, "not reachable", pal.danger, &pal);
-                            }
                         });
                     });
-                });
-                let c = p.counts.unwrap_or_default();
-                match (&p.counts, p.away) {
-                    _ if p.remote && (p.encrypt || p.was) => small(ui, "FTP, S3 or SMB storage: files are encrypted as they are stored there. What is there can't be checked, encrypted afterwards or moved to a new key from here; after a key change, keep the key of before for it.", &pal),
-                    _ if p.remote => small(ui, "FTP, S3 or SMB storage. Switched on, files are encrypted as they are stored there; what is there already stays as it is.", &pal),
-                    (_, true) => small(ui, "It can't be reached now, so nothing is known about its files.", &pal),
-                    (None, _) => small(ui, "Not checked yet.", &pal),
-                    (Some(c), _) => small(ui, &found_words(c), &pal),
-                }
-                if !p.locked.is_empty() {
-                    small(ui, &format!("{}. It can't be changed here.", p.locked), &pal);
-                }
-                // Whose files these are, one by one.
-                for part in &p.parts {
+                    let c = p.counts.unwrap_or_default();
+                    match (&p.counts, p.away) {
+                        _ if p.remote && (p.encrypt || p.was) => small(ui, "FTP, S3 or SMB storage: files are encrypted as they are stored there. What is there can't be checked, encrypted afterwards or moved to a new key from here; after a key change, keep the key of before for it.", &pal),
+                        _ if p.remote => small(ui, "FTP, S3 or SMB storage. Switched on, files are encrypted as they are stored there; what is there already stays as it is.", &pal),
+                        (_, true) => small(ui, "It can't be reached now, so nothing is known about its files.", &pal),
+                        (None, _) => small(ui, "Not checked yet.", &pal),
+                        (Some(c), _) => small(ui, &found_words(c), &pal),
+                    }
+                    if !p.locked.is_empty() {
+                        small(ui, &format!("{}. It can't be changed here.", p.locked), &pal);
+                    }
+                    if !p.by.is_empty() {
+                        small(ui, &format!("Encrypted because it is inside \"{}\", which is switched on.", p.by), &pal);
+                    } else if !p.inside.is_empty() {
+                        small(ui, &format!("A folder inside \"{}\", with a switch of its own.", p.inside), &pal);
+                    }
+                    // Whose files these are, one by one.
+                    for part in &p.parts {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.add_space(14.0);
+                            let words = match &part.counts {
+                                Some(c) => found_words(c),
+                                None => String::new(),
+                            };
+                            let room = text_width(ui.painter(), &words, font(12.5)) + text_width(ui.painter(), &part.kind, font(11.5)) + 44.0;
+                            ui.scope(|ui| {
+                                ui.set_max_width((ui.available_width() - room).max(80.0));
+                                ui.add(egui::Label::new(RichText::new(&part.name).font(font(13.0)).color(pal.text)).truncate());
+                            });
+                            tag(ui, &part.kind, &pal);
+                            ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.subtle)).truncate());
+                        });
+                    }
+                    if !p.stuck.is_empty() {
+                        let more = if c.stuck as usize > p.stuck.len() { format!(" and {} more", number(c.stuck - p.stuck.len() as u64)) } else { String::new() };
+                        ui.add(egui::Label::new(RichText::new(format!("Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {}{more}.", p.stuck.join(", "))).font(font(12.5)).color(pal.danger)).wrap());
+                    }
+                    // What can be done here.
+                    if p.was && c.encrypted + c.earlier > 0 {
+                        small(ui, "Switched off: new files are stored readable. The encrypted ones are still opened as always.", &pal);
+                    }
+                    let to_seal = p.encrypt && c.readable > 0 && can;
+                    let to_open = !p.encrypt && p.was && c.encrypted + c.earlier > 0;
+                    if p.away || !idle || !(to_seal || to_open) {
+                        return;
+                    }
+                    let asked = sure.as_ref().is_some_and(|(id, _)| *id == p.id);
+                    ui.add_space(4.0);
+                    if !asked {
+                        let label = if to_seal { "Encrypt what is here now" } else { "Decrypt everything here" };
+                        if soft_button(ui, label, Some(Icon::Lock), &pal, false).clicked() {
+                            new_sure = Some(Some((p.id.clone(), to_seal)));
+                        }
+                        return;
+                    }
+                    let seal = sure.as_ref().is_some_and(|(_, seal)| *seal) && to_seal;
+                    let words = if seal {
+                        format!("The {} in \"{}\" will be encrypted where they are, one by one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", if c.readable == 1 { "readable file".to_string() } else { format!("{} readable files", number(c.readable)) }, p.name)
+                    } else {
+                        format!("The {} in \"{}\" will be made readable again where they are. Anyone who can get at this storage can then read them.", if c.encrypted + c.earlier == 1 { "encrypted file".to_string() } else { format!("{} encrypted files", number(c.encrypted + c.earlier)) }, p.name)
+                    };
+                    ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
+                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        ui.add_space(14.0);
-                        let words = match &part.counts {
-                            Some(c) => found_words(c),
-                            None => String::new(),
-                        };
-                        let room = text_width(ui.painter(), &words, font(12.5)) + text_width(ui.painter(), &part.kind, font(11.5)) + 44.0;
-                        ui.scope(|ui| {
-                            ui.set_max_width((ui.available_width() - room).max(80.0));
-                            ui.add(egui::Label::new(RichText::new(&part.name).font(font(13.0)).color(pal.text)).truncate());
-                        });
-                        tag(ui, &part.kind, &pal);
-                        ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.subtle)).truncate());
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if primary_button(ui, if seal { "Encrypt them" } else { "Decrypt them" }, Some(Icon::Lock), None).clicked() {
+                            ask = Some(if seal { EncOp::Encrypt { place: p.id.clone() } } else { EncOp::Decrypt { place: p.id.clone() } });
+                            new_sure = Some(None);
+                        }
+                        if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                            new_sure = Some(None);
+                        }
+                    });
+                };
+                if p.inside.is_empty() {
+                    draw(ui);
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        ui.vertical(|ui| draw(ui));
                     });
                 }
-                if !p.stuck.is_empty() {
-                    let more = if c.stuck as usize > p.stuck.len() { format!(" and {} more", number(c.stuck - p.stuck.len() as u64)) } else { String::new() };
-                    ui.add(egui::Label::new(RichText::new(format!("Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {}{more}.", p.stuck.join(", "))).font(font(12.5)).color(pal.danger)).wrap());
-                }
-                // What can be done here.
-                if p.was && c.encrypted + c.earlier > 0 {
-                    small(ui, "Switched off: new files are stored readable. The encrypted ones are still opened as always.", &pal);
-                }
-                let to_seal = p.encrypt && c.readable > 0 && can;
-                let to_open = !p.encrypt && p.was && c.encrypted + c.earlier > 0;
-                if p.away || !idle || !(to_seal || to_open) {
-                    continue;
-                }
-                let asked = sure.as_ref().is_some_and(|(id, _)| *id == p.id);
-                ui.add_space(4.0);
-                if !asked {
-                    let label = if to_seal { "Encrypt what is here now" } else { "Decrypt everything here" };
-                    if soft_button(ui, label, Some(Icon::Lock), &pal, false).clicked() {
-                        new_sure = Some(Some((p.id.clone(), to_seal)));
-                    }
-                    continue;
-                }
-                let seal = sure.as_ref().is_some_and(|(_, seal)| *seal) && to_seal;
-                let words = if seal {
-                    format!("The {} in \"{}\" will be encrypted where they are, one by one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", if c.readable == 1 { "readable file".to_string() } else { format!("{} readable files", number(c.readable)) }, p.name)
-                } else {
-                    format!("The {} in \"{}\" will be made readable again where they are. Anyone who can get at this storage can then read them.", if c.encrypted + c.earlier == 1 { "encrypted file".to_string() } else { format!("{} encrypted files", number(c.encrypted + c.earlier)) }, p.name)
-                };
-                ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if primary_button(ui, if seal { "Encrypt them" } else { "Decrypt them" }, Some(Icon::Lock), None).clicked() {
-                        ask = Some(if seal { EncOp::Encrypt { place: p.id.clone() } } else { EncOp::Decrypt { place: p.id.clone() } });
-                        new_sure = Some(None);
-                    }
-                    if soft_button(ui, "Cancel", None, &pal, false).clicked() {
-                        new_sure = Some(None);
-                    }
-                });
             }
             ui.add_space(8.0);
             small(ui, if can { "On: files are encrypted from then on as they arrive. Files that are there already stay readable until \"Encrypt what is here now\"." } else { "Places can be switched on once this server has a key." }, &pal);
