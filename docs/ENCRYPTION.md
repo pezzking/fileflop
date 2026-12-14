@@ -45,6 +45,10 @@ same storage see unreadable files.
 3. Switch it on per place: on the control panel's Encryption page (an On/Off switch for every place), or in the
    environment. What the environment says is shown on that page and can't be changed there. A section or a mount
    that is made by the environment has the page's switch as long as its `_ENCRYPT` isn't set.
+   The page's switch does the whole job, after a question: On also encrypts the files that are there now, Off
+   makes the encrypted ones readable again (one by one, in the background; FTP, S3 and SMB storage can't be gone
+   through, so there only new files change). A switch of the environment only says what happens to new files;
+   what was there is turned with "Encrypt what is here now" or "Decrypt everything here" on the page.
    A shared section whose folder is inside a mounted folder is listed under that storage: while the storage is
    switched on the section is encrypted with it; while it is off, the section has a switch of its own.
    - `FILEFLOP_ENCRYPT_FILES=1`: Fileflop's own storage, that is everyone's My files and the shared sections it

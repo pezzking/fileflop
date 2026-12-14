@@ -24,6 +24,8 @@ struct EncView {
     error: Option<String>,
     /// The place whose button was pressed and waits for a yes (and whether it is to be encrypted).
     sure: Option<(String, bool)>,
+    /// The place whose switch was pressed and waits for a yes (and what it is switched to).
+    flip: Option<(String, bool)>,
 }
 
 fn kept(ui: &Ui) -> Arc<Mutex<EncView>> {
@@ -117,10 +119,11 @@ impl FileflopApp {
         if busy {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(AGAIN_BUSY));
         }
-        let (info, error, sure) = {
+        let (info, error, sure, flip) = {
             let v = view.lock().unwrap();
-            (v.info.clone(), v.error.clone(), v.sure.clone())
+            (v.info.clone(), v.error.clone(), v.sure.clone(), v.flip.clone())
         };
+        let mut new_flip: Option<Option<(String, bool)>> = None;
         let mut ask: Option<EncOp> = None;
         let mut new_sure: Option<Option<(String, bool)>> = None;
         let Some(i) = info else {
@@ -247,7 +250,7 @@ impl FileflopApp {
                             if p.locked.is_empty() && p.by.is_empty() && (can || p.encrypt) {
                                 if let Some(pick) = ui.push_id(("switch", &p.id), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if p.encrypt { "on" } else { "off" }, &pal)).inner {
                                     if (pick == "on") != p.encrypt && idle {
-                                        ask = Some(EncOp::Switch { place: p.id.clone(), on: pick == "on" });
+                                        new_flip = Some(Some((p.id.clone(), pick == "on")));
                                     }
                                 }
                             }
@@ -286,6 +289,29 @@ impl FileflopApp {
                         small(ui, &format!("Encrypted because it is inside \"{}\", which is switched on.", p.by), &pal);
                     } else if !p.inside.is_empty() {
                         small(ui, &format!("A folder inside \"{}\", with a switch of its own.", p.inside), &pal);
+                    }
+                    // The switch was pressed: what that does, and a yes.
+                    if let Some((_, on)) = flip.as_ref().filter(|(id, _)| *id == p.id && idle) {
+                        let on = *on;
+                        let words = match (on, p.remote) {
+                            (true, false) => format!("New files in \"{}\" will be encrypted, and so will the files that are there now, one by one where they are. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", p.name),
+                            (false, false) => format!("New files in \"{}\" will be stored readable, and the encrypted files there are made readable again, one by one where they are. Anyone who can get at this storage can then read them.", p.name),
+                            (true, true) => format!("New files in \"{}\" will be encrypted. What is there already stays as it is: FTP, S3 and SMB storage can't be gone through from here.", p.name),
+                            (false, true) => format!("New files in \"{}\" will be stored readable. The encrypted files there stay encrypted, and are still opened: FTP, S3 and SMB storage can't be gone through from here.", p.name),
+                        };
+                        ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            if primary_button(ui, if on { "Switch on" } else { "Switch off" }, Some(Icon::Lock), None).clicked() {
+                                ask = Some(EncOp::Switch { place: p.id.clone(), on });
+                                new_flip = Some(None);
+                            }
+                            if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                                new_flip = Some(None);
+                            }
+                        });
+                        ui.add_space(4.0);
                     }
                     // Whose files these are, one by one.
                     for part in &p.parts {
@@ -356,11 +382,14 @@ impl FileflopApp {
                 }
             }
             ui.add_space(8.0);
-            small(ui, if can { "On: files are encrypted from then on as they arrive. Files that are there already stay readable until \"Encrypt what is here now\"." } else { "Places can be switched on once this server has a key." }, &pal);
+            small(ui, if can { "On: the files in that place are encrypted, the ones there now and every new one. Off: they are made readable again." } else { "Places can be switched on once this server has a key." }, &pal);
         });
 
         if let Some(s) = new_sure {
             view.lock().unwrap().sure = s;
+        }
+        if let Some(f) = new_flip {
+            view.lock().unwrap().flip = f;
         }
         if let Some(op) = ask {
             let v = view.clone();

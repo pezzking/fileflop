@@ -548,7 +548,10 @@ fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, 
     if spot.away || spot.remote {
         return Err(Halt::Place(format!("\"{}\" can't be reached now.", spot.name)));
     }
-    let others: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id).flat_map(|s| s.roots.clone()).collect();
+    // The sections inside a storage go along with it, unless their own switch says otherwise.
+    let along = |s: &Spot| s.inside.as_ref().is_some_and(|(id, _)| format!("m:{id}") == spot.id) && s.encrypt == seal;
+    let others: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id && !along(s)).flat_map(|s| s.roots.clone()).collect();
+    let with: Vec<String> = all.iter().filter(|s| along(s)).filter_map(|s| s.id.strip_prefix("s:").map(str::to_string)).collect();
     let keys = sealed::server_keys();
     c.at(if seal { EncWork::Encrypt } else { EncWork::Decrypt }, &spot.name);
     let mut ended = Ok(());
@@ -586,7 +589,11 @@ fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, 
         };
         if cleared {
             let id = spot.id.split_once(':').map(|(_, id)| id.to_string()).unwrap_or_default();
-            a.sealed_places.retain(|p| *p != id);
+            // (And the sections inside that were decrypted with it.)
+            for s in a.sections.iter_mut().filter(|s| with.contains(&s.id) && !s.encrypt) {
+                s.sealed = false;
+            }
+            a.sealed_places.retain(|p| *p != id && !with.contains(p));
             let _ = a.save();
         }
     }
@@ -790,7 +797,14 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
             }
         }
         a.remember_sealed();
-        return a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")));
+        a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")))?;
+        drop(a);
+        // On: what is there now is encrypted too. Off: it is made readable again. (Not where the files can't
+        // be gone through from here.)
+        if p.remote || p.away {
+            return Ok(());
+        }
+        return admin(app, &if *on { EncOp::Encrypt { place: id.clone() } } else { EncOp::Decrypt { place: id.clone() } });
     }
     match op {
         EncOp::Encrypt { place: id } => {

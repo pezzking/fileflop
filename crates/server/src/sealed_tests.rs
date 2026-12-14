@@ -712,27 +712,27 @@ fn a_place_is_switched_on_and_off_from_the_page_unless_the_environment_says() {
     let place = |app: &App, id: &str| crate::convert::info(app).places.into_iter().find(|p| p.id == id).unwrap();
     let switch = |id: &str, on: bool| EncOp::Switch { place: id.into(), on };
 
-    // On: the place encrypts from now on; what was there stays readable until it is asked for.
+    // On: the place encrypts from now on, and what was there is encrypted too.
     assert!(!place(&app, "s:arch").encrypt);
     assert_eq!(ask(&app, switch("s:arch", true)), Ok(()));
     assert!(place(&app, "s:arch").encrypt);
-    assert_eq!(content(&arch.join("before.txt")), "was there before");
-    assert_eq!(ask(&app, EncOp::Encrypt { place: "s:arch".into() }), Ok(()));
-    assert!(is_sealed_on_disk(&arch.join("before.txt.ffenc")));
+    assert!(is_sealed_on_disk(&arch.join("before.txt.ffenc")) && !arch.join("before.txt").exists());
     // It is written with the accounts: the next start knows it.
     let again = Accounts::load_checked().unwrap();
     assert_eq!(again.sections.iter().find(|s| s.id == "arch").map(|s| (s.encrypt, s.sealed)), Some((true, true)));
 
-    // Off: nothing new is encrypted, the encrypted files are still opened ("was encrypted").
+    // Off: nothing new is encrypted, and what was encrypted is readable again: an ordinary place.
     assert_eq!(ask(&app, switch("s:arch", false)), Ok(()));
     let p = place(&app, "s:arch");
-    assert!(!p.encrypt && p.was);
-    assert!(app.accounts.lock().unwrap().sections[0].sealed);
+    assert!(!p.encrypt && !p.was);
+    assert_eq!(std::fs::read_to_string(arch.join("before.txt")).unwrap(), "was there before");
+    assert!(!arch.join("before.txt.ffenc").exists());
+    assert!(!app.accounts.lock().unwrap().sections[0].sealed);
 
     // Fileflop's own storage has the same switch, kept over a start when the environment says nothing.
     assert_eq!(ask(&app, switch("own", false)), Ok(()));
     let mut again = Accounts::load_checked().unwrap();
-    assert_eq!(crate::env::encrypt_own(&mut again, &crate::env::Env::of(&[])).map(|_| (again.encrypt_own, again.sealed_own, again.own_from_env)), Ok((false, true, false)));
+    assert_eq!(crate::env::encrypt_own(&mut again, &crate::env::Env::of(&[])).map(|_| (again.encrypt_own, again.sealed_own, again.own_from_env)), Ok((false, false, false)), "decrypted: ordinary again");
     assert_eq!(ask(&app, switch("own", true)), Ok(()));
     let mut again = Accounts::load_checked().unwrap();
     assert_eq!(crate::env::encrypt_own(&mut again, &crate::env::Env::of(&[])).map(|_| again.encrypt_own), Ok(true));
@@ -775,8 +775,12 @@ fn a_place_of_the_environment_is_switched_on_the_page_unless_the_environment_say
     assert_eq!(place(&app, &mid).locked, "");
     let team = place(&app, "s:team");
     assert_eq!((team.inside.as_str(), team.by.as_str(), team.encrypt), ("Share", "", false));
+    std::fs::write(share.join("top.txt"), "at the top").unwrap();
+    std::fs::write(share.join("team/old.txt"), "the team's old file").unwrap();
     assert_eq!(ask(&app, EncOp::Switch { place: mid.clone(), on: true }), Ok(()));
     assert!(place(&app, &mid).encrypt);
+    // What was there is encrypted, in the section inside it too.
+    assert!(is_sealed_on_disk(&share.join("top.txt.ffenc")) && is_sealed_on_disk(&share.join("team/old.txt.ffenc")));
     // What is inside it is encrypted with it, and has no switch of its own meanwhile.
     let team = place(&app, "s:team");
     assert_eq!((team.by.as_str(), team.encrypt), ("Share", true));
@@ -805,5 +809,10 @@ fn a_place_of_the_environment_is_switched_on_the_page_unless_the_environment_say
     *app.accounts.lock().unwrap() = a;
     assert_eq!(ask(&app, EncOp::Switch { place: mid.clone(), on: false }), Ok(()));
     assert!(app.accounts.lock().unwrap().encrypt_places.is_empty());
+    // And everything in it is readable again, the section's files too.
+    assert_eq!(std::fs::read_to_string(share.join("top.txt")).unwrap(), "at the top");
+    assert_eq!(std::fs::read_to_string(share.join("team/old.txt")).unwrap(), "the team's old file");
+    assert_eq!(std::fs::read_to_string(share.join("team/plan.txt")).unwrap(), "the team's plan");
+    assert!(!share.join("top.txt.ffenc").exists() && !share.join("team/old.txt.ffenc").exists());
     end_server(&d);
 }
