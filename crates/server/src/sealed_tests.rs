@@ -451,6 +451,27 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
     assert_eq!(crate::store::Meta::load(&alice.home).rating(&format!("{MARK}.txt")), 3, "still there with the key back");
     assert_eq!(Accounts::load_checked().unwrap().users.len(), 1);
 
+    // Without the key nothing goes to the trash either: where it went couldn't be noted.
+    sealed::set_keys(Keys::none());
+    std::fs::write(alice.home.join("t.txt"), "T").unwrap();
+    let mut blank = crate::store::Meta::default();
+    assert!(ops::trash(&alice.home, &mut blank, &alice.home.join("t.txt")).unwrap_err().contains("can't be opened"));
+    assert!(alice.home.join("t.txt").exists());
+
+    // A server that gets a key later seals what it kept readable until then, at that start.
+    let riley_home = alice.home.with_file_name("late-home");
+    std::fs::create_dir_all(riley_home.join(".fileflop")).unwrap();
+    std::fs::write(riley_home.join(".fileflop/meta.json"), format!("{{\"ratings\":{{\"{MARK}\":1}}}}")).unwrap();
+    let late_pad = crate::store::pads_dir().join("late");
+    std::fs::create_dir_all(&late_pad).unwrap();
+    std::fs::write(late_pad.join("text.txt"), MARK).unwrap();
+    assert_eq!(sealed::seal_own(&[riley_home.join(".fileflop/meta.json")], &[crate::store::pads_dir()]), 0, "not without a key");
+    sealed::set_keys(key());
+    assert_eq!(sealed::seal_own(&[riley_home.join(".fileflop/meta.json"), riley_home.join("not-there.json")], &[crate::store::pads_dir()]), 2);
+    assert!(readable_with(&d, MARK).is_empty(), "{:?}", readable_with(&d, MARK));
+    assert_eq!(sealed::own_text(&late_pad.join("text.txt")).as_deref(), Some(MARK));
+    assert_eq!(sealed::seal_own(&[], &[crate::store::pads_dir()]), 0, "once");
+
     // No key at all, from the start: everything is kept readable, as before.
     sealed::set_keys(Keys::none());
     let riley = alice.home.with_file_name("riley-home");

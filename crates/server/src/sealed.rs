@@ -653,6 +653,44 @@ pub fn own_write(path: &Path, content: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
+/// Is this one of Fileflop's own files that is sealed and can't be opened now? Then what it holds isn't
+/// known, and nothing that would have to be noted in it is done.
+pub fn own_blocked(path: &Path) -> bool {
+    starts_sealed(path) && open_path(path, &own_keys()).is_err()
+}
+
+/// Seals one of Fileflop's own files in place when it is still readable. True: it was sealed now.
+fn own_seal_file(path: &Path) -> bool {
+    let is_file = std::fs::symlink_metadata(path).map(|m| m.is_file()).unwrap_or(false);
+    if !is_file || starts_sealed(path) {
+        return false;
+    }
+    std::fs::read(path).ok().is_some_and(|bytes| own_write(path, &bytes).is_ok())
+}
+
+/// At a start with a key to seal with: what Fileflop kept readable until now is sealed, so that all of it
+/// needs the key from here on (and a later start without the key is noticed, see `Accounts::load_checked`).
+/// `files`: single files; `folders`: everything below them. Gives how many were sealed. Nothing is done by a
+/// server that can't seal.
+pub fn seal_own(files: &[PathBuf], folders: &[PathBuf]) -> usize {
+    if !own_can_seal() {
+        return 0;
+    }
+    let mut n = files.iter().filter(|f| own_seal_file(f)).count();
+    let mut stack: Vec<PathBuf> = folders.to_vec();
+    while let Some(d) = stack.pop() {
+        for item in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let path = item.path();
+            match std::fs::symlink_metadata(&path) {
+                Ok(md) if md.is_dir() => stack.push(path),
+                Ok(md) if md.is_file() => n += own_seal_file(&path) as usize,
+                _ => {}
+            }
+        }
+    }
+    n
+}
+
 /// Seals every readable file below `dir` where new files are sealed, in place: the sealed one is written
 /// beside it, then the readable one goes. Fileflop's own folders, links and files that are sealed already are
 /// left alone (the trash is not). Gives how many were sealed; stops at the first that can't be.

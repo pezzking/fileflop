@@ -271,6 +271,11 @@ fn new_id() -> String {
 
 /// Moves a file or folder to Fileflop's trash (inside the home folder), from where it can be put back.
 pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
+    // (What is in the trash is noted in the place's notes: when those can't be opened, the note would be lost
+    // and the file with it.)
+    if crate::sealed::own_blocked(&home.join(OWN_DIR).join("meta.json")) {
+        return Err("The notes of this place are encrypted and can't be opened now, so nothing can be moved to the trash.".into());
+    }
     // (In the trash a file stays as it is on the disk; the list of the trash has the name people know.)
     let stored = path.file_name().ok_or("no name")?.to_string_lossy().to_string();
     let name = model::shown_name(path);

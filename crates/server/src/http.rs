@@ -157,6 +157,32 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         accounts.save()?;
     }
     accounts.sync_sealed_roots();
+    // With a key: what was kept readable until now is sealed at this start (sealed.rs, "what Fileflop keeps
+    // itself"). The small pictures and the words for searching can be many: those in their own time.
+    if crate::sealed::own_can_seal() {
+        if crate::store::accounts_path().is_some_and(|p| p.is_file() && !crate::sealed::starts_sealed(&p)) {
+            accounts.save()?;
+        }
+        let own = fileflop_shared::model::OWN_DIR;
+        let mut files: Vec<PathBuf> = Vec::new();
+        let places = accounts.users.iter().map(|u| u.home.clone()).chain(accounts.sections.iter().map(|s| s.folder.clone())).chain(accounts.mounts.iter().filter(|m| matches!(m.kind, crate::accounts::MountKind::Folder | crate::accounts::MountKind::Nfs)).map(|m| m.folder.clone()));
+        for place in places {
+            files.extend(["meta.json", "comments.json", "collections.json"].map(|f| place.join(own).join(f)));
+        }
+        // (Everything in the configuration but the mark of the key, which says which key this is.)
+        let config = store::config_dir();
+        for dir in [config.clone(), config.join("prefs")] {
+            files.extend(std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json") && p.file_name().is_some_and(|n| n != "encryption.json")));
+        }
+        let n = crate::sealed::seal_own(&files, &[store::pads_dir()]);
+        if n > 0 {
+            eprintln!("fileflop: Encryption: {n} of Fileflop's own files (accounts, settings, notes, pads) were readable and are encrypted now.");
+        }
+        let later: Vec<PathBuf> = store::cache_path().into_iter().chain([store::index_dir()]).collect();
+        std::thread::spawn(move || {
+            crate::sealed::seal_own(&[], &later);
+        });
+    }
     if let Err(why) = keys.for_sealing() {
         for m in accounts.mounts.iter().filter(|m| m.encrypt) {
             eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be sent to it. {why}", m.name);
