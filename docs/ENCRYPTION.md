@@ -43,8 +43,10 @@ same storage see unreadable files.
 2. Give it to the server as a secret file: `FILEFLOP_ENCRYPTION_KEY_FILE=/run/secrets/fileflop-key`. A file that
    is named but can't be read, or holds no key, stops the start.
 3. Switch it on per place: on the control panel's Encryption page (an On/Off switch for every place), or in the
-   environment. What the environment says is shown on that page and can't be changed there; a section or a mount
-   that is made by the environment takes its switch from the environment only.
+   environment. What the environment says is shown on that page and can't be changed there. A section or a mount
+   that is made by the environment has the page's switch as long as its `_ENCRYPT` isn't set.
+   A shared section whose folder is inside a mounted folder is listed under that storage: while the storage is
+   switched on the section is encrypted with it; while it is off, the section has a switch of its own.
    - `FILEFLOP_ENCRYPT_FILES=1`: Fileflop's own storage, that is everyone's My files and the shared sections it
      keeps itself (under `/data/homes` and `/data/sections`).
    - `FILEFLOP_SECTION_<n>_ENCRYPT=1`: a shared section with a folder of its own.

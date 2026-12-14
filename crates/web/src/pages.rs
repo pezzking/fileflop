@@ -14,6 +14,16 @@ use std::path::PathBuf;
 /// A new sharing link ends after this many days unless the person chooses otherwise.
 pub const DEFAULT_LINK_DAYS: u64 = 7;
 
+/// Are the long lines of a text file that is looked at wrapped? The person's choice, or what fits the kind:
+/// prose wraps, code and tables of values don't (Markdown shown as its text wraps).
+fn text_wraps(choice: u8, e: &Entry, md: bool) -> bool {
+    match choice {
+        1 => true,
+        2 => false,
+        _ => md || !(e.kind == Kind::Code || matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv" | "log")),
+    }
+}
+
 fn page_title(ui: &mut Ui, title: &str, line: &str, pal: &theme::Pal) {
     ui.add_space(2.0);
     ui.label(RichText::new(title).font(display(22.0)).color(pal.text));
@@ -558,7 +568,7 @@ impl FileflopApp {
             let right = if squeezed {
                 24.0 + find_room + if tiny || position.is_none() { 0.0 } else { 84.0 }
             } else {
-                220.0 + if may_edit { 36.0 } else { 0.0 } + find_room + if is_text && !narrow { 40.0 } else { 0.0 } - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
+220.0 + if is_text && !narrow { 250.0 } else { 0.0 } + if may_edit { 36.0 } else { 0.0 } + find_room + if is_text && !narrow { 40.0 } else { 0.0 } - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
             };
             let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
@@ -583,15 +593,32 @@ impl FileflopApp {
                     if icon_button(ui, Icon::Pencil, &format!("Edit in {} (opens in a new tab)", editor.name), &pal, false, true).clicked() {
                         self.open_in_editor(&e);
                     }
-                } else if may_edit && icon_button(ui, Icon::Pencil, "Edit", &pal, false, true).clicked() {
+                } else if may_edit && if narrow { icon_button(ui, Icon::Pencil, "Edit", &pal, false, true) } else { soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text("Edit the text here; saving goes back to the file.") }.clicked() {
                     edit = true;
                 }
                 // The whole text to the clipboard. (In a narrow window the star gives way to it: that is in the list too.)
                 if let ViewContent::Text { text, cut, .. } = &v.content {
-                    if !squeezed && icon_button(ui, Icon::Copy, if *cut { "Copy the part shown" } else { "Copy the text" }, &pal, false, true).clicked() {
+                    let tip = if *cut { "Copy the part shown" } else { "Copy the whole text" };
+                    if !squeezed && if narrow { icon_button(ui, Icon::Copy, tip, &pal, false, true) } else { soft_button(ui, "Copy", Some(Icon::Copy), &pal, false).on_hover_text(tip) }.clicked() {
                         ui.ctx().copy_text(text.clone());
                         self.toast(if *cut { "Copied the part shown." } else { "Copied the text." });
                     }
+                }
+                // How the text is shown: the whole width or a column, long lines wrapped or not.
+                if is_text && !narrow && !squeezed {
+                    let wide = self.settings.text_wide;
+                    if soft_button(ui, if wide { "Narrow" } else { "Wide" }, None, &pal, false).on_hover_text(if wide { "A column in the middle, easier to read" } else { "The whole width of the window" }).clicked() {
+                        self.settings.text_wide = !wide;
+                        self.save_settings();
+                    }
+                    if !(is_md && !(self.md_as_text || v.find.open)) {
+                        let wraps = text_wraps(self.settings.text_wrap, &e, is_md);
+                        if soft_button(ui, if wraps { "No wrap" } else { "Wrap" }, None, &pal, false).on_hover_text(if wraps { "Long lines stay on one row and scroll sideways" } else { "Long lines go on over several rows" }).clicked() {
+                            self.settings.text_wrap = if wraps { 2 } else { 1 };
+                            self.save_settings();
+                        }
+                    }
+                    ui.add_space(4.0);
                 }
                 // Finding words: a small field here, always there.
                 if let ViewContent::Text { cut, md, .. } = &v.content {
@@ -685,7 +712,8 @@ impl FileflopApp {
                 }
             }
             ViewContent::Text { text, cut, md: Some(blocks) } if !as_text => {
-                let width = area.width().min(940.0);
+                let wide = self.settings.text_wide;
+                let width = if wide { area.width() } else { area.width().min(940.0) };
                 let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
                 ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(egui::vec2(6.0, 8.0))));
@@ -696,7 +724,9 @@ impl FileflopApp {
                 ScrollArea::vertical().id_salt("markdown").auto_shrink([false, false]).show(&mut child, |ui| {
                     let side = if width < 600.0 { 16 } else { 32 };
                     Frame::new().inner_margin(Margin::symmetric(side, 20)).show(ui, |ui| {
-                        ui.set_max_width(ui.available_width().min(780.0));
+                        if !wide {
+                            ui.set_max_width(ui.available_width().min(780.0));
+                        }
                         if empty {
                             ui.label(RichText::new("This file is empty.").color(pal.faint));
                         }
@@ -712,7 +742,8 @@ impl FileflopApp {
             ViewContent::Text { text, cut, md } => {
                 // (Markdown as its text is source: monospace too.)
                 let code = e.kind == Kind::Code || md.is_some() || matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv" | "log");
-                let width = area.width().min(940.0);
+                let wide = self.settings.text_wide;
+                let width = if wide { area.width() } else { area.width().min(940.0) };
                 let sheet = Rect::from_center_size(area.center(), egui::vec2(width, area.height()));
                 ui.painter().rect(sheet, CornerRadius::same(14), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sheet.shrink2(egui::vec2(6.0, 8.0))));
@@ -723,7 +754,7 @@ impl FileflopApp {
                             ui.label(RichText::new("This file is empty.").color(pal.faint));
                         }
                         // The text can be selected and copied, not changed. What was found is marked behind it.
-                        let wrap = if code && md.is_none() {
+                        let wrap = if !text_wraps(self.settings.text_wrap, &e, md.is_some()) {
                             f32::INFINITY
                         } else {
                             ui.set_max_width(width - 70.0);

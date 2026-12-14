@@ -305,6 +305,8 @@ impl FileflopApp {
             let shift = c.shift;
             ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
                 ui.set_clip_rect(body);
+                // (No gap between rows: the list reckons with exactly the height each row is drawn with.)
+                ui.spacing_mut().item_spacing.y = 0.0;
                 let mut area = ScrollArea::vertical().id_salt("compare").auto_shrink([false, false]);
                 if let Some(row) = jump {
                     area = area.vertical_scroll_offset((row as f32 - 3.0).max(0.0) * row_h);

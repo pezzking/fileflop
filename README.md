@@ -369,6 +369,9 @@ their trash). It is written in the audit log as deleted for good.
 differ marked (red: only at the left, green: only at the right, and within a changed line the part that changed);
 the arrows, or Alt+Down and Alt+Up, go from one difference to the next. Nothing is changed in either file.
 
+A text file that is looked at has "Wide" (the whole width of the window) and "Wrap" (long lines over several
+rows) in its top line, beside "Copy" and "Edit"; the choice is kept.
+
 **New** in the sidebar also makes an empty text or Markdown file in the folder shown. A right click on a selection
 has "New folder with these…": a new folder here, with the selection moved into it.
 
