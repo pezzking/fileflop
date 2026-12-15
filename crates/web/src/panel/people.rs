@@ -626,7 +626,7 @@ impl FileflopApp {
                     self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
                 }
             }
-            let access = if u.disabled { "Disabled" } else if u.expired(model::now()) { "Expired: can't sign in" } else { "Can sign in" };
+            let access = if u.disabled { "Disabled" } else if u.ended { "Expired" } else { "Can sign in" };
             if fact_row(ui, "Access", access, (u.id != me).then_some(if u.disabled { "Enable" } else { "Disable" }), &pal) {
                 ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
             }
