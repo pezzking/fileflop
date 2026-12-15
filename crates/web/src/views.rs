@@ -21,6 +21,9 @@ const NARROW: f32 = 1000.0;
 const TINY: f32 = 760.0;
 /// The person's name in the top bar is cut short beyond this.
 const CHIP_NAME_MAX: f32 = 130.0;
+/// The search box in the top bar: as wide as it gets, and the least in a window that isn't small.
+const SEARCH_WIDE: f32 = 400.0;
+const SEARCH_LEAST: f32 = 160.0;
 /// Where the width the path wants is kept from one drawing to the next.
 const CRUMBS_WANT: &str = "top bar: path width";
 /// Where the list notes which chosen columns a narrow window leaves out (for the column chooser).
@@ -548,7 +551,8 @@ impl FileflopApp {
             if icon_button(ui, Icon::Left, "Back", &pal, false, self.can_back()).clicked() {
                 self.actions.push(Action::Back);
             }
-            if icon_button(ui, Icon::Right, "Forward", &pal, false, self.can_forward()).clicked() {
+            // (A phone's window has no room for it; the browser's own button does the same.)
+            if !self.tiny && icon_button(ui, Icon::Right, "Forward", &pal, false, self.can_forward()).clicked() {
                 self.actions.push(Action::Forward);
             }
             if icon_button(ui, Icon::Up, "Up to the folder this is in", &pal, false, self.parent_place().is_some()).clicked() {
@@ -556,33 +560,27 @@ impl FileflopApp {
             }
             ui.add_space(10.0);
 
-            // Right side first, so the breadcrumb gets what is left. Zoom and the person's name are in the bar
-            // when there is room; otherwise the zoom goes into the themes' panel and the chip is just the letter.
-            let room = ui.available_width();
+            // The buttons at the right first, then the search box in the middle of the bar, then the path in what is
+            // left before it. Zoom and the person's name are in the bar when there is room; otherwise the zoom goes
+            // into the themes' panel and the chip is just the letter.
+            let bar = ui.max_rect();
+            let start = ui.cursor().min.x;
+            let room = bar.max.x - start;
             let sort_width = text_width(ui.painter(), "Sort", font(13.5)) + 46.0;
             let views_width = if self.narrow { 36.0 } else { 108.0 };
-            // (Measured: the search box ends up about 14 narrower than asked.)
             // Sort, tiles or list and the details panel belong to lists of files: not shown where there is none.
             let tools = !matches!(self.place, Place::Pads | Place::Settings) && !self.nothing_to_browse();
-            let fixed = 36.0 + 8.0 - 14.0 + if tools { 36.0 + views_width + 8.0 + sort_width + 8.0 } else { 0.0 };
+            let fixed = 36.0 + 8.0 + if tools { 36.0 + views_width + 8.0 + sort_width + 8.0 } else { 0.0 };
             let full_extra = self.chip_width(ui, true) + Self::ZOOM_BUTTONS_WIDTH + 14.0;
             let crumbs_least = 220.0;
             let full = !self.narrow && room - fixed - full_extra - 120.0 >= crumbs_least;
-            let fixed = fixed + if full { full_extra } else { self.chip_width(ui, false) };
-            // The search box gives way first: the path takes what it needs (measured when it was last drawn).
-            let crumbs_want = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::unique(CRUMBS_WANT))).unwrap_or(crumbs_least) + 8.0;
-            let search_width = if self.tiny && tools { 64.0 } else { (room - fixed - crumbs_want).clamp(if self.narrow { 64.0 } else { 120.0 }, 210.0) };
-            let crumbs_width = (room - fixed - search_width).max(48.0);
-            ui.allocate_ui_with_layout(egui::vec2(crumbs_width, TOP_HEIGHT), Layout::left_to_right(Align::Center), |ui| {
-                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                if !self.nothing_to_browse() {
-                    self.crumbs(ui);
-                }
-            });
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let whole = Rect::from_min_max(Pos2::new(start, bar.min.y), bar.max);
+            let right = ui.scope_builder(egui::UiBuilder::new().max_rect(whole).layout(Layout::right_to_left(Align::Center)), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 self.person_chip(ui, full);
+                // (On a phone the themes are in My settings only.)
+                if !self.tiny {
                 let palette = icon_button(ui, Icon::Palette, if full { "Themes" } else { "Themes and zoom" }, &pal, false, true);
                 egui::Popup::menu(&palette).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     let room = ui.ctx().content_rect();
@@ -592,6 +590,7 @@ impl FileflopApp {
                         self.looks(ui, !full);
                     });
                 });
+                }
                 if full {
                     self.zoom_buttons(ui);
                     ui.add_space(6.0);
@@ -633,7 +632,7 @@ impl FileflopApp {
                     }
                 }
                 ui.add_space(4.0);
-                let sort = soft_button(ui, "Sort", Some(Icon::Down), &pal, false);
+                let sort = if self.tiny { icon_button(ui, Icon::Down, "Sort", &pal, false, true) } else { soft_button(ui, "Sort", Some(Icon::Down), &pal, false) };
                 egui::Popup::menu(&sort).show(|ui| {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
@@ -668,17 +667,25 @@ impl FileflopApp {
                         self.set_min_rating(n);
                     }
                 });
-                ui.add_space(4.0);
                 }
+            });
+            let end = right.response.rect.min.x - 10.0;
 
-                if self.nothing_to_browse() {
-                    return;
-                }
+            // The path takes what it needs (measured when it was last drawn) before the box is made smaller than it
+            // likes; a path longer than that is folded, and pushes the box off the middle.
+            let mut path_end = end;
+            if !self.nothing_to_browse() {
+                let path_wants = if self.tiny && tools { 0.0 } else { ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::unique(CRUMBS_WANT))).unwrap_or(crumbs_least) + 12.0 };
+                let room = (end - start).max(0.0);
+                let width = (room - path_wants).clamp(if self.narrow { 64.0 } else { SEARCH_LEAST }, SEARCH_WIDE).min(room);
+                let left = (bar.center().x - width / 2.0).max(start + path_wants.min(room - width)).min(end - width);
+                path_end = left - 10.0;
+                let rect = Rect::from_min_max(Pos2::new(left, bar.center().y - 17.0), Pos2::new(left + width, bar.center().y + 17.0));
                 let edit = egui::TextEdit::singleline(&mut self.search)
                     .hint_text(RichText::new("Search files and tags").color(pal.faint))
-                    .desired_width(search_width)
+                    .desired_width(width)
                     .margin(Margin { left: 32, right: 8, top: 7, bottom: 7 });
-                let r = ui.add(edit);
+                let r = ui.put(rect, edit);
                 icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(r.rect.min.x + 9.0, r.rect.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Search, pal.faint);
                 if self.focus_search {
                     r.request_focus();
@@ -696,7 +703,17 @@ impl FileflopApp {
                         self.scroll_top = true;
                     }
                 }
-            });
+            }
+
+            let path = Rect::from_min_max(whole.min, Pos2::new(path_end.max(start), bar.max.y));
+            if path.width() > 40.0 {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(path).layout(Layout::left_to_right(Align::Center)), |ui| {
+                    ui.set_clip_rect(path.intersect(ui.clip_rect()));
+                    if !self.nothing_to_browse() {
+                        self.crumbs(ui);
+                    }
+                });
+            }
         });
     }
 
