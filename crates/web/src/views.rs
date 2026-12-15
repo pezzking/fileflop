@@ -371,55 +371,15 @@ impl FileflopApp {
         }
         ui.add_space(12.0);
 
-        let home = self.home.clone();
         let at_home = matches!(&self.place, Place::Files(_));
         // Everything between the button and the bottom lines scrolls together, however many places there are.
         let bottom = 84.0 + if self.is_admin() { 36.0 } else { 0.0 };
         let scrolled = ScrollArea::vertical().id_salt("side").max_height((ui.available_height() - bottom).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        // The person's places: their own files, the shared sections, the mounts; then (after the FTP, S3 and SMB
-        // mounts) the folders other people shared with them, with whose each one is.
-        let roots = self.roots.clone();
-        let shared_with_me = roots.iter().any(|r| r.kind == RootKind::Shared);
-        // (Each group in the order the person put it: places.rs.)
-        self.side_places(ui, at_home);
-        if shared_with_me {
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                caption(ui, "Shared with me", &pal);
-            });
-            ui.add_space(2.0);
-            self.side_shared_with_me(ui, at_home);
-        }
-        // Without any place, what follows (of the place shown) has nothing to show.
-        if !self.no_places() {
-        if roots.len() + self.remotes.len() > 1 {
-            ui.add_space(5.0);
-            let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
-            ui.painter().rect_filled(line.shrink2(egui::vec2(8.0, 0.0)), 0.0, pal.border);
-            ui.add_space(5.0);
-        }
-        self.side_views(ui);
-
-        self.collections_side(ui);
-
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            let name = self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_default();
-            caption(ui, &if self.roots.len() > 1 { format!("Folders in {name}") } else { "Folders".to_string() }, &pal);
-        });
-        ui.add_space(4.0);
-        ui.spacing_mut().item_spacing.y = 1.0;
-        let n = self.tree(ui, &home, 0);
-        if n == 0 {
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                ui.label(RichText::new("No folders yet").font(font(12.5)).color(pal.faint));
-            });
-        }
-        }
+        // The person's places and the fixed rows, then the folders other people shared with them, the collections and
+        // the folders of the place shown: all as the person put them (places.rs).
+        self.side_main(ui, at_home);
+        self.side_parts(ui, at_home);
         });
         // More below than fits: the list fades out at the bottom, so a row is never cut with a hard edge.
         let view = scrolled.inner_rect;
@@ -480,6 +440,20 @@ impl FileflopApp {
                 self.save_settings();
                 let ctx = ui.ctx().clone();
                 self.apply_theme(&ctx);
+            }
+        });
+    }
+
+    /// The folders of the place shown.
+    pub fn side_folders(&mut self, ui: &mut Ui) {
+        let (pal, home) = (self.pal, self.home.clone());
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            if self.tree(ui, &home, 0) == 0 {
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("No folders yet").font(font(12.5)).color(pal.faint));
+                });
             }
         });
     }

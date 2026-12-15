@@ -216,12 +216,6 @@ impl FileflopApp {
     /// to make a new one.
     pub fn collections_side(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            caption(ui, "Collections", &pal);
-        });
-        ui.add_space(2.0);
         // (In the order the person put them: places.rs.)
         let list = self.collections.list.clone();
         let rows: Vec<Row> = list.iter().map(|c| Row { id: c.id.clone(), icon: Icon::Stack, label: c.name.clone(), note: Some(c.count.to_string()), tip: None, active: self.shown_collection() == Some(c.id.as_str()) }).collect();
@@ -242,7 +236,7 @@ impl FileflopApp {
                 }
                 if rows.len() > 1 {
                     menu_line(ui, &pal);
-                    self.order_menu(ui, &rows, k);
+                    self.order_menu(ui, Group::Collections, &rows, k);
                 }
             });
         }

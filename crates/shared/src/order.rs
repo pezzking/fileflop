@@ -14,6 +14,14 @@ pub const STARRED: &str = "view:starred";
 pub const SHARED: &str = "view:shared";
 pub const TRASH: &str = "view:trash";
 
+/// The parts of the side list under the rows, as ids: they are put in order by their headings.
+pub const PART_SHARED: &str = "part:shared";
+pub const PART_COLLECTIONS: &str = "part:collections";
+pub const PART_FOLDERS: &str = "part:folders";
+/// In the order once the person moved a place or a fixed row since they are one list. Without it (an order from
+/// before) the places come first and the fixed rows after them, each in its own order.
+pub const ONE_LIST: &str = "list:one";
+
 /// Ids kept at most, and the longest id kept.
 pub const MOST_IDS: usize = 400;
 pub const MOST_ID_LEN: usize = 120;
@@ -26,6 +34,26 @@ pub fn arranged(ids: &[&str], order: &[String]) -> Vec<usize> {
     named.sort();
     let mut out: Vec<usize> = named.into_iter().map(|(_, i)| i).collect();
     out.extend((0..ids.len()).filter(|i| at(ids[*i]).is_none()));
+    out
+}
+
+/// The places and the fixed rows (`ids`: first the places, `places` of them, in their usual order) as one list, as the
+/// person put them. A row the order doesn't name goes under the one it usually follows, so that a new section stands
+/// by the other sections and not under Trash.
+pub fn arranged_together(ids: &[&str], places: usize, order: &[String]) -> Vec<usize> {
+    let places = places.min(ids.len());
+    if !order.iter().any(|o| o == ONE_LIST) {
+        let mut out = arranged(&ids[..places], order);
+        out.extend(arranged(&ids[places..], order).into_iter().map(|i| i + places));
+        return out;
+    }
+    let named = |i: &usize| order.iter().any(|o| o == ids[*i]);
+    let mut out: Vec<usize> = arranged(ids, order).into_iter().filter(named).collect();
+    for i in (0..ids.len()).filter(|i| !named(i)) {
+        // (Those before it are all there by now.)
+        let at = i.checked_sub(1).and_then(|before| out.iter().position(|o| *o == before)).map(|p| p + 1).unwrap_or(0);
+        out.insert(at, i);
+    }
     out
 }
 
@@ -80,6 +108,20 @@ mod tests {
         assert_eq!(arranged(&ids, &[]), vec![0, 1, 2, 3], "nothing named: as usual");
         let order = s(&["view:trash", "m-disk", "gone", "home-1", "s-team"]);
         assert_eq!(arranged(&ids, &order), vec![2, 0, 1, 3], "the new section goes to the end; a gone id is passed over");
+    }
+
+    #[test]
+    fn places_and_fixed_rows_are_one_list_once_moved() {
+        let ids = ["home", "s-team", "s-new", PHOTOS, STARRED, TRASH];
+        assert_eq!(arranged_together(&ids, 3, &[]), vec![0, 1, 2, 3, 4, 5]);
+        // An order from before: each group keeps its own, and the places stay first.
+        assert_eq!(arranged_together(&ids, 3, &s(&[STARRED, "s-team"])), vec![1, 0, 2, 4, 3, 5]);
+        // Starred above My files; the section that came later stands under the other section, not at the end.
+        let order = s(&[STARRED, "home", "s-team", PHOTOS, TRASH, ONE_LIST]);
+        assert_eq!(arranged_together(&ids, 3, &order), vec![4, 0, 1, 2, 3, 5]);
+        // The first row not named: at the top.
+        assert_eq!(arranged_together(&ids, 3, &s(&["s-team", ONE_LIST]))[0], 0);
+        assert_eq!(arranged_together(&ids[..2], 2, &order), vec![0, 1], "without the fixed rows");
     }
 
     #[test]

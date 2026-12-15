@@ -198,8 +198,12 @@ small pictures and the words kept for searching. Such a server doesn't start wit
 stays readable (names and actions, never what is in a file). What it protects, changing the key, the file format and getting files out without a server
 (`fileflop --decrypt`): [docs/ENCRYPTION.md](docs/ENCRYPTION.md).
 
-**Your own order.** Drag a place, a fixed row (Photos … Trash) or a collection up or down in the side list, or use
-"Move up" and "Move down" in its menu (right click, or a long press on a touch screen). The order follows you to
+**Starred in the side list.** What you starred is listed under "Starred"; the small arrow there folds it away.
+
+**Your own order.** Everyone puts the side list in their own order: drag a place or a fixed row (Photos … Trash)
+anywhere in the list, drag a collection among the collections, and drag the headings (Shared with me, Collections,
+Folders) to change which comes first. Or use "Move up" and "Move down" in the menu (right click, or a long press on a
+touch screen). The order follows you to
 every browser; "Put back in the usual order" is in the same menu and in My settings. The folders under "Folders" stay
 as they are on disk, by name.
 

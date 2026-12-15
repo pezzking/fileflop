@@ -23,6 +23,9 @@ pub const OPEN_FIRST: &str = "This is in another place. Open its folder first: r
 /// Said when one download would take things of several places.
 pub const ONE_PLACE: &str = "These are in different places: download the things of one place at a time.";
 
+/// Starred things listed in the side list; the rest is on the page.
+const SIDE_MOST: usize = 12;
+
 #[derive(Default)]
 pub struct StarredState {
     /// The server's last answer.
@@ -166,6 +169,80 @@ impl FileflopApp {
             Some(s) => s.items.len(),
             None => self.meta.stars.len(),
         }
+    }
+
+    /// What is starred, under "Starred" in the side list (its row is at `row`): a small arrow there folds it. A folder
+    /// opens; a file is looked at on the Starred page.
+    pub fn side_starred(&mut self, ui: &mut Ui, row: egui::Rect) {
+        let pal = self.pal;
+        let show_hidden = self.settings.show_hidden;
+        let items: Vec<StarredItem> = self.starred.got.iter().flat_map(|s| &s.items).filter(|i| show_hidden || !hidden(&i.path)).cloned().collect();
+        if items.is_empty() {
+            return;
+        }
+        let open = self.settings.starred_open;
+        // (Right after the word, which starts 38 from the row's edge.)
+        let x = row.min.x + 38.0 + text_width(ui.painter(), "Starred", font(14.0)) + 4.0;
+        let spot = egui::Rect::from_min_size(egui::pos2(x, row.min.y), egui::vec2(34.0, row.height()));
+        let fold = ui.interact(spot, ui.scope_id().with("starred-fold"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if open { "Hide what is starred here" } else { "Show what is starred here" });
+        let mark = egui::Rect::from_center_size(egui::pos2(x + 12.0, row.center().y), egui::vec2(12.0, 12.0));
+        crate::icons::draw(ui.painter(), mark, if open { Icon::Down } else { Icon::Right }, if fold.hovered() { pal.text } else { pal.faint });
+        if fold.clicked() {
+            self.settings.starred_open = !open;
+            // (In a tiny window the list stays open: folding isn't choosing.)
+            self.side.keep_open = true;
+            self.save_settings();
+        }
+        if !open {
+            return;
+        }
+        for i in items.iter().take(SIDE_MOST) {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+            let p = ui.painter();
+            let here = i.entry.is_dir && i.root == self.place_root_id() && matches!(&self.place, Place::Files(d) if d == Path::new(&i.path));
+            if here || resp.hovered() {
+                p.rect_filled(rect, CornerRadius::same(8), if here { pal.accent_soft } else { pal.hover });
+            }
+            let picture = egui::Rect::from_min_size(egui::pos2(rect.min.x + 38.0, rect.center().y - 7.5), egui::vec2(15.0, 15.0));
+            crate::icons::draw(p, picture, if i.entry.is_dir { Icon::Folder } else { Icon::File }, if here { pal.accent } else { crate::theme::kind_color(i.entry.kind) });
+            let g = elided(p, &i.entry.name, font(13.0), pal.text, rect.width() - 38.0 - 22.0 - 8.0);
+            p.galley(egui::pos2(rect.min.x + 60.0, rect.center().y - g.size().y / 2.0), g, pal.text);
+            // (The whole name, which may be cut here, and where it is.)
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!("{}\n{}", i.entry.name, i.place));
+            if resp.clicked() {
+                self.open_starred(i);
+            }
+            resp.context_menu(|ui| {
+                ui.set_width(200.0);
+                if menu_row(ui, Icon::Folder, "Go to its folder", &pal, false) {
+                    self.go_where(&i.root, &parent_of(&i.path));
+                }
+            });
+        }
+        if items.len() > SIDE_MOST {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+            if resp.hovered() {
+                ui.painter().rect_filled(rect, CornerRadius::same(8), pal.hover);
+            }
+            ui.painter().text(egui::pos2(rect.min.x + 60.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("All {} starred…", items.len()), font(13.0), pal.subtle);
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.actions.push(Action::Go(Place::Starred));
+            }
+        }
+        ui.add_space(4.0);
+    }
+
+    /// Opens a starred thing from the side list: a folder where it is, a file on the Starred page (which shows files of
+    /// every place).
+    fn open_starred(&mut self, i: &StarredItem) {
+        if i.entry.is_dir {
+            return self.go_where(&i.root, &i.path);
+        }
+        self.go(Place::Starred);
+        let path = if i.root == self.place_root_id() { PathBuf::from(&i.path) } else { row_path(i) };
+        let e = Entry { path: path.clone(), ..i.entry.clone() };
+        self.selection = std::iter::once(path).collect();
+        self.actions.push(Action::Preview(e));
     }
 
     /// "Stars in Team can't be read right now", when some place didn't answer.

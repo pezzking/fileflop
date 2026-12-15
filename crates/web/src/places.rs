@@ -1,9 +1,10 @@
 //! The side list's places, in the order the person put them (`Prefs::side_order`, `fileflop_shared::order`),
 //! and the page of someone who has no place at all.
 //!
-//! Four groups can be put in order, each on its own: the places (My files, shared sections, mounts, external
-//! storage), the folders shared with the person, the fixed rows (Photos … Trash), and the collections. The
-//! folders under "Folders" are the shown place's own folders, as they are on disk, and stay by name.
+//! The places (My files, shared sections, mounts, external storage) and the fixed rows (Photos … Trash) are one
+//! list to put in order. So are, each on its own, the folders shared with the person, the collections, and the parts
+//! under the list by their headings (Shared with me, Collections, Folders). The folders under "Folders" are the shown
+//! place's own folders, as they are on disk, and stay by name. Under "Starred" is what is starred, folded or not.
 //!
 //! A row is moved by dragging it up or down in its group (a line shows where it goes; Escape lets go of it),
 //! or with "Move up" and "Move down" in its menu (right click, or a long press on a touch screen, where a
@@ -21,10 +22,12 @@ use fileflop_shared::order;
 /// The groups of the side list whose rows can be put in order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
-    Places,
+    /// The places and the fixed rows.
+    Main,
     SharedWithMe,
-    Views,
     Collections,
+    /// The parts under the list, by their headings.
+    Parts,
 }
 
 /// What the side list keeps between frames.
@@ -127,23 +130,43 @@ impl FileflopApp {
     }
 
     /// The rows of one group as the person put them: positions into `rows`.
-    pub fn in_order(&self, rows: &[Row]) -> Vec<usize> {
+    fn in_order(&self, group: Group, rows: &[Row]) -> Vec<usize> {
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        if group == Group::Main {
+            let places = ids.iter().take_while(|id| !id.starts_with("view:")).count();
+            return order::arranged_together(&ids, places, &self.settings.side_order);
+        }
         order::arranged(&ids, &self.settings.side_order)
     }
 
     /// Draws a group's rows in the person's order, each answering clicks and drags; returns, for each row
     /// as drawn, its position in `rows` and its answer (for clicks, drops and its menu, by the caller).
     pub fn order_rows(&mut self, ui: &mut Ui, group: Group, rows: &[Row]) -> Vec<(usize, Response)> {
-        let pal = self.pal;
+        self.order_rows_with(ui, group, rows, |_, _, _, _| {})
+    }
+
+    /// Whether rows answer drags: not under a finger, and not when there is nothing to change places with.
+    fn order_sense(&mut self, ui: &Ui, rows: usize) -> Sense {
         if ui.ctx().input(|i| i.any_touches()) {
             self.side.touched = true;
         }
-        let sense = if self.side.touched || rows.len() < 2 { Sense::click() } else { Sense::click_and_drag() };
-        let shown = self.in_order(rows);
+        if self.side.touched || rows < 2 {
+            Sense::click()
+        } else {
+            Sense::click_and_drag()
+        }
+    }
+
+    /// The same, with something drawn around a row: `around` is called before each row (with None) and after it
+    /// (with its answer), and is given the row's position in `rows`.
+    fn order_rows_with(&mut self, ui: &mut Ui, group: Group, rows: &[Row], mut around: impl FnMut(&mut Self, &mut Ui, usize, Option<&Response>)) -> Vec<(usize, Response)> {
+        let pal = self.pal;
+        let sense = self.order_sense(ui, rows.len());
+        let shown = self.in_order(group, rows);
         let mut out = Vec::new();
         for (at, &i) in shown.iter().enumerate() {
             let r = &rows[i];
+            around(self, ui, i, None);
             let mut resp = nav_row_sensed(ui, sense, r.icon, &r.label, r.note.clone(), r.active, &pal);
             if let Some(tip) = &r.tip {
                 resp = resp.on_hover_text(tip);
@@ -152,6 +175,7 @@ impl FileflopApp {
             if resp.drag_started() && self.drag.is_none() {
                 self.side.moving = Some((group, at));
             }
+            around(self, ui, i, Some(&resp));
             out.push((i, resp));
         }
         self.order_drag(ui, group, rows, &shown, &out);
@@ -173,10 +197,12 @@ impl FileflopApp {
         let pos = ctx.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos()));
         let to = pos.map(|p| rects.iter().filter(|r| r.center().y < p.y).count()).unwrap_or(from);
         let still = to == from || to == from + 1;
+        let end = ui.cursor().top();
         let p = ui.painter();
         p.rect_stroke(rects[from].shrink(1.0), egui::CornerRadius::same(9), Stroke::new(1.0, self.pal.border), egui::StrokeKind::Inside);
         if !still {
-            let y = if to == 0 { rects[0].top() - 1.0 } else if to == rects.len() { rects[to - 1].bottom() + 1.0 } else { (rects[to - 1].bottom() + rects[to].top()) / 2.0 };
+            // (Close above the row it goes before: there may be more between two rows, such as what is starred.)
+            let y = (rects.get(to).map(|r| r.top()).unwrap_or(end) - 1.0).max(ui.clip_rect().top() + 5.0);
             let x = rects[0].x_range();
             p.line_segment([Pos2::new(x.min + 12.0, y), Pos2::new(x.max - 6.0, y)], Stroke::new(2.0, self.pal.accent));
             p.circle_stroke(Pos2::new(x.min + 8.0, y), 3.5, Stroke::new(2.0, self.pal.accent));
@@ -187,34 +213,40 @@ impl FileflopApp {
             self.side.moving = None;
             if !still {
                 let ids: Vec<String> = shown.iter().map(|i| rows[*i].id.clone()).collect();
-                self.put_in_order(&ids, from, to);
+                self.put_in_order(group, &ids, from, to);
             }
         }
     }
 
     /// Moves the row at `from` (of a group's rows as shown, `ids`) before the one at `to`, and keeps it.
-    fn put_in_order(&mut self, ids: &[String], from: usize, to: usize) {
-        if let Some(next) = order::moved(ids, from, to) {
+    fn put_in_order(&mut self, group: Group, ids: &[String], from: usize, to: usize) {
+        if let Some(mut next) = order::moved(ids, from, to) {
+            if group == Group::Main {
+                next.push(order::ONE_LIST.into());
+            }
             self.settings.side_order = order::with_group(&self.settings.side_order, &next);
             self.save_settings();
         }
     }
 
     /// The rows of a row's menu that move it: up, down, and the whole group back to its usual order.
-    pub fn order_menu(&mut self, ui: &mut Ui, rows: &[Row], i: usize) {
+    pub fn order_menu(&mut self, ui: &mut Ui, group: Group, rows: &[Row], i: usize) {
         let pal = self.pal;
-        let shown = self.in_order(rows);
+        let shown = self.in_order(group, rows);
         let ids: Vec<String> = shown.iter().map(|k| rows[*k].id.clone()).collect();
         let Some(at) = shown.iter().position(|k| *k == i) else { return };
         if at > 0 && menu_row(ui, Icon::Up, "Move up", &pal, false) {
-            self.put_in_order(&ids, at, at - 1);
+            self.put_in_order(group, &ids, at, at - 1);
             self.side.keep_open = true;
         }
         if at + 1 < ids.len() && menu_row(ui, Icon::Down, "Move down", &pal, false) {
-            self.put_in_order(&ids, at, at + 2);
+            self.put_in_order(group, &ids, at, at + 2);
             self.side.keep_open = true;
         }
-        let all: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        let mut all: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        if group == Group::Main {
+            all.push(order::ONE_LIST.into());
+        }
         let usual = shown.iter().enumerate().all(|(n, k)| n == *k);
         if !usual && menu_row(ui, Icon::Restore, "Put back in the usual order", &pal, false) {
             self.settings.side_order = order::without_group(&self.settings.side_order, &all);
@@ -223,30 +255,68 @@ impl FileflopApp {
         }
     }
 
-    /// The places of the side list: the person's own files, shared sections, mounts, external storage.
-    pub fn side_places(&mut self, ui: &mut Ui, at_home: bool) {
-        let roots = self.roots.clone();
-        let remotes = self.remotes.clone();
+    /// The list of the side: the person's own files, shared sections, mounts, external storage, then Photos, Recent,
+    /// Starred, Shared by me and Trash (of the place being shown), in the person's order.
+    pub fn side_main(&mut self, ui: &mut Ui, at_home: bool) {
+        /// What a row opens.
+        #[derive(Clone)]
+        enum What {
+            /// A place, by its index in `self.roots`.
+            Root(usize),
+            Remote(String),
+            View(Place),
+        }
         let mut rows: Vec<Row> = Vec::new();
-        // What each row is: a place (its index in `self.roots`) or external storage (by its id).
-        let mut what: Vec<Result<usize, String>> = Vec::new();
-        for (i, root) in roots.iter().enumerate().filter(|(_, r)| r.kind != RootKind::Shared) {
+        let mut what: Vec<What> = Vec::new();
+        for (i, root) in self.roots.iter().enumerate().filter(|(_, r)| r.kind != RootKind::Shared) {
             let icon = match root.kind {
                 RootKind::Home => Icon::Home,
                 RootKind::Section => Icon::People,
                 _ => Icon::Server,
             };
             rows.push(Row { id: root.id.clone(), icon, label: root.name.clone(), note: (!root.writable).then(|| "view only".to_string()), tip: None, active: i == self.root && at_home });
-            what.push(Ok(i));
+            what.push(What::Root(i));
         }
-        for m in &remotes {
+        for m in &self.remotes {
             let active = self.place == Place::Remote && self.remote.as_ref().is_some_and(|r| r.mount.id == m.id);
             rows.push(Row { id: m.id.clone(), icon: Icon::Server, label: m.name.clone(), note: Some(m.kind.tag().to_string()), tip: None, active });
-            what.push(Err(m.id.clone()));
+            what.push(What::Remote(m.id.clone()));
         }
-        for (k, resp) in self.order_rows(ui, Group::Places, &rows) {
+        let places = rows.len();
+        // (Without any place the fixed rows have nothing to show.)
+        if !self.no_places() {
+            let count = |n: usize| Some(n).filter(|n| *n > 0).map(|n| n.to_string());
+            let views = [
+                (order::PHOTOS, Icon::Picture, "Photos", Place::Photos, None),
+                (order::RECENT, Icon::Clock, "Recent", Place::Recent, None),
+                (order::STARRED, Icon::Star, "Starred", Place::Starred, count(self.starred_count())),
+                (order::SHARED, Icon::Link, "Shared by me", Place::Shared, count(self.meta.links.len() + self.my_shares.len())),
+                (order::TRASH, Icon::Trash, "Trash", Place::Trash, count(self.meta.trash.len())),
+            ];
+            // (In someone else's folder the trash is theirs: it isn't shown here.)
+            let in_shared = self.in_shared();
+            for (id, icon, label, place, note) in views.into_iter().filter(|v| !(in_shared && v.3 == Place::Trash)) {
+                rows.push(Row { id: id.to_string(), icon, label: label.to_string(), note, tip: None, active: self.place == place });
+                what.push(What::View(place));
+            }
+        }
+        // A line between the places and the fixed rows, as long as they aren't mixed.
+        let shown = self.in_order(Group::Main, &rows);
+        let line = (places > 1 && shown.iter().take(places).all(|i| *i < places)).then(|| shown.get(places).copied()).flatten();
+        let pal = self.pal;
+        let drawn = self.order_rows_with(ui, Group::Main, &rows, |app, ui, k, resp| match resp {
+            None if line == Some(k) => {
+                ui.add_space(5.0);
+                let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(r.shrink2(egui::vec2(8.0, 0.0)), 0.0, pal.border);
+                ui.add_space(5.0);
+            }
+            Some(resp) if rows[k].id == order::STARRED => app.side_starred(ui, resp.rect),
+            _ => {}
+        });
+        for (k, resp) in drawn {
             match &what[k] {
-                Ok(i) => {
+                What::Root(i) => {
                     let i = *i;
                     if resp.clicked() {
                         self.actions.push(Action::OpenRoot(i));
@@ -254,9 +324,17 @@ impl FileflopApp {
                     // Onto the place being shown: to its top. Onto another place: a copy to its top.
                     self.drop_spot(ui, resp.rect, if i == self.root { DropAt::Folder(self.home.clone()) } else { DropAt::Root(i) });
                 }
-                Err(id) => {
+                What::Remote(id) => {
                     if resp.clicked() {
                         self.actions.push(Action::OpenRemote(id.clone()));
+                    }
+                }
+                What::View(place) => {
+                    if *place == Place::Trash {
+                        self.drop_spot(ui, resp.rect, DropAt::Trash);
+                    }
+                    if resp.clicked() {
+                        self.actions.push(Action::Go(place.clone()));
                     }
                 }
             }
@@ -264,10 +342,57 @@ impl FileflopApp {
                 resp.context_menu(|ui| {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    self.order_menu(ui, &rows, k);
+                    self.order_menu(ui, Group::Main, &rows, k);
                 });
             }
         }
+    }
+
+    /// The parts under the list, each with its heading, in the person's order: a heading is dragged, or moved from
+    /// its menu, as a row is.
+    pub fn side_parts(&mut self, ui: &mut Ui, at_home: bool) {
+        let row = |id: &str, label: String| Row { id: id.into(), icon: Icon::Folder, label, note: None, tip: None, active: false };
+        let mut rows: Vec<Row> = Vec::new();
+        if self.roots.iter().any(|r| r.kind == RootKind::Shared) {
+            rows.push(row(order::PART_SHARED, "Shared with me".into()));
+        }
+        // Without any place, the rest (of the place shown) has nothing to show.
+        if !self.no_places() {
+            rows.push(row(order::PART_COLLECTIONS, "Collections".into()));
+            let name = self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_default();
+            rows.push(row(order::PART_FOLDERS, if self.roots.len() > 1 { format!("Folders in {name}") } else { "Folders".into() }));
+        }
+        let pal = self.pal;
+        let sense = self.order_sense(ui, rows.len());
+        let shown = self.in_order(Group::Parts, &rows);
+        let mut drawn = Vec::new();
+        for (at, &k) in shown.iter().enumerate() {
+            ui.add_space(12.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), Sense::hover());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect.with_min_x(rect.min.x + 10.0)).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| list_caption(ui, &rows[k].label, &pal));
+            let mut resp = ui.interact(rect, ui.scope_id().with(("side-part", &rows[k].id)), sense);
+            if sense.senses_drag() {
+                resp = resp.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text("Drag to move it");
+            }
+            if resp.drag_started() && self.drag.is_none() {
+                self.side.moving = Some((Group::Parts, at));
+            }
+            if rows.len() > 1 {
+                resp.context_menu(|ui| {
+                    ui.set_width(230.0);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    self.order_menu(ui, Group::Parts, &rows, k);
+                });
+            }
+            drawn.push((k, resp));
+            ui.add_space(2.0);
+            match rows[k].id.as_str() {
+                order::PART_SHARED => self.side_shared_with_me(ui, at_home),
+                order::PART_COLLECTIONS => self.collections_side(ui),
+                _ => self.side_folders(ui),
+            }
+        }
+        self.order_drag(ui, Group::Parts, &rows, &shown, &drawn);
     }
 
     /// The folders other people shared with the person, with whose each one is.
@@ -290,49 +415,20 @@ impl FileflopApp {
                 resp.context_menu(|ui| {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    self.order_menu(ui, &rows, k);
+                    self.order_menu(ui, Group::SharedWithMe, &rows, k);
                 });
             }
-        }
-    }
-
-    /// Photos, Recent, Starred, Shared by me and Trash (of the place being shown).
-    pub fn side_views(&mut self, ui: &mut Ui) {
-        let count = |n: usize| Some(n).filter(|n| *n > 0).map(|n| n.to_string());
-        let all = [
-            (order::PHOTOS, Icon::Picture, "Photos", Place::Photos, None),
-            (order::RECENT, Icon::Clock, "Recent", Place::Recent, None),
-            (order::STARRED, Icon::Star, "Starred", Place::Starred, count(self.starred_count())),
-            (order::SHARED, Icon::Link, "Shared by me", Place::Shared, count(self.meta.links.len() + self.my_shares.len())),
-            (order::TRASH, Icon::Trash, "Trash", Place::Trash, count(self.meta.trash.len())),
-        ];
-        // (In someone else's folder the trash is theirs: it isn't shown here.)
-        let in_shared = self.in_shared();
-        let all: Vec<_> = all.into_iter().filter(|r| !(in_shared && r.3 == Place::Trash)).collect();
-        let rows: Vec<Row> = all.iter().map(|(id, icon, label, place, n)| Row { id: id.to_string(), icon: *icon, label: label.to_string(), note: n.clone(), tip: None, active: self.place == *place }).collect();
-        for (k, resp) in self.order_rows(ui, Group::Views, &rows) {
-            let place = all[k].3.clone();
-            if place == Place::Trash {
-                self.drop_spot(ui, resp.rect, DropAt::Trash);
-            }
-            if resp.clicked() {
-                self.actions.push(Action::Go(place));
-            }
-            resp.context_menu(|ui| {
-                ui.set_width(230.0);
-                ui.spacing_mut().item_spacing.y = 1.0;
-                self.order_menu(ui, &rows, k);
-            });
         }
     }
 
     /// "Put the side list back in its usual order", for My settings: shown when something was moved.
     pub fn order_reset_line(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        ui.add_space(8.0);
         if self.settings.side_order.is_empty() {
+            small(ui, "Put the side list in your own order: drag a row, or right-click it (on a touch screen: press and hold).", &pal);
             return;
         }
-        ui.add_space(8.0);
         // (A wrapped row of its own height: a layout that takes all the room left a wide gap above and below.)
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
