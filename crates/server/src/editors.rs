@@ -817,7 +817,7 @@ pub fn save(mut req: Request, app: &App, user: &User) {
             }
             How::Overwrite => {
                 if there.is_some() {
-                    crate::with_meta(&p.base, |meta| ops::trash_copy(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
+                    ops::trash_copy_noted(&p.base, &target).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
                 }
                 std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
                 crate::sealed::settle(&fresh);
@@ -834,7 +834,11 @@ pub fn save(mut req: Request, app: &App, user: &User) {
                     let mut follow = crate::sharing::Follow::default();
                     follow.owner = p.root.owner.clone();
                     let rel = p.noted(&target);
-                    crate::with_meta(&p.base, |meta| ops::trash(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old \"{name}\" couldn't be put in the trash, so nothing was changed: {e}")))?;
+                    let mut why = String::new();
+                    let trashed = ops::trash_all(&p.base, std::slice::from_ref(&target), |_, r| why = r.err().unwrap_or_default()).map_err(|e| e.to_string());
+                    if let Some(e) = trashed.err().or_else(|| (!why.is_empty()).then_some(why)) {
+                        return Err(problem(500, &format!("The old \"{name}\" couldn't be put in the trash, so nothing was changed: {e}")));
+                    }
                     follow.removed.push(rel);
                     crate::sharing::follow(app, user, follow);
                 }
@@ -1024,7 +1028,7 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     let there = std::fs::symlink_metadata(&target).ok();
     check(how, there.as_ref(), &s.stamp, &name)?;
     if (how == How::Overwrite || copy) && there.is_some() {
-        crate::with_meta(&p.base, |meta| ops::trash_copy(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
+        ops::trash_copy_noted(&p.base, &target).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
     }
     std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
     crate::sealed::settle(&fresh);

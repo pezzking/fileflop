@@ -308,7 +308,7 @@ fn the_trash_keeps_a_sealed_file_sealed_and_gives_it_back() {
     let w = world("trash", key());
     let home = w.home();
     sealed::write(&home.join("gone.txt"), b"GOING GOING").unwrap();
-    crate::with_meta(&home, |m| m.set_rating("gone.txt", 4));
+    crate::with_meta(&home, |m| m.set_rating("gone.txt", 4)).unwrap();
     w.op(&w.home, Op::Trash { paths: vec!["/gone.txt".into()] }).unwrap();
     assert!(w.find(&w.home, "/gone.txt").is_none());
     let meta = crate::store::Meta::load(&home);
@@ -408,7 +408,7 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
     crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.clone()));
-    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: |p| sealed::own_text(p), write: |p, text| sealed::own_write(p, text.as_bytes()).is_ok() });
+    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: sealed::own_text_checked, write: |p, text| sealed::own_write(p, text.as_bytes()) });
     sealed::set_keys(key());
     const MARK: &str = "MARMALADE-ZEPPELIN";
 
@@ -420,7 +420,7 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
     crate::store::set_zip_password(&alice.id, Some(MARK)).unwrap();
     crate::store::save_prefs(&alice.id, &Default::default()).unwrap();
     // Notes about files, a pad with a version, a kept small picture.
-    crate::with_meta(&alice.home, |m| m.set_rating(&format!("{MARK}.txt"), 3));
+    crate::with_meta(&alice.home, |m| m.set_rating(&format!("{MARK}.txt"), 3)).unwrap();
     let pads = crate::pads::Pads::default();
     let pad = pads.create(&alice.id, MARK, &format!("a pad about {MARK}")).unwrap_or_else(|_| panic!("pad"));
     let mut png = std::io::Cursor::new(Vec::new());
@@ -446,7 +446,7 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
     sealed::set_keys(Keys::none());
     assert!(Accounts::load_checked().unwrap_err().contains("FILEFLOP_ENCRYPTION_KEY_FILE"));
     assert_eq!(crate::store::Meta::load(&alice.home).rating(&format!("{MARK}.txt")), 0);
-    crate::with_meta(&alice.home, |m| m.set_rating("other.txt", 5));
+    assert!(crate::with_meta(&alice.home, |m| m.set_rating("other.txt", 5)).is_err(), "refused: they can't be read");
     assert!(Accounts::default().save().is_err());
     sealed::set_keys(key());
     assert_eq!(crate::store::Meta::load(&alice.home).rating(&format!("{MARK}.txt")), 3, "still there with the key back");
@@ -477,7 +477,7 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
     sealed::set_keys(Keys::none());
     let riley = alice.home.with_file_name("riley-home");
     std::fs::create_dir_all(&riley).unwrap();
-    crate::with_meta(&riley, |m| m.set_rating("plain.txt", 2));
+    crate::with_meta(&riley, |m| m.set_rating("plain.txt", 2)).unwrap();
     assert!(std::fs::read_to_string(riley.join(".fileflop/meta.json")).unwrap().contains("plain.txt"));
 
     crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
@@ -494,7 +494,7 @@ fn server(tag: &str) -> (PathBuf, App, User) {
     std::fs::create_dir_all(d.join("data")).unwrap();
     let d = d.canonicalize().unwrap();
     crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.join("data")));
-    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: |p| sealed::own_text(p), write: |p, text| sealed::own_write(p, text.as_bytes()).is_ok() });
+    fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: sealed::own_text_checked, write: |p, text| sealed::own_write(p, text.as_bytes()) });
     sealed::set_keys(key());
     let mut a = Accounts::default();
     let alice = a.add_user("alice", "Alice", None, Role::Admin, None, &crate::store::homes_dir()).unwrap();
@@ -552,7 +552,7 @@ fn a_new_key_takes_over_every_file_and_the_key_of_before_is_needed_until_then() 
     let big = "many words ".repeat(20_000);
     let a = sealed::write(&home.join("a.txt"), b"first").unwrap();
     let b = sealed::write(&home.join("deep/b.txt"), big.as_bytes()).unwrap();
-    crate::with_meta(&home, |m| m.set_rating("a.txt", 4));
+    crate::with_meta(&home, |m| m.set_rating("a.txt", 4)).unwrap();
     let at = long_ago(&b);
     let before = std::fs::read(&b).unwrap();
 

@@ -410,7 +410,9 @@ fn first_run(mut req: Request, app: &App) {
         let mut meta = crate::demo::seed(&user.home);
         // Nothing is shared until the person asks for it.
         meta.links.clear();
-        meta.save(&user.home);
+        if let Err(e) = meta.save(&user.home) {
+            eprintln!("fileflop: the notes of the sample files couldn't be written: {e}");
+        }
         // They are written like any files, and sealed where files are encrypted.
         if let Err(e) = sealed::seal_tree(&home) {
             eprintln!("fileflop: the sample files couldn't be encrypted: {e}");
@@ -770,20 +772,11 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             let paths = find_all(&paths)?;
             // (In a folder shared with this person, it goes to the owner's trash.)
-            let n = crate::with_meta(&p.base, |meta| {
-                let mut n = 0;
-                for path in &paths {
-                    let rel = p.noted(path);
-                    match ops::trash(&p.base, meta, path) {
-                        Ok(()) => {
-                            follow.removed.push(rel);
-                            n += 1
-                        }
-                        Err(e) => problems.push(e),
-                    }
-                }
-                n
-            });
+            let n = ops::trash_all(&p.base, &paths, |path, r| match r {
+                Ok(()) => follow.removed.push(p.noted(path)),
+                Err(e) => problems.push(e),
+            })
+            .map_err(|e| problem(500, &format!("Nothing was moved to the trash. {e}")))?;
             if n > 0 {
                 format!("Moved {} to the trash", count_words(n))
             } else {
@@ -796,9 +789,13 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             if path == p.folder {
                 return Err(refused());
             }
+            // (Its stars, tags and links follow it: asked first whether they can.)
+            crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
             let new = ops::rename(&path, &name).map_err(bad)?;
             let (from, to) = (p.noted(&path), p.noted(&new));
-            crate::with_meta(&p.base, |meta| meta.moved(&from, &to));
+            if let Err(e) = crate::with_meta(&p.base, |meta| meta.moved(&from, &to)) {
+                problems.push(format!("It was renamed, but its stars, tags and links didn't follow. {e}"));
+            }
             crate::comments::moved(&p.base, &from, &to);
             crate::collections::moved(&p.base, &from, &to);
             follow.moved.push((from, to));
@@ -832,7 +829,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     }
                 }
                 n
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             if n > 0 {
                 format!("Moved {} to \"{}\"", count_words(n), if target == p.folder { p.root.name.clone() } else { file_name(&target) })
             } else {
@@ -919,7 +917,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         Op::Restore { id } => {
             p.writable()?;
             p.owners_only()?;
-            let back = crate::with_meta(&p.base, |meta| ops::restore(&p.base, meta, &id)).map_err(bad)?;
+            let back = crate::with_meta(&p.base, |meta| ops::restore(&p.base, meta, &id)).map_err(|e| problem(500, &e))?.map_err(bad)?;
             select.push(p.virt(&back));
             format!("Put back \"{}\"", file_name(&back))
         }
@@ -927,7 +925,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
-            crate::with_meta(&p.base, |meta| ops::purge(&p.base, meta, &id)).map_err(bad)?;
+            crate::with_meta(&p.base, |meta| ops::purge(&p.base, meta, &id)).map_err(|e| problem(500, &e))?.map_err(bad)?;
             "Deleted for good".into()
         }
         Op::EmptyTrash => {
@@ -941,7 +939,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                         problems.push(e);
                     }
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             "The trash is empty".into()
         }
         Op::Delete { paths } => {
@@ -953,6 +952,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             }
             need(may.empty_trash, NO_PURGE)?;
             let paths = find_all(&paths)?;
+            crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
             let n = crate::with_meta(&p.base, |meta| {
                 let mut n = 0;
                 for path in &paths {
@@ -969,7 +969,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     }
                 }
                 n
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             if n > 0 {
                 format!("Deleted {} for good", count_words(n))
             } else {
@@ -1011,13 +1012,14 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 } else {
                     meta.links.push(Link { token: crate::share::new_token(), path: rel.clone(), created: now, expires, downloads: 0, by: user.id.clone() });
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             "The link is ready".into()
         }
         Op::StopLink { token } => {
             p.writable()?;
             p.owners_only()?;
-            crate::with_meta(&p.folder, |meta| meta.links.retain(|l| l.token != token));
+            crate::with_meta(&p.folder, |meta| meta.links.retain(|l| l.token != token)).map_err(|e| problem(500, &e))?;
             "The link no longer works".into()
         }
         Op::Notes { meta: theirs } => {
@@ -1034,7 +1036,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     meta.notes = theirs.notes;
                     meta.ratings = theirs.ratings.into_iter().filter(|(_, n)| (1..=fileflop_shared::meta::MAX_RATING).contains(n)).collect();
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             String::new()
         }
         Op::Unstar { paths } => {
@@ -1045,7 +1048,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 for k in &keys {
                     meta.stars.remove(k);
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             String::new()
         }
         Op::Fields { path, set, values, remove } => {

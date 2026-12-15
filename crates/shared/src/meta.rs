@@ -310,39 +310,87 @@ impl Meta {
         home.join(OWN_DIR).join("meta.json")
     }
 
+    /// The notes, or none when they can't be read (for showing them; never to change and save them).
     pub fn load(home: &Path) -> Meta {
-        let path = Self::path(home);
-        let text = match OWN_IO.get() {
-            Some(io) => (io.read)(&path),
-            None => std::fs::read_to_string(&path).ok(),
-        };
-        text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        Self::load_checked(home).unwrap_or_default()
     }
 
-    pub fn save(&self, home: &Path) {
+    /// The notes. No file: none yet. A file that is there and can't be read, or doesn't hold notes, is an
+    /// error: it must not be written over (what is in it would be lost).
+    pub fn load_checked(home: &Path) -> Result<Meta, String> {
+        let path = Self::path(home);
+        let text = match OWN_IO.get() {
+            Some(io) => (io.read)(&path)?,
+            None => match std::fs::read_to_string(&path) {
+                Ok(t) => Some(t),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.to_string()),
+            },
+        };
+        match text {
+            None => Ok(Meta::default()),
+            Some(t) => serde_json::from_str(&t).map_err(|e| format!("it doesn't hold what Fileflop writes there ({e})")),
+        }
+    }
+
+    /// Where the notes of `home` are kept.
+    pub fn file_of(home: &Path) -> PathBuf {
+        Self::path(home)
+    }
+
+    /// Written whole beside the old file first, then put in its place: a full disk or a crash never
+    /// leaves half of it.
+    pub fn save(&self, home: &Path) -> Result<(), String> {
         let path = Self::path(home);
         if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            match OWN_IO.get() {
-                Some(io) => {
-                    (io.write)(&path, &text);
-                }
-                None => {
-                    let _ = std::fs::write(path, text);
-                }
-            }
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        match OWN_IO.get() {
+            Some(io) => (io.write)(&path, &text),
+            None => write_beside(&path, text.as_bytes(), false),
         }
     }
 }
 
+/// Writes `bytes` to a new file beside `path`, makes sure it is on the disk, then renames it over `path`.
+/// Nothing is left behind when it fails. `private`: only this computer's user may read the new file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_beside(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}-{}.new", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+    let tmp = path.with_file_name(name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let done = options.open(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    let done = done.and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = done {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
 /// How the notes are read from and written to the disk, when the program has its own way (the server keeps
-/// them encrypted when it has a key). `read`: None when there is nothing to read; `write`: whether it was kept.
+/// them encrypted when it has a key). `read`: Ok(None) when there is no file, an error when there is one
+/// that can't be read; `write`: whether it was kept, and why not.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct OwnIo {
-    pub read: fn(&Path) -> Option<String>,
-    pub write: fn(&Path, &str) -> bool,
+    pub read: fn(&Path) -> Result<Option<String>, String>,
+    pub write: fn(&Path, &str) -> Result<(), String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]

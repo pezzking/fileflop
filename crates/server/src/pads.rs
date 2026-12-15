@@ -223,11 +223,19 @@ fn keep_version(dir: &Path, text: &str, now: u64) -> Result<(), String> {
 // ───────────────────────── the pads ─────────────────────────
 
 impl Session {
-    fn load(dir: &Path) -> Option<Session> {
-        let kept = read_kept(dir)?;
-        let text = crate::sealed::own_text(&dir.join("text.txt")).unwrap_or_default();
+    /// A text that is there and can't be read is never taken as empty: the pad isn't opened, so nothing
+    /// typed or renamed in it writes over what it holds.
+    fn load(dir: &Path) -> Result<Session, No> {
+        let kept = read_kept(dir).ok_or(No::Gone)?;
+        let file = dir.join("text.txt");
+        let text = crate::sealed::own_text_checked(&file)
+            .map_err(|e| {
+                eprintln!("fileflop: {} {e}; it is left as it is and nothing is written over it", file.display());
+                refused("This pad can't be read now, so it isn't opened and nothing in it was changed. The server's log says more.")
+            })?
+            .unwrap_or_default();
         let now = Instant::now();
-        Some(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, pinned: kept.pinned, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
+        Ok(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, pinned: kept.pinned, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
     }
 
     fn kept(&self) -> Kept {
@@ -283,7 +291,7 @@ impl Pads {
             // (Read without holding the others up; when two read at once, the first in stays.)
             let loaded = {
                 let _disk = self.disk.lock().unwrap();
-                Session::load(&dir).ok_or(No::Gone)?
+                Session::load(&dir)?
             };
             open = self.open.lock().unwrap();
             open.entry(key.clone()).or_insert(loaded);

@@ -163,8 +163,7 @@ fn end_link(app: &App, id: &str) -> Result<(), Answer> {
         find_link(&a, id)
     }
     .ok_or_else(|| problem(404, "That link isn't there any more."))?;
-    crate::with_meta(&place.folder, |meta| meta.links.retain(|l| link_id(&l.token) != id));
-    Ok(())
+    crate::with_meta(&place.folder, |meta| meta.links.retain(|l| link_id(&l.token) != id)).map_err(|e| problem(500, &e))
 }
 
 // ───────────────────────── name and looks ─────────────────────────
@@ -465,7 +464,7 @@ pub(crate) mod tests {
         }
         let mut m = Meta::load(&team);
         m.links.push(Link { token: "NnNnNnNnNnNnNnNnNnNnNn".into(), path: "new.txt".into(), created: 9, expires: Some(1), downloads: 0, by: alice.id.clone() });
-        m.save(&team);
+        m.save(&team).unwrap();
 
         let all = all_links(&a);
         assert_eq!(all.len(), 3);

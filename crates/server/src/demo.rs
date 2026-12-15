@@ -356,6 +356,8 @@ pub fn seed(home: &Path) -> Meta {
             ("Summer trip", &["Photos/Sea morning.jpg", "Photos/Dunes.jpg", "Photos/Northern lights.jpg", "Documents/Packing list.txt"]),
         ],
     );
-    meta.save(home);
+    if let Err(e) = meta.save(home) {
+        eprintln!("fileflop: the notes of the sample files couldn't be written: {e}");
+    }
     meta
 }

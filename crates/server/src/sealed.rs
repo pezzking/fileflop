@@ -745,6 +745,19 @@ pub fn own_text(path: &Path) -> Option<String> {
     String::from_utf8(own_read(path).ok()?).ok()
 }
 
+/// The text of one of Fileflop's own files. Ok(None): there is no file. An error (in words a person
+/// understands) when there is one that can't be read now: it must then not be written over.
+pub fn own_text_checked(path: &Path) -> Result<Option<String>, String> {
+    if let Err(e) = std::fs::symlink_metadata(path) {
+        return if e.kind() == io::ErrorKind::NotFound { Ok(None) } else { Err(format!("it can't be read ({e})")) };
+    }
+    let bytes = own_read(path).map_err(|e| match e {
+        NotOpened::Unreadable | NotOpened::Plain => "it can't be read".to_string(),
+        e => e.sentence().to_string(),
+    })?;
+    String::from_utf8(bytes).map(Some).map_err(|_| "it isn't text".to_string())
+}
+
 /// How long the content of one of Fileflop's own files is (0 when it isn't there).
 pub fn own_len(path: &Path) -> u64 {
     let stored = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -773,28 +786,14 @@ pub fn own_bytes(at: &Path, content: &[u8]) -> Result<Vec<u8>, String> {
 /// As `own_write`, a file only Fileflop's own user can read.
 pub fn own_write_private(path: &Path, content: &[u8]) -> Result<(), String> {
     let bytes = own_bytes(path, content)?;
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".new");
-    let tmp = path.with_file_name(name);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(&tmp).and_then(|mut f| f.write_all(&bytes)).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    fileflop_shared::meta::write_beside(path, &bytes, true)
 }
 
-/// Writes one of Fileflop's own files: beside it first, then in its place.
+/// Writes one of Fileflop's own files: beside it first, then in its place (a full disk or a crash never
+/// leaves half of it).
 pub fn own_write(path: &Path, content: &[u8]) -> Result<(), String> {
     let bytes = own_bytes(path, content)?;
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".new");
-    let tmp = path.with_file_name(name);
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    fileflop_shared::meta::write_beside(path, &bytes, false)
 }
 
 /// Is this one of Fileflop's own files that is sealed and can't be opened now? Then what it holds isn't

@@ -269,8 +269,60 @@ fn new_id() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// Something just moved to the trash: where it was, and its id there (to take it back, see `untrash`).
+#[derive(Debug)]
+pub struct Trashed {
+    pub id: String,
+    pub was: PathBuf,
+}
+
+/// Moves these to the trash of `home` and notes it there. `each` hears how each one went. When the notes
+/// can't be read nothing is moved; when they can't be saved, everything goes back where it was: nothing is
+/// ever in the trash without being listed there. Gives how many went.
+pub fn trash_all(home: &Path, paths: &[PathBuf], mut each: impl FnMut(&Path, Result<(), String>)) -> Result<usize, String> {
+    let mut done: Vec<Trashed> = Vec::new();
+    let mut heard: Vec<(PathBuf, Result<(), String>)> = Vec::new();
+    let saved = crate::with_meta(home, |meta| {
+        for path in paths {
+            match trash(home, meta, path) {
+                Ok(t) => {
+                    done.push(t);
+                    heard.push((path.clone(), Ok(())));
+                }
+                Err(e) => heard.push((path.clone(), Err(e))),
+            }
+        }
+    });
+    if let Err(e) = saved {
+        for t in done.iter().rev() {
+            untrash(home, t);
+        }
+        return Err(e);
+    }
+    for (path, r) in heard {
+        each(&path, r);
+    }
+    Ok(done.len())
+}
+
+/// Takes something that was just moved to the trash back where it was (its notes were not saved).
+fn untrash(home: &Path, t: &Trashed) {
+    let dir = trash_dir(home).join(&t.id);
+    let Some(kept) = std::fs::read_dir(&dir).ok().and_then(|mut rd| rd.next()).and_then(|e| e.ok()).map(|e| e.path()) else { return };
+    match move_path(&kept, &t.was) {
+        Ok(()) => {
+            let _ = std::fs::remove_dir(&dir);
+            let from = model::rel(home, &t.was);
+            crate::comments::moved(home, &crate::comments::parked(&t.id), &from);
+            crate::collections::moved(home, &crate::comments::parked(&t.id), &from);
+        }
+        Err(e) => eprintln!("fileflop: {} couldn't be put back after its notes couldn't be saved; it is in {}: {e}", t.was.display(), dir.display()),
+    }
+}
+
 /// Moves a file or folder to Fileflop's trash (inside the home folder), from where it can be put back.
-pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
+/// (Through `trash_all`, which saves the notes and takes it back when they can't be.)
+pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<Trashed, String> {
     // (What is in the trash is noted in the place's notes: when those can't be opened, the note would be lost
     // and the file with it.)
     if crate::sealed::own_blocked(&home.join(OWN_DIR).join("meta.json")) {
@@ -291,13 +343,26 @@ pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
     meta.links.retain(|l| !(l.path == from || l.path.starts_with(&format!("{from}/"))));
     crate::comments::moved(home, &from, &crate::comments::parked(&id));
     crate::collections::moved(home, &from, &crate::comments::parked(&id));
-    meta.trash.push(TrashItem { id, name, from, deleted: model::now(), is_dir, size });
-    Ok(())
+    meta.trash.push(TrashItem { id: id.clone(), name, from, deleted: model::now(), is_dir, size });
+    Ok(Trashed { id, was: path.to_path_buf() })
+}
+
+/// Puts a copy of a file in the trash of `home` and notes it there (see `trash_copy`); when the notes
+/// can't be saved, the copy goes again.
+pub fn trash_copy_noted(home: &Path, path: &Path) -> Result<(), String> {
+    let mut made = None;
+    let r = crate::with_meta(home, |meta| trash_copy(home, meta, path).map(|id| made = Some(id))).and_then(|r| r);
+    if r.is_err() {
+        if let Some(id) = made {
+            let _ = std::fs::remove_dir_all(trash_dir(home).join(id));
+        }
+    }
+    r
 }
 
 /// Puts a copy of a file in the trash and leaves the file where it is, so its stars, notes, comments and
-/// links stay with it (an editor's save over a file that changed meanwhile, see editors.rs).
-pub fn trash_copy(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), String> {
+/// links stay with it (an editor's save over a file that changed meanwhile, see editors.rs). Gives its id.
+fn trash_copy(home: &Path, meta: &mut Meta, path: &Path) -> Result<String, String> {
     let stored = path.file_name().ok_or("no name")?.to_string_lossy().to_string();
     let name = model::shown_name(path);
     let id = new_id();
@@ -307,8 +372,8 @@ pub fn trash_copy(home: &Path, meta: &mut Meta, path: &Path) -> Result<(), Strin
         let _ = std::fs::remove_dir_all(&dir);
         err(e)
     })?;
-    meta.trash.push(TrashItem { id, name, from: model::rel(home, path), deleted: model::now(), is_dir: false, size });
-    Ok(())
+    meta.trash.push(TrashItem { id: id.clone(), name, from: model::rel(home, path), deleted: model::now(), is_dir: false, size });
+    Ok(id)
 }
 
 /// Puts a trashed item back where it was (under a free name if that place is taken); returns its path.

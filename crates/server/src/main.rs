@@ -61,6 +61,8 @@ mod users;
 #[cfg(test)]
 mod forgood_tests;
 #[cfg(test)]
+mod notes_tests;
+#[cfg(test)]
 mod sealed_tests;
 #[cfg(test)]
 mod tests;
@@ -68,20 +70,38 @@ mod tests;
 pub use fileflop_shared::{logo, model, stl};
 
 use std::path::Path;
-use std::sync::Mutex;
 
-/// One change to a folder's notes at a time (stars, tags, links, the trash), so two requests never
-/// overwrite each other's change.
-static META_LOCK: Mutex<()> = Mutex::new(());
-
-/// Loads the notes of a folder, lets `change` change them, and saves them.
-pub fn with_meta<R>(home: &Path, change: impl FnOnce(&mut store::Meta) -> R) -> R {
-    let _guard = META_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut meta = store::Meta::load(home);
+/// Loads the notes of a place (stars, tags, links, the trash), lets `change` change them, and saves them.
+/// One change to the notes of a place at a time, so two requests never overwrite each other's change;
+/// the notes of other places don't wait (`store::lock_file`). Nothing slow should be done inside `change`.
+/// Refused, without calling `change`, when the notes are there and can't be read: they are never written
+/// over. An error too when they couldn't be saved (then what `change` did on the disk isn't noted).
+pub fn with_meta<R>(home: &Path, change: impl FnOnce(&mut store::Meta) -> R) -> Result<R, String> {
+    let file = store::Meta::file_of(home);
+    let _one = store::lock_file(&file);
+    let mut meta = store::Meta::load_checked(home).map_err(|e| {
+        eprintln!("fileflop: {} {e}; it is left as it is and nothing is written over it", file.display());
+        store::unreadable(NOTES)
+    })?;
     let out = change(&mut meta);
-    meta.save(home);
-    out
+    meta.save(home).map_err(|e| {
+        eprintln!("fileflop: {} couldn't be written: {e}", file.display());
+        format!("The notes of this place couldn't be saved: {e}")
+    })?;
+    Ok(out)
 }
+
+/// Whether the notes of a place can be changed now: asked before something is done on the disk that they
+/// would have to follow (a rename, a delete).
+pub fn notes_readable(home: &Path) -> Result<(), String> {
+    store::Meta::load_checked(home).map(|_| ()).map_err(|e| {
+        eprintln!("fileflop: {} {e}; it is left as it is and nothing is written over it", store::Meta::file_of(home).display());
+        store::unreadable(NOTES)
+    })
+}
+
+/// The words for what the notes of a place hold.
+const NOTES: &str = "The notes of this place (stars, tags, sharing links, the trash)";
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
