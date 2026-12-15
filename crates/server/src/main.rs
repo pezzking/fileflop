@@ -63,6 +63,8 @@ mod forgood_tests;
 #[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
+mod ops_tests;
+#[cfg(test)]
 mod sealed_tests;
 #[cfg(test)]
 mod tests;

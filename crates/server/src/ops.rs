@@ -181,6 +181,28 @@ pub fn place_written(tmp: &Path, dir: &Path, shown: &str) -> Result<PathBuf, Str
     Ok(dest)
 }
 
+/// Is `dest` only another spelling of `src` (other capitals) that the disk takes for the same file, as a
+/// disk that ignores capitals does? Then "a.txt" may become "A.txt". On a disk that doesn't, "A.txt" is a
+/// file of its own, and is never written over.
+fn same_file_other_spelling(src: &Path, dest: &Path) -> bool {
+    let (Some(a), Some(b)) = (src.file_name(), dest.file_name()) else { return false };
+    if a == b || a.to_string_lossy().to_lowercase() != b.to_string_lossy().to_lowercase() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let same = match (std::fs::symlink_metadata(src), std::fs::symlink_metadata(dest)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        };
+        // (And the folder doesn't list the new spelling itself: two names of one file, a hard link, stay two.)
+        same && !std::fs::read_dir(dest.parent().unwrap_or(Path::new("."))).is_ok_and(|rd| rd.flatten().any(|e| e.file_name() == b))
+    }
+    #[cfg(not(unix))]
+    true
+}
+
 pub fn rename(src: &Path, new_name: &str) -> Result<PathBuf, String> {
     valid_name(new_name)?;
     let mut dest = src.parent().ok_or("no folder")?.join(new_name.trim());
@@ -192,9 +214,7 @@ pub fn rename(src: &Path, new_name: &str) -> Result<PathBuf, String> {
     if dest == src {
         return Ok(dest);
     }
-    // (On a disk that ignores capitals, "a.txt" to "A.txt" is the same file: allowed.)
-    let same_file = dest.to_string_lossy().to_lowercase() == src.to_string_lossy().to_lowercase();
-    if taken(&dest) && !same_file {
+    if taken(&dest) && !same_file_other_spelling(src, &dest) {
         return Err(format!("\"{}\" already exists here.", new_name.trim()));
     }
     std::fs::rename(src, &dest).map_err(err)?;
