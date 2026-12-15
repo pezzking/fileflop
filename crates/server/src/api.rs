@@ -504,7 +504,11 @@ fn picture(req: Request, app: &App, user: &User, edge: u32) {
         let (_, path) = item_of(&req, app, user)?;
         let name = model::shown_name(&path);
         let k = model::kind_of(&name, path.is_dir());
-        thumbs::png(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).ok_or_else(|| problem(404, "No picture can be made of this."))
+        thumbs::png(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).map_err(|no| match no {
+            // (The page asks again a little later.)
+            thumbs::NoPicture::Busy => problem(503, "Pictures are being made for others right now. Try again in a moment.").with_header(header("Retry-After", "2")),
+            thumbs::NoPicture::Cannot => problem(404, "No picture can be made of this."),
+        })
     })();
     match r {
         Ok(png) => respond(req, Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "private, max-age=3600"))),

@@ -370,7 +370,7 @@ fn a_sealed_picture_is_drawn_and_no_picture_of_it_is_kept() {
     assert_eq!(crate::thumbs::dimensions(&stored), Some((40, 20)));
     let cache = w.d.join("cache");
     let helpers = crate::thumbs::Helpers::default();
-    let made = crate::thumbs::png(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).expect("a picture");
+    let made = crate::thumbs::png(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).ok().expect("a picture");
     assert_eq!(image::load_from_memory(&made).unwrap().width(), 16);
     // (This server opens the file, but has no key of its own to seal what it keeps: no picture is kept.)
     assert!(std::fs::read_dir(&cache).map(|d| d.count()).unwrap_or(0) == 0, "kept readable");

@@ -323,27 +323,72 @@ pub fn can_thumbnail(kind: Kind, h: &Helpers) -> bool {
 /// At most this many pictures are made at once (helpers like LibreOffice are heavy).
 const AT_ONCE: usize = 3;
 
-static RUNNING: Mutex<usize> = Mutex::new(0);
-static FREE: Condvar = Condvar::new();
+/// The turns to make pictures: how many are taken, and the signal when one is given back.
+struct Turns {
+    running: Mutex<usize>,
+    free: Condvar,
+}
 
-/// Waits for a turn to make a picture; the turn ends when the returned value is dropped.
-struct Turn;
+static TURNS: Turns = Turns { running: Mutex::new(0), free: Condvar::new() };
+
+/// A turn to make a picture; it ends when the returned value is dropped.
+struct Turn(&'static Turns);
+
+/// How long a request waits for a turn before it is told to ask again later (it never holds a worker long).
+const TURN_WAIT: Duration = Duration::from_secs(2);
 
 impl Turn {
-    fn take() -> Turn {
-        let mut n = RUNNING.lock().unwrap();
+    fn within(turns: &'static Turns, wait: Duration) -> Option<Turn> {
+        let until = Instant::now() + wait;
+        let mut n = turns.running.lock().unwrap_or_else(|p| p.into_inner());
         while *n >= AT_ONCE {
-            n = FREE.wait(n).unwrap();
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            n = turns.free.wait_timeout(n, left).unwrap_or_else(|p| p.into_inner()).0;
         }
         *n += 1;
-        Turn
+        Some(Turn(turns))
     }
+}
+
+/// Why there is no picture.
+#[derive(Debug, PartialEq)]
+pub enum NoPicture {
+    /// None can be made of this file (or the last try failed, a short while ago).
+    Cannot,
+    /// The helpers are busy with other pictures: ask again in a moment.
+    Busy,
+}
+
+/// A picture that couldn't be made is not tried again for this long (the file unchanged).
+const FAILED_FOR: Duration = Duration::from_secs(600);
+/// Failed pictures remembered at most.
+const FAILED_MOST: usize = 10_000;
+static FAILED: Mutex<Option<std::collections::HashMap<PathBuf, Instant>>> = Mutex::new(None);
+
+fn failed_lately(key: &Path) -> bool {
+    let mut f = FAILED.lock().unwrap_or_else(|p| p.into_inner());
+    f.get_or_insert_with(Default::default).get(key).is_some_and(|at| at.elapsed() < FAILED_FOR)
+}
+
+fn remember_failed(key: PathBuf) {
+    let mut f = FAILED.lock().unwrap_or_else(|p| p.into_inner());
+    let m = f.get_or_insert_with(Default::default);
+    if m.len() >= FAILED_MOST {
+        m.retain(|_, at| at.elapsed() < FAILED_FOR);
+        if m.len() >= FAILED_MOST {
+            m.clear();
+        }
+    }
+    m.insert(key, Instant::now());
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        *RUNNING.lock().unwrap() -= 1;
-        FREE.notify_one();
+        *self.0.running.lock().unwrap_or_else(|p| p.into_inner()) -= 1;
+        self.0.free.notify_one();
     }
 }
 
@@ -358,20 +403,36 @@ fn fnv(text: &str) -> u64 {
 
 /// A picture of a file as PNG, at most `edge` pixels on its longest side. Kept in `cache` (when given),
 /// under a name made from the file's place, time and size, so a changed file gets a new picture.
-pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Option<Vec<u8>> {
-    let md = std::fs::metadata(path).ok()?;
+/// None can be made: the helpers were busy for a moment (`NoPicture::Busy`), or it can't be (and that is
+/// remembered a while, so a file that fails isn't tried again and again).
+pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
+    png_with(&TURNS, path, kind, edge, helpers, cache)
+}
+
+fn png_with(turns: &'static Turns, path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
+    let md = std::fs::metadata(path).map_err(|_| NoPicture::Cannot)?;
     // (The kept pictures are sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
     // No picture of a sealed file is kept by a server that can't seal it.
     let cached = cache.filter(|_| !fileflop_shared::model::is_sealed_name(path) || crate::sealed::own_can_seal()).map(|d| cache_file(d, path, &md, edge));
     if let Some(bytes) = cached.as_ref().and_then(|p| crate::sealed::own_read(p).ok()) {
-        return Some(bytes);
+        return Ok(bytes);
+    }
+    let tried = cache_file(Path::new(""), path, &md, edge);
+    if failed_lately(&tried) {
+        return Err(NoPicture::Cannot);
     }
     let img = {
-        let _turn = Turn::take();
-        picture(path, kind, edge, helpers)?
+        let _turn = Turn::within(turns, TURN_WAIT).ok_or(NoPicture::Busy)?;
+        match picture(path, kind, edge, helpers) {
+            Some(img) => img,
+            None => {
+                remember_failed(tried);
+                return Err(NoPicture::Cannot);
+            }
+        }
     };
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    img.write_to(&mut out, image::ImageFormat::Png).map_err(|_| NoPicture::Cannot)?;
     let bytes = out.into_inner();
     if let Some(p) = &cached {
         if let Some(dir) = p.parent() {
@@ -382,7 +443,7 @@ pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<
             let _ = std::fs::write(p, kept);
         }
     }
-    Some(bytes)
+    Ok(bytes)
 }
 
 /// Where the picture of a file is kept: a name made from its place, time and size.
@@ -481,6 +542,28 @@ mod helper_tests {
         let named = dir.join("not-a-film.mp4");
         std::fs::rename(&gif, &named).unwrap();
         assert!(helper_picture(&named, Kind::Video, 64, &h).is_none(), "only the containers of videos");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_waits_only_a_moment_for_its_turn_and_a_failed_one_is_not_made_again_soon() {
+        let dir = scratch_dir();
+        // All turns taken: the request is told to come back, and that is not remembered as a failure.
+        static MINE: Turns = Turns { running: Mutex::new(0), free: Condvar::new() };
+        let busy: Vec<Turn> = (0..AT_ONCE).map(|_| Turn::within(&MINE, Duration::ZERO).unwrap()).collect();
+        let photo = dir.join("photo.png");
+        image::RgbaImage::new(8, 8).save(&photo).unwrap();
+        let started = Instant::now();
+        assert_eq!(png_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Busy));
+        assert!(started.elapsed() < TURN_WAIT + Duration::from_secs(1));
+        drop(busy);
+        assert!(png_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None).is_ok(), "made once there is a turn");
+        // A broken picture fails once, and is then not tried again for a while.
+        let broken = dir.join("broken.png");
+        std::fs::write(&broken, b"not a picture").unwrap();
+        assert_eq!(png(&broken, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Cannot));
+        let md = std::fs::metadata(&broken).unwrap();
+        assert!(failed_lately(&cache_file(Path::new(""), &broken, &md, 8)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
