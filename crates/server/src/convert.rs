@@ -729,7 +729,6 @@ pub fn info(app: &App) -> EncryptionInfo {
             })
             .collect(),
         own: s.own,
-        unchecked: unchecked(&a),
         job: s.job.clone().map(|mut j| {
             j.stopping = s.stop;
             j

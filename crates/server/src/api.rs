@@ -2068,8 +2068,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
             return respond(req, json(&s));
         }
         ("first", true) => return first_run(req, app),
-        // This Fileflop's name, picture and default theme: for anyone, also before signing in.
-        ("looks", false) => return respond(req, json(&crate::control::looks(app))),
+        // This Fileflop's picture: for anyone, also before signing in (its name and theme are in the state).
         ("looks/picture", false) => return crate::control::picture(req, app),
         ("sign-in", true) => return sign_in(req, app),
         ("sign-out", true) => {

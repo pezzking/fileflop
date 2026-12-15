@@ -28,7 +28,7 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "Window", "Document", "Location", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement",
     "HtmlAnchorElement", "File", "FileList", "Blob", "Request", "RequestInit", "RequestCredentials", "Response",
-    "Headers", "Url", "Event", "EventTarget", "Storage", "Navigator", "Clipboard", "EventSource", "MessageEvent",
+    "Headers", "Url", "Event", "EventTarget", "EventSource", "MessageEvent",
 ] }
 
 # Outside the browser the page is only drawn for pictures (`fileflop --screenshot`): in a window that never
