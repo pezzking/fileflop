@@ -137,6 +137,11 @@ fn first_png(dir: &Path) -> Option<image::DynamicImage> {
     image::open(found.first()?).ok()
 }
 
+/// What ffmpeg may do with a video: read the file itself and nothing else (no web address, no other file a
+/// playlist names), and only as one of the containers of the videos Fileflop shows. A file that holds a
+/// playlist or anything else is refused, whatever its name.
+const VIDEO_INPUT: [&str; 4] = ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegvideo,mpegts,m4v"];
+
 /// What ImageMagick is told to read: the first page or frame of the file, in the format its ending names
 /// ("psd:/…/x.psd[0]"), so it never goes by what the file holds instead (a file named .psd that holds drawing
 /// commands is read as a PSD, and fails). An ending that names no single format (.raw) is left to ImageMagick.
@@ -169,7 +174,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
                 // A frame one second in; a very short film gives its first frame.
                 for at in ["1", "0"] {
                     let scale = format!("scale={edge}:{edge}:force_original_aspect_ratio=decrease");
-                    if run(Command::new(ffmpeg).args(["-y", "-loglevel", "error", "-ss", at, "-i"]).arg(path).args(["-frames:v", "1", "-vf", &scale]).arg(&out)) {
+                    if run(Command::new(ffmpeg).args(["-y", "-loglevel", "error"]).args(VIDEO_INPUT).args(["-ss", at, "-i"]).arg(path).args(["-frames:v", "1", "-vf", &scale]).arg(&out)) {
                         result = image::open(&out).ok();
                     }
                     if done(&result) {
@@ -439,6 +444,45 @@ pub fn photo_details(path: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod helper_tests {
     use super::*;
+
+    /// A short film in each kind Fileflop shows, made with ffmpeg (when this computer has it).
+    #[test]
+    fn videos_of_every_kind_get_a_picture_and_nothing_else_is_read() {
+        let Some(ffmpeg) = Helpers::detect().ffmpeg else { return };
+        let h = Helpers { ffmpeg: Some(ffmpeg.clone()), ..Default::default() };
+        let dir = scratch_dir();
+        let make = |name: &str, extra: &[&str]| {
+            let out = dir.join(name);
+            let ok = Command::new(&ffmpeg).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5", "-t", "2"]).args(extra).arg(&out).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+            ok.then_some(out)
+        };
+        let yuv = ["-pix_fmt", "yuv420p"];
+        for (name, extra) in [
+            ("a.mp4", &yuv[..]),
+            ("a.mov", &yuv[..]),
+            ("a.mkv", &yuv[..]),
+            ("a.avi", &[][..]),
+            ("a.webm", &["-c:v", "libvpx"][..]),
+            ("a.m4v", &yuv[..]),
+            ("a.wmv", &[][..]),
+            ("a.flv", &[][..]),
+            ("a.mpg", &["-c:v", "mpeg1video", "-r", "25"][..]),
+            ("a.mpeg", &["-c:v", "mpeg2video", "-r", "25"][..]),
+            ("a.3gp", &["-c:v", "mpeg4"][..]),
+        ] {
+            let Some(film) = make(name, extra) else {
+                eprintln!("(this ffmpeg can't make {name}: not tried)");
+                continue;
+            };
+            assert!(helper_picture(&film, Kind::Video, 64, &h).is_some(), "{name}");
+        }
+        // A picture of another kind under a video's name: ffmpeg would read it, and may not.
+        let gif = make("not-a-film.gif", &[]).expect("a gif");
+        let named = dir.join("not-a-film.mp4");
+        std::fs::rename(&gif, &named).unwrap();
+        assert!(helper_picture(&named, Kind::Video, 64, &h).is_none(), "only the containers of videos");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn imagemagick_is_told_the_format_by_the_ending() {
