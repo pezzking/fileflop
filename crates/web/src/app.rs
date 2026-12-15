@@ -1762,7 +1762,7 @@ impl FileflopApp {
         self.sort_items(&mut items);
         self.columns_heard(&dir, &items);
         let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
-        folders.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
+        folders.sort_by_cached_key(|f| model::NaturalKey::new(&f.1));
         self.tree_cache.insert(dir.clone(), folders);
         // (The tree at the side keeps every folder; the rating filter is for the list only.)
         self.keep_rated(&mut items);
@@ -1808,7 +1808,7 @@ impl FileflopApp {
             }
         }
         for v in tree.values_mut() {
-            v.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
+            v.sort_by_cached_key(|f| model::NaturalKey::new(&f.1));
         }
         self.tree_cache = tree;
     }

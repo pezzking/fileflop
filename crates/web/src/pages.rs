@@ -1299,7 +1299,7 @@ impl FileflopApp {
                     if !*copy {
                         folders.retain(|f| !paths.iter().any(|p| f.starts_with(p)));
                     }
-                    folders.sort_by(|a, b| model::natural_cmp(&model::rel(&self.home, a), &model::rel(&self.home, b)));
+                    folders.sort_by_cached_key(|f| model::NaturalKey::new(&model::rel(&self.home, f)));
                     folders.insert(0, self.home.clone());
                     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
