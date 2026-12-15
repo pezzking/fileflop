@@ -298,19 +298,15 @@ impl FileflopApp {
             // The first reads from the top: version, account, agent, keys. In a narrow window all are below each other.
             ui.set_max_width(room.min(SETTINGS_WIDE));
             if room >= SETTINGS_TWO {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                ui.columns(2, |cols| {
-                    // (A layout of their own: in a column's own one, text is stretched to both edges.)
-                    let left = |c: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
-                        c.spacing_mut().item_spacing.x = 8.0;
-                        c.with_layout(Layout::top_down(Align::Min), |ui| add(ui));
-                    };
-                    left(&mut cols[0], &mut |ui| {
-                        self.settings_me(ui);
-                        self.my_sign_ins_card(ui);
-                    });
-                    left(&mut cols[1], &mut |ui| self.settings_ways(ui));
-                });
+                two_columns(
+                    ui,
+                    self,
+                    |app, ui| {
+                        app.settings_me(ui);
+                        app.my_sign_ins_card(ui);
+                    },
+                    |app, ui| app.settings_ways(ui),
+                );
             } else {
                 self.settings_me(ui);
                 self.settings_ways(ui);

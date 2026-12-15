@@ -8,7 +8,17 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use fileflop_shared::api::{AdminOp, MailLogEntry, MailSecurity, MailSettings, MailView};
 use fileflop_shared::env::*;
 
-pub const PAGE: super::Page = super::Page { id: "mail", title: "E-mail", line: "Mail server, notification mails, and a log of what was sent.", icon: Icon::Mail, draw: FileflopApp::mail_page };
+pub const PAGE: super::Page = super::Page {
+    id: "mail", title: "E-mail", line: "Mail server, notification mails, and a log of what was sent.", icon: Icon::Mail, draw: FileflopApp::mail_page,
+    kind: super::Kind::Cards,
+    words: &[
+        ("Mail server (SMTP)", &["Send notification mails", "Mail server", "Port", "Security", "STARTTLS", "SSL/TLS", "Username", "Password", "From address", "From name", "Address for links"]),
+        ("Send a test mail", &[]),
+        ("Mail log", &[]),
+    ],
+    env: &[("Mail server (SMTP)", MAIL)],
+    tag: None,
+};
 
 /// The mail log is asked again after this long while the page is shown.
 const LOG_AGAIN: f64 = 30.0;
@@ -52,24 +62,25 @@ fn security_key(s: MailSecurity) -> &'static str {
 
 impl FileflopApp {
     fn mail_page(&mut self, ui: &mut Ui) {
-        self.mail_settings_card(ui);
-        ui.add_space(10.0);
-        self.mail_log_card(ui);
+        super::panel_cards(ui, self, |app, ui| app.mail_settings_card(ui), |app, ui| {
+            app.mail_test_card(ui);
+            ui.add_space(10.0);
+            app.mail_log_card(ui);
+        });
     }
 
     fn mail_settings_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let has_password = self.admin.mail.has_password;
         let default_url = self.admin.mail.default_url.clone();
-        let my_address = self.user.as_ref().and_then(|me| self.admin.users.iter().find(|u| u.id == me.id)).map(|u| u.email.trim().to_string()).unwrap_or_default();
         let env = self.admin.env.clone();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Mail server (SMTP)", &pal);
+            let on = self.admin.mail.settings.enabled;
+            caption_tag(ui, "Mail server (SMTP)", Some(if on { ("On", pal.good) } else { ("Off", pal.subtle) }), &pal);
+            ui.add_space(4.0);
+            env_banner(ui, &env, MAIL, &pal);
             small(ui, "Fileflop mails people when a folder is shared with them, when someone comments on their files, and a week before their account expires. Only people with an e-mail address get mails, and each of them can switch these off in My settings.", &pal);
-            if env.any(MAIL) {
-                env_line(ui, &pal);
-            }
             ui.add_space(4.0);
             let f = &mut self.forms.mail;
             env_check(ui, &env, MAIL_ENABLED, &mut f.settings.enabled, "Send notification mails", &pal);
@@ -88,7 +99,7 @@ impl FileflopApp {
             match env.lock(MAIL_SECURITY) {
                 Some(tip) => {
                     let shown = choices.iter().find(|(k, _)| *k == security_key(f.settings.security)).map(|(_, l)| *l).unwrap_or_default();
-                    locked_field(ui, "Security", shown, false, &tip, &pal);
+                    locked_field(ui, "Security", shown, false, set_var(&env, MAIL_SECURITY), &tip, &pal);
                 }
                 None => {
                     ui.label(RichText::new("Security").font(font(12.5)).color(pal.subtle));
@@ -140,13 +151,21 @@ impl FileflopApp {
                     }),
                 }
             }
+        });
+    }
 
-            ui.add_space(8.0);
+    /// "Send a test mail", with the settings typed, saved or not.
+    fn mail_test_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let my_address = self.user.as_ref().and_then(|me| self.admin.users.iter().find(|u| u.id == me.id)).map(|u| u.email.trim().to_string()).unwrap_or_default();
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
             caption(ui, "Send a test mail", &pal);
+            ui.add_space(4.0);
             if my_address.is_empty() {
-                small(ui, "With the settings above, saved or not, to your own address. You have none yet: add yours under Users.", &pal);
+                small(ui, "With the mail server's settings, saved or not, to your own address. You have none yet: add yours under Users.", &pal);
             } else {
-                small(ui, &format!("With the settings above, saved or not, to your own address ({my_address}). It can take up to a minute: some mail servers are slow to answer."), &pal);
+                small(ui, &format!("With the mail server's settings, saved or not, to your own address ({my_address}). It can take up to a minute: some mail servers are slow to answer."), &pal);
             }
             let f = &mut self.forms.mail;
             if let Some((text, bad)) = &f.try_note {
@@ -196,7 +215,9 @@ impl FileflopApp {
         let f = &self.forms.mail;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Mail log", &pal);
+            // (The newest first: when it failed, that is said where it is seen first.)
+            let failed = f.log.first().is_some_and(|e| !e.sent);
+            caption_tag(ui, "Mail log", failed.then_some(("Last mail failed", pal.danger)), &pal);
             ui.add_space(4.0);
             if let Some(e) = &f.log_error {
                 note(ui, e, true, &pal);

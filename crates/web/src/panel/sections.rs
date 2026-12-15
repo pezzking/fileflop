@@ -9,8 +9,20 @@ use crate::widgets::*;
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, MountKind, NewMount, S3Form};
 
-pub const PAGE: super::Page = super::Page { id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections };
-pub const MOUNTS: super::Page = super::Page { id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share, an FTP server, an S3 bucket or an SMB share.", icon: Icon::Server, draw: FileflopApp::mounts };
+pub const PAGE: super::Page = super::Page {
+    id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections,
+    kind: super::Kind::List,
+    words: &[("", &["New shared section", "Access…", "Existing server folder", "Allow editing", "Chosen groups"])],
+    env: &[("", super::finding::SECTION_ENV)],
+    tag: None,
+};
+pub const MOUNTS: super::Page = super::Page {
+    id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share, an FTP server, an S3 bucket or an SMB share.", icon: Icon::Server, draw: FileflopApp::mounts,
+    kind: super::Kind::List,
+    words: &[("", &["New external storage", "Mounted source", "NFS share", "FTP server", "S3 bucket", "SMB share", "Disconnect", "Encrypt what Fileflop puts there"])],
+    env: &[("", super::finding::MOUNT_ENV)],
+    tag: None,
+};
 
 /// What a row of a section or a mount shows: its name, tags, and which buttons it has.
 struct Row<'a> {
@@ -87,6 +99,16 @@ fn place_row(ui: &mut Ui, pal: &Pal, row: &Row) -> Pressed {
     out
 }
 
+/// "2 of these shared sections come from the environment.", or all of them.
+fn places_from_env(from_env: usize, all: usize, one: &str, many: &str) -> String {
+    match (from_env, all) {
+        (n, a) if n == a && a > 1 => format!("All of these {many} come from the environment."),
+        (1, 1) => format!("This {one} comes from the environment."),
+        (1, _) => format!("1 of these {many} comes from the environment."),
+        (n, _) => format!("{n} of these {many} come from the environment."),
+    }
+}
+
 /// A folder in Fileflop's own storage (`<data>/sections/…`), not one chosen on the server. (A leading
 /// "/private" is left out on both sides: macOS shows the same temporary folder both ways.)
 fn in_own_storage(folder: &str, data: &str) -> bool {
@@ -113,7 +135,7 @@ impl FileflopApp {
         let admin = self.is_admin();
         let adding = admin && self.forms.adding == Some("sections");
         if adding {
-            self.add_section_card(ui);
+            super::one_card(ui, |ui| self.add_section_card(ui));
             ui.add_space(10.0);
         }
         card(ui, &pal, |ui| {
@@ -125,8 +147,9 @@ impl FileflopApp {
                 self.forms.place_error = None;
             }
             let env = self.admin.env.clone();
-            if admin && self.admin.sections.iter().any(|s| env.is_place(&s.id)) {
-                env_line(ui, &pal);
+            let from_env = self.admin.sections.iter().filter(|s| env.is_place(&s.id)).count();
+            if admin && from_env > 0 {
+                env_band(ui, &places_from_env(from_env, n, "shared section", "shared sections"), &pal);
             }
             ui.add_space(4.0);
             if self.admin.sections.is_empty() {
@@ -256,7 +279,7 @@ impl FileflopApp {
         }
         let adding = self.forms.adding == Some("mounts");
         if adding {
-            self.add_mount_card(ui);
+            super::one_card(ui, |ui| self.add_mount_card(ui));
             ui.add_space(10.0);
         }
         card(ui, &pal, |ui| {
@@ -280,8 +303,9 @@ impl FileflopApp {
                 self.forms.place_error = None;
             }
             let env = self.admin.env.clone();
-            if admin && mounts.iter().any(|m| env.is_place(&m.id)) {
-                env_line(ui, &pal);
+            let from_env = mounts.iter().filter(|m| env.is_place(&m.id)).count();
+            if admin && from_env > 0 {
+                env_band(ui, &places_from_env(from_env, n, "connection", "connections"), &pal);
             }
             ui.add_space(4.0);
             if mounts.is_empty() {

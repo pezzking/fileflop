@@ -3,12 +3,21 @@
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
-use crate::theme::font;
 use crate::widgets::*;
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, Ui};
 use fileflop_shared::api::{AdminOp, Features};
+use fileflop_shared::env::{MEMBERS_ADD_STORAGE, MY_FILES_FOR_MEMBERS};
 
-pub const PAGE: super::Page = super::Page { id: "features", title: "Features", line: "Turn features on or off for everyone.", icon: Icon::Gear, draw: FileflopApp::features_page };
+pub const PAGE: super::Page = super::Page {
+    id: "features", title: "Features", line: "Turn features on or off for everyone.", icon: Icon::Gear, draw: FileflopApp::features_page,
+    kind: super::Kind::Cards,
+    words: &[
+        ("For everyone", &["Scratchpad", "Comments", "Folder upload", "Update check"]),
+        ("For members", &["My files for members", "Members may add external storage"]),
+    ],
+    env: &[("For members", &[MY_FILES_FOR_MEMBERS, MEMBERS_ADD_STORAGE])],
+    tag: None,
+};
 
 /// Each switch: its name, what it is, and what happens while it is off.
 const SWITCHES: [(&str, &str, &str); 6] = [
@@ -44,9 +53,16 @@ pub const EDITING: usize = 4;
 
 impl FileflopApp {
     fn features_page(&mut self, ui: &mut Ui) {
+        super::panel_cards(ui, self, |app, ui| app.features_card(ui), |app, ui| app.member_homes_card(ui));
+    }
+
+    /// The switches that bind admins too.
+    fn features_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
+            caption(ui, "For everyone", &pal);
+            ui.add_space(4.0);
             small(ui, "Off means off for everyone, admins too: Fileflop refuses it and hides its buttons. Nothing people made with it is deleted.", &pal);
             ui.add_space(2.0);
             small(ui, "Sharing links and editing in the browser are switched on their own pages.", &pal);
@@ -58,7 +74,6 @@ impl FileflopApp {
                 self.feature_switch(ui, i, true);
             }
         });
-        self.member_homes_card(ui);
     }
 
     /// One feature's switch: its name and On / Off, what it is (`with_what`), and, while it is off, what
@@ -77,7 +92,8 @@ impl FileflopApp {
             small(ui, what, &pal);
         }
         if !on {
-            ui.add(egui::Label::new(RichText::new(off).font(font(12.5)).color(pal.danger)).wrap());
+            // (Off is an ordinary choice: quiet, not red.)
+            off_line(ui, off, &pal);
         }
     }
 }

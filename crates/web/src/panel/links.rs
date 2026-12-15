@@ -11,7 +11,13 @@ use fileflop_shared::api::{AdminOp, LinkInfo};
 use fileflop_shared::model::human_time;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "links", title: "Sharing links", line: "Public links people made. Revoke one to stop it working for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page };
+pub const PAGE: super::Page = super::Page {
+    id: "links", title: "Sharing links", line: "Public links people made. Revoke one to stop it working for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page,
+    kind: super::Kind::List,
+    words: &[("", &["Revoke the link", "Links have no passwords"])],
+    env: &[],
+    tag: None,
+};
 
 /// The list is asked again after this long while the page is shown.
 const AGAIN: f64 = 30.0;

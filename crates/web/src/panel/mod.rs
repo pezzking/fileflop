@@ -1,5 +1,5 @@
 //! The control panel: the admins' own area, with its list of pages at the left and "Back to your files"
-//! at the top. Each page is one file here; a new page is that file, its `mod` line and one line in `PAGES`.
+//! at the top. Each page is one file here; a new page is that file, its `mod` line and one line in `GROUPS`.
 
 // Plan 030: the key, what a check finds, and the work on what is already there.
 mod encryption;
@@ -23,6 +23,8 @@ mod looks;
 mod member_homes;
 // Plan 002: "Edit in …".
 mod editors;
+// "Find a setting".
+mod finding;
 
 pub use sign_in::DirectoryForm;
 pub use people::PeopleForm;
@@ -36,7 +38,42 @@ use crate::icons::Icon;
 use crate::theme::{display, font};
 use crate::views::SIDE_WIDTH;
 use crate::widgets::*;
-use eframe::egui::{self, Frame, Margin, RichText, ScrollArea, Ui};
+use eframe::egui::{self, Color32, Frame, Margin, RichText, ScrollArea, Ui};
+
+/// A list or a table fills the room up to this; wider, the eye loses a row between its name and its end.
+pub const LIST_MAX: f32 = 1280.0;
+/// A card of settings, or a form, is at most this wide.
+pub const CARD_MAX: f32 = 720.0;
+/// From this much room on, a page of cards is in two columns (each card then holds two fields side by side).
+pub const PANEL_TWO: f32 = 1100.0;
+/// Two columns of cards together are at most this wide (as My settings).
+pub const PANEL_WIDE: f32 = 1500.0;
+
+/// What a page (or the view of it shown) is made of, which sets how wide it gets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// A list or a table: up to `LIST_MAX`.
+    List,
+    /// Cards of settings: two columns from `PANEL_TWO` on, up to `PANEL_WIDE`.
+    Cards,
+    /// One form: one card, up to `CARD_MAX`.
+    Form,
+    /// A report of how things stand, with what can be done about it: up to `LIST_MAX`.
+    Report,
+}
+
+impl Kind {
+    fn most(self) -> f32 {
+        match self {
+            Kind::List | Kind::Report => LIST_MAX,
+            Kind::Cards => PANEL_WIDE,
+            Kind::Form => CARD_MAX,
+        }
+    }
+}
+
+/// A tag at the right of a page's title: its one state, seen first (words and their colour).
+pub type HeadTag = fn(&mut FileflopApp, &Ui) -> Option<(&'static str, Color32)>;
 
 /// One page of the control panel.
 pub struct Page {
@@ -47,33 +84,26 @@ pub struct Page {
     pub line: &'static str,
     pub icon: Icon,
     pub draw: fn(&mut FileflopApp, &mut Ui),
+    pub kind: Kind,
+    /// Labels on the page, under the caption of the card that holds them ("" for none), for "Find a setting".
+    pub words: &'static [(&'static str, &'static [&'static str])],
+    /// The environment's variables the page can show, the same way.
+    pub env: &'static [(&'static str, &'static [&'static str])],
+    pub tag: Option<HeadTag>,
 }
 
-/// The pages, in the order of the list.
-pub const PAGES: &[Page] = &[
-    // Who gets in.
-    people::PAGE,
-    groups::PAGE,
-    sign_in::PAGE,
-    keys::PAGE,
-    // What they find there.
-    sections::PAGE,
-    sections::MOUNTS,
-    links::PAGE,
-    field_sets::PAGE,
-    search::PAGE,
-    files::PAGE,
-    encryption::PAGE,
-    editors::PAGE,
-    // This Fileflop itself.
-    looks::PAGE,
-    features::PAGE,
-    mail::PAGE,
-    log::PAGE,
+/// The pages, in groups under their headings, in the order of the list.
+pub const GROUPS: &[(&str, &[Page])] = &[
+    ("People", &[people::PAGE, groups::PAGE, sign_in::PAGE, keys::PAGE]),
+    ("Files", &[sections::PAGE, sections::MOUNTS, links::PAGE, encryption::PAGE]),
+    ("Features", &[features::PAGE, search::PAGE, field_sets::PAGE, files::PAGE, editors::PAGE]),
+    ("This server", &[looks::PAGE, mail::PAGE, log::PAGE]),
 ];
 
-/// The list's headings: each stands above the page named, and holds until the next one.
-const HEADS: &[(&str, &str)] = &[(people::PAGE.id, "Access"), (sections::PAGE.id, "Files"), (looks::PAGE.id, "System")];
+/// Every page, in the order of the list.
+pub fn pages() -> impl Iterator<Item = &'static Page> {
+    GROUPS.iter().flat_map(|(_, p)| p.iter())
+}
 
 /// Where the control panel is.
 pub struct PanelState {
@@ -83,16 +113,44 @@ pub struct PanelState {
     pub show_list: bool,
     /// Where "Back to your files" goes.
     pub from: Option<Place>,
+    /// What is typed in "Find a setting".
+    pub find: String,
+    /// The page found that Enter opens (its place among those found).
+    pub lit: usize,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
-        Self { page: PAGES[0].id, show_list: true, from: None }
+        Self { page: pages().next().map(|p| p.id).unwrap_or_default(), show_list: true, from: None, find: String::new(), lit: 0 }
     }
 }
 
 fn page_of(id: &str) -> &'static Page {
-    PAGES.iter().find(|p| p.id == id).unwrap_or(&PAGES[0])
+    pages().find(|p| p.id == id).unwrap_or_else(|| pages().next().expect("a page"))
+}
+
+/// The cards of a page of cards: in two columns with room for them, else one under the other, each at most
+/// `CARD_MAX` wide. Which card goes where is fixed by the page, so none jumps sides when another grows.
+pub fn panel_cards<T: ?Sized>(ui: &mut Ui, ctx: &mut T, left: impl FnOnce(&mut T, &mut Ui), right: impl FnOnce(&mut T, &mut Ui)) {
+    if ui.available_width() >= PANEL_TWO {
+        two_columns(ui, ctx, left, right);
+    } else {
+        ui.scope(|ui| {
+            ui.set_max_width(ui.available_width().min(CARD_MAX));
+            left(ctx, ui);
+            ui.add_space(10.0);
+            right(ctx, ui);
+        });
+    }
+}
+
+/// One card alone, or a form, at most `CARD_MAX` wide.
+pub fn one_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.set_max_width(ui.available_width().min(CARD_MAX));
+        add(ui)
+    })
+    .inner
 }
 
 impl FileflopApp {
@@ -102,18 +160,30 @@ impl FileflopApp {
         if !self.is_admin() {
             return;
         }
-        match page.and_then(|id| PAGES.iter().find(|p| p.id == id)) {
+        match page.and_then(|id| pages().find(|p| p.id == id)) {
             Some(p) => {
                 self.panel.page = p.id;
                 self.panel.show_list = false;
             }
             None => self.panel.show_list = true,
         }
+        // (For pictures of "Find a setting": what is typed in it.)
+        if let Ok(words) = std::env::var("FILEFLOP_SHOT_FIND_SETTING") {
+            self.panel.find = words;
+        }
         self.go(Place::Panel);
     }
 
-    fn panel_page(&mut self, id: &'static str) {
+    /// Opens a page; `caption`: the card brought into view there (a setting found).
+    fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
         self.panel.page = id;
+        seek_caption(caption.filter(|c| !c.is_empty()));
+        // (Sign-in shows one way in at a time: the one that holds what was found.)
+        if id == sign_in::PAGE.id {
+            if let Some(c) = caption.filter(|c| !c.is_empty()) {
+                self.forms.directory.ldap_tab = c == sign_in::LDAP_CAPTION;
+            }
+        }
         // (The Users page asks again for what it shows besides the table.)
         self.forms.people.users.asked = false;
         self.panel.show_list = false;
@@ -121,8 +191,19 @@ impl FileflopApp {
     }
 
     fn back_to_files(&mut self) {
+        seek_caption(None);
         let to = self.panel.from.take().unwrap_or_else(|| Place::Files(self.home.clone()));
         self.go(to);
+    }
+
+    /// How wide the page shown gets: by its kind, or by the view open on it (one user, one group, a form).
+    fn kind_now(&self, page: &Page) -> Kind {
+        match page.id {
+            "people" if self.forms.people.open.is_some() => Kind::Cards,
+            "groups" if self.forms.groups.open.is_some() => Kind::Cards,
+            "fields" if self.forms.field_sets.open.is_some() => Kind::Form,
+            _ => page.kind,
+        }
     }
 
     /// The whole window while the control panel is open.
@@ -140,7 +221,8 @@ impl FileflopApp {
                 .exact_size(SIDE_WIDTH)
                 .resizable(false)
                 .frame(Frame::new().fill(pal.side).inner_margin(Margin::symmetric(12, 12)))
-                .show(ui, |ui| self.panel_list(ui));
+                // (Pages found by "Find a setting" take a line more each: the list scrolls in a low window.)
+                .show(ui, |ui| ScrollArea::vertical().id_salt("panel-list").auto_shrink([false, false]).show(ui, |ui| self.panel_list(ui)));
         }
         egui::CentralPanel::default().frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 18, right: 18, top: 12, bottom: 0 })).show(ui, |ui| {
             if small_window && self.panel.show_list {
@@ -165,10 +247,19 @@ impl FileflopApp {
                 });
                 ui.add_space(4.0);
             }
+            let most = self.kind_now(page).most();
             ScrollArea::vertical().id_salt(("panel", page.id)).auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(760.0));
+                ui.set_max_width(ui.available_width().min(most));
                 ui.add_space(2.0);
-                ui.label(RichText::new(page.title).font(display(22.0)).color(pal.text));
+                let tag = page.tag.and_then(|t| t(self, ui));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(page.title).font(display(22.0)).color(pal.text));
+                    if let Some((words, ink)) = tag {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            tag_ink(ui, words, ink, &pal);
+                        });
+                    }
+                });
                 ui.label(RichText::new(page.line).font(font(13.5)).color(pal.subtle));
                 ui.add_space(12.0);
                 (page.draw)(self, ui);
@@ -177,7 +268,7 @@ impl FileflopApp {
         });
     }
 
-    /// "Back to your files", then the pages.
+    /// "Back to your files", "Find a setting", then the pages (those found, while something is typed).
     fn panel_list(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -189,25 +280,178 @@ impl FileflopApp {
         ui.add_space(10.0);
         let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
         ui.painter().rect(r, egui::CornerRadius::same(10), pal.raised, egui::Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
-        crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::Pos2::new(r.min.x + 12.0, r.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Gear, pal.accent);
+        crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::Pos2::new(r.min.x + 12.0, r.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Sliders, pal.accent);
         ui.painter().text(egui::Pos2::new(r.min.x + 38.0, r.center().y), egui::Align2::LEFT_CENTER, "Control panel", font(13.5), pal.text);
         ui.add_space(8.0);
         if nav_row(ui, Icon::Left, "Back to your files", None, false, &pal).clicked() {
             self.back_to_files();
         }
-        let list_only = self.tiny && self.panel.show_list;
-        for page in PAGES {
-            if let Some((_, head)) = HEADS.iter().find(|(id, _)| *id == page.id) {
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(10.0);
-                    caption(ui, head, &pal);
-                });
-                ui.add_space(4.0);
+        ui.add_space(8.0);
+        let open = self.find_setting(ui);
+        ui.add_space(8.0);
+        if let Some((id, caption)) = open {
+            self.panel_page(id, caption);
+        }
+    }
+
+    /// The field "Find a setting" and the pages found under it. A page chosen: its id, and the caption of the
+    /// card that holds what was found.
+    fn find_setting(&mut self, ui: &mut Ui) -> Option<(&'static str, Option<&'static str>)> {
+        let pal = self.pal;
+        let before = self.panel.find.clone();
+        let edit = egui::TextEdit::singleline(&mut self.panel.find).hint_text("Find a setting").desired_width(f32::INFINITY).font(font(13.5)).margin(Margin { left: 30, right: 30, top: 8, bottom: 8 });
+        let field = ui.add(edit);
+        crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::Pos2::new(field.rect.min.x + 10.0, field.rect.center().y - 7.0), egui::vec2(14.0, 14.0)), Icon::Search, pal.faint);
+        let typed = !self.panel.find.trim().is_empty();
+        if !self.panel.find.is_empty() {
+            let x = egui::Rect::from_center_size(egui::Pos2::new(field.rect.max.x - 16.0, field.rect.center().y), egui::vec2(28.0, 28.0));
+            if ui.put(x, |ui: &mut Ui| icon_button_sized(ui, Icon::Close, "Empty the field", &pal, false, true, 28.0)).clicked() {
+                self.panel.find.clear();
             }
-            let active = !list_only && self.panel.page == page.id;
-            if nav_row(ui, page.icon, page.title, None, active, &pal).clicked() {
-                self.panel_page(page.id);
+        }
+        if self.panel.find != before {
+            self.panel.lit = 0;
+        }
+        let hits = finding::find(pages(), &self.panel.find);
+        // Keys: "/" goes to the field, the arrows through what was found, Enter opens it, Esc empties the field.
+        let focused = field.has_focus();
+        let mut enter = false;
+        if focused {
+            ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                    self.panel.lit = (self.panel.lit + 1).min(hits.len().saturating_sub(1));
+                }
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                    self.panel.lit = self.panel.lit.saturating_sub(1);
+                }
+            });
+        }
+        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            enter = typed;
+        }
+        if (focused || field.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.panel.find.clear();
+            field.surrender_focus();
+        }
+        if !ui.ctx().text_edit_focused() && self.dialog.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Slash)) {
+            field.request_focus();
+        }
+        ui.add_space(8.0);
+
+        let mut open = None;
+        let list_only = self.tiny && self.panel.show_list;
+        if typed && hits.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(10.0);
+                ui.label(RichText::new("Nothing found.").font(font(13.5)).color(pal.subtle));
+            });
+        }
+        let mut n = 0;
+        for (head, group) in GROUPS {
+            let found: Vec<&finding::Hit> = hits.iter().filter(|h| group.iter().any(|p| p.id == h.page.id)).collect();
+            if found.is_empty() {
+                continue;
+            }
+            // (A little less above a heading than before: the 16 pages fit the owner's window with the field.)
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_space(10.0);
+                list_caption(ui, head, &pal);
+            });
+            ui.add_space(4.0);
+            for hit in found {
+                let page = hit.page;
+                let active = !list_only && self.panel.page == page.id;
+                let lit = typed && n == self.panel.lit;
+                if nav_row_lit(ui, egui::Sense::click(), page.icon, page.title, None, active, lit, &pal).clicked() || (enter && lit) {
+                    open = Some((page.id, Some(hit.caption)));
+                }
+                if let Some(w) = &hit.word {
+                    // Which label holds what was typed, then its card: a cut takes the card's end, never the word.
+                    let words = if hit.caption.is_empty() || hit.caption == w { w.clone() } else { format!("{w} · {}", hit.caption) };
+                    ui.horizontal(|ui| {
+                        ui.add_space(38.0);
+                        let g = elided(ui.painter(), &words, font(11.5), pal.faint, ui.available_width() - 8.0);
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), g.size().y), egui::Sense::hover());
+                        ui.painter().galley(r.min, g, pal.faint);
+                    });
+                    ui.add_space(2.0);
+                }
+                n += 1;
+            }
+        }
+        if open.is_some() && typed {
+            // (Found and opened: the field stays as typed, so the next one is a key press away.)
+            self.panel.lit = self.panel.lit.min(n.saturating_sub(1));
+        }
+        open
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_icon_is_used_twice() {
+        // (The "Control panel" at the top of the list has the sliders.)
+        let mut seen = vec![Icon::Sliders];
+        for p in pages() {
+            assert!(!seen.contains(&p.icon), "{} has an icon used before", p.title);
+            seen.push(p.icon);
+        }
+    }
+
+    #[test]
+    fn page_ids_stay_as_pictures_know_them() {
+        let ids: Vec<&str> = pages().map(|p| p.id).collect();
+        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "editors", "looks", "mail", "log"] {
+            assert!(ids.contains(&id), "{id}");
+        }
+        assert_eq!(ids.len(), 16);
+        assert_eq!(PanelState::default().page, "people");
+    }
+
+    /// The words "Find a setting" finds are labels really drawn on their page: written in its code.
+    #[test]
+    fn the_words_are_on_their_pages() {
+        let code = |id: &str| -> Vec<&'static str> {
+            match id {
+                "people" => vec![include_str!("people.rs"), include_str!("users.rs"), include_str!("groups.rs")],
+                "groups" => vec![include_str!("groups.rs")],
+                "sign-in" => vec![include_str!("sign_in.rs")],
+                "keys" => vec![include_str!("keys.rs")],
+                "sections" | "mounts" => vec![include_str!("sections.rs"), include_str!("groups.rs")],
+                "links" => vec![include_str!("links.rs"), include_str!("features.rs")],
+                "encryption" => vec![include_str!("encryption.rs")],
+                "features" => vec![include_str!("features.rs"), include_str!("member_homes.rs")],
+                "search" => vec![include_str!("search.rs"), include_str!("meaning.rs")],
+                "fields" => vec![include_str!("field_sets.rs")],
+                // (The names of the programs and the editors come from the server.)
+                "files" => vec![include_str!("files.rs"), include_str!("../../../server/src/thumbs.rs")],
+                "editors" => vec![include_str!("editors.rs"), include_str!("features.rs"), include_str!("../../../server/src/editor_names.rs")],
+                "looks" => vec![include_str!("looks.rs")],
+                "mail" => vec![include_str!("mail.rs")],
+                "log" => vec![include_str!("log.rs")],
+                _ => vec![],
+            }
+        };
+        for p in pages() {
+            // (Only what is in quotes, not the comments.)
+            let src: String = code(p.id).iter().flat_map(|c| c.lines()).filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            assert!(!src.is_empty(), "{}", p.id);
+            assert!(!p.words.is_empty(), "{} has no words", p.id);
+            for (cap, words) in p.words {
+                if !cap.is_empty() {
+                    assert!(src.contains(&format!("\"{cap}\"")), "{}: caption {cap:?} isn't on the page", p.id);
+                }
+                for w in *words {
+                    let quoted = w.replace('"', "\\\"");
+                    assert!(src.contains(&quoted), "{}: {w:?} isn't on the page", p.id);
+                }
+            }
+            for (cap, _) in p.env {
+                assert!(cap.is_empty() || src.contains(&format!("\"{cap}\"")), "{}: caption {cap:?} isn't on the page", p.id);
             }
         }
     }

@@ -83,16 +83,19 @@ impl FileflopApp {
         });
     }
 
-    /// The two cards above the table: the sync with the directory, and where new users' files go.
+    /// The cards under the table: where new users' files go, and the sync with the directory. That one only
+    /// while LDAP is on (as saved): without it there is nothing to do there, and the Sign-in page says how.
     pub fn users_cards(&mut self, ui: &mut Ui) {
         if !self.forms.people.users.asked {
             self.load_users();
         }
         let Some(v) = self.forms.people.users.view.clone() else { return };
-        self.sync_card(ui, &v);
         ui.add_space(10.0);
-        self.default_home_card(ui, &v);
-        ui.add_space(10.0);
+        if self.admin.directory.settings.enabled {
+            super::panel_cards(ui, self, |app, ui| app.default_home_card(ui, &v), |app, ui| app.sync_card(ui, &v));
+        } else {
+            super::one_card(ui, |ui| self.default_home_card(ui, &v));
+        }
     }
 
     fn sync_card(&mut self, ui: &mut Ui, v: &UsersView) {

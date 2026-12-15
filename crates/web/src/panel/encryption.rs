@@ -9,9 +9,16 @@ use crate::widgets::*;
 use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::AdminOp;
 use fileflop_shared::encryption::{EncCounts, EncOp, EncPlace, EncWork, EncryptionInfo, KeyState};
+use fileflop_shared::env::ENCRYPT_FILES;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "encryption", title: "Encryption", line: "Keep files unreadable for anyone who gets at the storage.", icon: Icon::Lock, draw: FileflopApp::encryption_page };
+pub const PAGE: super::Page = super::Page {
+    id: "encryption", title: "Encryption", line: "Keep files unreadable for anyone who gets at the storage.", icon: Icon::Lock, draw: FileflopApp::encryption_page,
+    kind: super::Kind::Report,
+    words: &[("", &["encryption key", "Check everything", "Encrypt what is here now", "Decrypt everything here", "Move everything to the new key", "Keep a copy of the key"])],
+    env: &[("", &[ENCRYPT_FILES, "FILEFLOP_ENCRYPTION_KEY_FILE", "FILEFLOP_ENCRYPTION_OLD_KEY_FILES"])],
+    tag: Some(FileflopApp::encryption_tag),
+};
 
 /// Asked again after this long; more often while work is going on.
 const AGAIN: f64 = 20.0;
@@ -89,6 +96,17 @@ fn state_tag(p: &EncPlace) -> &'static str {
 }
 
 impl FileflopApp {
+    /// The page's state at its title: whether the server has a key, and the right one.
+    fn encryption_tag(&mut self, ui: &Ui) -> Option<(&'static str, egui::Color32)> {
+        let pal = self.pal;
+        let key = kept(ui).lock().unwrap().info.as_ref().map(|i| i.key)?;
+        Some(match key {
+            KeyState::Given => ("Key given", pal.good),
+            KeyState::None => ("No key", pal.subtle),
+            KeyState::Wrong => ("Wrong key", pal.danger),
+        })
+    }
+
     fn ask_encryption(&self, view: &Arc<Mutex<EncView>>, now: f64) {
         view.lock().unwrap().at = Some(now);
         let v = view.clone();
@@ -146,13 +164,18 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             let (head, bad, more) = match i.key {
-                KeyState::Given => ("This server has an encryption key.", false, "New files are encrypted in the places where that is switched on, and so is what Fileflop keeps itself: accounts, settings, notes, comments, pads. Keep a copy of the key somewhere else. Without it none of this can be opened, and the server doesn't start."),
+                KeyState::Given => ("This server has an encryption key.", false, "New files are encrypted in the places where that is switched on, and so is what Fileflop keeps itself: accounts, settings, notes, comments, pads."),
                 KeyState::None => ("This server has no encryption key.", false, "Nothing is encrypted. To begin, give the server a key: a file holding 32 random bytes written as base64, named by FILEFLOP_ENCRYPTION_KEY_FILE, and start it again."),
                 KeyState::Wrong => ("The key given isn't the one files were encrypted with.", true, "Nothing is encrypted with it, and the files of before can't be opened. Give the key of before; or, when the change is meant, give the key of before as FILEFLOP_ENCRYPTION_OLD_KEY_FILES too."),
             };
             ui.label(RichText::new(head).font(font(13.5)).color(if bad { pal.danger } else { pal.text }));
             ui.add_space(2.0);
             small(ui, more, &pal);
+            if i.key == KeyState::Given {
+                // (A line of its own, never folded away: losing the key loses everything.)
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new("Keep a copy of the key somewhere else. Without it none of this can be opened, and the server doesn't start.").font(font(12.5)).color(pal.text)).wrap());
+            }
             if let Some(own) = &i.own {
                 ui.add_space(6.0);
                 small(ui, &format!("What Fileflop keeps itself: {}", found_words(own).to_lowercase()), &pal);

@@ -1,4 +1,4 @@
-//! The control panel's card about search by meaning (on the "Full-text search" page): the embedding server,
+//! The control panel's card about search by meaning (on the "Search" page): the embedding server,
 //! "Test", and how far it is.
 
 use crate::app::FileflopApp;
@@ -63,16 +63,23 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             let f = &mut self.forms.meaning;
-            caption(ui, "Search by meaning", &pal);
+            let state = if !full_text {
+                ("Needs full-text search", pal.danger)
+            } else if info.on && !info.trouble.is_empty() {
+                ("Failing", pal.danger)
+            } else if info.on {
+                ("On", pal.good)
+            } else {
+                ("Off", pal.subtle)
+            };
+            caption_tag(ui, "Search by meaning", Some(state), &pal);
             ui.add_space(4.0);
+            env_banner(ui, &env, EMBEDDINGS, &pal);
             small(ui, "Finds files and pads about the same thing, also when they use other words or another language. It needs an embedding server: your own (Text Embeddings Inference, Ollama, vLLM) or a service that works like OpenAI's.", &pal);
             if !full_text {
                 ui.add_space(4.0);
                 note(ui, "It needs full-text search, which is off.", true, &pal);
                 return;
-            }
-            if env.any(EMBEDDINGS) {
-                env_line(ui, &pal);
             }
             ui.add_space(6.0);
             env_check(ui, &env, EMBEDDINGS_ENABLED, &mut f.settings.enabled, "Search by meaning", &pal);

@@ -6,11 +6,17 @@ use crate::icons::Icon;
 use crate::theme::display;
 use crate::widgets::*;
 use eframe::egui::{self, RichText, Sense, Ui};
-use fileflop_shared::api::{AdminOp, MOST_PICTURE};
+use fileflop_shared::api::{AdminOp, Looks, MOST_PICTURE};
 use fileflop_shared::meta::{valid_name, DEFAULT_NAME, MOST_NAME};
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "looks", title: "Branding", line: "The name, logo and default theme people see, also on the sign-in page.", icon: Icon::Palette, draw: FileflopApp::looks_page };
+pub const PAGE: super::Page = super::Page {
+    id: "looks", title: "Branding", line: "The name, logo and default theme people see, also on the sign-in page.", icon: Icon::Palette, draw: FileflopApp::looks_page,
+    kind: super::Kind::Cards,
+    words: &[("Name", &["Reset to default"]), ("Logo", &["Upload logo…"]), ("Default theme", &[])],
+    env: &[],
+    tag: None,
+};
 
 /// The name as typed, for the looks it was typed from.
 #[derive(Default)]
@@ -21,17 +27,27 @@ struct Typed {
     error: Option<String>,
 }
 
+type Op = Option<(AdminOp, &'static str)>;
+
 impl FileflopApp {
     fn looks_page(&mut self, ui: &mut Ui) {
-        let pal = self.pal;
         let looks = self.site_looks();
         let typed = ui.ctx().data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::unique("looks-typed"), || Arc::new(Mutex::new(Typed::default()))).clone());
+        let mut op: Op = None;
+        let mut ctx = (&mut *self, &mut op);
+        super::panel_cards(ui, &mut ctx, |(app, op), ui| app.name_and_logo_card(ui, &looks, &typed, op), |(app, op), ui| app.default_theme_card(ui, &looks, op));
+        if let Some((op, done)) = op {
+            self.control_op(op, done);
+        }
+    }
+
+    /// The name, and the logo shown beside it.
+    fn name_and_logo_card(&mut self, ui: &mut Ui, looks: &Looks, typed: &Arc<Mutex<Typed>>, op: &mut Op) {
+        let pal = self.pal;
         let mut t = typed.lock().unwrap();
         if t.from.as_deref() != Some(looks.name.as_str()) {
             *t = Typed { name: looks.name.clone(), from: Some(looks.name.clone()), error: None };
         }
-        let mut op = None;
-
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "Name", &pal);
@@ -51,21 +67,17 @@ impl FileflopApp {
                     match valid_name(&t.name) {
                         Ok(name) => {
                             t.error = None;
-                            op = Some((AdminOp::SetLooks { name, theme: looks.theme.clone() }, "Name saved"));
+                            *op = Some((AdminOp::SetLooks { name, theme: looks.theme.clone() }, "Name saved"));
                         }
                         Err(e) => t.error = Some(e),
                     }
                 }
                 if looks.name != DEFAULT_NAME && soft_button(ui, "Reset to default", None, &pal, false).clicked() {
-                    op = Some((AdminOp::SetLooks { name: String::new(), theme: looks.theme.clone() }, "Name reset"));
+                    *op = Some((AdminOp::SetLooks { name: String::new(), theme: looks.theme.clone() }, "Name reset"));
                 }
             });
-        });
-        drop(t);
-        ui.add_space(10.0);
 
-        card(ui, &pal, |ui| {
-            ui.set_min_width(ui.available_width());
+            ui.add_space(14.0);
             caption(ui, "Logo", &pal);
             ui.add_space(4.0);
             small(ui, &format!("Shown beside the name. PNG or JPEG, at most {} KB; scaled to at most 256 pixels wide and high.", MOST_PICTURE / 1024), &pal);
@@ -86,12 +98,15 @@ impl FileflopApp {
                     self.choose_picture();
                 }
                 if looks.picture > 0 && soft_button(ui, "Reset to default", None, &pal, false).clicked() {
-                    op = Some((AdminOp::RemovePicture, "Logo reset"));
+                    *op = Some((AdminOp::RemovePicture, "Logo reset"));
                 }
             });
         });
-        ui.add_space(10.0);
+    }
 
+    /// The theme of the sign-in page and of people who haven't chosen one.
+    fn default_theme_card(&mut self, ui: &mut Ui, looks: &Looks, op: &mut Op) {
+        let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "Default theme", &pal);
@@ -103,12 +118,9 @@ impl FileflopApp {
                 if pick != current {
                     let theme = if pick == "auto" { String::new() } else { pick };
                     let name = if looks.name == DEFAULT_NAME { String::new() } else { looks.name.clone() };
-                    op = Some((AdminOp::SetLooks { name, theme }, "Theme saved"));
+                    *op = Some((AdminOp::SetLooks { name, theme }, "Theme saved"));
                 }
             }
         });
-        if let Some((op, done)) = op {
-            self.control_op(op, done);
-        }
     }
 }

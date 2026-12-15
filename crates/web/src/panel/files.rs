@@ -7,11 +7,17 @@ use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, RichText, Sense, Ui};
 
-pub const PAGE: super::Page = super::Page { id: "files", title: "Previews", line: "Programs the server uses for thumbnails and previews.", icon: Icon::Picture, draw: FileflopApp::files_page };
+pub const PAGE: super::Page = super::Page {
+    id: "files", title: "Previews", line: "Programs the server uses for thumbnails and previews.", icon: Icon::Picture, draw: FileflopApp::files_page,
+    kind: super::Kind::Cards,
+    words: &[("", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed"])],
+    env: &[],
+    tag: None,
+};
 
 impl FileflopApp {
     fn files_page(&mut self, ui: &mut Ui) {
-        self.thumbnails_card(ui);
+        super::one_card(ui, |ui| self.thumbnails_card(ui));
     }
 
     /// The helper programs for thumbnails, each switched on or off by an admin.
@@ -26,27 +32,34 @@ impl FileflopApp {
             ui.add_space(6.0);
             let mut changed = None;
             // (The name's column narrower in a small window, so what it is for still has room.)
-            let name_w = if ui.available_width() < 520.0 { 112.0 } else { 160.0 };
-            for h in &helpers {
+            let name_w = if ui.available_width() < 520.0 { 112.0 } else { 170.0 };
+            // Those installed first, each with its switch; then those missing, said so in the switch's place.
+            let mut list = helpers.clone();
+            list.sort_by_key(|h| !h.found);
+            for h in &list {
                 ui.horizontal(|ui| {
-                    ui.set_min_height(28.0);
-                    let mut on = server.helper_allowed(&h.key) && h.found;
-                    ui.add_enabled_ui(h.found && admin, |ui| {
-                        if ui.checkbox(&mut on, "").changed() {
-                            changed = Some((h.key.clone(), on));
-                        }
-                    });
+                    ui.set_min_height(36.0);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let (cell, _) = ui.allocate_exact_size(egui::vec2(16.0, 20.0), Sense::hover());
+                    ui.painter().circle_filled(cell.left_center() + egui::vec2(4.0, 0.0), 3.5, if h.found { pal.good } else { pal.border });
                     let (cell, _) = ui.allocate_exact_size(egui::vec2(name_w, 20.0), Sense::hover());
-                    // (Cut short with an ellipsis when the column is too narrow for it.)
-                    let ink = if h.found { pal.text } else { pal.faint };
-                    let galley = ui.painter().layout(h.name.clone(), font(13.5), ink, f32::INFINITY);
-                    if galley.size().x <= name_w - 8.0 {
-                        ui.painter().galley(egui::pos2(cell.min.x, cell.center().y - galley.size().y / 2.0), galley, ink);
-                    } else {
-                        ui.put(cell.with_max_x(cell.max.x - 8.0), egui::Label::new(RichText::new(&h.name).font(font(13.5)).color(ink)).truncate());
-                    }
+                    let ink = if h.found { pal.text } else { pal.subtle };
+                    let g = elided(ui.painter(), &h.name, font(13.5), ink, name_w - 8.0);
+                    ui.painter().galley(egui::pos2(cell.min.x, cell.center().y - g.size().y / 2.0), g, ink);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        status_tag(ui, if h.found { "Installed" } else { "Not installed" }, h.found, &pal);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let on = server.helper_allowed(&h.key) && h.found;
+                        if !h.found {
+                            status_tag(ui, "Not installed", false, &pal);
+                        } else if admin {
+                            if let Some(pick) = ui.push_id(("helper", &h.key), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, &pal)).inner {
+                                if (pick == "on") != on {
+                                    changed = Some((h.key.clone(), pick == "on"));
+                                }
+                            }
+                        } else {
+                            ui.label(RichText::new(if on { "On" } else { "Off" }).font(font(13.5)).color(pal.text));
+                        }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(egui::Label::new(RichText::new(&h.what).font(font(12.5)).color(if h.found { pal.subtle } else { pal.faint })).truncate());
                         });

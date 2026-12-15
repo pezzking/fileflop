@@ -7,11 +7,21 @@ use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::AdminOp;
+use fileflop_shared::env::EMBEDDINGS;
 use fileflop_shared::model::human_size;
 use fileflop_shared::search::SearchInfo;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "search", title: "Full-text search", line: "Find words inside files, and files by what they are about.", icon: Icon::Search, draw: FileflopApp::search_page };
+pub const PAGE: super::Page = super::Page {
+    id: "search", title: "Search", line: "Find words inside files, and files by what they are about.", icon: Icon::Search, draw: FileflopApp::search_page,
+    kind: super::Kind::Cards,
+    words: &[
+        ("", &["Full-text search", "Rebuild index"]),
+        ("Search by meaning", &["Address of the embedding server", "Model", "Before a question", "Before a text", "Also what is kept encrypted"]),
+    ],
+    env: &[("Search by meaning", EMBEDDINGS)],
+    tag: None,
+};
 
 /// Asked again after this long; more often while the index is being built.
 const AGAIN: f64 = 20.0;
@@ -52,8 +62,46 @@ impl FileflopApp {
         });
     }
 
-    fn search_page(&mut self, ui: &mut Ui) {
+    /// Full-text search: on or off, how much the index holds, and "Rebuild index".
+    fn full_text_card(&mut self, ui: &mut Ui, info: Option<&SearchInfo>, error: Option<&str>, switch: &mut Option<bool>, again: &mut bool) {
         let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            if let Some(e) = error {
+                note(ui, e, true, &pal);
+            }
+            let Some(i) = info else {
+                small(ui, "Asking the server…", &pal);
+                return;
+            };
+            *switch = switch_row(ui, "Full-text search", i.on, &pal);
+            ui.add_space(4.0);
+            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.", &pal);
+            if !i.on {
+                off_line(ui, "Off: only names and tags are searched. Nothing of the files' text is kept.", &pal);
+                return;
+            }
+            ui.add_space(10.0);
+            let state = if i.ready { "Index up to date." } else { "Indexing files… The first time can take a while." };
+            ui.label(RichText::new(state).font(font(13.5)).color(pal.text));
+            ui.add_space(2.0);
+            small(ui, &format!("{} indexed, with {} of text (limit {}). The index takes {} on the server's disk.", count(i.files, "file", "files"), human_size(i.text_bytes), human_size(i.most_bytes), human_size(i.disk_bytes)), &pal);
+            for n in &i.notes {
+                ui.add_space(4.0);
+                small(ui, n, &pal);
+            }
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if soft_button(ui, "Rebuild index", Some(Icon::Restore), &pal, false).clicked() {
+                    *again = true;
+                }
+                small(ui, "Reads every file again. Results are incomplete until it is done.", &pal);
+            });
+        });
+    }
+
+    fn search_page(&mut self, ui: &mut Ui) {
         let view = kept(ui);
         let now = ui.input(|i| i.time);
         let (due, busy) = {
@@ -75,44 +123,17 @@ impl FileflopApp {
         let view_again = { let view = view.clone(); move || view.lock().unwrap().at = None };
         let mut switch = None;
         let mut again = false;
-        card(ui, &pal, |ui| {
-            ui.set_min_width(ui.available_width());
-            if let Some(e) = &error {
-                note(ui, e, true, &pal);
-            }
-            let Some(i) = info else {
-                small(ui, "Asking the server…", &pal);
-                return;
-            };
-            switch = switch_row(ui, "Full-text search", i.on, &pal);
-            ui.add_space(4.0);
-            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.", &pal);
-            if !i.on {
-                ui.add(egui::Label::new(RichText::new("Off: only names and tags are searched. Nothing of the files' text is kept.").font(font(12.5)).color(pal.danger)).wrap());
-                return;
-            }
-            ui.add_space(10.0);
-            let state = if i.ready { "Index up to date." } else { "Indexing files… The first time can take a while." };
-            ui.label(RichText::new(state).font(font(13.5)).color(pal.text));
-            ui.add_space(2.0);
-            small(ui, &format!("{} indexed, with {} of text (limit {}). The index takes {} on the server's disk.", count(i.files, "file", "files"), human_size(i.text_bytes), human_size(i.most_bytes), human_size(i.disk_bytes)), &pal);
-            for n in &i.notes {
-                ui.add_space(4.0);
-                small(ui, n, &pal);
-            }
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if soft_button(ui, "Rebuild index", Some(Icon::Restore), &pal, false).clicked() {
-                    again = true;
+        let mut ctx = (&mut *self, &mut switch, &mut again);
+        super::panel_cards(
+            ui,
+            &mut ctx,
+            |(app, switch, again), ui| app.full_text_card(ui, info.as_ref(), error.as_deref(), switch, again),
+            |(app, _, _), ui| {
+                if let Some(i) = &v_info {
+                    app.meaning_card(ui, i.on, &i.meaning, &view_again);
                 }
-                small(ui, "Reads every file again. Results are incomplete until it is done.", &pal);
-            });
-        });
-        if let Some(i) = v_info {
-            ui.add_space(10.0);
-            self.meaning_card(ui, i.on, &i.meaning, &view_again);
-        }
+            },
+        );
         if let Some(on) = switch {
             let v = view.clone();
             self.admin_op(AdminOp::SetSearch { on }, move |app, r| match r {

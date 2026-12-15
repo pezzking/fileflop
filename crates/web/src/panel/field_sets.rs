@@ -10,7 +10,13 @@ use eframe::egui::{self, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::AdminOp;
 use fileflop_shared::fields::{Field, FieldKind, FieldSet};
 
-pub const PAGE: super::Page = super::Page { id: "fields", title: "Metadata fields", line: "Fields people fill in on files, such as an invoice's number, date and amount.", icon: Icon::List, draw: FileflopApp::field_sets_page };
+pub const PAGE: super::Page = super::Page {
+    id: "fields", title: "Fields on files", line: "Fields people fill in on files, such as an invoice's number, date and amount.", icon: Icon::List, draw: FileflopApp::field_sets_page,
+    kind: super::Kind::List,
+    words: &[("", &["New field set", "Field set"])],
+    env: &[],
+    tag: None,
+};
 
 /// The page's own state.
 #[derive(Default)]

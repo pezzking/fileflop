@@ -8,9 +8,20 @@ use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align2, CornerRadius, Margin, Pos2, Rect, RichText, Sense, Stroke, Ui};
 use fileflop_shared::api::{AdminOp, UserView};
+use fileflop_shared::env::{HOME_TEMPLATE, LDAP_SYNC_HOURS};
 use std::cmp::Ordering;
 
-pub const PAGE: super::Page = super::Page { id: "people", title: "Users", line: "Accounts that can sign in, their role, where their files are, and when they expire.", icon: Icon::Person, draw: FileflopApp::people_page };
+pub const PAGE: super::Page = super::Page {
+    id: "people", title: "Users", line: "Accounts that can sign in, their role, where their files are, and when they expire.", icon: Icon::Person, draw: FileflopApp::people_page,
+    kind: super::Kind::List,
+    words: &[
+        ("", &["Find a user", "New user", "Username", "Full name", "Admin: can open the control panel", "E-mail", "Company", "Account expires", "Note", "Set password", "Make admin", "Disable", "Linked sign-in", "Delete account", "Choose a folder…", "Back to the default"]),
+        ("Where new users' files go", &["Fileflop's own storage", "Folder for each user, inside it"]),
+        ("Accounts from the directory", &["Sync users now"]),
+    ],
+    env: &[("Where new users' files go", &[HOME_TEMPLATE]), ("Accounts from the directory", &[LDAP_SYNC_HOURS])],
+    tag: None,
+};
 
 /// A column of the table.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -171,10 +182,9 @@ impl FileflopApp {
         let pal = self.pal;
         let adding = self.forms.adding == Some("people");
         if adding {
-            self.add_person_card(ui);
+            super::one_card(ui, |ui| self.add_person_card(ui));
             ui.add_space(10.0);
         }
-        self.users_cards(ui);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -195,6 +205,8 @@ impl FileflopApp {
             ui.add_space(8.0);
             self.people_table(ui);
         });
+        // Under the table: where new users' files go, and the accounts from the directory.
+        self.users_cards(ui);
     }
 
     fn people_table(&mut self, ui: &mut Ui) {
@@ -391,10 +403,35 @@ impl FileflopApp {
                 note(ui, &format!("Expired on {}: they can't sign in. Choose a later date, or Never, to let them in again.", last_day(&u.ends_on)), true, &pal);
             }
         });
-        // Where their files are (users.rs).
-        self.person_home_card(ui, u);
         ui.add_space(10.0);
+        // Details and where their files are; beside them the account and what they may do.
+        super::panel_cards(
+            ui,
+            self,
+            |app, ui| {
+                app.person_details_card(ui);
+                // (users.rs)
+                app.person_home_card(ui, u);
+            },
+            |app, ui| {
+                app.person_account_card(ui, u, &me, &mut ops);
+                ui.add_space(10.0);
+                app.person_rights(ui, &u.id, u.admin, &u.rights);
+            },
+        );
 
+        for op in ops {
+            self.admin_op(op, |app, r| {
+                if let Err(e) = r {
+                    app.oops(e);
+                }
+            });
+        }
+    }
+
+    /// A person's details to change: name, address, company, last day, a note.
+    fn person_details_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "Details", &pal);
@@ -446,8 +483,11 @@ impl FileflopApp {
                 });
             }
         });
-        ui.add_space(10.0);
+    }
 
+    /// A person's account: a password, the role, disabled or not, their linked sign-in, and deleting it.
+    fn person_account_card(&mut self, ui: &mut Ui, u: &UserView, me: &str, ops: &mut Vec<AdminOp>) {
+        let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "Account", &pal);
@@ -492,7 +532,7 @@ impl FileflopApp {
             }
             if self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
                 ui.add_space(6.0);
-                self.ways_row(ui, u, &mut ops);
+                self.ways_row(ui, u, ops);
             }
             // (Apart from the common buttons, at the end, so it isn't pressed in passing.)
             if u.id != me {
@@ -505,16 +545,6 @@ impl FileflopApp {
                 });
             }
         });
-        ui.add_space(10.0);
-        self.person_rights(ui, &u.id, u.admin, &u.rights);
-
-        for op in ops {
-            self.admin_op(op, |app, r| {
-                if let Err(e) = r {
-                    app.oops(e);
-                }
-            });
-        }
     }
 
     /// Link the person to someone of the directory, or take a way in away.
@@ -541,7 +571,8 @@ impl FileflopApp {
             }
         });
         if !u.has_password && (u.directory as u8 + u.linked as u8) == 1 {
-            small(ui, "Without a password, unlinking leaves this person no way in.", &pal);
+            // (Red: it locks someone out.)
+            note(ui, "Without a password, unlinking leaves this person no way in.", true, &pal);
         }
     }
 }

@@ -23,9 +23,9 @@ use std::path::Path;
 pub fn off(a: &crate::accounts::Accounts) -> Option<String> {
     if !a.ldap.enabled {
         return Some(if a.provider.enabled {
-            "Sign-in through your organisation (OIDC) can't list people: it only tells Fileflop about someone when they sign in. To make everyone's account at once, also set up sign-in through a directory (LDAP) on the Authentication page.".into()
+            "Sign-in through your organisation (OIDC) can't list people: it only tells Fileflop about someone when they sign in. To make everyone's account at once, also set up sign-in through a directory (LDAP) on the Sign-in page.".into()
         } else {
-            "To make everyone's account at once, set up sign-in through a directory (LDAP) on the Authentication page.".into()
+            "To make everyone's account at once, set up sign-in through a directory (LDAP) on the Sign-in page.".into()
         });
     }
     if let Err(e) = crate::ldap::check(&a.ldap) {
@@ -37,7 +37,7 @@ pub fn off(a: &crate::accounts::Accounts) -> Option<String> {
     // (Without a group the directory lets everyone it holds in: a sync would then make an account for each
     // of them, which nobody means by pressing one button.)
     if crate::ldap::member_groups(&a.ldap.member_group).is_empty() {
-        return Some("No group of the directory is set, so a sync would make an account for everyone the directory holds. Set the group or groups that may sign in (Authentication page, or FILEFLOP_LDAP_MEMBER_GROUP), then sync.".into());
+        return Some("No group of the directory is set, so a sync would make an account for everyone the directory holds. Set the group or groups that may sign in (Sign-in page, or FILEFLOP_LDAP_MEMBER_GROUP), then sync.".into());
     }
     None
 }
@@ -45,7 +45,7 @@ pub fn off(a: &crate::accounts::Accounts) -> Option<String> {
 /// A warning for the page: people who sign in through the provider won't land on the synced accounts.
 pub fn warning(a: &crate::accounts::Accounts) -> String {
     if a.ldap.enabled && a.provider.enabled && !a.join_on() {
-        "Sign-in through your organisation (OIDC) is on, but joining it with the directory is off: someone who signs in there would get a second account. Switch on the join on the Authentication page (LDAP).".into()
+        "Sign-in through your organisation (OIDC) is on, but joining it with the directory is off: someone who signs in there would get a second account. Switch on the join on the Sign-in page (LDAP).".into()
     } else {
         String::new()
     }

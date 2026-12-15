@@ -134,7 +134,7 @@ pub fn action_button_if(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, enabled: 
     icon_button_sized(ui, icon, tip, pal, false, enabled, 38.0)
 }
 
-fn icon_button_sized(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, enabled: bool, side: f32) -> Response {
+pub fn icon_button_sized(ui: &mut Ui, icon: Icon, tip: &str, pal: &Pal, active: bool, enabled: bool, side: f32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), if enabled { Sense::click() } else { Sense::hover() });
     let ink = if !enabled {
         pal.faint.gamma_multiply(0.5)
@@ -162,11 +162,17 @@ pub fn nav_row(ui: &mut Ui, icon: Icon, label: &str, count: Option<String>, acti
 
 /// The same, answering as `sense` says (a row that can also be dragged to another place in its list).
 pub fn nav_row_sensed(ui: &mut Ui, sense: Sense, icon: Icon, label: &str, count: Option<String>, active: bool, pal: &Pal) -> Response {
+    nav_row_lit(ui, sense, icon, label, count, active, false, pal)
+}
+
+/// The same, `lit` as if the pointer were on it (the one Enter opens, among the pages found).
+#[allow(clippy::too_many_arguments)]
+pub fn nav_row_lit(ui: &mut Ui, sense: Sense, icon: Icon, label: &str, count: Option<String>, active: bool, lit: bool, pal: &Pal) -> Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), sense);
     let p = ui.painter();
     if active {
         p.rect_filled(rect, CornerRadius::same(9), pal.accent_soft);
-    } else if resp.hovered() {
+    } else if resp.hovered() || lit {
         p.rect_filled(rect, CornerRadius::same(9), pal.hover);
     }
     let ink = if active { pal.accent } else { pal.subtle };
@@ -295,9 +301,65 @@ pub fn segmented_line(ui: &mut Ui, choices: &[(&str, &str)], current: &str, pal:
     picked
 }
 
-/// A small heading in capitals.
+/// A card's caption to bring into view and light up for a moment: "Find a setting" opened its page.
+struct Seek {
+    caption: String,
+    /// When the caption was first drawn (and brought into view).
+    since: Option<f64>,
+}
+
+static SEEK: std::sync::Mutex<Option<Seek>> = std::sync::Mutex::new(None);
+
+/// How long a sought caption stays lit, in seconds.
+const SEEK_LIT: f64 = 1.5;
+
+/// The card whose caption is this is brought into view where it is next drawn (None: none).
+pub fn seek_caption(caption: Option<&str>) {
+    if let Ok(mut s) = SEEK.lock() {
+        *s = caption.map(|c| Seek { caption: c.to_string(), since: None });
+    }
+}
+
+/// A small heading in capitals. The one sought (`seek_caption`) is brought into view and lit a moment.
 pub fn caption(ui: &mut Ui, text: &str, pal: &Pal) {
+    let now = ui.input(|i| i.time);
+    let (lit, first) = SEEK
+        .lock()
+        .ok()
+        .and_then(|mut s| {
+            let s = s.as_mut().filter(|s| s.caption == text)?;
+            let first = s.since.is_none();
+            let since = *s.since.get_or_insert(now);
+            Some((now - since < SEEK_LIT, first))
+        })
+        .unwrap_or((false, false));
+    let r = ui.label(egui::RichText::new(text.to_uppercase()).font(font(11.0)).color(if lit { pal.accent } else { pal.faint }).extra_letter_spacing(0.8));
+    if first {
+        // (With the card's top edge in view too.)
+        ui.scroll_to_rect(r.rect.expand2(egui::vec2(0.0, 24.0)), Some(egui::Align::Min));
+    }
+    if lit {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+}
+
+/// A small heading in capitals that is never sought: the groups of a side list.
+pub fn list_caption(ui: &mut Ui, text: &str, pal: &Pal) {
     ui.label(egui::RichText::new(text.to_uppercase()).font(font(11.0)).color(pal.faint).extra_letter_spacing(0.8));
+}
+
+/// Two columns side by side, 14 apart, each laid out from the top with its text at the left (in a column's
+/// own layout, text is stretched to both edges). `ctx` is handed to the left, then to the right.
+pub fn two_columns<T: ?Sized>(ui: &mut Ui, ctx: &mut T, left: impl FnOnce(&mut T, &mut Ui), right: impl FnOnce(&mut T, &mut Ui)) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        ui.columns(2, |cols| {
+            cols[0].spacing_mut().item_spacing.x = 8.0;
+            cols[0].with_layout(egui::Layout::top_down(egui::Align::Min), |ui| left(ctx, ui));
+            cols[1].spacing_mut().item_spacing.x = 8.0;
+            cols[1].with_layout(egui::Layout::top_down(egui::Align::Min), |ui| right(ctx, ui));
+        });
+    });
 }
 
 /// A card: a rounded panel with a border.
@@ -319,10 +381,44 @@ pub fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool, hint: &
     ui.add(egui::TextEdit::singleline(value).password(secret).hint_text(hint).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)))
 }
 
+/// One line of text that, too wide for `width`, loses its start instead of its end ("…_CLIENT_SECRET").
+pub fn elided_left(p: &egui::Painter, text: &str, font: egui::FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
+    let whole = p.layout_no_wrap(text.to_owned(), font.clone(), color);
+    if whole.size().x <= width {
+        return whole;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for start in 1..chars.len() {
+        let rest: String = std::iter::once('…').chain(chars[start..].iter().copied()).collect();
+        let g = p.layout_no_wrap(rest, font.clone(), color);
+        if g.size().x <= width {
+            return g;
+        }
+    }
+    p.layout_no_wrap("…".into(), font, color)
+}
+
+/// The lock of a setting from the environment, and, with room for it, its variable before it, at the right end
+/// of `rect`, leaving `keep` for what is at the left. Where the drawing begins.
+fn lock_chip(p: &egui::Painter, rect: Rect, var: Option<&str>, keep: f32, pal: &Pal) -> f32 {
+    let lock = Rect::from_center_size(Pos2::new(rect.max.x - 16.0, rect.center().y), egui::vec2(14.0, 14.0));
+    icons::draw(p, lock, Icon::Lock, pal.subtle);
+    let mut left = lock.min.x;
+    if let Some(v) = var.filter(|_| rect.width() >= 360.0) {
+        let room = (lock.min.x - 8.0) - (rect.min.x + keep);
+        if room > 40.0 {
+            let g = elided_left(p, v, mono(11.0), pal.faint, room);
+            left = lock.min.x - 8.0 - g.size().x;
+            p.galley(Pos2::new(left, rect.center().y - g.size().y / 2.0), g, pal.faint);
+        }
+    }
+    left
+}
+
 /// A setting the server's environment gives, where its field would be: the value as plain text, as high as
-/// a field so rows of two stay level, with a small quiet lock at the end (`tip` on hover). A secret shows
-/// only that it is set.
-pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, tip: &str, pal: &Pal) -> Response {
+/// a field so rows of two stay level, with the lock at the end and, in a wide field, the variable (`var`, None
+/// for a field only held) before it (`tip` on hover). A secret shows only that it is set.
+pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, var: Option<&str>, tip: &str, pal: &Pal) -> Response {
     if !label.is_empty() {
         ui.label(RichText::new(label).font(font(12.5)).color(pal.subtle));
     }
@@ -330,32 +426,51 @@ pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, tip: &s
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter();
     p.rect(rect, CornerRadius::same(6), pal.raised, Stroke::NONE, StrokeKind::Inside);
-    let lock = Rect::from_center_size(Pos2::new(rect.max.x - 15.0, rect.center().y), egui::vec2(12.0, 12.0));
-    icons::draw(p, lock, Icon::Lock, pal.faint);
     let (text, color) = if secret { ("Set", pal.subtle) } else if value.is_empty() { ("Empty", pal.faint) } else { (value, pal.text) };
-    let g = elided(p, text, font(14.0), color, rect.width() - 44.0);
+    // (The value keeps at least half the field, and all of itself when it is short.)
+    let need = text_width(p, text, font(14.0)) + 20.0;
+    let keep = need.min(rect.width() / 2.0).max(20.0);
+    let left = lock_chip(p, rect, var, keep, pal);
+    let g = elided(p, text, font(14.0), color, left - rect.min.x - 18.0);
     p.galley(Pos2::new(rect.min.x + 10.0, rect.center().y - g.size().y / 2.0), g, color);
     resp.on_hover_text(tip)
 }
 
-/// A switch the server's environment gives: its box and words as readable as a locked field's text, not to
-/// be changed, with the same lock.
-pub fn locked_check(ui: &mut Ui, on: bool, label: &str, tip: &str, pal: &Pal) {
+/// A checkbox the server's environment gives: a box without its edge (so it isn't taken for one to tick), the
+/// words as readable as a locked field's text, then the lock and, on a wide card, the variable.
+pub fn locked_check(ui: &mut Ui, on: bool, label: &str, var: Option<&str>, tip: &str, pal: &Pal) {
+    let row_w = ui.available_width();
     let resp = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 20.0), Sense::hover());
             let tick = Rect::from_center_size(r.center(), egui::vec2(15.0, 15.0));
-            ui.painter().rect(tick, CornerRadius::same(4), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+            ui.painter().rect(tick, CornerRadius::same(4), pal.raised, Stroke::NONE, StrokeKind::Inside);
             if on {
                 icons::draw(ui.painter(), tick.shrink(2.5), Icon::Check, pal.subtle);
             }
             ui.add(egui::Label::new(RichText::new(label).color(pal.text)).wrap());
-            let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 20.0), Sense::hover());
-            icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
+            lock_and_var(ui, var.filter(|_| row_w >= 360.0), pal);
         })
         .response;
     resp.on_hover_text(tip);
+}
+
+/// The lock and, when given, the variable before it, as one piece in a row (cut from the left to fit).
+fn lock_and_var(ui: &mut Ui, var: Option<&str>, pal: &Pal) {
+    let want = var.map(|v| text_width(ui.painter(), v, mono(11.0)) + 8.0).unwrap_or(0.0) + 16.0;
+    let (r, _) = ui.allocate_exact_size(egui::vec2(want.min(ui.available_width()).max(16.0), 20.0), Sense::hover());
+    let lock = Rect::from_center_size(Pos2::new(r.max.x - 7.0, r.center().y), egui::vec2(14.0, 14.0));
+    icons::draw(ui.painter(), lock, Icon::Lock, pal.subtle);
+    if let Some(v) = var {
+        let g = elided_left(ui.painter(), v, mono(11.0), pal.faint, (lock.min.x - 8.0 - r.min.x).max(8.0));
+        ui.painter().galley(Pos2::new(lock.min.x - 8.0 - g.size().x, r.center().y - g.size().y / 2.0), g, pal.faint);
+    }
+}
+
+/// The variable a setting has when the environment sets it (not when it is only held beside a secret).
+pub fn set_var<'a>(env: &fileflop_shared::env::EnvView, name: &'a str) -> Option<&'a str> {
+    env.set.iter().any(|s| s == name).then_some(name)
 }
 
 /// A field, or, when the environment sets it (`name`, its variable), the value locked.
@@ -363,7 +478,7 @@ pub fn locked_check(ui: &mut Ui, on: bool, label: &str, tip: &str, pal: &Pal) {
 pub fn env_field(ui: &mut Ui, env: &fileflop_shared::env::EnvView, name: &str, label: &str, value: &mut String, secret: bool, hint: &str, pal: &Pal) {
     match env.lock(name) {
         Some(tip) => {
-            locked_field(ui, label, value, secret, &tip, pal);
+            locked_field(ui, label, value, secret, set_var(env, name), &tip, pal);
         }
         None => {
             field(ui, label, value, secret, hint, pal);
@@ -371,24 +486,45 @@ pub fn env_field(ui: &mut Ui, env: &fileflop_shared::env::EnvView, name: &str, l
     }
 }
 
-/// A checkbox, or, when the environment sets it, the switch locked.
+/// A checkbox, or, when the environment sets it, the box locked.
 pub fn env_check(ui: &mut Ui, env: &fileflop_shared::env::EnvView, name: &str, on: &mut bool, label: &str, pal: &Pal) {
     match env.lock(name) {
-        Some(tip) => locked_check(ui, *on, label, &tip, pal),
+        Some(tip) => locked_check(ui, *on, label, set_var(env, name), &tip, pal),
         None => {
             ui.checkbox(on, label);
         }
     }
 }
 
-/// The one line on a card that has settings from the environment ("Settings", "Sections", …).
-pub fn env_line(ui: &mut Ui, pal: &Pal) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 16.0), Sense::hover());
-        icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
-        ui.add(egui::Label::new(RichText::new("Locked settings come from environment variables and can only be changed there.").font(font(12.5)).color(pal.subtle)).wrap());
+/// The first thing on a card some of whose settings come from the environment: a quiet band with the lock,
+/// saying how many and where they are changed. Nothing when none do.
+pub fn env_banner(ui: &mut Ui, env: &fileflop_shared::env::EnvView, names: &[&str], pal: &Pal) {
+    let n = names.iter().filter(|n| set_var(env, n).is_some()).count();
+    let head = match n {
+        0 => return,
+        n if n == names.len() => "All of these settings come from the environment.".to_string(),
+        1 => "1 of these settings comes from the environment.".to_string(),
+        n => format!("{n} of these settings come from the environment."),
+    };
+    env_band(ui, &head, pal);
+}
+
+/// The band itself: the lock, `head` in the text's colour, then where such settings are changed.
+pub fn env_band(ui: &mut Ui, head: &str, pal: &Pal) {
+    egui::Frame::new().fill(pal.raised).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 17.0), Sense::hover());
+            icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(14.0, 14.0)), Icon::Lock, pal.subtle);
+            // (No bold face in the fonts: the first sentence stands out by its darker colour.)
+            let mut job = egui::text::LayoutJob::default();
+            job.append(head, 0.0, egui::TextFormat::simple(font(12.5), pal.text));
+            job.append(" Change them in the server's configuration; Fileflop reads it at start.", 0.0, egui::TextFormat::simple(font(12.5), pal.subtle));
+            ui.add(egui::Label::new(job).wrap());
+        });
     });
+    ui.add_space(6.0);
 }
 
 /// A short answer under a form: red when something is wrong, green when it went well.
@@ -458,13 +594,21 @@ pub fn row_chevron(p: &egui::Painter, row: Rect, pal: &Pal) {
     icons::draw(p, Rect::from_center_size(Pos2::new(row.max.x - 16.0, row.center().y), egui::vec2(14.0, 14.0)), Icon::Right, pal.faint);
 }
 
-/// A switch for a whole feature: its name, and On / Off at the right. The new state when it was changed.
+/// A switch for a whole feature: its name, and Off | On at the right, always in that order. It saves at once;
+/// a checkbox is part of a form and waits for Save. The new state when it was changed.
 pub fn switch_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> Option<bool> {
     let mut out = None;
     ui.horizontal(|ui| {
-        ui.add(egui::Label::new(RichText::new(label).font(font(14.5)).color(pal.text)).truncate());
+        ui.set_min_height(32.0);
+        let pair = text_width(ui.painter(), "Off", font(13.5)) + text_width(ui.painter(), "On", font(13.5)) + 56.0;
+        ui.scope(|ui| {
+            ui.set_max_width((ui.available_width() - pair - 8.0).max(40.0));
+            ui.add(egui::Label::new(RichText::new(label).font(font(14.5)).color(pal.text)).truncate());
+        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(pick) = segmented(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, pal) {
+            // (One piece laid out from its own left: a layout from the right doesn't turn it round.)
+            // (Each pair an id of its own: several switches share a card.)
+            if let Some(pick) = ui.push_id(("switch", label), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, pal)).inner {
                 if (pick == "on") != on {
                     out = Some(pick == "on");
                 }
@@ -472,6 +616,53 @@ pub fn switch_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> Option<bool>
         });
     });
     out
+}
+
+/// A switch the server's environment sets: its name, and in place of the pair the word it stands at, with the
+/// lock and, with room for it, the variable.
+pub fn locked_switch_row(ui: &mut Ui, label: &str, on: bool, var: Option<&str>, tip: &str, pal: &Pal) {
+    let wide = ui.available_width() >= 360.0;
+    ui.horizontal(|ui| {
+        ui.set_min_height(32.0);
+        ui.add(egui::Label::new(RichText::new(label).font(font(14.5)).color(pal.text)).truncate());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.label(RichText::new(if on { "On" } else { "Off" }).font(font(13.5)).color(pal.text));
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| lock_and_var(ui, var.filter(|_| wide), pal));
+            });
+        });
+    })
+    .response
+    .on_hover_text(tip);
+}
+
+/// What a feature switched off means: "Off:" in the text's colour, the rest quiet. (Red is kept for what is
+/// risky.)
+pub fn off_line(ui: &mut Ui, text: &str, pal: &Pal) {
+    let (head, rest) = match text.split_once(':') {
+        Some((h, r)) => (format!("{h}:"), r.to_string()),
+        None => (String::new(), text.to_string()),
+    };
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&head, 0.0, egui::TextFormat::simple(font(12.5), pal.text));
+    job.append(&rest, 0.0, egui::TextFormat::simple(font(12.5), pal.subtle));
+    ui.add(egui::Label::new(job).wrap());
+}
+
+/// A card's caption with its state at the right ("On", "Off", "Failing"), in the colour given.
+pub fn caption_tag(ui: &mut Ui, text: &str, state: Option<(&str, Color32)>, pal: &Pal) {
+    // (The tag is painted beside the caption, not laid out: the caption keeps its height, so the captions of
+    // two cards side by side stay on one line.)
+    let top = ui.cursor().top();
+    caption(ui, text, pal);
+    if let Some((words, ink)) = state {
+        let mid = (top + ui.min_rect().bottom()) / 2.0;
+        let w = text_width(ui.painter(), words, font(11.5)) + 16.0;
+        let r = egui::Rect::from_min_size(egui::pos2(ui.max_rect().right() - w, mid - 11.0), egui::vec2(w, 22.0));
+        ui.painter().rect(r, CornerRadius::same(11), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, words, font(11.5), ink);
+    }
 }
 
 /// A folder of the server that was chosen, or that none is yet.

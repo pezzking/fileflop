@@ -4,7 +4,6 @@
 //! `FILEFLOP_MY_FILES_FOR_MEMBERS` and `FILEFLOP_MEMBERS_ADD_STORAGE` can set them, and then they are locked here.
 
 use crate::app::FileflopApp;
-use crate::icons::{self, Icon};
 use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, RichText, Ui};
@@ -21,15 +20,16 @@ const STORAGE_ON: &str = "On: the server connects to any address a member types,
 const STORAGE_OFF: &str = "Off: only admins add external storage. What a member added before still works for them, so the server still connects there; they can remove it in My settings, an admin on External storage.";
 
 impl FileflopApp {
-    /// Its own card, under the switches that bind admins too: what members may have and do.
+    /// Its own card, beside the switches that bind admins too: what members may have and do.
     pub fn member_homes_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let homes = !self.admin.no_member_homes;
         let storage = self.admin.members_add_storage;
-        ui.add_space(14.0);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "For members", &pal);
+            ui.add_space(4.0);
+            env_banner(ui, &self.admin.env, &[MY_FILES_FOR_MEMBERS, MEMBERS_ADD_STORAGE], &pal);
             small(ui, "What people who are not admins have and may do.", &pal);
             ui.add_space(10.0);
             if let Some(next) = self.member_switch(ui, NAME, homes, MY_FILES_FOR_MEMBERS, &pal) {
@@ -51,29 +51,16 @@ impl FileflopApp {
             } else {
                 small(ui, STORAGE_OFF, &pal);
             }
-            if self.admin.env.locked(MY_FILES_FOR_MEMBERS) || self.admin.env.locked(MEMBERS_ADD_STORAGE) {
-                ui.add_space(6.0);
-                env_line(ui, &pal);
-            }
         });
     }
 
     /// One switch of the card: pressed, what it should be now. Set by the environment (`var`): how it stands,
-    /// with the lock, and nothing to press.
+    /// with the lock and the variable, and nothing to press.
     fn member_switch(&self, ui: &mut Ui, name: &str, on: bool, var: &str, pal: &Pal) -> Option<bool> {
         let Some(tip) = self.admin.env.lock(var) else {
             return switch_row(ui, name, on, pal);
         };
-        ui.horizontal(|ui| {
-            ui.add(egui::Label::new(RichText::new(name).font(font(14.5)).color(pal.text)).truncate());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 20.0), egui::Sense::hover());
-                icons::draw(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), Icon::Lock, pal.faint);
-                ui.label(RichText::new(if on { "On" } else { "Off" }).font(font(13.5)).color(pal.subtle));
-            });
-        })
-        .response
-        .on_hover_text(tip);
+        locked_switch_row(ui, name, on, set_var(&self.admin.env, var), &tip, pal);
         None
     }
 }

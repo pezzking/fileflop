@@ -6,23 +6,41 @@ use crate::icons::{self, Icon};
 use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui};
-use fileflop_shared::api::{EditorFrom, State};
+use fileflop_shared::api::{EditorFrom, EditorInfo, State};
 
-pub const PAGE: super::Page = super::Page { id: "editors", title: "Office editors", line: "Web editors that open and save office files and PDFs.", icon: Icon::Pencil, draw: FileflopApp::editors_page };
+pub const PAGE: super::Page = super::Page {
+    id: "editors", title: "Office editors", line: "Web editors that open and save office files and PDFs.", icon: Icon::Pencil, draw: FileflopApp::editors_page,
+    kind: super::Kind::Cards,
+    words: &[("", &["Editing in the browser", "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", "Check again"]), ("Custom builds", &[])],
+    env: &[],
+    tag: None,
+};
 
 impl FileflopApp {
     fn editors_page(&mut self, ui: &mut Ui) {
-        let pal = self.pal;
         let editors = self.state.as_ref().map(|s| s.editors.clone()).unwrap_or_default();
         let data = if self.admin.data_dir.is_empty() { "/data".to_string() } else { self.admin.data_dir.trim_end_matches('/').to_string() };
         let mut again = false;
+        super::panel_cards(ui, self, |app, ui| app.editors_card(ui, &editors, &data, &mut again), |app, ui| app.custom_builds_card(ui, &editors, &data));
+        if again {
+            self.get("/api/state".into(), |app, r: Result<State, String>| {
+                if let (Ok(s), Some(now)) = (r, app.state.as_mut()) {
+                    now.editors = s.editors;
+                }
+            });
+        }
+    }
+
+    /// The switch, and each editor: whether it is there, and where it comes from.
+    fn editors_card(&mut self, ui: &mut Ui, editors: &[EditorInfo], data: &str, again: &mut bool) {
+        let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             self.feature_switch(ui, super::features::EDITING, false);
             ui.add_space(4.0);
             small(ui, "Supported files get \"Edit in\" in their menu. The editor opens in a new tab and saves back here.", &pal);
             ui.add_space(6.0);
-            for e in &editors {
+            for e in editors {
                 ui.horizontal(|ui| {
                     ui.set_min_height(28.0);
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -53,10 +71,14 @@ impl FileflopApp {
             }
             ui.add_space(10.0);
             if soft_button(ui, "Check again", None, &pal, false).on_hover_text("After putting an editor's files in place").clicked() {
-                again = true;
+                *again = true;
             }
         });
-        ui.add_space(10.0);
+    }
+
+    /// How to use another build of an editor, and what that means.
+    fn custom_builds_card(&mut self, ui: &mut Ui, editors: &[EditorInfo], data: &str) {
+        let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, "Custom builds", &pal);
@@ -75,12 +97,5 @@ impl FileflopApp {
                 ui.add(egui::Label::new(RichText::new(format!("An editor runs on Fileflop's own address with the rights of whoever uses it, so put only builds you trust in {data}/editors: whoever can write there can act as anyone signed in.")).font(font(12.5)).color(pal.subtle)).wrap());
             });
         });
-        if again {
-            self.get("/api/state".into(), |app, r: Result<State, String>| {
-                if let (Ok(s), Some(now)) = (r, app.state.as_mut()) {
-                    now.editors = s.editors;
-                }
-            });
-        }
     }
 }

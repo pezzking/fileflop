@@ -9,7 +9,13 @@ use crate::widgets::*;
 use eframe::egui::{self, Rect, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, GroupView, Rights, SectionGroup};
 
-pub const PAGE: super::Page = super::Page { id: "groups", title: "Groups", line: "Groups of people, for giving access to shared sections and folders, and setting permissions.", icon: Icon::People, draw: FileflopApp::groups_page };
+pub const PAGE: super::Page = super::Page {
+    id: "groups", title: "Groups", line: "Groups of people, for giving access to shared sections and folders, and setting permissions.", icon: Icon::People, draw: FileflopApp::groups_page,
+    kind: super::Kind::List,
+    words: &[("", &["New group", "Permissions", "Storage quota", "Upload files, make new folders", "Download files and folders", "Create sharing links", "Share folders with people and groups", "Use the Scratchpad", "Delete permanently and empty the trash", "Who is in it", "Synced at sign-in", "Rename", "Delete group"])],
+    env: &[],
+    tag: None,
+};
 
 /// The rule, said where rights are changed.
 pub const RULE: &str = "The strictest setting wins: a permission switched off for the person or for any of their groups is off. The smallest storage quota counts. Admins have every permission.";
@@ -148,7 +154,7 @@ impl FileflopApp {
         let pal = self.pal;
         let adding = self.forms.adding == Some("groups");
         if adding {
-            self.add_group_card(ui);
+            super::one_card(ui, |ui| self.add_group_card(ui));
             ui.add_space(10.0);
         }
         card(ui, &pal, |ui| {
@@ -242,85 +248,100 @@ impl FileflopApp {
             return;
         }
         ui.add_space(10.0);
-        card(ui, &pal, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(&g.name).font(font(17.0)).color(pal.text)).truncate());
-            ui.add_space(4.0);
-            field(ui, "Name", &mut self.forms.groups.rename, false, "", &pal);
-            if let Some(e) = &self.forms.groups.error {
-                note(ui, e, true, &pal);
-            }
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                if soft_button(ui, "Rename", None, &pal, false).clicked() {
-                    let name = self.forms.groups.rename.clone();
-                    self.admin_op(AdminOp::RenameGroup { id: g.id.clone(), name }, |app, r| match r {
-                        Ok(()) => {
-                            app.forms.groups.error = None;
-                            app.toast("Renamed");
+        // Its name and who is in it; beside them what its people may do.
+        super::panel_cards(
+            ui,
+            self,
+            |app, ui| {
+                card(ui, &pal, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.add(egui::Label::new(RichText::new(&g.name).font(font(17.0)).color(pal.text)).truncate());
+                    ui.add_space(4.0);
+                    field(ui, "Name", &mut app.forms.groups.rename, false, "", &pal);
+                    if let Some(e) = &app.forms.groups.error {
+                        note(ui, e, true, &pal);
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                        if soft_button(ui, "Rename", None, &pal, false).clicked() {
+                            let name = app.forms.groups.rename.clone();
+                            app.admin_op(AdminOp::RenameGroup { id: g.id.clone(), name }, |app, r| match r {
+                                Ok(()) => {
+                                    app.forms.groups.error = None;
+                                    app.toast("Renamed");
+                                }
+                                Err(e) => app.forms.groups.error = Some(e),
+                            });
                         }
-                        Err(e) => app.forms.groups.error = Some(e),
+                        if !app.forms.groups.removing {
+                            if soft_button(ui, "Remove", Some(Icon::Trash), &pal, true).clicked() {
+                                app.forms.groups.removing = true;
+                            }
+                        } else {
+                            if soft_button(ui, "Delete group", Some(Icon::Trash), &pal, true).clicked() {
+                                ops.push(AdminOp::RemoveGroup { id: g.id.clone() });
+                                app.forms.groups.open = None;
+                            }
+                            if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                                app.forms.groups.removing = false;
+                            }
+                        }
                     });
-                }
-                if !self.forms.groups.removing {
-                    if soft_button(ui, "Remove", Some(Icon::Trash), &pal, true).clicked() {
-                        self.forms.groups.removing = true;
+                    if app.forms.groups.removing {
+                        small(ui, "Its people lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted.", &pal);
                     }
-                } else {
-                    if soft_button(ui, "Delete group", Some(Icon::Trash), &pal, true).clicked() {
-                        ops.push(AdminOp::RemoveGroup { id: g.id.clone() });
-                        self.forms.groups.open = None;
-                    }
-                    if soft_button(ui, "Cancel", None, &pal, false).clicked() {
-                        self.forms.groups.removing = false;
-                    }
-                }
-            });
-            if self.forms.groups.removing {
-                small(ui, "Its people lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted.", &pal);
-            }
-        });
-        ui.add_space(10.0);
+                });
+                ui.add_space(10.0);
 
-        card(ui, &pal, |ui| {
-            ui.set_min_width(ui.available_width());
-            caption(ui, "People in this group", &pal);
-            ui.add_space(4.0);
-            let mut directory = g.directory;
-            if ui.checkbox(&mut directory, "Sync from LDAP or OIDC at every sign-in").changed() {
-                ops.push(AdminOp::SetGroupDirectory { id: g.id.clone(), directory });
-            }
-            small(ui, if g.directory { "Membership follows the group of the same name there. Changes made here last until the person's next sign-in." } else { "Only the people ticked here are in it." }, &pal);
-            ui.add_space(4.0);
-            let mut people = self.admin.users.clone();
-            people.sort_by_key(|u| u.shown_name().to_lowercase());
-            ui.spacing_mut().item_spacing.y = 1.0;
-            for u in &people {
-                let on = self.forms.groups.members.contains(&u.id);
-                let right = if u.admin { "admin".to_string() } else if !u.shown_name().eq_ignore_ascii_case(&u.name) { u.name.clone() } else { String::new() };
-                if tick_row(ui, u.shown_name(), &right, on, &pal) {
-                    if on {
-                        self.forms.groups.members.retain(|m| *m != u.id);
-                    } else {
-                        self.forms.groups.members.push(u.id.clone());
+                card(ui, &pal, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    caption(ui, "People in this group", &pal);
+                    ui.add_space(4.0);
+                    // Who is in it: a switch of two (it saves at once), not a box of a form.
+                    ui.horizontal(|ui| {
+                        ui.set_min_height(32.0);
+                        ui.label(RichText::new("Who is in it").font(font(14.5)).color(pal.text));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let now = if g.directory { "synced" } else { "chosen" };
+                            if let Some(pick) = segmented_line(ui, &[("chosen", "Chosen here"), ("synced", "Synced at sign-in")], now, &pal) {
+                                if pick != now {
+                                    ops.push(AdminOp::SetGroupDirectory { id: g.id.clone(), directory: pick == "synced" });
+                                }
+                            }
+                        });
+                    });
+                    small(ui, if g.directory { "Membership follows the group of the same name there. Changes made here last until the person's next sign-in." } else { "Only the people ticked here are in it." }, &pal);
+                    ui.add_space(4.0);
+                    let mut people = app.admin.users.clone();
+                    people.sort_by_key(|u| u.shown_name().to_lowercase());
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for u in &people {
+                        let on = app.forms.groups.members.contains(&u.id);
+                        let right = if u.admin { "admin".to_string() } else if !u.shown_name().eq_ignore_ascii_case(&u.name) { u.name.clone() } else { String::new() };
+                        if tick_row(ui, u.shown_name(), &right, on, &pal) {
+                            if on {
+                                app.forms.groups.members.retain(|m| *m != u.id);
+                            } else {
+                                app.forms.groups.members.push(u.id.clone());
+                            }
+                        }
                     }
-                }
-            }
-            ui.add_space(6.0);
-            let changed = {
-                let mut a = self.forms.groups.members.clone();
-                let mut b = g.members.clone();
-                a.sort();
-                b.sort();
-                a != b
-            };
-            if changed && primary_button(ui, "Save people", None, None).clicked() {
-                ops.push(AdminOp::SetMembers { id: g.id.clone(), members: self.forms.groups.members.clone() });
-            }
-        });
-        ui.add_space(10.0);
-        self.rights_card(ui, &g.id, true, &g.rights, "Permissions", "");
+                    ui.add_space(6.0);
+                    let changed = {
+                        let mut a = app.forms.groups.members.clone();
+                        let mut b = g.members.clone();
+                        a.sort();
+                        b.sort();
+                        a != b
+                    };
+                    if changed && primary_button(ui, "Save people", None, None).clicked() {
+                        ops.push(AdminOp::SetMembers { id: g.id.clone(), members: app.forms.groups.members.clone() });
+                    }
+                });
+            },
+            |app, ui| app.rights_card(ui, &g.id, true, &g.rights, "Permissions", ""),
+        );
 
         for op in ops {
             self.admin_op(op, |app, r| {

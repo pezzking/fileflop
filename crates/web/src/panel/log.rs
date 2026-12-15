@@ -12,7 +12,13 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use fileflop_shared::api::{log_day, LogEvent, LogGroup, LogKind, LogPage};
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "log", title: "Audit log", line: "Sign-ins and changes to files, links, people and settings.", icon: Icon::Clock, draw: FileflopApp::log_page };
+pub const PAGE: super::Page = super::Page {
+    id: "log", title: "Audit log", line: "Sign-ins and changes to files, links, people and settings.", icon: Icon::Clock, draw: FileflopApp::log_page,
+    kind: super::Kind::List,
+    words: &[("", &["Load older"])],
+    env: &[],
+    tag: None,
+};
 
 /// Days offered in the filter (the log keeps 90 by default; older ones with "All dates").
 const DAYS_OFFERED: u32 = 31;

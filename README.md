@@ -45,7 +45,7 @@ sees the same stars, and only who may change it can put one on or take one off. 
 than the one you are in can be looked at, downloaded, added to a collection and unstarred from Starred; to rename, move
 or delete it, "Go to its folder" first. A place that can't be reached right now is named at the top instead.
 
-**Metadata fields.** An admin makes field sets in the control panel ("Metadata fields"), say "Invoice" with a
+**Fields on files.** An admin makes field sets in the control panel ("Fields on files"), say "Invoice" with a
 number, a date, an amount, paid yes or no and a state from a list. A field set can be tied to file types (pdf): on those
 files its fields show in the details panel by themselves; any other set is given to a file with "Add details", and
 "Take off" takes it off again. A number must be a number, a date is written 2027-03-31, and a list value one of the
@@ -62,10 +62,10 @@ files, the trash, NFS mounts, FTP servers, S3 buckets and SMB shares are not rea
 text in `/data/index` (only its own user can read it): at most 5 MB of text of one file, 500 MB in all, and a PDF or
 office file that takes longer than a minute is left out. Changes made through Fileflop are found at once; changes made
 by other programs when the folder is open in a page, or within ten minutes. An admin switches it off (which removes
-the index) or rebuilds it in the control panel, Full-text search. The field above the list of pads finds words anywhere
+the index) or rebuilds it in the control panel, Search. The field above the list of pads finds words anywhere
 in your pads.
 
-**Search by meaning.** Off until an admin gives Fileflop an embedding server (control panel, Full-text search, or
+**Search by meaning.** Off until an admin gives Fileflop an embedding server (control panel, Search, or
 `FILEFLOP_EMBEDDINGS_…`): any that answers `/v1/embeddings` as OpenAI does, such as Text Embeddings Inference, Ollama
 or vLLM. Search then also finds files and pads about the same thing in other words or another language: at most ten,
 below the others and marked "By meaning". The text of files and pads, and what people search for, is sent to that
@@ -217,7 +217,7 @@ start: that makes an admin called `admin`). Your files and Fileflop's settings l
 `FILEFLOP_PUBLIC_URL` to the address people use, such as `https://files.example.com`.
 
 **Signing in through an LDAP directory** (OpenLDAP, Active Directory): in the control panel (at the foot of the
-sidebar, for admins), Authentication, fill in the "LDAP / Active Directory" card: the address (`ldaps://ldap.example.com`, or `ldap://` with StartTLS), a service
+sidebar, for admins), Sign-in, fill in the "LDAP / Active Directory" card: the address (`ldaps://ldap.example.com`, or `ldap://` with StartTLS), a service
 account that may look people up, where people are (`ou=people,dc=example,dc=com`) and the filter (`(uid={name})`;
 `(sAMAccountName={name})` and the id `objectGUID` for Active Directory). Optionally the groups whose members may sign
 in (their DNs, separated by `;`; being in one is enough), and one whose members are admins. A CA certificate of your own goes as a file into `/data`. "Try it" checks a

@@ -36,6 +36,7 @@
 //! =columns: the list shows two of them as columns too. FILEFLOP_SHOT_PLACE=search:<words>: those searched.
 //! FILEFLOP_SHOT_PLACE=search: the search for FILEFLOP_SHOT_SEARCH (default "shelves", a word inside a sample file).
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
+//! FILEFLOP_SHOT_FIND_SETTING=<words>: typed in the control panel's "Find a setting" field (with a panel place).
 //! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
 //! "Edit in Samplecraft" and panel:editors has one found.
 //! FILEFLOP_SHOT_ENCRYPT=never|ask|zips|all (when downloads are encrypted), with ",password" a made-up default

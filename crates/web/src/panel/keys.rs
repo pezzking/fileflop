@@ -11,7 +11,13 @@ use fileflop_shared::api::{KeyAnswer, KeyInfo, KeyLimit, KeyOp, KeyPlace};
 use fileflop_shared::model::{human_time, natural_cmp, Entry};
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "keys", title: "API keys", line: "Keys people made for scripts and other programs. Revoke one to shut its program out.", icon: Icon::Key, draw: FileflopApp::keys_page };
+pub const PAGE: super::Page = super::Page {
+    id: "keys", title: "API keys", line: "Keys people made for scripts and other programs. Revoke one to shut its program out.", icon: Icon::Key, draw: FileflopApp::keys_page,
+    kind: super::Kind::List,
+    words: &[("", &["Revoke the key", "My settings"])],
+    env: &[],
+    tag: None,
+};
 
 /// The most keys a person may have (the server says so too).
 const MOST_KEYS: usize = 20;
