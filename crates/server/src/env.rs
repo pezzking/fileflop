@@ -186,6 +186,20 @@ impl State {
 
 // ───────────────────────── one field at a time ─────────────────────────
 
+/// `1`: FTP servers, S3 buckets and SMB shares that members add may be inside this network too (remote.rs).
+pub const MEMBERS_STORAGE_PRIVATE: &str = "FILEFLOP_MEMBERS_STORAGE_PRIVATE";
+
+/// Whether `FILEFLOP_MEMBERS_STORAGE_PRIVATE` allows it; a value that isn't 1 or 0 is said and counts as 0.
+pub fn members_storage_private(env: &Env) -> bool {
+    match env.value(MEMBERS_STORAGE_PRIVATE).and_then(|v| v.map(|v| flag(&v).map_err(|e| format!("{MEMBERS_STORAGE_PRIVATE} {e}"))).transpose()) {
+        Ok(v) => v.unwrap_or(false),
+        Err(e) => {
+            eprintln!("fileflop: {e}");
+            false
+        }
+    }
+}
+
 fn flag(v: &str) -> Result<bool, String> {
     match v.trim().to_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Ok(true),
@@ -710,7 +724,7 @@ fn mounts(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>)
             }).map_err(|e| format!("{p}_NFS_SOURCE: {e}")),
             MountKind::Ftp => crate::ftp::check_host(&field("FTP_HOST")).map_err(|e| format!("{p}_FTP_HOST: {e}")).and_then(|()| {
                 let port = crate::ftp::port_of(&field("FTP_PORT")).map_err(|e| format!("{p}_FTP_PORT: {e}"))?;
-                m.ftp = crate::ftp::Target { host: field("FTP_HOST"), port, user: field("FTP_USER"), password: field("FTP_PASSWORD"), dir: field("FTP_DIR") };
+                m.ftp = crate::ftp::Target { host: field("FTP_HOST"), port, user: field("FTP_USER"), password: field("FTP_PASSWORD"), dir: field("FTP_DIR"), outside_only: false };
                 Ok(())
             }),
             MountKind::S3 => {
@@ -1040,6 +1054,14 @@ mod tests {
             assert!(joined(&r).contains(HOME_TEMPLATE) && joined(&r).contains(says) && !c.env.view().locked(HOME_TEMPLATE), "{value}: {}", joined(&r));
         }
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn members_storage_inside_the_network_only_when_the_environment_says_so() {
+        assert!(!members_storage_private(&Env::of(&[])));
+        assert!(members_storage_private(&Env::of(&[(MEMBERS_STORAGE_PRIVATE, "1")])));
+        assert!(!members_storage_private(&Env::of(&[(MEMBERS_STORAGE_PRIVATE, "0")])));
+        assert!(!members_storage_private(&Env::of(&[(MEMBERS_STORAGE_PRIVATE, "maybe")])), "not understood: not allowed");
     }
 
     #[test]

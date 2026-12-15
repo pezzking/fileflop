@@ -1804,7 +1804,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                         let host = n.ftp_host.trim();
                         ftp::check_host(host).map_err(bad)?;
                         let port = ftp::port_of(&n.ftp_port).map_err(bad)?;
-                        m.ftp = ftp::Target { host: host.to_string(), port, user: n.ftp_user.trim().to_string(), password: n.ftp_password, dir: n.ftp_dir.trim().to_string() };
+                        m.ftp = ftp::Target { host: host.to_string(), port, user: n.ftp_user.trim().to_string(), password: n.ftp_password, dir: n.ftp_dir.trim().to_string(), outside_only: false };
                     }
                     MountKind::S3 => {
                         m.kind = AMount::S3;

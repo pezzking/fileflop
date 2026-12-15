@@ -441,6 +441,62 @@ fn an_unknown_link_token_reads_no_notes_that_did_not_change() {
 }
 
 #[test]
+fn storage_a_member_added_connects_only_outside_this_network() {
+    use crate::accounts::{Accounts, Mount, MountKind, Role};
+    use crate::remote::{is_outside, INSIDE_ONLY};
+    for inside in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe"] {
+        assert!(!is_outside(inside.parse().unwrap()), "{inside}");
+    }
+    for outside in ["11.22.33.44", "2003:db9::1", "::ffff:11.22.33.44"] {
+        assert!(is_outside(outside.parse().unwrap()), "{outside}");
+    }
+    // A server on this machine: storage a member added never connects to it, by address or by name.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let knocked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    {
+        let knocked = knocked.clone();
+        std::thread::spawn(move || {
+            for c in listener.incoming() {
+                knocked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(c);
+            }
+        });
+    }
+    for host in ["127.0.0.1", "localhost"] {
+        let ftp = crate::ftp::Target { host: host.into(), port, outside_only: true, ..Default::default() };
+        assert_eq!(crate::ftp::list(&ftp, ""), Err(INSIDE_ONLY.to_string()), "{host}");
+        let smb = crate::smb::Target { server: host.into(), port, share: "files".into(), user: "u".into(), password: "p".into(), outside_only: true, ..Default::default() };
+        assert_eq!(crate::smb::list(&smb, "").unwrap_err(), INSIDE_ONLY, "{host}");
+        let s3 = crate::s3::Target { endpoint: format!("http://{host}:{port}"), bucket: "files".into(), access_key: "AKIAEXAMPLE".into(), secret_key: "made-up".into(), path_style: true, outside_only: true, ..Default::default() };
+        assert!(crate::s3::list(&s3, "").is_err(), "{host}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(knocked.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing reached the server");
+    // The same S3 address for an admin's storage is connected to.
+    let s3 = crate::s3::Target { endpoint: format!("http://127.0.0.1:{port}"), bucket: "files".into(), access_key: "AKIAEXAMPLE".into(), secret_key: "made-up".into(), path_style: true, ..Default::default() };
+    let _ = crate::s3::list(&s3, "");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(knocked.load(std::sync::atomic::Ordering::SeqCst) > 0);
+
+    // Which mounts are a member's: by the owner's role now.
+    let d = scratch("outside-only");
+    let mut a = Accounts::default();
+    let boss = a.add_user("boss", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+    let riley = a.add_user("riley", "", Some("a long password"), Role::Member, None, &d.join("homes")).unwrap();
+    let mount = |id: &str, owner: &str, everyone: bool| Mount { id: id.into(), name: id.into(), kind: MountKind::S3, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone, owner: owner.into(), groups: Vec::new() };
+    a.mounts.push(mount("mine", &riley.id, false));
+    a.mounts.push(mount("boss's", &boss.id, false));
+    a.mounts.push(mount("everyone's", "", true));
+    let flags = |a: &Accounts, u: &crate::accounts::User| a.remote_mounts_for(u).into_iter().map(|m| (m.id, m.s3.outside_only && m.ftp.outside_only && m.smb.outside_only)).collect::<Vec<_>>();
+    assert_eq!(flags(&a, &riley), [("mine".to_string(), true), ("everyone's".to_string(), false)]);
+    assert_eq!(flags(&a, &boss), [("boss's".to_string(), false), ("everyone's".to_string(), false)]);
+    a.set_role(&riley.id, Role::Admin).unwrap();
+    let riley = a.user(&riley.id).unwrap().clone();
+    assert_eq!(flags(&a, &riley)[0], ("mine".to_string(), false), "an admin's now");
+}
+
+#[test]
 fn people_see_only_their_own_folders() {
     use crate::accounts::{Accounts, Mount, MountKind, Role, RootKind, Section};
     let d = scratch("people");

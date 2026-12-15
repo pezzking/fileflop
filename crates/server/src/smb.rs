@@ -42,6 +42,10 @@ pub struct Target {
     pub domain: String,
     pub user: String,
     pub password: String,
+    /// Storage a member added: the server connects only to addresses outside this network (remote.rs).
+    /// Set where the mount is handed out (`Accounts::remote_mounts_for`), never kept.
+    #[serde(skip)]
+    pub outside_only: bool,
 }
 
 impl fmt::Debug for Target {
@@ -112,7 +116,7 @@ impl Target {
         if domain.chars().chain(user.chars()).any(|c| c.is_control() || c == '\\') || f.password.chars().any(char::is_control) {
             return Err(BAD_LOGIN.into());
         }
-        Ok(Target { server, port, share, dir, domain, user, password: f.password.clone() })
+        Ok(Target { server, port, share, dir, domain, user, password: f.password.clone(), outside_only: false })
     }
 
     fn port(&self) -> u16 {
@@ -314,6 +318,8 @@ impl Conn {
         // have several addresses, "localhost" both ::1 and 127.0.0.1: the next is tried when one can't be
         // reached at all.)
         let addresses = crate::ftp::resolve(&t.server, t.port(), limit).ok_or_else(|| NOT_FOUND_HOST.to_string())?;
+        // (Only the addresses checked here are connected to.)
+        let addresses = crate::remote::reachable(addresses, t.outside_only)?;
         let mut failed = NOT_FOUND_HOST.to_string();
         for address in addresses.into_iter().take(4) {
             match Conn::open_at(t, address.ip(), limit) {

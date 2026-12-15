@@ -177,9 +177,11 @@ refuses every way into them, and their sharing links and the folders they shared
 everything is back. Admins always keep their own files.
 
 **External storage of members' own.** Only admins add external storage, unless an admin lets members add an FTP
-server, S3 bucket or SMB share of their own too (control panel, Features, or `FILEFLOP_MEMBERS_ADD_STORAGE=1`). Allow
-it only if you trust your members: the server then connects to any address they type, also inside your network.
-Switched off, what a member added before keeps working for them (so the server still connects there) and they can
+server, S3 bucket or SMB share of their own too (control panel, Features, or `FILEFLOP_MEMBERS_ADD_STORAGE=1`). The
+server then connects to the addresses they type, but only outside your network: never to this machine, a private,
+link-local, unique-local or shared (CGNAT) address, checked on the address it really connects to. To let members reach
+storage inside your network too, set `FILEFLOP_MEMBERS_STORAGE_PRIVATE=1` (only if you trust them). What admins add,
+and what the environment sets, can be anywhere. Switched off, what a member added before keeps working for them (so the server still connects there) and they can
 still remove it; they can't add another. An admin can remove it on External storage.
 
 **Encrypted files.** Fileflop can encrypt the files it keeps, with one key for the whole server: whoever reads the
@@ -367,6 +369,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_HOME_TEMPLATE` | Where new users' "My files" are made: `<mounted source's name>/users/{name}` (`{name}`: the sign-in name before the "@"; `{login}`: all of it); not set: Fileflop's own storage |
 | `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `1`: people who are not admins may add an FTP server, S3 bucket or SMB share of their own; `0` or not set: only admins add external storage |
+| `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | `1`: what members add may also be inside your network (this machine, private and link-local addresses); not set: only outside it |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`, `s3`, `smb`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |

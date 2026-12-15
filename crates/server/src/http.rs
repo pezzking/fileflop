@@ -168,6 +168,8 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     }
     // Sign-in, e-mail, sections and mounts from the environment: it wins at every start.
     let applied = crate::env::apply(&mut accounts, env);
+    // Storage members add: only outside this network, unless the environment allows inside too (remote.rs).
+    crate::remote::MEMBERS_PRIVATE.store(crate::env::members_storage_private(env), std::sync::atomic::Ordering::Relaxed);
     // People's files in mounted sources, where the environment's mounts are now (homes.rs).
     crate::homes::settle(&mut accounts);
     for line in &applied.lines {

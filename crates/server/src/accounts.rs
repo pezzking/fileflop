@@ -1538,7 +1538,12 @@ impl Accounts {
             .filter(|m| m.kind.is_remote())
             .filter_map(|m| {
                 let writable = self.mount_for(m, user)?;
-                Some(Mount { writable, ..m.clone() })
+                let mut m = Mount { writable, ..m.clone() };
+                // Storage a member added connects only outside this network (remote.rs); an admin's, or the
+                // environment's, anywhere. (By the owner's role now: made an admin, it is an admin's.)
+                let outside_only = !m.owner.is_empty() && !self.user(&m.owner).is_some_and(|u| u.is_admin());
+                (m.ftp.outside_only, m.s3.outside_only, m.smb.outside_only) = (outside_only, outside_only, outside_only);
+                Some(m)
             })
             .collect()
     }

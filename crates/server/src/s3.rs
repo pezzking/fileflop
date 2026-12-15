@@ -47,6 +47,10 @@ pub struct Target {
     pub access_key: String,
     pub secret_key: String,
     pub path_style: bool,
+    /// Storage a member added: the server connects only to addresses outside this network (remote.rs).
+    /// Set where the mount is handed out (`Accounts::remote_mounts_for`), never kept.
+    #[serde(skip)]
+    pub outside_only: bool,
 }
 
 impl fmt::Debug for Target {
@@ -117,7 +121,7 @@ impl Target {
         }
         let prefix = path_parts(f.prefix.trim()).ok_or_else(|| BAD_PREFIX.to_string())?;
         let prefix = if prefix.is_empty() { String::new() } else { format!("{}/", prefix.join("/")) };
-        Ok(Target { endpoint, region, bucket, prefix, access_key, secret_key, path_style: f.path_style })
+        Ok(Target { endpoint, region, bucket, prefix, access_key, secret_key, path_style: f.path_style, outside_only: false })
     }
 
     fn region(&self) -> &str {
@@ -411,7 +415,15 @@ struct Session<'a> {
 impl<'a> Session<'a> {
     fn new(t: &'a Target) -> Session<'a> {
         let limit = Duration::from_secs(TIMEOUT_SECONDS);
-        let agent = ureq::AgentBuilder::new().redirects(0).timeout_connect(limit).timeout_read(limit).timeout_write(limit).build();
+        let mut agent = ureq::AgentBuilder::new().redirects(0).timeout_connect(limit).timeout_read(limit).timeout_write(limit);
+        if t.outside_only {
+            // The addresses are checked as the connection is made, so a name can't change in between.
+            agent = agent.resolver(|netloc: &str| {
+                let found: Vec<std::net::SocketAddr> = std::net::ToSocketAddrs::to_socket_addrs(netloc)?.collect();
+                crate::remote::reachable(found, true).map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e))
+            });
+        }
+        let agent = agent.build();
         Session { t, agent }
     }
 

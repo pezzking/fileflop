@@ -59,6 +59,10 @@ pub struct Target {
     pub password: String,
     /// Folder on the server that is the top of the mount; "" or "/" means the login folder.
     pub dir: String,
+    /// Storage a member added: the server connects only to addresses outside this network (remote.rs).
+    /// Set where the mount is handed out (`Accounts::remote_mounts_for`), never kept.
+    #[serde(skip)]
+    pub outside_only: bool,
 }
 
 
@@ -321,6 +325,8 @@ fn open(target: &Target) -> Result<FtpStream, String> {
 
     let deadline = Instant::now() + limit;
     let addresses = resolve(&host, port, limit).ok_or_else(unreachable)?;
+    // (Only the addresses checked here are connected to.)
+    let addresses = crate::remote::reachable(addresses, target.outside_only)?;
     let mut control = None;
     for address in addresses {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -764,6 +770,7 @@ mod tests {
                 user: USER.to_string(),
                 password: PASSWORD.to_string(),
                 dir: String::new(),
+                outside_only: false,
             }
         }
 
