@@ -7,8 +7,8 @@ last day, your keys stop working too.
 ## Making a key
 
 In Fileflop, open My settings, find "API keys" and press "New key…". Give it a name (the program it is
-for), choose "A script", "Read only" or "Read and write", and if you like a last day. (A key for "An agent" sees only
-what you tick and works only at `/mcp`: see [Agents](#agents-mcp).) The key is shown once, right after it
+for), choose "A script", "Read" or "Read and write", and if you like a last day. (A key for "An agent" sees only
+what you let it into and works only at `/mcp`: see [Agents](#agents-mcp).) The key is shown once, right after it
 is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is ended
 ("End it") and replaced by a new one. A person can have up to 20 keys; an admin sees everyone's keys (never the
 keys themselves) on the Keys page of the control panel and can end any of them.
@@ -121,8 +121,8 @@ Other operations go to `/api/op` the same way: `Rename {path, name}`, `Copy {pat
 ## Agents (MCP)
 
 An agent connects to `https://files.example.com/mcp` (Model Context Protocol, Streamable HTTP) with a key in the same
-header. In My settings make a key for "An agent" and tick what it sees: the Scratchpad, whole places, or one folder of a
-place. For Claude Code:
+header. In My settings make a key for "An agent" and choose for the Scratchpad and each place: no access, read, or read
+and write. "Folder…" adds a folder of a place with its own access. For Claude Code:
 
 ```sh
 claude mcp add --transport http fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
@@ -134,9 +134,13 @@ claude mcp add --transport http fileflop https://files.example.com/mcp --header 
 | Files, looking | `list_places`, `list_folder`, `read_file`, `find_files`, `search_files` |
 | Files, writing | `create_file`, `edit_file`, `write_file` |
 
-- **A limited key** sees nothing but what was ticked, also through links, and is refused by the rest of the API. A folder
+- **A limited key** sees nothing but what you let it into, also through links, and is refused by the rest of the API. A folder
   that is renamed or removed is gone for the key: make a new one. A key for a script works at `/mcp` too and sees
   everything you see.
+- **Read here, write there.** Of a place and a folder in it the folder's own access counts in the folder: My files
+  "Read" with /Projects "Read and write", or the other way round. `list_places` tells the agent where it may write. When a
+  folder that is only read in a place that may be written is renamed or removed, nothing is written in that place any
+  more until you make a new key. A key made before this (one access for everything) works as it did.
 - **A read-only key** isn't offered the tools that write, and is refused them.
 - **Writing** never overwrites someone's change: `write_file` needs the `stamp` that `read_file` gave. Pads change live
   for everyone who has them open, and their history keeps the earlier text. Of a file an agent changes, the text of

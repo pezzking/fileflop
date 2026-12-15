@@ -1238,7 +1238,7 @@ impl ShareView {
 pub struct KeyInfo {
     pub id: String,
     pub name: String,
-    /// May change things; false: may only look.
+    /// May change things; false: may only look. A limited key: may change things somewhere (see `limit`).
     pub change: bool,
     /// Seconds since 1970.
     pub made: u64,
@@ -1261,7 +1261,22 @@ pub struct KeyInfo {
 pub struct KeyLimit {
     /// The Scratchpad: the person's pads and those shared with them.
     pub pads: bool,
+    /// May write pads; None (keys from before each had its own): as the key's `change` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pads_change: Option<bool>,
     pub places: Vec<KeyPlace>,
+}
+
+impl KeyLimit {
+    /// What each thing the key sees may be used for: true, also written. `change` is the key's own.
+    pub fn writes(&self, change: bool) -> Vec<bool> {
+        self.pads.then(|| self.pads_change.unwrap_or(change)).into_iter().chain(self.places.iter().map(|p| p.change.unwrap_or(change))).collect()
+    }
+    /// Some may be written and some only read.
+    pub fn mixed(&self, change: bool) -> bool {
+        let w = self.writes(change);
+        w.contains(&true) && w.contains(&false)
+    }
 }
 
 /// One place a limited key sees, or one folder (or file) in it.
@@ -1274,13 +1289,17 @@ pub struct KeyPlace {
     pub name: String,
     /// "/" is all of it.
     pub path: String,
+    /// May write here; None (keys from before each had its own): as the key's `change` says. Of a place and a
+    /// folder in it, both named, the folder's own counts in the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<bool>,
 }
 
 /// A change to keys (`POST /api/keys`, only signed in on the page, never with a key).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum KeyOp {
     /// `last_day`: "2027-03-31", or empty for no end.
-    /// `limit`: what it sees; None: everything the person sees.
+    /// `limit`: what it sees; None: everything the person sees. `change` counts for what doesn't say it itself.
     Make {
         name: String,
         change: bool,

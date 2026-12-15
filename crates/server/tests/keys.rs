@@ -59,7 +59,7 @@ impl Server {
         s.write_all(head.as_bytes()).unwrap();
         s.write_all(body).unwrap();
         let mut buf = Vec::new();
-        s.read_to_end(&mut buf).unwrap();
+        s.read_to_end(&mut buf).unwrap_or_else(|e| panic!("{method} {path}: {e}, after {} bytes", buf.len()));
         let end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(buf.len());
         let head = String::from_utf8_lossy(&buf[..end]).to_string();
         let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -548,6 +548,49 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
         assert!(status == 403 && text.contains("limited"), "{path}: {status} {text}");
     }
 
+    // ── read here, write there ──
+    let (status, v) = s.limited_key(&riley, "Each its own", false, json!({ "pads": true, "pads_change": false, "places": [{ "root": home, "path": "/", "change": true }, { "root": home, "path": "/Private", "change": false }, { "root": home, "path": "/Private/open", "change": true }] }));
+    assert_eq!(status, 400, "a folder that isn't there: {v}");
+    assert_eq!(s.as_page(&riley, "POST", "/api/op", &json!({ "root": home, "op": { "NewFolder": { "dir": "/Private", "name": "open" } } })).0, 200);
+    let (status, v) = s.limited_key(&riley, "Each its own", false, json!({ "pads": true, "pads_change": false, "places": [{ "root": home, "path": "/", "change": true }, { "root": home, "path": "/Private", "change": false }, { "root": home, "path": "/Private/open", "change": true }] }));
+    assert_eq!(status, 200, "{v}");
+    let each = v["made"].as_str().unwrap().to_string();
+    assert!(v["keys"].as_array().unwrap().iter().any(|k| k["name"] == "Each its own" && k["change"] == true && k["limit"]["pads_change"] == false && k["limit"]["places"][1]["change"] == false));
+    let names = s.tool_names(&each);
+    assert!(names.contains(&"write_file".to_string()) && names.contains(&"read_pad".to_string()) && !names.contains(&"edit_pad".to_string()), "{names:?}");
+    assert!(s.tool(&each, "read_pad", json!({ "pad": "Release plan" })).is_ok());
+    for (tool, args) in [("create_pad", json!({ "title": "a", "text": "b" })), ("append_to_pad", json!({ "pad": "Release plan", "text": "b" }))] {
+        assert!(s.tool(&each, tool, args).unwrap_err().contains("only read the Scratchpad"), "{tool}");
+    }
+    s.tool(&each, "create_file", json!({ "path": "/each.md", "text": "ok" })).unwrap();
+    s.tool(&each, "create_file", json!({ "path": "/Private/open/each.md", "text": "ok" })).unwrap();
+    let read = s.tool(&each, "read_file", json!({ "path": "/Private/diary.md" })).unwrap();
+    assert!(read[0].contains("\"may_write\": false"), "{read:?}");
+    let stamp = serde_json::from_str::<Value>(&read[0]).unwrap()["stamp"].clone();
+    let refused = [
+        ("create_file", json!({ "path": "/Private/new.md", "text": "x" })),
+        ("edit_file", json!({ "path": "/Private/diary.md", "old_text": "SECRETDIARY", "new_text": "x" })),
+        ("write_file", json!({ "path": "/Private/diary.md", "text": "x", "stamp": stamp })),
+        // (By another way to the same file: the link in the Notes folder.)
+        ("edit_file", json!({ "path": "/Notes/diary-link.md", "old_text": "SECRETDIARY", "new_text": "x" })),
+        ("create_file", json!({ "path": "/Notes/way-out/new.md", "text": "x" })),
+    ];
+    for (tool, args) in refused {
+        let said = s.tool(&each, tool, args.clone()).unwrap_err();
+        assert!(said.contains("only read there"), "{tool} {args}: {said}");
+    }
+    let places: Value = serde_json::from_str(&s.tool(&each, "list_places", json!({})).unwrap()[0]).unwrap();
+    let mine = &places["places"][0];
+    assert!(mine["may_write"] == true && mine.get("only").is_none() && mine["folders"][0] == json!({ "path": "/Private", "may_write": false }) && mine["folders"][1]["may_write"] == true, "{places}");
+    // The folder that is only read gets another name: nothing is written around it any more, and it stays unwritten.
+    let rename = |from: &str, to: &str| assert_eq!(s.as_page(&riley, "POST", "/api/op", &json!({ "root": home, "op": { "Rename": { "path": from, "name": to } } })).0, 200);
+    rename("/Private", "Secret");
+    for path in ["/Secret/new.md", "/other.md"] {
+        assert!(s.tool(&each, "create_file", json!({ "path": path, "text": "x" })).unwrap_err().contains("renamed or removed"), "{path}");
+    }
+    rename("/Secret", "Private");
+    s.tool(&each, "create_file", json!({ "path": "/other.md", "text": "x" })).unwrap();
+
     // ── only the Scratchpad ──
     let (_, v) = s.limited_key(&riley, "Pads only", false, json!({ "pads": true, "places": [] }));
     let pads_only = v["made"].as_str().unwrap().to_string();
@@ -572,7 +615,7 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
     let mut files = Vec::new();
     every_file(&data, &mut files);
     files.push((output.clone(), std::fs::read(&output).unwrap()));
-    for key in [&full, &look, &notes, &pads_only] {
+    for key in [&full, &look, &notes, &pads_only, &each] {
         for (p, b) in &files {
             assert!(!holds(b, key), "a key is in {}", p.display());
         }
@@ -580,6 +623,8 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
     // A Fileflop from before limits reads a limited key's hash as one no key has.
     let accounts = files.iter().find(|(p, _)| p.file_name().is_some_and(|n| n == "accounts.json")).map(|(_, b)| String::from_utf8_lossy(b).to_string()).unwrap();
     assert!(accounts.contains("\"limited:"));
+    // One from before "read here, write there" would let that key write everything: it doesn't know it either.
+    assert!(accounts.contains("\"limited-each:"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

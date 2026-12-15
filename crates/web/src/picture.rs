@@ -410,8 +410,8 @@ fn sample_keys(picture: &Picture) -> Result<(), String> {
         (status, _) => return Err(format!("The server refused its state ({status})")),
     };
     if let Some(home) = state.roots.iter().find(|r| r.kind == fileflop_shared::api::RootKind::Home) {
-        let places = vec![fileflop_shared::api::KeyPlace { root: home.id.clone(), name: String::new(), path: "/Projects".into() }];
-        ask("/api/keys", &KeyOp::Make { name: "Claude Code".into(), change: false, last_day: String::new(), limit: Some(fileflop_shared::api::KeyLimit { pads: true, places }) })?;
+        let places = vec![fileflop_shared::api::KeyPlace { root: home.id.clone(), name: String::new(), path: "/Projects".into(), change: Some(true) }];
+        ask("/api/keys", &KeyOp::Make { name: "Claude Code".into(), change: false, last_day: String::new(), limit: Some(fileflop_shared::api::KeyLimit { pads: true, pads_change: Some(false), places }) })?;
     }
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) {
         let password = format!("{}-sample", picture.password);

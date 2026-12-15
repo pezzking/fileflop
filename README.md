@@ -492,8 +492,8 @@ check"); on a server without a way out the newest version is simply "not known".
 
 **Agents (MCP).** An agent such as Claude Code can read and write your pads and text files: Fileflop speaks the
 Model Context Protocol at `/mcp`. "Connect your agent" in My settings copies a prompt to paste in any agent, which then
-sets itself up. The key isn't in the prompt: you make it with "Make a key for it" (read only or read and write, and only
-what you tick: the Scratchpad, whole places, or one folder of a place) and put it in yourself. Or by hand, in Claude
+sets itself up. The key isn't in the prompt: you make it with "Make a key for it", where the Scratchpad,
+each place and any folder you add has its own access (no access, read, or read and write), and put it in yourself. Or by hand, in Claude
 Code:
 
     claude mcp add --transport http fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"

@@ -46,6 +46,9 @@ const LIMITED: &str = "This key is limited to certain pads or folders, and works
 /// Before the hash of a key with a limit. An earlier Fileflop doesn't know limits and would drop them: it
 /// finds no key with such a hash, so a limited key never turns into one that sees everything.
 const LIMITED_HASH: &str = "limited:";
+/// The same for a key that may write some of what it sees and only read the rest: a Fileflop that knows limits
+/// but not this would let it write everything it sees.
+const EACH_HASH: &str = "limited-each:";
 /// Places a limited key may name.
 const MOST_PLACES: usize = 50;
 
@@ -153,7 +156,7 @@ pub fn make(a: &mut Accounts, owner: &str, name: &str, change: bool, last_day: &
 /// unknown, past its last day, or its person is switched off, ended or gone.
 fn find<'a>(a: &'a Accounts, secret: &str, today: chrono::NaiveDate) -> (Option<&'a Key>, Option<&'a User>) {
     let hash = hash_of(secret);
-    let key = a.keys.iter().find(|k| match k.hash.strip_prefix(LIMITED_HASH) {
+    let key = a.keys.iter().find(|k| match k.hash.strip_prefix(LIMITED_HASH).or_else(|| k.hash.strip_prefix(EACH_HASH)) {
         Some(h) => k.limit.is_some() && same(h, &hash),
         None => k.limit.is_none() && same(&k.hash, &hash),
     });
@@ -246,22 +249,26 @@ pub fn stream_of(key_id: &str) -> String {
 // ───────────────────────── making and ending keys (on the page) ─────────────────────────
 
 /// A limit as asked for, checked against what the person sees now: places that are theirs, folders or
-/// files that are there. The places' names are filled in.
-fn checked(app: &App, user: &User, limit: KeyLimit) -> Result<KeyLimit, http::Answer> {
+/// files that are there. The places' names are filled in, and for each whether it may be written (`change`
+/// where it isn't said).
+fn checked(app: &App, user: &User, limit: KeyLimit, change: bool) -> Result<KeyLimit, http::Answer> {
     if !limit.pads && limit.places.is_empty() {
         return Err(problem(400, "Choose what the key may see: the Scratchpad, or at least one place."));
     }
     if limit.places.len() > MOST_PLACES {
         return Err(problem(400, &format!("A key names at most {MOST_PLACES} places.")));
     }
-    let mut out = KeyLimit { pads: limit.pads, places: Vec::new() };
+    let mut out = KeyLimit { pads: limit.pads, pads_change: limit.pads.then(|| limit.pads_change.unwrap_or(change)), places: Vec::new() };
     for w in limit.places {
         let p = crate::api::place(app, user, &w.root)?;
         let real = p.find(&w.path).map_err(|_| problem(400, &format!("\"{}\" isn't in {}.", w.path, p.root.name)))?;
         let path = p.virt(&real).to_string_lossy().to_string();
-        let kept = fileflop_shared::api::KeyPlace { root: w.root, name: p.root.name.clone(), path };
-        if !out.places.contains(&kept) {
-            out.places.push(kept);
+        let kept = fileflop_shared::api::KeyPlace { root: w.root, name: p.root.name.clone(), path, change: Some(w.change.unwrap_or(change)) };
+        match out.places.iter_mut().find(|o| o.root == kept.root && o.path == kept.path) {
+            // (Named twice: the stricter counts.)
+            Some(o) if o.change != kept.change => o.change = Some(false),
+            Some(_) => {}
+            None => out.places.push(kept),
         }
     }
     Ok(out)
@@ -296,18 +303,21 @@ pub fn change(mut req: Request, app: &App, user: &User) {
     let saved = |a: &Accounts| a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")));
     let r: Result<KeyAnswer, http::Answer> = (|| match op {
         KeyOp::Make { name, change, last_day, limit } => {
-            let limit = limit.map(|l| checked(app, user, l)).transpose()?;
+            let limit = limit.map(|l| checked(app, user, l, change)).transpose()?;
+            // (A limited key says for each thing whether it may write; the key's own says whether it may anywhere.)
+            let change = limit.as_ref().map(|l| l.writes(change).contains(&true)).unwrap_or(change);
+            let each = limit.as_ref().is_some_and(|l| l.mixed(change));
             let mut a = app.accounts.lock().unwrap();
             let (key, secret) = make(&mut a, &user.id, &name, change, &last_day, http::now(), accounts::today()).map_err(|e| problem(400, &e))?;
             if let Some(kept) = a.keys.iter_mut().find(|k| k.id == key.id && limit.is_some()) {
-                kept.hash = format!("{LIMITED_HASH}{}", kept.hash);
+                kept.hash = format!("{}{}", if each { EACH_HASH } else { LIMITED_HASH }, kept.hash);
                 kept.limit = limit;
             }
             if let Err(e) = saved(&a) {
                 a.keys.retain(|k| k.id != key.id);
                 return Err(e);
             }
-            crate::log::key_changed(user, None, &key.name, if key.change { "Made a key for other programs (read and write)" } else { "Made a key for other programs (read only)" });
+            crate::log::key_changed(user, None, &key.name, if each { "Made a key for other programs (read, and write in some places)" } else if key.change { "Made a key for other programs (read and write)" } else { "Made a key for other programs (read only)" });
             Ok(KeyAnswer { made: Some(secret), keys: of(&a, &user.id) })
         }
         KeyOp::End { id } => {

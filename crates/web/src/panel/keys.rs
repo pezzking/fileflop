@@ -63,13 +63,17 @@ struct Looking {
     error: Option<String>,
 }
 
-/// "Sees only: the Scratchpad, My files /Notes"
-fn sees(l: &KeyLimit) -> String {
+/// "Sees only: the Scratchpad, My files /Notes"; when they differ, each with what it may do there:
+/// "the Scratchpad (read), My files /Notes (read and write)".
+fn sees(l: &KeyLimit, change: bool) -> String {
     let mut v: Vec<String> = Vec::new();
     if l.pads {
         v.push("the Scratchpad".into());
     }
     v.extend(l.places.iter().map(|p| if p.path == "/" { p.name.clone() } else { format!("{} {}", p.name, p.path) }));
+    if l.mixed(change) {
+        v = v.into_iter().zip(l.writes(change)).map(|(name, writes)| format!("{name} ({})", if writes { "read and write" } else { "read" })).collect();
+    }
     format!("Sees only: {}", v.join(", "))
 }
 
@@ -96,7 +100,7 @@ Do this:
    In Claude Code that command is:
    {}
 3. Tell me if you must be started again to see the new server.
-4. When it is connected, check it: list my pads (list_pads) and my places (list_places), and tell me in a few words what you see. One of the two may be missing: the key sees only what I ticked.
+4. When it is connected, check it: list my pads (list_pads) and my places (list_places), and tell me in a few words what you see. One of the two may be missing: the key sees only what I let it into, and may write only where I said so (list_places tells).
 
 From then on:
 - When I speak of my scratchpad, a pad, or a file in Fileflop, use these tools.
@@ -151,7 +155,9 @@ fn cell_value(i: usize, k: &KeyInfo) -> String {
 }
 
 fn kind_of(k: &KeyInfo) -> &'static str {
-    if k.change {
+    if k.limit.as_ref().is_some_and(|l| l.mixed(k.change)) {
+        "mixed access"
+    } else if k.change {
         "read and write"
     } else {
         "read only"
@@ -175,7 +181,7 @@ fn key_row(ui: &mut Ui, k: &KeyInfo, owner: bool, view: &mut KeysView, pal: &Pal
     });
     small(ui, &line_of(k), pal);
     if let Some(l) = &k.limit {
-        small(ui, &sees(l), pal);
+        small(ui, &sees(l, k.change), pal);
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
@@ -195,67 +201,166 @@ fn key_row(ui: &mut Ui, k: &KeyInfo, owner: bool, view: &mut KeysView, pal: &Pal
     end
 }
 
-/// What an agent's key sees: the Scratchpad and places to tick, each place whole or one folder of it.
-fn limit_form(ui: &mut Ui, v: &mut KeysView, places: &[(String, String)], may_pad: bool, look: &mut Option<(String, String)>, pal: &Pal) {
-    small(ui, "Only what you tick.", pal);
-    ui.add_space(2.0);
-    if may_pad && tick_row(ui, "Scratchpad", "all your pads", v.limit.pads, pal) {
-        v.limit.pads = !v.limit.pads;
+/// A place a key may be let into, as the form lists it.
+struct Offer {
+    id: String,
+    name: String,
+    /// The person may write there themselves.
+    writable: bool,
+}
+
+/// The button at a row of the form, beside its access.
+#[derive(Clone, Copy, PartialEq)]
+enum RowButton {
+    None,
+    /// Choose a folder in it.
+    Folder,
+    /// Take this folder out of the key.
+    Away,
+}
+
+/// One thing a key may see, with what it may do there. `now`: None, no access; Some(true), also write. "No access" is
+/// a choice except for a folder that can be taken away. The second answer: its button was pressed.
+fn access_row(ui: &mut Ui, id: &str, icon: Icon, name: &str, now: Option<bool>, writable: bool, button: RowButton, pal: &Pal) -> (Option<Option<bool>>, bool) {
+    let mut choices: Vec<(&str, &str)> = Vec::new();
+    if button != RowButton::Away {
+        choices.push(("no", "No access"));
     }
-    for (id, name) in places {
-        let at = v.limit.places.iter().position(|p| p.root == *id);
-        let path = at.map(|i| v.limit.places[i].path.clone());
-        let right = match path.as_deref() {
-            None => String::new(),
-            Some(_) if v.looking.as_ref().is_some_and(|l| l.root == *id) => "choosing a folder…".into(),
-            Some("/") => "all of it".into(),
-            Some(p) => short(p, 40),
-        };
-        if tick_row(ui, name, &right, at.is_some(), pal) {
-            match at {
-                Some(i) => {
-                    v.limit.places.remove(i);
-                    if v.looking.as_ref().is_some_and(|l| l.root == *id) {
-                        v.looking = None;
-                    }
-                }
-                None => v.limit.places.push(KeyPlace { root: id.clone(), name: name.clone(), path: "/".into() }),
+    choices.push(("read", "Read"));
+    if writable {
+        choices.push(("write", "Read and write"));
+    }
+    let current = match now {
+        None => "no",
+        Some(false) => "read",
+        Some(true) => "write",
+    };
+    let (mut picked, mut pressed) = (None, false);
+    ui.push_id(("key-access", id, name), |ui| {
+        let title = |ui: &mut Ui, w: f32| {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 32.0), egui::Sense::hover());
+            let colour = if now.is_some() { pal.accent } else { pal.faint };
+            crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::pos2(rect.min.x, rect.center().y - 8.0), egui::vec2(16.0, 16.0)), icon, colour);
+            let g = elided(ui.painter(), name, font(13.5), if now.is_some() { pal.text } else { pal.subtle }, rect.width() - 24.0);
+            let cut = g.elided;
+            ui.painter().galley(egui::pos2(rect.min.x + 24.0, rect.center().y - g.size().y / 2.0), g, pal.text);
+            if cut {
+                resp.on_hover_text(name);
             }
-            continue;
-        }
-        let (Some(i), Some(path)) = (at, path) else { continue };
-        ui.push_id(("key-place", id), |ui| {
+        };
+        let choose = |ui: &mut Ui| segmented_line(ui, &choices, current, pal);
+        let press = |ui: &mut Ui| match button {
+            RowButton::None => false,
+            RowButton::Folder => soft_button(ui, "Folder…", Some(Icon::Plus), pal, false).on_hover_text("Choose a folder in it, with its own access").clicked(),
+            RowButton::Away => action_button(ui, Icon::Close, "Take this folder out of the key", pal).clicked(),
+        };
+        let room = ui.available_width();
+        if room >= 520.0 {
             ui.horizontal(|ui| {
-                ui.add_space(32.0);
-                ui.vertical(|ui| {
-                    if v.looking.as_ref().is_some_and(|l| l.root == *id) {
-                        choose_folder(ui, v, i, look, pal);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    picked = if button == RowButton::Away {
+                        pressed = press(ui);
+                        choose(ui)
                     } else {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            if soft_button(ui, if path == "/" { "Only one folder…" } else { "Another folder…" }, Some(Icon::Folder), pal, false).clicked() {
-                                *look = Some((id.clone(), "/".into()));
-                            }
-                            if path != "/" && soft_button(ui, "All of it", None, pal, false).clicked() {
-                                v.limit.places[i].path = "/".into();
-                            }
-                        });
-                    }
+                        let p = choose(ui);
+                        pressed = press(ui);
+                        p
+                    };
+                    title(ui, ui.available_width());
                 });
             });
-            ui.add_space(4.0);
+        } else {
+            title(ui, room);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+                picked = choose(ui);
+                pressed = press(ui);
+            });
+            ui.add_space(6.0);
+        }
+    });
+    let picked = picked.map(|p| match p.as_str() {
+        "write" => Some(true),
+        "read" => Some(false),
+        _ => None,
+    });
+    (picked, pressed)
+}
+
+/// What is chosen for a place or a folder of it (`path`): None takes it out of the key.
+fn set_access(l: &mut KeyLimit, root: &str, name: &str, path: &str, to: Option<bool>) {
+    let at = l.places.iter().position(|p| p.root == root && p.path == path);
+    match (at, to) {
+        (Some(i), None) => {
+            l.places.remove(i);
+        }
+        (Some(i), _) => l.places[i].change = to,
+        (None, Some(_)) => l.places.push(KeyPlace { root: root.into(), name: name.into(), path: path.into(), change: to }),
+        (None, None) => {}
+    }
+}
+
+/// What an agent's key may do with the Scratchpad, each place, and folders chosen in a place.
+fn limit_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look: &mut Option<(String, String)>, pal: &Pal) {
+    small(ui, "Each thing has its own access. A folder you add keeps its own, whatever its place has.", pal);
+    ui.add_space(4.0);
+    ui.spacing_mut().item_spacing.y = 4.0;
+    if may_pad {
+        let now = v.limit.pads.then(|| v.limit.pads_change.unwrap_or(false));
+        if let (Some(to), _) = access_row(ui, "pads", Icon::Pencil, "Scratchpad", now, true, RowButton::None, pal) {
+            v.limit.pads = to.is_some();
+            v.limit.pads_change = to;
+        }
+    }
+    for o in places {
+        let of = |path: &str, v: &KeysView| v.limit.places.iter().find(|p| p.root == o.id && p.path == path).map(|p| p.change.unwrap_or(false));
+        let now = of("/", v);
+        let (to, folder) = access_row(ui, &o.id, Icon::Folder, &o.name, now, o.writable, RowButton::Folder, pal);
+        if let Some(to) = to {
+            set_access(&mut v.limit, &o.id, &o.name, "/", to);
+        }
+        if folder {
+            *look = Some((o.id.clone(), "/".into()));
+        }
+        // The folders chosen in it, and the choosing of one.
+        let chosen: Vec<String> = v.limit.places.iter().filter(|p| p.root == o.id && p.path != "/").map(|p| p.path.clone()).collect();
+        let looking = v.looking.as_ref().is_some_and(|l| l.root == o.id);
+        if chosen.is_empty() && !looking {
+            continue;
+        }
+        ui.horizontal(|ui| {
+            ui.add_space(24.0);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                for path in &chosen {
+                    let now = of(path, v);
+                    let label = short(path, 60);
+                    let (to, away) = access_row(ui, &o.id, Icon::Folder, &label, now, o.writable, RowButton::Away, pal);
+                    if let Some(to) = to {
+                        set_access(&mut v.limit, &o.id, &o.name, path, to);
+                    }
+                    if away {
+                        set_access(&mut v.limit, &o.id, &o.name, path, None);
+                    }
+                }
+                if looking {
+                    choose_folder(ui, v, o, look, pal);
+                }
+            });
         });
+        ui.add_space(4.0);
     }
 }
 
 /// The folders of a place, to open one and choose it.
-fn choose_folder(ui: &mut Ui, v: &mut KeysView, place: usize, look: &mut Option<(String, String)>, pal: &Pal) {
+fn choose_folder(ui: &mut Ui, v: &mut KeysView, o: &Offer, look: &mut Option<(String, String)>, pal: &Pal) {
     let Some(l) = &v.looking else { return };
     let (root, path) = (l.root.clone(), l.path.clone());
     let mut done = false;
     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(8)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.add(egui::Label::new(RichText::new(if path == "/" { "Open the folder it may see".to_string() } else { path.clone() }).font(font(13.0)).color(pal.text)).wrap());
+        ui.add(egui::Label::new(RichText::new(if path == "/" { "Open the folder to add".to_string() } else { path.clone() }).font(font(13.0)).color(pal.text)).wrap());
         match (&l.folders, &l.error) {
             (_, Some(e)) => note(ui, e, true, pal),
             (None, None) => small(ui, "Reading…", pal),
@@ -274,8 +379,11 @@ fn choose_folder(ui: &mut Ui, v: &mut KeysView, place: usize, look: &mut Option<
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if path != "/" {
-                if primary_button(ui, "Only this folder", Some(Icon::Check), None).clicked() {
-                    v.limit.places[place].path = path.clone();
+                if primary_button(ui, "Add this folder", Some(Icon::Check), None).clicked() {
+                    // (It starts as read only; one that was there keeps what it has.)
+                    if !v.limit.places.iter().any(|p| p.root == o.id && p.path == path) {
+                        set_access(&mut v.limit, &o.id, &o.name, &path, Some(false));
+                    }
                     done = true;
                 }
                 if soft_button(ui, "Up", Some(Icon::Up), pal, false).clicked() {
@@ -317,14 +425,14 @@ fn short(path: &str, most: usize) -> String {
 }
 
 impl KeysView {
-    /// The form of a new key, as it starts: for an agent, read only, the Scratchpad ticked.
+    /// The form of a new key, as it starts: for an agent that reads the Scratchpad.
     fn begin(&mut self, may_pad: bool) {
         self.making = true;
         self.name.clear();
         self.last_day.clear();
         self.change = false;
         self.script = false;
-        self.limit = KeyLimit { pads: may_pad, places: Vec::new() };
+        self.limit = KeyLimit { pads: may_pad, pads_change: may_pad.then_some(false), places: Vec::new() };
         self.looking = None;
         self.error = None;
         self.shown = None;
@@ -438,7 +546,12 @@ impl FileflopApp {
         let mut v = view.lock().unwrap();
         let mut ops: Vec<KeyOp> = Vec::new();
         let mut look: Option<(String, String)> = None;
-        let places: Vec<(String, String)> = self.state.as_ref().map(|s| s.roots.iter().map(|r| (r.id.clone(), if r.owner.is_empty() { r.name.clone() } else { format!("{} ({}'s)", r.name, r.owner) })).collect()).unwrap_or_default();
+        let may_write = self.may().upload;
+        let places: Vec<Offer> = self
+            .state
+            .as_ref()
+            .map(|s| s.roots.iter().map(|r| Offer { id: r.id.clone(), name: if r.owner.is_empty() { r.name.clone() } else { format!("{} ({}'s)", r.name, r.owner) }, writable: r.writable && may_write }).collect())
+            .unwrap_or_default();
         let may_pad = self.may().pad;
         let base = self.own_address();
         card(ui, &pal, |ui| {
@@ -502,15 +615,13 @@ impl FileflopApp {
                 let hint = if v.script { "Backup script" } else { "Claude Code" };
                 field(ui, "Name", &mut v.name, false, hint, &pal);
                 ui.add_space(6.0);
-                ui.label(RichText::new("What it may do").font(font(12.5)).color(pal.subtle));
-                let current = if v.change { "change" } else { "look" };
-                if let Some(pick) = segmented(ui, &[("look", "Read only"), ("change", "Read and write")], current, &pal) {
-                    v.change = pick == "change";
-                }
-                ui.add_space(6.0);
-                ui.label(RichText::new("What it sees").font(font(12.5)).color(pal.subtle));
+                ui.label(RichText::new(if v.script { "What it may do" } else { "What it may see and do" }).font(font(12.5)).color(pal.subtle));
                 if v.script {
-                    small(ui, "Everything you see.", &pal);
+                    let current = if v.change { "change" } else { "look" };
+                    if let Some(pick) = segmented(ui, &[("look", "Read"), ("change", "Read and write")], current, &pal) {
+                        v.change = pick == "change";
+                    }
+                    small(ui, "With everything you see.", &pal);
                 } else {
                     limit_form(ui, &mut v, &places, may_pad, &mut look, &pal);
                 }
@@ -519,12 +630,12 @@ impl FileflopApp {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    // (Not while a folder is being chosen: the key would see the whole place.)
+                    // (Not while a folder is being chosen: the key would be without it.)
                     let choosing = !v.script && v.looking.is_some();
                     if choosing {
                         small(ui, "Choose the folder first, or cancel that.", &pal);
                     } else if primary_button(ui, "Make the key", Some(Icon::Lock), None).clicked() {
-                        ops.push(KeyOp::Make { name: v.name.clone(), change: v.change, last_day: v.last_day.clone(), limit: (!v.script).then(|| v.limit.clone()) });
+                        ops.push(KeyOp::Make { name: v.name.clone(), change: v.script && v.change, last_day: v.last_day.clone(), limit: (!v.script).then(|| v.limit.clone()) });
                     }
                     if soft_button(ui, "Cancel", None, &pal, false).clicked() {
                         v.making = false;
@@ -655,7 +766,7 @@ impl FileflopApp {
             ui.spacing_mut().item_spacing.y = 2.0;
             for k in &keys {
                 let tags: Vec<(String, egui::Color32)> = if k.limit.is_some() { vec![("agent".into(), pal.subtle)] } else { Vec::new() };
-                let second = k.limit.as_ref().map(sees).unwrap_or_default();
+                let second = k.limit.as_ref().map(|l| sees(l, k.change)).unwrap_or_default();
                 let used = if k.last_used == 0 { "never".to_string() } else { human_time(k.last_used) };
                 let until = if k.last_day.is_empty() { "—".to_string() } else { k.last_day.clone() };
                 let cells = [
@@ -708,7 +819,11 @@ fn sample_shown(view: &Arc<Mutex<KeysView>>, home: String) {
     // (FILEFLOP_SHOT_KEYS=agent: the form of a new key.)
     if v.at.is_none() && std::env::var("FILEFLOP_SHOT_KEYS").as_deref() == Ok("agent") {
         v.making = true;
-        v.limit = KeyLimit { pads: true, places: vec![KeyPlace { root: home.clone(), name: "My files".into(), path: "/".into() }] };
+        v.come = true;
+        v.limit = KeyLimit { pads: true, pads_change: Some(true), places: vec![("/", false), ("/Projects/Website", true)].into_iter().map(|(path, change)| KeyPlace { root: home.clone(), name: "My files".into(), path: path.into(), change: Some(change) }).collect() };
+        if std::env::var("FILEFLOP_SHOT_KEYS_FOLDER").is_err() {
+            return;
+        }
         v.looking = Some(Looking { root: home, path: "/Projects".into(), folders: Some(vec!["Garden".into(), "Website".into()]), error: None });
     }
 }
@@ -727,6 +842,26 @@ fn code_lines(ui: &mut Ui, lines: &[String], pal: &Pal) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_place_and_folder_of_a_key_has_its_own_access() {
+        let mut l = KeyLimit { pads: true, pads_change: Some(false), places: Vec::new() };
+        set_access(&mut l, "r1", "My files", "/", Some(false));
+        assert!(!l.mixed(false));
+        assert_eq!(sees(&l, false), "Sees only: the Scratchpad, My files");
+        set_access(&mut l, "r1", "My files", "/Projects", Some(true));
+        assert!(l.mixed(true));
+        assert_eq!(sees(&l, true), "Sees only: the Scratchpad (read), My files (read), My files /Projects (read and write)");
+        // Taking the place away leaves the folder; choosing again changes what is there.
+        set_access(&mut l, "r1", "My files", "/", None);
+        set_access(&mut l, "r1", "My files", "/Projects", Some(false));
+        set_access(&mut l, "r2", "Team", "/", None);
+        assert_eq!(l.places.len(), 1);
+        assert_eq!((l.places[0].path.as_str(), l.places[0].change), ("/Projects", Some(false)));
+        // A key from before each had its own: all as the key says.
+        let old = KeyLimit { pads: true, pads_change: None, places: vec![KeyPlace { root: "r1".into(), name: "My files".into(), path: "/".into(), change: None }] };
+        assert!(old.writes(true) == vec![true, true] && old.writes(false) == vec![false, false] && !old.mixed(true));
+    }
 
     #[test]
     fn the_setup_prompt_names_this_fileflop_and_asks_for_no_key_in_the_chat() {
