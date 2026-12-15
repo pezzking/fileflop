@@ -137,6 +137,24 @@ fn first_png(dir: &Path) -> Option<image::DynamicImage> {
     image::open(found.first()?).ok()
 }
 
+/// What ImageMagick is told to read: the first page or frame of the file, in the format its ending names
+/// ("psd:/…/x.psd[0]"), so it never goes by what the file holds instead (a file named .psd that holds drawing
+/// commands is read as a PSD, and fails). An ending that names no single format (.raw) is left to ImageMagick.
+fn magick_input(path: &Path) -> std::ffi::OsString {
+    let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let format = match ending.as_str() {
+        "heic" | "heif" | "avif" | "svg" | "psd" | "cr2" | "nef" | "arw" | "dng" | "jp2" | "exr" | "pdf" => Some(ending.as_str()),
+        _ => None,
+    };
+    let mut input = std::ffi::OsString::new();
+    if let Some(f) = format {
+        input.push(format!("{f}:"));
+    }
+    input.push(path.as_os_str());
+    input.push("[0]");
+    input
+}
+
 /// A picture of a file made by a helper program, or nothing when no helper can.
 fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<image::DynamicImage> {
     let dir = scratch_dir();
@@ -170,9 +188,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
             }
             if !done(&result) {
                 if let Some(magick) = &h.magick {
-                    let mut first = path.as_os_str().to_os_string();
-                    first.push("[0]");
-                    if run(Command::new(magick).arg(first).args(["-background", "white", "-flatten", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
+                    if run(Command::new(magick).arg(magick_input(path)).args(["-background", "white", "-flatten", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
                         result = image::open(&out).ok();
                     }
                 }
@@ -194,9 +210,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
             }
             if !done(&result) {
                 if let Some(magick) = &h.magick {
-                    let mut first = path.as_os_str().to_os_string();
-                    first.push("[0]");
-                    if run(Command::new(magick).arg(first).args(["-auto-orient", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
+                    if run(Command::new(magick).arg(magick_input(path)).args(["-auto-orient", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
                         result = image::open(&out).ok();
                     }
                 }
@@ -420,4 +434,40 @@ pub fn photo_details(path: &Path) -> Vec<(String, String)> {
     add("ISO", exif::Tag::PhotographicSensitivity);
     add("Focal length", exif::Tag::FocalLength);
     out
+}
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+
+    #[test]
+    fn imagemagick_is_told_the_format_by_the_ending() {
+        let at = |p: &str| magick_input(Path::new(p)).to_string_lossy().to_string();
+        assert_eq!(at("/data/homes/u1/look.psd"), "psd:/data/homes/u1/look.psd[0]");
+        assert_eq!(at("/data/homes/u1/Look.SVG"), "svg:/data/homes/u1/Look.SVG[0]");
+        assert_eq!(at("/data/x/scan.pdf"), "pdf:/data/x/scan.pdf[0]");
+        assert_eq!(at("/data/x/photo.heic"), "heic:/data/x/photo.heic[0]");
+        // (".raw" names no one format in ImageMagick: its RAW is something else.)
+        assert_eq!(at("/data/x/shot.raw"), "/data/x/shot.raw[0]");
+    }
+
+    #[test]
+    fn the_imagemagick_policy_refuses_what_reads_other_files_or_the_network() {
+        let policy = include_str!("../../../docker/imagemagick-policy.xml");
+        let refused = |domain: &str| -> Vec<String> {
+            let line = policy.lines().find(|l| l.contains(&format!(r#"domain="{domain}" rights="none""#))).unwrap_or_default();
+            line.split("pattern=\"{").nth(1).and_then(|p| p.split("}\"").next()).unwrap_or_default().split(',').map(|c| c.trim().to_uppercase()).collect()
+        };
+        let coders = refused("coder");
+        for c in ["MVG", "MSVG", "TEXT", "LABEL", "CAPTION", "MSL", "EPHEMERAL", "SHOW", "WIN", "PLT", "URL", "HTTP", "HTTPS", "FTP"] {
+            assert!(coders.iter().any(|x| x == c), "{c}");
+        }
+        for kept in ["SVG", "PSD", "HEIC", "HEIF", "AVIF", "PDF", "DNG", "CR2", "NEF", "ARW", "JP2", "EXR", "PNG"] {
+            assert!(!coders.iter().any(|x| x == kept), "{kept} keeps working");
+        }
+        for d in ["HTTP", "HTTPS", "FTP"] {
+            assert!(refused("delegate").iter().any(|x| x == d), "{d}");
+        }
+        assert!(policy.contains(r#"domain="path" rights="none" pattern="@*""#));
+    }
 }

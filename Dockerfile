@@ -73,11 +73,16 @@ LABEL org.opencontainers.image.title="Fileflop" \
       org.opencontainers.image.version="${VERSION}"
 
 # The helpers Fileflop looks for, by their program names: thumbnails of videos, PDFs, pictures, office documents.
+# ImageMagick gets Fileflop's own policy (docker/imagemagick-policy.xml): no format that reads other files or the
+# network. The build stops when there is no ImageMagick policy to replace.
+COPY docker/imagemagick-policy.xml /tmp/imagemagick-policy.xml
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tini ffmpeg ghostscript imagemagick libvips-tools \
  && if [ "$WITH_OFFICE" = 1 ]; then apt-get install -y --no-install-recommends libreoffice-core-nogui libreoffice-writer-nogui \
         libreoffice-calc-nogui libreoffice-impress-nogui; fi \
  && rm -rf /var/lib/apt/lists/* \
+ && set -- /etc/ImageMagick-*/policy.xml && [ -f "$1" ] \
+ && for p in "$@"; do cp /tmp/imagemagick-policy.xml "$p"; done && rm /tmp/imagemagick-policy.xml \
  && useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin fileflop \
  && mkdir -p /data && chown fileflop:fileflop /data
 
