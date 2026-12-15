@@ -6,11 +6,11 @@ metadata:
   name: fileflop
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
-    # Uploads: allow big files, and give slow ones time.
-    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    # Everything but uploads (below): nginx takes the whole request before passing it on, so a client that
+    # sends slowly waits at nginx, not at Fileflop. Fileflop takes at most 8 MB in such a request.
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
-    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
     # The news for open pages (/api/events) is one long answer: pass it on as it comes. It says something
     # every 20 seconds, so the read timeout above is long enough.
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
@@ -30,3 +30,27 @@ spec:
                 name: fileflop
                 port:
                   name: http
+---
+# Uploads and saves from the editors: big files, passed on as they arrive (Fileflop reads them on threads of
+# their own), and slow ones given time. The same host; nginx joins the two.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fileflop-uploads
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [files.example.com]
+      secretName: fileflop-tls
+  rules:
+    - host: files.example.com
+      http:
+        paths:
+          - { path: /api/upload, pathType: Exact, backend: { service: { name: fileflop, port: { name: http } } } }
+          - { path: /api/remote/upload, pathType: Exact, backend: { service: { name: fileflop, port: { name: http } } } }
+          - { path: /api/edit/save, pathType: Exact, backend: { service: { name: fileflop, port: { name: http } } } }

@@ -251,14 +251,22 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         crate::mail::watch(app.clone());
         crate::newer::watch(app.clone());
     }
+    // One thread takes every request (door.rs): the health check is answered there; a request whose body is
+    // in goes to the workers; one whose body is still coming gets a thread of its own.
+    let (to_workers, queue) = std::sync::mpsc::channel::<Request>();
+    let queue = Arc::new(Mutex::new(queue));
     let mut workers = Vec::new();
     for _ in 0..WORKERS {
-        let (server, app) = (server.clone(), app.clone());
-        workers.push(std::thread::spawn(move || {
-            while let Ok(req) = server.recv() {
-                guarded(|| handle(req, &app));
-            }
+        let (queue, app) = (queue.clone(), app.clone());
+        workers.push(std::thread::spawn(move || loop {
+            let next = queue.lock().unwrap_or_else(|p| p.into_inner()).recv();
+            let Ok(req) = next else { return };
+            guarded(|| handle(req, &app));
         }));
+    }
+    {
+        let app = app.clone();
+        workers.push(std::thread::spawn(move || crate::door::door(&server, &app, &to_workers)));
     }
     Ok((port, workers))
 }
@@ -308,8 +316,7 @@ pub fn problem(status: u16, text: &str) -> Answer {
 }
 
 pub fn read_json<T: serde::de::DeserializeOwned>(req: &mut Request) -> Result<T, Answer> {
-    let mut body = Vec::new();
-    req.as_reader().take(MOST_JSON + 1).read_to_end(&mut body).map_err(|_| problem(400, "The request couldn't be read."))?;
+    let body = crate::door::read_body(req, MOST_JSON)?;
     if body.len() as u64 > MOST_JSON {
         return Err(problem(413, "The request is too big."));
     }
@@ -487,7 +494,7 @@ pub fn page_of(req: &Request) -> String {
     crate::live::page_name(&named.or_else(|| query(req, "me")).unwrap_or_default())
 }
 
-fn handle(req: Request, app: &Arc<App>) {
+pub(crate) fn handle(req: Request, app: &Arc<App>) {
     let path = req.url().split('?').next().unwrap_or("").to_string();
     let method = req.method().clone();
     if path == "/healthz" {
@@ -568,9 +575,10 @@ fn handle(req: Request, app: &Arc<App>) {
 }
 
 /// Sends an answer with the usual protective headers.
-pub fn respond<R: Read>(req: Request, r: Response<R>) {
+/// A long answer is sent on a thread of its own (door.rs).
+pub fn respond<R: Read + Send + 'static>(req: Request, r: Response<R>) {
     said_no(&req, r.status_code().0);
-    let _ = req.respond(hardened(r));
+    crate::door::send(req, hardened(r));
 }
 
 /// A request that failed or was refused is said on the server's output: what was asked (never the part after

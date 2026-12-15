@@ -2077,6 +2077,8 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
     let Some(user) = who(&req) else {
         return respond(req, problem(401, "Please sign in again."));
     };
+    // (Long answers are counted per person: door.rs.)
+    let _serving = crate::door::serving(&user.id);
     // Features switched off for everyone (control.rs).
     if let Err(a) = crate::control::gate(app, route, &q(&req, "sub")) {
         return respond(req, a);

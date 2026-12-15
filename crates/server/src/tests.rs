@@ -1853,10 +1853,62 @@ fn the_server_lets_in_only_who_signed_in() {
     assert_eq!(ask(port, "POST", "/api/admin", &admin_json, end_me.as_bytes()).0, 400);
     assert_eq!(ask(port, "GET", "/api/admin", &me, b"").0, 200, "still in");
 
+    slow_clients_hold_no_worker(port, home_id, &session);
+
     // Signed out, the cookie is worth nothing.
     assert_eq!(ask(port, "POST", "/api/sign-out", &me_change, b"").0, 200);
     assert!(hear_until(&mut news, &mut heard, "Closed"), "the news ends with the sign-in: {heard}");
     assert_eq!(ask(port, "GET", &format!("/api/list?root={home_id}&path=/"), &me, b"").0, 401);
+}
+
+/// The status of a request sent as it is, when an answer comes within a few seconds.
+fn answered_soon(port: u16, request: &str) -> Option<u16> {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
+    s.write_all(request.as_bytes()).ok()?;
+    let mut buf = [0u8; 64];
+    let n = s.read(&mut buf).ok()?;
+    String::from_utf8_lossy(&buf[..n]).split_whitespace().nth(1)?.parse().ok()
+}
+
+/// More slow clients than the server has workers, of every kind: downloads read slowly, request bodies that
+/// come slowly or never (signed in or not, with or without the change header, in pieces), and a health check
+/// with a body that never comes. The health check, a folder's list and signing in are still answered at once.
+fn slow_clients_hold_no_worker(port: u16, home_id: &str, session: &str) {
+    use std::net::TcpStream;
+    let change = [("Cookie", session), (CHANGE_HEADER, "1")];
+    // Big enough that its download can't wait in the connection's buffers.
+    let big = vec![b'x'; 48 * 1024 * 1024];
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home_id}&dir=/&name=big.bin"), &change, &big).0, 200);
+    let open = |text: String| {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(text.as_bytes()).unwrap();
+        s
+    };
+    let mut slow = Vec::new();
+    for _ in 0..20 {
+        // A download nobody reads.
+        slow.push(open(format!("GET /api/file?root={home_id}&path=/big.bin&mode=download HTTP/1.1\r\nHost: localhost\r\nCookie: {session}\r\n\r\n")));
+        // A sign-in whose body stops coming.
+        slow.push(open(format!("POST /api/sign-in HTTP/1.1\r\nHost: localhost\r\n{CHANGE_HEADER}: 1\r\nContent-Length: 100000\r\n\r\n{{\"name\":")));
+        // A change without the header, refused, whose body never comes.
+        slow.push(open("POST /api/op HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\n".to_string()));
+        // A health check with a body that never comes.
+        slow.push(open("GET /healthz HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5000\r\n\r\n".to_string()));
+        // A body in pieces that never ends.
+        slow.push(open(format!("POST /api/sign-in HTTP/1.1\r\nHost: localhost\r\n{CHANGE_HEADER}: 1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n")));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    for _ in 0..3 {
+        assert_eq!(answered_soon(port, "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"), Some(200), "the health check");
+        assert_eq!(answered_soon(port, &format!("GET /api/list?root={home_id}&path=/ HTTP/1.1\r\nHost: localhost\r\nCookie: {session}\r\nConnection: close\r\n\r\n")), Some(200), "a folder's list");
+        let good = r#"{"name":"admin","password":"a long test password"}"#;
+        let sign_in = format!("POST /api/sign-in HTTP/1.1\r\nHost: localhost\r\n{CHANGE_HEADER}: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{good}", good.len());
+        assert_eq!(answered_soon(port, &sign_in), Some(200), "signing in");
+    }
+    drop(slow);
+    let gone = ask(port, "POST", "/api/op", &[("Cookie", session), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")], format!(r#"{{"root":"{home_id}","op":{{"Delete":{{"paths":["/big.bin"]}}}}}}"#).as_bytes());
+    assert_eq!(gone.0, 200);
 }
 
 const ENV_MAIL_SECRET: &str = "env-mail-secret-Kx72";

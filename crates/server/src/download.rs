@@ -194,6 +194,12 @@ pub fn redeem(req: Request, app: &App, user: &User, id: &str) {
 /// something go wrong part way, the answer is cut off in a way the browser sees as a failed download, not
 /// as a whole (but short) zip file.
 pub fn send_zip(req: Request, name: &str, items: &[ZipItem], password: Option<&str>) {
+    // (On a thread of its own: door.rs.)
+    let (name, items, password) = (name.to_string(), items.to_vec(), password.map(str::to_string));
+    crate::door::long(req, move |req| zip_now(req, &name, &items, password.as_deref()));
+}
+
+fn zip_now(req: Request, name: &str, items: &[ZipItem], password: Option<&str>) {
     // (HTTP/1.0 knows no pieces: there the end of the connection is the end of the file.)
     let pieces = *req.http_version() > (1, 0);
     let head_only = *req.method() == Method::Head;

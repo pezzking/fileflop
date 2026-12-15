@@ -429,6 +429,7 @@ pub fn zip_paths(paths: &[PathBuf], dest: &Path, within: &Path) -> Result<(), St
 
 /// One thing to stream into a zip: its real path, and the folder of the place it is in (links are only
 /// followed to files inside that).
+#[derive(Clone)]
 pub struct ZipItem {
     pub path: PathBuf,
     pub within: PathBuf,
