@@ -326,6 +326,9 @@ impl FileflopApp {
             });
             ui.add_space(10.0);
 
+            self.agent_card(ui);
+            ui.add_space(10.0);
+
             card(ui, &pal, |ui| {
                 ui.set_min_width(ui.available_width());
                 caption(ui, "Looks", &pal);
