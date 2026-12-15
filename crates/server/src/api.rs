@@ -24,6 +24,8 @@ const TEXT_BYTES: usize = 300_000;
 const ZIP_CAP: usize = 5000;
 
 pub(crate) const LOOK_ONLY: &str = "You can look here, but not change anything.";
+pub(crate) const NEED_CURRENT: &str = "Type your current password too. Your own password is changed in My settings.";
+pub(crate) const WRONG_CURRENT: &str = "Your current password isn't right. Nothing was changed.";
 pub(crate) const NO_UPLOAD: &str = "You may not upload or add new files and folders. Ask an admin.";
 pub(crate) const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
 const NO_LINKS: &str = "You may not make sharing links. Ask an admin.";
@@ -1645,6 +1647,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
     let only_admin = || if admin { Ok(()) } else { Err(refused()) };
     let noted = crate::log::of_admin(app, user, &body);
     let new_password = if let AdminOp::SetPassword { id, .. } = &body { Some(id.clone()) } else { None };
+    let from = crate::log::address(&req);
     let r: Result<(), Answer> = (|| {
         if let Some(r) = crate::control::admin_op(app, user, &body) {
             return r;
@@ -1707,9 +1710,24 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 // (Under a mounted source only when it is there: homes.rs.)
                 let _ = crate::homes::reach(&a, &u).make();
             }
-            AdminOp::SetPassword { id, password } => {
+            AdminOp::SetPassword { id, password, current } => {
                 if id != user.id {
                     only_admin()?;
+                }
+                // One's own password is changed only with the one there is now: a borrowed or stolen session
+                // can't take the account over. (Slowed down per address like signing in.)
+                if id == user.id && a.user(&id).is_some_and(|u| u.password.is_some()) {
+                    if !crate::log::may_try(&from) {
+                        return Err(problem(429, crate::log::SLOWED));
+                    }
+                    if current.is_empty() {
+                        return Err(problem(403, NEED_CURRENT));
+                    }
+                    let hash = a.user(&id).and_then(|u| u.password.clone()).unwrap_or_default();
+                    if !accounts::password_matches(&hash, &current) {
+                        crate::log::count_refused(&from);
+                        return Err(problem(403, WRONG_CURRENT));
+                    }
                 }
                 // A member who signs in through the directory or the organisation doesn't give themselves a
                 // second way in that would outlive their account there; an admin can.

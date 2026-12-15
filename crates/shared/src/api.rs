@@ -591,8 +591,14 @@ pub struct SmbForm {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum AdminOp {
     AddPerson { name: String, display: String, password: String, admin: bool },
-    /// Anyone may set their own; an admin anyone's.
-    SetPassword { id: String, password: String },
+    /// Anyone may set their own; an admin anyone's. `current`: one's own password now, needed to change it
+    /// (not for someone who has none yet, nor for an admin setting someone else's).
+    SetPassword {
+        id: String,
+        password: String,
+        #[serde(default)]
+        current: String,
+    },
     SetRole { id: String, admin: bool },
     SetDisabled { id: String, disabled: bool },
     RemoveUser { id: String },

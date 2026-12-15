@@ -293,6 +293,8 @@ pub struct Forms {
     /// The user whose password is being set again, and the new one.
     pub reset: Option<(String, String)>,
     pub my_password: String,
+    /// The password there is now, to change it.
+    pub my_current: String,
     pub my_note: Option<(String, bool)>,
     /// A new default password for encrypted downloads being typed (shown as typed or as dots), and
     /// whether the field is open (it is closed while one is set, until "Change").
@@ -350,6 +352,7 @@ impl Default for Forms {
             user_error: None,
             reset: None,
             my_password: String::new(),
+            my_current: String::new(),
             my_note: None,
             zip_password: String::new(),
             zip_password_shown: false,
