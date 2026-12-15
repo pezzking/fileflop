@@ -406,7 +406,9 @@ impl FileflopApp {
         let pal = self.pal;
         let last = next.is_none();
         let w = ui.available_width();
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, ROW), Sense::click_and_drag());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, ROW), Sense::hover());
+        // (An id of its own, as a row of the list has: the menu stays when the details open.)
+        let resp = ui.interact(rect, ui.scope_id().with(("item", &e.path)), Sense::click_and_drag());
         // Look, edit, download at the end of a file's row in the last column, under the pointer or when it
         // is the one selected (as in the list), when the column is wide enough to keep room for the name.
         // (A folder keeps its arrow: a click opens it, and the rest is in its menu.)

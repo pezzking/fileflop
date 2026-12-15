@@ -1251,7 +1251,9 @@ impl FileflopApp {
 
     fn tile(&mut self, ui: &mut Ui, e: &Entry, size: egui::Vec2, thumb_h: f32, ticking: bool, now: u64) {
         let pal = self.pal;
-        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        // (An id of its own: one by its turn changes when the details open beside it, and the menu would close.)
+        let resp = ui.interact(rect, ui.scope_id().with(("item", &e.path)), Sense::click_and_drag());
         let thumb = Rect::from_min_size(rect.min + egui::vec2(7.0, 7.0), egui::vec2(size.x - 14.0, thumb_h - 7.0));
         // The tick box in the picture's corner sits on top of the tile, so its click is its own.
         let tick_rect = Rect::from_min_size(thumb.min, egui::vec2(32.0, 32.0));
@@ -1602,7 +1604,9 @@ impl FileflopApp {
         let out = sa.show_rows(ui, ROW_HEIGHT, self.items.len(), |ui, range| {
             for i in range {
                 let e = self.items[i].clone();
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click_and_drag());
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::hover());
+                // (An id of its own, as a tile has.)
+                let resp = ui.interact(rect, ui.scope_id().with(("item", &e.path)), Sense::click_and_drag());
                 // The tick box sits on top of the row, so its click is its own.
                 let tick_rect = Rect::from_min_size(rect.min, egui::vec2(w_tick, rect.height()));
                 let tick = ui.interact(tick_rect, ui.scope_id().with(("tick", &e.path)), Sense::click());
