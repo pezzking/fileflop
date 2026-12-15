@@ -426,28 +426,41 @@ fn provider_start(req: Request, app: &App) {
         let a = app.accounts.lock().unwrap();
         a.provider.enabled.then(|| (a.provider.config.clone(), a.groups_scope()))
     };
+    // Switched off: nothing is started, and nothing kept.
+    let Some((c, groups)) = config else {
+        return respond(req, redirect("/"));
+    };
     let key = crate::share::new_token();
     let t = now();
     let secure = if app.secure() { "; Secure" } else { "" };
     // (SameSite=Lax: the provider sends the browser back here from its own site.)
     let cookie = header("Set-Cookie", &format!("{PROVIDER_COOKIE}={key}; Path=/; HttpOnly; SameSite=Lax; Max-Age={PROVIDER_SECONDS}{secure}"));
-    let started = match config {
-        None => Err("Signing in through the organisation is switched off.".to_string()),
-        Some((c, groups)) => crate::oidc::start(&c, &redirect_address(app), groups),
+    let started = crate::oidc::start(&c, &redirect_address(app), groups);
+    let p = match started {
+        Ok(s) => Pending { started: s, expires: t + PROVIDER_SECONDS, error: None },
+        Err(e) => Pending { started: crate::oidc::Started::default(), expires: t + PROVIDER_SECONDS, error: Some(e) },
     };
-    let mut pending = app.pending.lock().unwrap();
-    pending.retain(|_, p| p.expires > t);
-    match started {
-        Ok(s) => {
-            let to = s.address.clone();
-            pending.insert(key, Pending { started: s, expires: t + PROVIDER_SECONDS, error: None });
-            respond(req, redirect(&to).with_header(cookie));
-        }
-        Err(e) => {
-            pending.insert(key, Pending { started: crate::oidc::Started::default(), expires: t + PROVIDER_SECONDS, error: Some(e) });
-            respond(req, redirect("/").with_header(cookie));
-        }
+    let to = if p.error.is_none() { p.started.address.clone() } else { "/".to_string() };
+    if !remember(&mut app.pending.lock().unwrap(), &key, p, t) {
+        return respond(req, problem(503, TOO_MANY_WAITING));
     }
+    respond(req, redirect(&to).with_header(cookie));
+}
+
+/// Sign-ins at the provider waiting for the browser to come back, at most.
+const MOST_PENDING: usize = 10_000;
+const TOO_MANY_WAITING: &str = "Too many sign-ins are waiting right now. Please try again in a minute.";
+
+/// Keeps a sign-in that waits for the browser to come back, under a key Fileflop made (`share::new_token`),
+/// unless too many wait already. Those whose time is up go first.
+fn remember(pending: &mut HashMap<String, Pending>, key: &str, p: Pending, now: u64) -> bool {
+    pending.retain(|_, p| p.expires > now);
+    let made_here = key.len() == crate::share::TOKEN_LENGTH && key.chars().all(|c| c.is_ascii_alphanumeric());
+    if !made_here || pending.len() >= MOST_PENDING {
+        return false;
+    }
+    pending.insert(key.to_string(), p);
+    true
 }
 
 fn provider_back(req: Request, app: &App) {
@@ -473,7 +486,8 @@ fn provider_back(req: Request, app: &App) {
         }
         Err(e) => {
             crate::log::refused(&Accounts::default(), "", &from, &crate::log::refusal_detail(&e, "at the organisation"));
-            app.pending.lock().unwrap().insert(key, Pending { started: crate::oidc::Started::default(), expires: now() + PROVIDER_SECONDS, error: Some(e) });
+            // (Kept for the sign-in screen only under a key of this server's, and only while there is room.)
+            remember(&mut app.pending.lock().unwrap(), &key, Pending { started: crate::oidc::Started::default(), expires: now() + PROVIDER_SECONDS, error: Some(e) }, now());
             respond(req, redirect("/"));
         }
     }
@@ -616,6 +630,22 @@ fn path_for_the_log(url: &str) -> String {
 #[cfg(test)]
 mod said_tests {
     use super::path_for_the_log;
+
+    #[test]
+    fn waiting_sign_ins_are_few_and_only_under_keys_made_here() {
+        let waiting = |expires: u64| super::Pending { started: Default::default(), expires, error: None };
+        let mut pending = std::collections::HashMap::new();
+        assert!(!super::remember(&mut pending, "chosen-by-someone", waiting(100), 0));
+        assert!(!super::remember(&mut pending, "", waiting(100), 0));
+        for _ in 0..super::MOST_PENDING {
+            assert!(super::remember(&mut pending, &crate::share::new_token(), waiting(100), 0));
+        }
+        assert!(!super::remember(&mut pending, &crate::share::new_token(), waiting(100), 0), "full");
+        assert_eq!(pending.len(), super::MOST_PENDING);
+        // Once their time is up, there is room again.
+        assert!(super::remember(&mut pending, &crate::share::new_token(), waiting(200), 100));
+        assert_eq!(pending.len(), 1);
+    }
 
     #[test]
     fn a_panic_in_a_request_ends_neither_the_thread_nor_a_lock() {
