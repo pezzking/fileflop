@@ -85,6 +85,7 @@ impl FileflopApp {
     /// A page with one picture in a circle, a heading and a few words under it.
     fn calm_page(&mut self, ui: &mut Ui, icon: Icon, head: &str, line: &str) {
         let pal = self.pal;
+        self.page_reaches(0.0);
         let rect = ui.available_rect_before_wrap();
         let c = Pos2::new(rect.center().x, rect.min.y + (rect.height() * 0.34).max(110.0));
         let p = ui.painter();

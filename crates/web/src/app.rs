@@ -668,6 +668,8 @@ pub struct FileflopApp {
     pub detail: Option<Detail>,
     pub tag_input: String,
     pub scroll_top: bool,
+    /// How far down what the page shows reaches (`page_reaches`).
+    pub page_low: Option<f32>,
     pub roots: Vec<RootInfo>,
     pub root: usize,
     pub remotes: Vec<RemoteInfo>,
@@ -767,6 +769,7 @@ impl FileflopApp {
             detail: None,
             tag_input: String::new(),
             scroll_top: false,
+            page_low: None,
             roots: Vec::new(),
             root: 0,
             remotes: Vec::new(),

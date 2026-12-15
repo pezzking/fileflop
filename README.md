@@ -374,7 +374,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_ENCRYPTION_KEY_FILE` | A file holding the key files are encrypted with: 32 random bytes as base64 (`openssl rand -base64 32`). Never kept in `/data`. A file that can't be read or holds no key stops the start |
 | `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` | Files with earlier keys (with commas), to still open what was encrypted with them after the key changed |
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
-| `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also sits very faintly behind the files). |
+| `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also lies behind the files: clear at the foot of the window, fading when a list reaches down there). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 
 Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`,

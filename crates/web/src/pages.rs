@@ -43,7 +43,7 @@ impl FileflopApp {
     /// What the person shares: folders with other people, and sharing links.
     pub fn shared_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        ScrollArea::vertical().id_salt("shared").auto_shrink([false, false]).show(ui, |ui| {
+        let out = ScrollArea::vertical().id_salt("shared").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
             page_title(ui, "Shared by me", "Folders you share with people here, and links anyone can use.", &pal);
             self.people_shares(ui);
@@ -144,6 +144,7 @@ impl FileflopApp {
             }
             ui.add_space(12.0);
         });
+        self.page_scrolls(&out);
     }
 
     /// The folders the person shares with other people, each with "End it".
@@ -203,7 +204,7 @@ impl FileflopApp {
 
     pub fn trash_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        ScrollArea::vertical().id_salt("trash").auto_shrink([false, false]).show(ui, |ui| {
+        let out = ScrollArea::vertical().id_salt("trash").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
             ui.horizontal(|ui| {
                 ui.vertical(|ui| page_title(ui, "Trash", "Deleted things wait here until you empty the trash.", &pal));
@@ -264,12 +265,15 @@ impl FileflopApp {
             }
             ui.add_space(12.0);
         });
+        self.page_scrolls(&out);
     }
 
     // ───────────────────────── settings ─────────────────────────
 
     pub fn settings_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        // (Everything below the title is on cards.)
+        self.page_reaches(0.0);
         ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
             let room = ui.available_width();
             ui.set_max_width(room.min(760.0));
