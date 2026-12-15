@@ -385,6 +385,62 @@ fn passwords_are_kept_as_hashes() {
 }
 
 #[test]
+fn a_sharing_link_works_only_while_its_maker_may_hand_it_out() {
+    use crate::accounts::{Accounts, Role, Section};
+    use fileflop_shared::api::SectionGroup;
+    use crate::control::link_works;
+    let d = scratch("link-maker");
+    let mut a = Accounts::default();
+    a.add_user("boss", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+    let alice = a.add_user("alice", "", Some("a long password"), Role::Member, None, &d.join("homes")).unwrap();
+    let g = a.add_group("Design").unwrap();
+    a.groups.iter_mut().find(|x| x.id == g.id).unwrap().members.push(alice.id.clone());
+    std::fs::create_dir_all(d.join("design")).unwrap();
+    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: true }] });
+    let link = |by: &str| Link { token: token('a'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: by.into() };
+    let (home, section) = (alice.home.clone(), d.join("design"));
+    assert!(link_works(&a, &home, &link(&alice.id)) && link_works(&a, &home, &link("")), "in her home, also a link of before");
+    assert!(link_works(&a, &section, &link(&alice.id)));
+    // Switched off: none of hers works; switched on again: they do.
+    a.set_disabled(&alice.id, true).unwrap();
+    assert!(!link_works(&a, &home, &link(&alice.id)) && !link_works(&a, &home, &link("")) && !link_works(&a, &section, &link(&alice.id)));
+    a.set_disabled(&alice.id, false).unwrap();
+    assert!(link_works(&a, &home, &link(&alice.id)));
+    // Without the right to make links (or to download).
+    a.users.iter_mut().find(|u| u.id == alice.id).unwrap().rights.links = false;
+    assert!(!link_works(&a, &home, &link(&alice.id)) && !link_works(&a, &section, &link(&alice.id)));
+    a.users.iter_mut().find(|u| u.id == alice.id).unwrap().rights.links = true;
+    // Out of the section's group: her links there stop, those in her home don't.
+    a.groups.iter_mut().find(|x| x.id == g.id).unwrap().members.clear();
+    assert!(!link_works(&a, &section, &link(&alice.id)));
+    assert!(link_works(&a, &home, &link(&alice.id)));
+    // Someone who is gone, and a folder that is no place of links.
+    assert!(!link_works(&a, &home, &link("nobody")));
+    assert!(!link_works(&a, &d.join("elsewhere"), &link(&alice.id)));
+}
+
+#[test]
+#[cfg(unix)]
+fn an_unknown_link_token_reads_no_notes_that_did_not_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("token-hint");
+    let place = d.join("place");
+    let meta = Meta { links: vec![Link { token: token('k'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() }], ..Default::default() };
+    meta.save(&place);
+    let file = place.join(model::OWN_DIR).join("meta.json");
+    assert!(share::may_hold(&place, &token('k')));
+    // The notes can't be read now, but they didn't change: nothing is read, what was seen is used.
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(!share::may_hold(&place, &token('z')));
+    assert!(share::may_hold(&place, &token('k')), "not read again");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    // Changed notes are read again.
+    let meta = Meta { links: vec![Link { token: token('z'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() }], ..Default::default() };
+    meta.save(&place);
+    assert!(share::may_hold(&place, &token('z')) && !share::may_hold(&place, &token('k')));
+}
+
+#[test]
 fn people_see_only_their_own_folders() {
     use crate::accounts::{Accounts, Mount, MountKind, Role, RootKind, Section};
     let d = scratch("people");
@@ -1490,7 +1546,7 @@ fn share_server(places: Vec<PathBuf>, sharing: bool) -> u16 {
     let port = server.server_addr().to_ip().unwrap().port();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
-            share::handle(req, &places, sharing);
+            share::handle(req, &places, sharing, |_, _| true);
         }
     });
     port

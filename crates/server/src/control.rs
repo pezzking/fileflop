@@ -101,6 +101,25 @@ pub fn link_places_in_use(a: &Accounts) -> Vec<PathBuf> {
     link_places(a).into_iter().filter(|p| p.owner.as_deref().and_then(|id| a.user(id)).is_none_or(|u| a.has_home(u))).map(|p| p.folder).collect()
 }
 
+/// Whether a link in `folder` may be used now: its maker (the home's owner for a link of before that named
+/// none) still works, may make links and download, and still reaches that folder. While one of these isn't so,
+/// the link doesn't work; it works again when it is so again. A link of before in a section or a mount,
+/// that names no maker, keeps working as it did.
+pub fn link_works(a: &Accounts, folder: &std::path::Path, link: &crate::store::Link) -> bool {
+    let Some(place) = link_places(a).into_iter().find(|p| p.folder == folder) else { return false };
+    let maker = if link.by.is_empty() { place.owner.clone() } else { Some(link.by.clone()) };
+    let Some(maker) = maker else { return true };
+    let Some(u) = a.user(&maker) else { return false };
+    let rights = a.rights_of(&maker);
+    if !u.works() || !rights.links || !rights.download {
+        return false;
+    }
+    match &place.owner {
+        Some(owner) => *owner == maker && a.has_home(u),
+        None => a.roots_for(u).iter().any(|r| r.folder == folder),
+    }
+}
+
 /// A link's id: made from its token, one way, so links of before need nothing new kept and the id can't
 /// be turned back into the token.
 pub fn link_id(token: &str) -> String {

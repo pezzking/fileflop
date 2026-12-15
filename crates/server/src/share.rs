@@ -93,6 +93,39 @@ fn not_found(req: Request) {
     respond_page(req, 404, "Not found", "<h1>Nothing here</h1><p>This link doesn't exist, or sharing was stopped.</p>");
 }
 
+/// What the notes of a folder were when its links were last looked at: how its file stood, and the tokens.
+type Seen = (Option<(std::time::SystemTime, u64, u64)>, std::collections::HashSet<String>);
+static SEEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, Seen>>> = std::sync::Mutex::new(None);
+
+/// How a folder's notes file stands now (time, size, which file): a new one is written whole and put in
+/// place, so any change gives another answer.
+fn stamp(folder: &Path) -> Option<(std::time::SystemTime, u64, u64)> {
+    let md = std::fs::metadata(folder.join(model::OWN_DIR).join("meta.json")).ok()?;
+    #[cfg(unix)]
+    let ino = std::os::unix::fs::MetadataExt::ino(&md);
+    #[cfg(not(unix))]
+    let ino = 0;
+    Some((md.modified().ok()?, md.len(), ino))
+}
+
+/// Whether a folder may hold a link with this token. Its notes are read (and opened, when encrypted) only
+/// when they changed since they were last read, so an unknown token costs a look at each notes file, not
+/// reading them all.
+pub(crate) fn may_hold(folder: &Path, token: &str) -> bool {
+    let now = stamp(folder);
+    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    let seen = seen.get_or_insert_with(Default::default);
+    if let Some((at, tokens)) = seen.get(folder) {
+        if now.is_some() && *at == now {
+            return tokens.contains(token);
+        }
+    }
+    let tokens: std::collections::HashSet<String> = Meta::load(folder).links.into_iter().map(|l| l.token).collect();
+    let holds = tokens.contains(token);
+    seen.insert(folder.to_path_buf(), (now, tokens));
+    holds
+}
+
 /// A path really inside `root` (links pointing elsewhere are refused), never Fileflop's own folder, nor a
 /// file on its way in.
 pub fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
@@ -141,7 +174,8 @@ pub fn send_from<R: std::io::Read + Send + 'static>(req: Request, from: R, len: 
 
 /// Answers `/s/...`. `places`: every folder a link can be made in (homes, sections, mounts).
 /// Gives back the folder and the path (inside it) of a file it sent, for the activity log.
-pub fn handle(req: Request, places: &[PathBuf], sharing: bool) -> Option<(PathBuf, String)> {
+/// `works`: whether a link found in a folder may be used now (its maker still may hand it out: control.rs).
+pub fn handle(req: Request, places: &[PathBuf], sharing: bool, works: impl Fn(&Path, &crate::store::Link) -> bool) -> Option<(PathBuf, String)> {
     if *req.method() != Method::Get && *req.method() != Method::Head {
         let _ = req.respond(Response::from_string("Only downloads here.").with_status_code(405));
         return None;
@@ -159,12 +193,13 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool) -> Option<(PathBu
     let token = parts.next().unwrap_or("").to_string();
     let rest = parts.next().unwrap_or("").to_string();
 
-    let found = if token.len() == TOKEN_LENGTH {
-        places.iter().find_map(|home| Meta::load(home).links.into_iter().find(|l| l.token == token).map(|l| (home.clone(), l)))
+    let found = if token.len() == TOKEN_LENGTH && token.chars().all(|c| c.is_ascii_alphanumeric()) {
+        places.iter().filter(|home| may_hold(home, &token)).find_map(|home| Meta::load(home).links.into_iter().find(|l| l.token == token).map(|l| (home.clone(), l)))
     } else {
         None
     };
-    let Some((home, link)) = found else {
+    // (A link whose maker may no longer hand it out doesn't work, as long as that lasts.)
+    let Some((home, link)) = found.filter(|(home, link)| works(home, link)) else {
         not_found(req);
         return None;
     };
