@@ -22,7 +22,13 @@ impl Server {
         Server::start_with(dir, &[])
     }
 
+    /// (Another program, such as a test running beside this one, may take the free port first: then on another.)
     fn start_with(dir: &Path, env: &[(&str, &str)]) -> Server {
+        (0..10).find_map(|_| Server::try_start(dir, env)).expect("the server started")
+    }
+
+    /// None when its port was taken before it could listen there.
+    fn try_start(dir: &Path, env: &[(&str, &str)]) -> Option<Server> {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let data = dir.join("data");
         let output = dir.join(format!("output-{port}.txt"));
@@ -40,13 +46,20 @@ impl Server {
             .stderr(Stdio::from(out))
             .spawn()
             .unwrap();
-        let s = Server { child, port, data, output };
-        let up = (0..200).any(|_| {
+        let mut s = Server { child, port, data, output };
+        for _ in 0..200 {
             std::thread::sleep(std::time::Duration::from_millis(50));
-            std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-        });
-        assert!(up, "the server started");
-        s
+            // (Its own words, not only an open port: that may be another program's.)
+            let said = std::fs::read_to_string(&s.output).unwrap_or_default();
+            if let Some(end) = s.child.try_wait().unwrap() {
+                assert!(said.contains("can't listen on"), "the server ended ({end}): {said}");
+                return None;
+            }
+            if said.contains(": listening on ") && std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                return Some(s);
+            }
+        }
+        panic!("the server didn't start in time");
     }
 
     fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> (u16, String, Vec<u8>) {
