@@ -477,12 +477,14 @@ pub fn zip_list(path: &Path, cap: usize) -> Result<Vec<(String, u64, bool)>, Str
 
 /// Unpacks a zip file into a new folder next to it; returns that folder.
 /// Entries that would land outside the folder are skipped.
+#[cfg(test)]
 pub fn unzip(path: &Path) -> Result<PathBuf, String> {
     unzip_within(path, None)
 }
 
-/// The same, writing at most `most` bytes (whatever the zip file says its entries hold): past that the
-/// new folder is removed again and the answer is `TOO_BIG`.
+/// The same, writing at most `most` bytes (the room left in a home with a space limit): past that, or past
+/// what any zip may unpack to (`unpack_limit`), the new folder is removed again and the answer says why.
+/// Fileflop's own names in it (its notes, files on their way in) are left out.
 pub fn unzip_within(path: &Path, most: Option<u64>) -> Result<PathBuf, String> {
     let dest = unzip_into_new(path, most);
     if let Err((Some(dest), _)) = &dest {
@@ -492,19 +494,61 @@ pub fn unzip_within(path: &Path, most: Option<u64>) -> Result<PathBuf, String> {
 }
 
 pub const TOO_BIG: &str = "It holds more than there is room for.";
+/// Files and folders a zip may hold, to be unpacked.
+pub const MOST_ENTRIES: usize = 100_000;
+/// How many times its own size a zip may unpack to.
+pub const MOST_TIMES: u64 = 200;
+/// Folders inside folders, at most.
+const MOST_DEPTH: usize = 64;
+pub const TOO_MANY_ENTRIES: &str = "It holds more than 100,000 files and folders. Nothing was unpacked.";
+pub const TOO_DEEP: &str = "It holds folders more than 64 deep. Nothing was unpacked.";
+pub const UNPACKS_TOO_MUCH: &str = "It unpacks to more than 200 times its own size, which a normal zip file doesn't. Nothing was unpacked.";
+pub const NO_DISK_LEFT: &str = "What it holds doesn't fit on the disk with room to spare. Nothing was unpacked.";
+
+/// The most a zip of `zip_len` bytes may unpack to in `folder`, and what to say past it: `most` (the room in a
+/// home), the zip's own size times `MOST_TIMES` (at least 64 MB), and the free space of that disk but a
+/// reserve (a twentieth of it, at most 1 GB), whichever is least.
+fn unpack_limit(zip_len: u64, folder: &Path, most: Option<u64>) -> (u64, &'static str) {
+    let mut limit = (zip_len.saturating_mul(MOST_TIMES).max(64_000_000), UNPACKS_TOO_MUCH);
+    if let Some(d) = crate::store::disk_of(folder) {
+        let keep = (d.total / 20).min(1 << 30);
+        let free = d.free.saturating_sub(keep);
+        if free < limit.0 {
+            limit = (free, NO_DISK_LEFT);
+        }
+    }
+    if let Some(m) = most {
+        if m < limit.0 {
+            limit = (m, TOO_BIG);
+        }
+    }
+    limit
+}
 
 fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<PathBuf>, String)> {
-    let (file, _) = crate::sealed::open_any(path).map_err(|e| (None, e.sentence().to_string()))?;
+    let (file, zip_len) = crate::sealed::open_any(path).map_err(|e| (None, e.sentence().to_string()))?;
     let mut za = zip::ZipArchive::new(file).map_err(|e| (None, err(e)))?;
+    if za.len() > MOST_ENTRIES {
+        return Err((None, TOO_MANY_ENTRIES.into()));
+    }
     let shown = model::shown_name(path);
     let stem = Path::new(&shown).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Unzipped".into());
-    let dest = free_path(path.parent().ok_or((None, "no folder".to_string()))?, &stem);
+    let parent = path.parent().ok_or((None, "no folder".to_string()))?;
+    let (limit, past_it) = unpack_limit(zip_len, parent, most);
+    let dest = free_path(parent, &stem);
     std::fs::create_dir_all(&dest).map_err(|e| (None, err(e)))?;
     let fail = |e: String| (Some(dest.clone()), e);
     let mut written = 0u64;
     for i in 0..za.len() {
         let mut f = za.by_index(i).map_err(|e| fail(err(e)))?;
         let Some(inner) = f.enclosed_name() else { continue };
+        // (Fileflop's own folder and files are never taken from a zip: they could carry its notes, links included.)
+        if inner.components().any(|c| model::is_own(&c.as_os_str().to_string_lossy())) {
+            continue;
+        }
+        if inner.components().count() > MOST_DEPTH {
+            return Err(fail(TOO_DEEP.into()));
+        }
         let out = dest.join(&inner);
         // (No name in it may end in `.ffenc` where sealed files are opened: see `allowed_at`.)
         let mut step = dest.clone();
@@ -520,13 +564,14 @@ fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<Pat
             }
             let out = crate::sealed::target(&out).map_err(&fail)?;
             let mut w = crate::sealed::create(&out, &out).map_err(&fail)?;
-            let left = most.map(|m| m.saturating_sub(written)).unwrap_or(u64::MAX);
+            // (What comes out is counted, whatever the zip says its entries hold.)
+            let left = limit.saturating_sub(written);
             let n = std::io::copy(&mut std::io::Read::take(&mut f, left.saturating_add(1)), &mut w).map_err(|e| fail(err(e)))?;
             w.finish().map_err(|e| fail(err(e)))?;
             crate::sealed::settle(&out);
             written += n;
             if n > left {
-                return Err(fail(TOO_BIG.into()));
+                return Err(fail(past_it.into()));
             }
         }
     }

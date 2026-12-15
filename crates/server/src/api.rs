@@ -889,10 +889,11 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         Op::Unzip { path } => {
             p.writable()?;
             let path = p.find(&path.to_string_lossy())?;
-            let dir = match room_left(app, &p)? {
-                None => ops::unzip(&path).map_err(bad)?,
-                Some((left, limit)) => ops::unzip_within(&path, Some(left)).map_err(|e| if e == ops::TOO_BIG { no_room(&p, left, limit) } else { bad(e) })?,
-            };
+            let room = room_left(app, &p)?;
+            let dir = ops::unzip_within(&path, room.map(|(left, _)| left)).map_err(|e| match room {
+                Some((left, limit)) if e == ops::TOO_BIG => no_room(&p, left, limit),
+                _ => bad(e),
+            })?;
             select.push(p.virt(&dir));
             format!("Unzipped into \"{}\"", file_name(&dir))
         }

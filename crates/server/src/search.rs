@@ -939,14 +939,21 @@ fn zipped_text(path: &Path) -> Option<String> {
     if names.is_empty() {
         return None;
     }
+    // (A file made to hold a great many parts, each unpacking to a lot, is read only so far: its parts in
+    // all at most 16 times the text that is kept.)
+    let mut read = 0u64;
     let mut out = String::new();
     for n in names {
+        if read > 16 * TEXT_MOST as u64 {
+            break;
+        }
         let Ok(part) = zip.by_name(&n) else { continue };
         let mut xml = Vec::new();
         // (A part that unpacks to more than this is cut: a zip file can be made to unpack to a lot.)
         if part.take(4 * TEXT_MOST as u64).read_to_end(&mut xml).is_err() {
             continue;
         }
+        read += xml.len() as u64;
         xml_words(&String::from_utf8_lossy(&xml), &mut out);
         out.push('\n');
         if out.len() > TEXT_MOST {

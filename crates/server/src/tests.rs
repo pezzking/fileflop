@@ -236,6 +236,46 @@ fn unzip_never_writes_outside() {
 }
 
 #[test]
+fn a_zip_unpacks_only_so_much_and_never_fileflops_own_names() {
+    let home = scratch("bomb");
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    // 70 MB of zeros, packed small: far more than 200 times the zip's size.
+    let bomb = home.join("bomb.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&bomb).unwrap());
+    zw.start_file("zeros.bin", opts).unwrap();
+    let mb = vec![0u8; 1 << 20];
+    for _ in 0..70 {
+        zw.write_all(&mb).unwrap();
+    }
+    zw.finish().unwrap();
+    assert_eq!(ops::unzip(&bomb).unwrap_err(), ops::UNPACKS_TOO_MUCH);
+    assert!(!home.join("bomb").exists(), "what was half unpacked is gone");
+    // A space limit counts what comes out, not what the zip says.
+    assert_eq!(ops::unzip_within(&bomb, Some(1000)).unwrap_err(), ops::TOO_BIG);
+    // Too many things in it: refused before anything is written.
+    let many = home.join("many.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&many).unwrap());
+    for i in 0..=ops::MOST_ENTRIES {
+        zw.add_directory(format!("d{i}/"), opts).unwrap();
+    }
+    zw.finish().unwrap();
+    assert_eq!(ops::unzip(&many).unwrap_err(), ops::TOO_MANY_ENTRIES);
+    assert!(!home.join("many").exists());
+    // Fileflop's own folder and files are left out: they could carry its notes and links.
+    let own = home.join("own.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&own).unwrap());
+    for name in ["x/.fileflop/meta.json", ".fileflop/meta.json", &format!("x/{}abc", model::SAVING_PREFIX), "x/fine.txt"] {
+        zw.start_file(name, opts).unwrap();
+        zw.write_all(b"{}").unwrap();
+    }
+    zw.finish().unwrap();
+    let out = ops::unzip(&own).unwrap();
+    assert!(out.join("x/fine.txt").is_file());
+    assert!(!out.join("x/.fileflop").exists() && !out.join(".fileflop").exists());
+    assert_eq!(std::fs::read_dir(out.join("x")).unwrap().count(), 1, "only fine.txt");
+}
+
+#[test]
 fn models_read_and_draw() {
     let tri = [[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 5.0]], [[0.0, 0.0, 0.0], [0.0, 10.0, 5.0], [0.0, 0.0, 8.0]]];
     let binary = stl::write_binary(&tri, "test");
