@@ -2351,6 +2351,19 @@ fn the_log_holds_what_happened_and_no_secret(port: u16, root: &std::path::Path, 
     assert_eq!(kinds[2], fileflop_shared::api::LogKind::LinkMade, "newest first");
     assert!(kinds.contains(&fileflop_shared::api::LogKind::LinkUsed) && kinds.contains(&fileflop_shared::api::LogKind::LinkEnded));
     assert_eq!(ask(port, "GET", "/api/log", &[("Cookie", member)], b"").0, 403, "a member can't read the log");
+    // Finding words in it: admins only; the words are text, so "&kind=…" inside them is no filter.
+    let found = |q: &str| -> fileflop_shared::api::LogPage { serde_json::from_slice(&ask(port, "GET", &format!("/api/log?q={q}"), &[("Cookie", session)], b"").2).unwrap() };
+    assert!(found("report.txt").events.iter().any(|e| e.paths.iter().any(|p| p.contains("report.txt"))));
+    assert!(found("report.txt").events.iter().all(|e| format!("{} {}", e.sentence(), e.object()).to_lowercase().contains("report.txt")));
+    assert!(found("nothing%20like%20this%20happened").events.is_empty());
+    assert!(found("links%26kind%3Dlinks").events.is_empty(), "the words are searched, not read as a filter");
+    assert_eq!(ask(port, "GET", "/api/log?q=report", &[("Cookie", member)], b"").0, 403, "a member can't search it");
+    assert_eq!(ask(port, "GET", "/api/log?q=report", &[], b"").0, 401);
+    let mut after = String::new();
+    for f in std::fs::read_dir(root.join("data/log")).unwrap().flatten() {
+        after.push_str(&std::fs::read_to_string(f.path()).unwrap());
+    }
+    assert!(!after.contains("nothing like this happened") && !after.contains("links&kind"), "a search writes nothing to the log");
     assert_eq!(ask(port, "GET", "/api/log", &[], b"").0, 401);
     let (status, _, body) = ask(port, "GET", "/api/log/mine", &[("Cookie", session)], b"");
     assert_eq!(status, 200);

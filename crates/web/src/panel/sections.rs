@@ -18,9 +18,9 @@ pub const PAGE: super::Page = super::Page {
     unsaved: None,
 };
 pub const MOUNTS: super::Page = super::Page {
-    id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share, an FTP server, an S3 bucket or an SMB share.", icon: Icon::Server, draw: FileflopApp::mounts,
+    id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted folder, NFS, FTP, S3 or SMB.", icon: Icon::Server, draw: FileflopApp::mounts,
     kind: super::Kind::List,
-    words: &[("", &["New external storage", "Mounted source", "NFS share", "FTP server", "S3 bucket", "SMB share", "Disconnect", "Encrypt what Fileflop puts there"])],
+    words: &[("", &["New external storage", "Mounted folder", "NFS share", "FTP server", "S3 bucket", "SMB share", "Disconnect", "Encrypt what Fileflop puts there"])],
     env: &[("", super::finding::MOUNT_ENV)],
     tag: None,
     unsaved: None,
@@ -155,7 +155,7 @@ impl FileflopApp {
             }
             ui.add_space(4.0);
             if self.admin.sections.is_empty() {
-                small(ui, "No shared sections yet.", &pal);
+                empty_state(ui, Icon::Folder, "No shared sections yet", "A shared section is a folder in everyone's sidebar, or only in that of chosen groups.", None, &pal);
             }
             let data = self.admin.data_dir.clone();
             for s in self.admin.sections.clone() {
@@ -311,7 +311,7 @@ impl FileflopApp {
             }
             ui.add_space(4.0);
             if mounts.is_empty() {
-                small(ui, "No external storage yet.", &pal);
+                empty_state(ui, Icon::Server, "No external storage yet", "Connect a folder of the server, an NFS share, an FTP server, an S3 bucket or an SMB share.", None, &pal);
             }
             for m in mounts {
                 let shared = m.everyone || m.for_groups;
@@ -396,7 +396,7 @@ impl FileflopApp {
                 MountKind::S3 => "s3",
                 MountKind::Smb => "smb",
             };
-            let all = [("folder", "Mounted source"), ("nfs", "NFS share"), ("ftp", "FTP server"), ("s3", "S3 bucket"), ("smb", "SMB share")];
+            let all = [("folder", "Mounted folder"), ("nfs", "NFS share"), ("ftp", "FTP server"), ("s3", "S3 bucket"), ("smb", "SMB share")];
             let kinds = if admin { &all[..] } else { &all[2..] };
             if let Some(pick) = segmented(ui, kinds, kind, &pal) {
                 self.forms.mount_kind = match pick.as_str() {

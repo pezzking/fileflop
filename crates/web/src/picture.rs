@@ -38,7 +38,7 @@
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
 //! FILEFLOP_SHOT_FIND_SETTING=<words>: typed in the control panel's "Find a setting" field (with a panel place).
 //! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
-//! "Edit in Samplecraft" and panel:editors has one found.
+//! "Edit in Samplecraft" and panel:files (Previews and editors; panel:editors opens it too) has one found.
 //! FILEFLOP_SHOT_ENCRYPT=never|ask|zips|all (when downloads are encrypted), with ",password" a made-up default
 //! password too. FILEFLOP_SHOT_DIALOG=encrypt|ask|made: the dialog of "Download encrypted…" (for "Photos"), the
 //! one "Ask me every time" shows, or a made-up password made for a download; =delete|delete-many (move to the

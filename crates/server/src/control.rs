@@ -24,7 +24,7 @@ pub const LINKS_OFF: &str = "Sharing links are switched off here.";
 pub const PADS_OFF: &str = "The Scratchpad is switched off here.";
 pub const COMMENTS_OFF: &str = "Comments are switched off here.";
 pub const FOLDERS_OFF: &str = "Uploading folders is switched off here. Files can still be uploaded one by one.";
-pub const EDITING_OFF: &str = "Editing in the browser is switched off here. An admin can switch it on in the control panel, on the Office editors page.";
+pub const EDITING_OFF: &str = "Editing in the browser is switched off here. An admin can switch it on in the control panel, on the Features page.";
 
 /// A picture is at most this many pixels wide and high as given, and is kept at most this big.
 const MOST_PIXELS: u32 = 4096;

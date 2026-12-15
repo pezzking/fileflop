@@ -607,7 +607,7 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             if v.keys.is_empty() {
-                small(ui, "No API keys yet.", &pal);
+                empty_state(ui, PAGE.icon, "No API keys yet", "Each person makes their own in My settings.", None, &pal);
             }
             let keys = v.keys.clone();
             for (i, k) in keys.iter().enumerate() {

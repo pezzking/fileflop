@@ -1378,6 +1378,26 @@ impl FileflopApp {
                     }
                     keep &= !cancel;
                 }
+                Dialog::RemoveGroup { id, name } => {
+                    title(ui, "Delete this group?");
+                    body(ui, &format!("The people in \"{name}\" lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted."));
+                    let (ok, cancel) = buttons(ui, "Delete group", true);
+                    if ok {
+                        self.remove_group(id.clone());
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
+                Dialog::RemoveFieldSet { id, name } => {
+                    title(ui, "Delete this field set?");
+                    body(ui, &format!("\"{name}\" and its values go from every file, hidden fields too. This can't be undone."));
+                    let (ok, cancel) = buttons(ui, "Delete it and its values", true);
+                    if ok {
+                        self.remove_field_set(id.clone());
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
                 Dialog::RemovePlace { id, name, section } => {
                     title(ui, if *section { "Remove this shared section?" } else { "Remove external storage?" });
                     body(ui, &format!("\"{name}\" leaves the sidebar for everyone who saw it. Its files are kept."));

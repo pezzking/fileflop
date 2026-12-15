@@ -471,11 +471,32 @@ pub struct Filter {
     /// Seconds: from (inclusive) and until (exclusive); 0 = no end.
     pub from: u64,
     pub until: u64,
+    /// Words to find, lowercase; each must be in the event (its sentence, what it was done to, the person
+    /// or the address). Plain text, never a pattern.
+    pub words: Vec<String>,
+}
+
+/// The longest search kept, in characters; the rest is cut off.
+pub const FIND_MOST: usize = 200;
+
+/// What the admin typed to find, as words to look for: lowercase, at most `FIND_MOST` characters.
+pub fn find_words(typed: &str) -> Vec<String> {
+    let cut: String = typed.chars().take(FIND_MOST).collect();
+    cut.to_lowercase().split_whitespace().map(str::to_string).collect()
 }
 
 impl Filter {
     fn takes(&self, e: &LogEvent) -> bool {
-        (self.who.is_empty() || e.who_id == self.who) && self.group.map(|g| e.kind.group() == g).unwrap_or(true) && e.at >= self.from && (self.until == 0 || e.at < self.until)
+        (self.who.is_empty() || e.who_id == self.who) && self.group.map(|g| e.kind.group() == g).unwrap_or(true) && e.at >= self.from && (self.until == 0 || e.at < self.until) && self.has_words(e)
+    }
+
+    fn has_words(&self, e: &LogEvent) -> bool {
+        if self.words.is_empty() {
+            return true;
+        }
+        // (Its sentence and what it was done to; the details and the "to" as they are too, whatever the kind.)
+        let text = format!("{}\n{}\n{}\n{}\n{}\n{}", e.who, e.sentence(), e.object(), e.detail, e.to, e.from).to_lowercase();
+        self.words.iter().all(|w| text.contains(w.as_str()))
     }
 
     /// Whether a day (UTC) can hold anything asked for.
@@ -529,10 +550,11 @@ pub fn read(f: &Filter, before: Option<&str>, n: usize) -> LogPage {
     page
 }
 
-/// `GET /api/log` (admins): `who` (an id), `kind` (a group), `from` and `until` (seconds), `before` (from `next`).
+/// `GET /api/log` (admins): `who` (an id), `kind` (a group), `from` and `until` (seconds), `q` (words to
+/// find), `before` (from `next`).
 pub fn for_admin(req: &Request) -> LogPage {
     let q = |name: &str| crate::http::query(req, name).unwrap_or_default();
-    let f = Filter { who: q("who"), group: LogGroup::from_key(&q("kind")), from: q("from").parse().unwrap_or(0), until: q("until").parse().unwrap_or(0) };
+    let f = Filter { who: q("who"), group: LogGroup::from_key(&q("kind")), from: q("from").parse().unwrap_or(0), until: q("until").parse().unwrap_or(0), words: find_words(&q("q")) };
     let before = q("before");
     read(&f, (!before.is_empty()).then_some(before.as_str()), PAGE)
 }
@@ -718,9 +740,47 @@ mod tests {
         assert_eq!(read(&f, None, 100).events.len(), 5);
         let f = Filter { group: Some(LogGroup::SignIns), ..Default::default() };
         assert_eq!(read(&f, None, 100).events.len(), 1);
+
+        // Finding words: in the person, the sentence, what it was done to, the address; every word must be
+        // there; plain text, never a pattern; with the other filters and paged like the rest.
+        let mut e = LogEvent::new(LogKind::Trash);
+        e.at = now - 5;
+        e.who = "jordan".into();
+        e.who_id = "ujordan".into();
+        e.place = "My files".into();
+        e.paths = vec!["/Budget 2027.ods".into()];
+        e.from = "192.0.2.14".into();
+        write(&e);
+        let find = |typed: &str, f: Filter| read(&Filter { words: find_words(typed), ..f }, None, 100).events;
+        assert_eq!(find("budget 2027", Filter::default()).len(), 1, "words found, any case");
+        assert_eq!(find("BUDGET jordan", Filter::default()).len(), 1, "in different parts");
+        assert_eq!(find("192.0.2.14", Filter::default()).len(), 1, "the address");
+        assert_eq!(find("budget riley", Filter::default()).len(), 0, "every word must be there");
+        assert!(find("budget.*", Filter::default()).is_empty() && find("b?dget", Filter::default()).is_empty(), "not a pattern");
+        assert_eq!(find("riley", Filter::default()).len(), 5);
+        assert_eq!(find("riley", Filter { who: "ualice".into(), ..Default::default() }).len(), 0, "with the person filter");
+        assert_eq!(find("budget", Filter { group: Some(LogGroup::SignIns), ..Default::default() }).len(), 0, "with the kind filter");
+        assert_eq!(find("budget", Filter { from: now - 1, ..Default::default() }).len(), 0, "with the dates");
+        assert_eq!(find("", Filter::default()).len(), 8, "nothing typed: everything");
+        let mut seen = Vec::new();
+        let mut before: Option<String> = None;
+        loop {
+            let p = read(&Filter { words: find_words("riley"), ..Default::default() }, before.as_deref(), 2);
+            seen.extend(p.events);
+            match p.next {
+                Some(n) => before = Some(n),
+                None => break,
+            }
+        }
+        assert_eq!(seen.len(), 5, "paged through");
+        assert!(seen.iter().all(|e| e.who == "riley"));
+        // A long search is cut, by characters (not bytes, so letters of any script are safe).
+        let long = "ä".repeat(FIND_MOST * 3);
+        assert_eq!(find_words(&long)[0].chars().count(), FIND_MOST);
+        assert!(find(&long, Filter::default()).is_empty());
         let f = Filter { from: now - 3 * 86400, until: now - 86400, ..Default::default() };
         assert_eq!(read(&f, None, 100).events.len(), 1, "one day");
-        assert!(read(&Filter::default(), Some("../../x:1"), 100).events.len() == 7, "a cursor that isn't one is no cursor");
+        assert!(read(&Filter::default(), Some("../../x:1"), 100).events.len() == 8, "a cursor that isn't one is no cursor");
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

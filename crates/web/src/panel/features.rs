@@ -9,10 +9,10 @@ use fileflop_shared::api::{AdminOp, Features};
 use fileflop_shared::env::{MEMBERS_ADD_STORAGE, MY_FILES_FOR_MEMBERS};
 
 pub const PAGE: super::Page = super::Page {
-    id: "features", title: "Features", line: "Turn features on or off for everyone.", icon: Icon::Gear, draw: FileflopApp::features_page,
+    id: "features", title: "Features", line: "Switch whole features on or off. Off means off for everyone, admins too; nothing made with it is deleted.", icon: Icon::Gear, draw: FileflopApp::features_page,
     kind: super::Kind::Cards,
     words: &[
-        ("For everyone", &["Scratchpad", "Comments", "Folder upload", "Update check"]),
+        ("For everyone", &["Sharing links", "Scratchpad", "Comments", "Folder upload", "Editing in the browser", "Update check"]),
         ("For members", &["My files for members", "Members may add external storage"]),
     ],
     env: &[("For members", &[MY_FILES_FOR_MEMBERS, MEMBERS_ADD_STORAGE])],
@@ -27,7 +27,7 @@ const SWITCHES: [(&str, &str, &str); 6] = [
     ("Comments", "What people write about files and folders.", "Off: comments are neither shown nor written. They are kept."),
     ("Folder upload", "Choosing a whole folder on the computer and uploading it with what is inside.", "Off: files can still be uploaded, one or many at a time."),
     ("Editing in the browser", "\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop.", "Off: files can't be opened in an editor here. Downloading them still works."),
-    ("Update check", "Once a day Fileflop asks the registry its image comes from (ghcr.io) for the newest version. Nothing about this Fileflop is sent. Admins see the answer in My settings.", "Off: nothing is asked, and the newest version is not known."),
+    ("Update check", "Once a day Fileflop asks ghcr.io for the newest version. Nothing about this Fileflop is sent.", "Off: nothing is asked, and the newest version is not known."),
 ];
 
 /// The switches' names, in the order of the page (for the start page).
@@ -51,7 +51,8 @@ fn set(f: &mut Features, i: usize, on: bool) {
     *[&mut f.sharing, &mut f.pads, &mut f.comments, &mut f.folder_uploads, &mut f.editing, &mut f.updates][i] = on;
 }
 
-/// The switches drawn on the page of their own instead: sharing links and editing in the browser.
+/// The switches also drawn on a page of their own (the same switch, the same state): sharing links and
+/// editing in the browser.
 pub const SHARING: usize = 0;
 pub const EDITING: usize = 4;
 
@@ -67,10 +68,8 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "For everyone", &pal);
             ui.add_space(4.0);
-            small(ui, "Off means off for everyone, admins too: Fileflop refuses it and hides its buttons. Nothing people made with it is deleted.", &pal);
-            ui.add_space(2.0);
-            small(ui, "Sharing links and editing in the browser are switched on their own pages.", &pal);
-            for (n, i) in (0..SWITCHES.len()).filter(|i| ![SHARING, EDITING].contains(i)).enumerate() {
+            small(ui, "While off, Fileflop refuses it and hides its buttons.", &pal);
+            for (n, i) in (0..SWITCHES.len()).enumerate() {
                 ui.add_space(10.0);
                 if n > 0 {
                     ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 5.0, egui::Stroke::new(1.0, pal.border));

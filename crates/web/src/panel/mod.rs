@@ -115,7 +115,7 @@ pub struct Unsaved {
 pub const GROUPS: &[(&str, &[Page])] = &[
     ("People", &[people::PAGE, groups::PAGE, sign_in::PAGE, keys::PAGE]),
     ("Files", &[sections::PAGE, sections::MOUNTS, links::PAGE, encryption::PAGE]),
-    ("Features", &[features::PAGE, search::PAGE, field_sets::PAGE, files::PAGE, editors::PAGE]),
+    ("Features", &[features::PAGE, search::PAGE, field_sets::PAGE, files::PAGE]),
     ("This server", &[looks::PAGE, mail::PAGE, log::PAGE]),
 ];
 
@@ -151,6 +151,10 @@ fn page_of(id: &str) -> &'static Page {
     if id == overview::PAGE.id {
         return &overview::PAGE;
     }
+    // (Office editors were a page of their own; they are on "Previews and editors" now.)
+    if id == "editors" {
+        return &files::PAGE;
+    }
     pages().find(|p| p.id == id).unwrap_or(&overview::PAGE)
 }
 
@@ -185,6 +189,7 @@ impl FileflopApp {
         if !self.is_admin() {
             return;
         }
+        let page = page.map(|id| if id == "editors" { files::PAGE.id } else { id });
         match page.and_then(|id| pages().chain(std::iter::once(&overview::PAGE)).find(|p| p.id == id)) {
             Some(p) => {
                 self.panel.page = p.id;
@@ -203,10 +208,10 @@ impl FileflopApp {
     pub(super) fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
         self.panel.page = id;
         seek_caption(caption.filter(|c| !c.is_empty()));
-        // (Sign-in shows one way in at a time: the one that holds what was found.)
+        // (On Sign-in, a way in that is off shows its fields only when asked: a setting found in it is.)
         if id == sign_in::PAGE.id {
             if let Some(c) = caption.filter(|c| !c.is_empty()) {
-                self.forms.directory.ldap_tab = c == sign_in::LDAP_CAPTION;
+                self.forms.directory.fields_shown[(c == sign_in::LDAP_CAPTION) as usize] = true;
             }
         }
         // (The Users page asks again for what it shows besides the table.)
@@ -276,7 +281,11 @@ impl FileflopApp {
             if small_window && self.panel.show_list {
                 ui.set_max_width(ui.available_width().min(480.0));
                 // (More pages than a small window is high: the list scrolls.)
-                ScrollArea::vertical().id_salt("panel-list-small").auto_shrink([false, false]).show(ui, |ui| self.panel_list(ui));
+                // (The rows stop short of the scroll bar, so it never lies over the field or a row's end.)
+                ScrollArea::vertical().id_salt("panel-list-small").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(ui.available_width() - 12.0);
+                    self.panel_list(ui)
+                });
                 return;
             }
             let page = page_of(self.panel.page);
@@ -461,7 +470,7 @@ mod tests {
 
     #[test]
     fn no_icon_is_used_twice() {
-        // (The "Control panel" at the top of the list has the sliders.)
+        // (The "Overview" at the top of the list has the sliders.)
         let mut seen = vec![Icon::Sliders];
         for p in pages() {
             assert!(!seen.contains(&p.icon), "{} has an icon used before", p.title);
@@ -472,12 +481,13 @@ mod tests {
     #[test]
     fn page_ids_stay_as_pictures_know_them() {
         let ids: Vec<&str> = pages().map(|p| p.id).collect();
-        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "editors", "looks", "mail", "log"] {
+        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "looks", "mail", "log"] {
             assert!(ids.contains(&id), "{id}");
         }
-        assert_eq!(ids.len(), 16);
+        assert_eq!(ids.len(), 15);
+        assert_eq!(page_of("editors").id, "files", "the old page's name opens the merged one");
         assert_eq!(PanelState::default().page, "start");
-        assert_eq!(page_of("start").title, "Control panel");
+        assert_eq!(page_of("start").title, "Overview");
     }
 
     /// The words "Find a setting" finds are labels really drawn on their page: written in its code.
@@ -496,8 +506,7 @@ mod tests {
                 "search" => vec![include_str!("search.rs"), include_str!("meaning.rs")],
                 "fields" => vec![include_str!("field_sets.rs")],
                 // (The names of the programs and the editors come from the server.)
-                "files" => vec![include_str!("files.rs"), include_str!("../../../server/src/thumbs.rs")],
-                "editors" => vec![include_str!("editors.rs"), include_str!("features.rs"), include_str!("../../../server/src/editor_names.rs")],
+                "files" => vec![include_str!("files.rs"), include_str!("editors.rs"), include_str!("features.rs"), include_str!("../../../server/src/thumbs.rs"), include_str!("../../../server/src/editor_names.rs")],
                 "looks" => vec![include_str!("looks.rs")],
                 "mail" => vec![include_str!("mail.rs")],
                 "log" => vec![include_str!("log.rs")],

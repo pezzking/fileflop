@@ -116,7 +116,11 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             if v.links.is_empty() && v.error.is_none() {
-                small(ui, if v.at.is_some() { "No sharing links yet." } else { "Asking the server…" }, &pal);
+                if v.at.is_some() {
+                    empty_state(ui, PAGE.icon, "No sharing links yet", "People make them from a file's or folder's menu, while sharing links are on.", None, &pal);
+                } else {
+                    small(ui, "Asking the server…", &pal);
+                }
             }
             let links = v.links.clone();
             for (i, l) in links.iter().enumerate() {

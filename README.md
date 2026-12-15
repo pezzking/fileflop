@@ -123,9 +123,9 @@ FILEFLOP_EMBEDDINGS_TEXT_PREFIX=passage:
 (`.pdf`), each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
 what they hold, in `/usr/share/doc/fileflop/editors/`). Files with their endings have "Edit in …" in their menu and in
 the details panel, with nothing to set up, and the eye on such a file opens it there to look at (marked "Viewing":
-nothing is saved until you press "Edit"); an admin switches it off on the control panel's Office editors page. To use
+nothing is saved until you press "Edit"); an admin switches it off on the control panel's Features page (or Previews and editors). To use
 another build of an editor, an admin unpacks its web zip into `/data/editors/<its name>/`, so that its `index.html` is
-right there; it is used instead of the one in the image, and the control panel's Office editors page says which is used. It opens in a tab of its
+right there; it is used instead of the one in the image, and the control panel's Previews and editors page says which is used. It opens in a tab of its
 own, with a slim bar above it (the file, saved or not, "Back to Fileflop"). Saving there writes the file back in its
 folder; when it was changed by someone else since it was opened, or a new name is taken, the page asks. The old
 version goes to the trash. Saving needs the same right as uploading and counts towards the space limit; a file in a
@@ -166,7 +166,7 @@ Right go out of and into folders. Columns are for folders: search, Recent, Starr
 instead (Photos its tiles), and the choice is kept for the next folder.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
-directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server; an S3 bucket on AWS or another S3 store; a Windows or Samba share over SMB 2 or 3. Fileflop speaks FTP, S3 and SMB itself, so nothing is mounted into the container. When an admin allows it, a member may add an FTP server, bucket or share of their own), and 15 themes besides
+directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted folder: a volume mounted into the container; an NFS share; an FTP server; an S3 bucket on AWS or another S3 store; a Windows or Samba share over SMB 2 or 3. Fileflop speaks FTP, S3 and SMB itself, so nothing is mounted into the container. When an admin allows it, a member may add an FTP server, bucket or share of their own), and 15 themes besides
 Fileflop's own two. Admins set up users, sign-in, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
@@ -297,8 +297,8 @@ to a setting by a word of it, or by its environment variable. What you typed and
 discard it, also when you open another page of the panel.
 
 **Features** (control panel, Features) switches the Scratchpad, comments, folder upload and the update check on
-or off for everyone, admins too; sharing links and editing in the browser are switched at the top of their own pages
-(Sharing links, Office editors). Off is refused by the server and hidden in the page; nothing is deleted: links
+or off for everyone, admins too; sharing links and editing in the browser too, which are also switched on their own pages
+(Sharing links, Previews and editors). Off is refused by the server and hidden in the page; nothing is deleted: links
 stop answering, comments and pads are kept, and all of it is back when switched on again. ("Add a folder…" in the
 New menu uploads a folder with what is inside it.)
 
@@ -470,7 +470,7 @@ by itself every half minute. Fileflop runs as one server: two copies behind one 
 
 **The audit log** (control panel, Audit log) lists who signed in and from which address, refused sign-ins,
 uploads, downloads (from Fileflop and through sharing links), renames, moves, copies, the trash, new folders and
-files, sharing links made and revoked, folders shared with people and ended, and changes to people and settings, newest first, by person, kind and day.
+files, sharing links made and revoked, folders shared with people and ended, and changes to people and settings, newest first, by person, kind and day; "Find in the log" looks through all the days kept for words of an event (its sentence, file, person or address).
 Everyone sees their own last sign-ins in My settings. It is kept in `/data/log`, one file a day (days in UTC), for 90
 days (`FILEFLOP_LOG_DAYS` changes that). Passwords, sign-in and link tokens, secrets and what is in files or pads
 are never written there; a name typed at a refused sign-in only when it is someone's. Five wrong passwords from

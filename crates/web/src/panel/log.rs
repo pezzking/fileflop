@@ -15,11 +15,16 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "log", title: "Audit log", line: "Sign-ins and changes to files, links, people and settings.", icon: Icon::Clock, draw: FileflopApp::log_page,
     kind: super::Kind::List,
-    words: &[("", &["Load older"])],
+    words: &[("", &["Find in the log", "Load older"])],
     env: &[],
     tag: None,
     unsaved: None,
 };
+
+/// The most characters searched for (the server cuts there too).
+const FIND_MOST: usize = 200;
+/// After this pause in typing, the words are asked for.
+const FIND_PAUSE: f64 = 0.4;
 
 /// Days offered in the filter (the log keeps 90 by default; older ones with "All dates").
 const DAYS_OFFERED: u32 = 31;
@@ -33,8 +38,12 @@ struct LogView {
     who: String,
     kind: String,
     day: Option<u32>,
+    /// What is typed in "Find in the log", and the words asked for (after a pause in typing, or Enter).
+    typed: String,
+    typed_at: f64,
+    words: String,
     /// The filter of the events shown (None: nothing asked yet).
-    shown: Option<(String, String, Option<u32>)>,
+    shown: Option<(String, String, Option<u32>, String)>,
     events: Vec<LogEvent>,
     next: Option<String>,
     loading: bool,
@@ -75,7 +84,7 @@ impl FileflopApp {
     fn ask_log(&self, view: &Arc<Mutex<LogView>>, older: bool) {
         let url = {
             let mut v = view.lock().unwrap();
-            let filter = (v.who.clone(), v.kind.clone(), v.day);
+            let filter = (v.who.clone(), v.kind.clone(), v.day, v.words.clone());
             v.asked += 1;
             v.loading = true;
             if !older {
@@ -83,7 +92,7 @@ impl FileflopApp {
                 v.events.clear();
                 v.next = None;
             }
-            let mut params: Vec<(&str, String)> = vec![("who", filter.0), ("kind", filter.1)];
+            let mut params: Vec<(&str, String)> = vec![("who", filter.0), ("kind", filter.1), ("q", filter.3)];
             if let Some(d) = filter.2 {
                 let (_, from, until) = log_day(d);
                 params.push(("from", from.to_string()));
@@ -121,16 +130,27 @@ impl FileflopApp {
         }
         let wanted = {
             let v = view.lock().unwrap();
-            Some((v.who.clone(), v.kind.clone(), v.day))
+            Some((v.who.clone(), v.kind.clone(), v.day, v.words.clone()))
         };
         if view.lock().unwrap().shown != wanted {
             self.ask_log(&view, false);
         }
 
-        // The filters: person, kind, day.
+        // Words to find (the server searches every day kept), then the filters: person, kind, day.
+        let now = ui.input(|i| i.time);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             let mut v = view.lock().unwrap();
+            let field = ui.add(egui::TextEdit::singleline(&mut v.typed).hint_text("Find in the log").char_limit(FIND_MOST).desired_width(260.0_f32.min(ui.available_width())).font(font(13.5)).margin(egui::Margin::symmetric(10, 6)));
+            if field.changed() {
+                v.typed_at = now;
+            }
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if v.typed.trim() != v.words && (enter || now - v.typed_at > FIND_PAUSE) {
+                v.words = v.typed.trim().to_string();
+            } else if v.typed.trim() != v.words {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FIND_PAUSE));
+            }
             let people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), u.name.clone())).collect();
             let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| "All people".into());
             let b = soft_button(ui, &who, Some(Icon::Down), &pal, false);
@@ -176,16 +196,18 @@ impl FileflopApp {
                     }
                 });
             });
-            let filtered = !v.who.is_empty() || !v.kind.is_empty() || v.day.is_some();
+            let filtered = !v.who.is_empty() || !v.kind.is_empty() || v.day.is_some() || !v.typed.is_empty();
             if filtered && soft_button(ui, "Show all", None, &pal, false).clicked() {
                 (v.who, v.kind, v.day) = (String::new(), String::new(), None);
+                v.typed.clear();
+                v.words.clear();
             }
         });
         ui.add_space(10.0);
 
-        let (events, more, loading, error) = {
+        let (events, more, loading, error, words) = {
             let v = view.lock().unwrap();
-            (v.events.clone(), v.next.is_some(), v.loading, v.error.clone())
+            (v.events.clone(), v.next.is_some(), v.loading, v.error.clone(), v.words.clone())
         };
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
@@ -193,6 +215,8 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             } else if events.is_empty() && loading {
                 small(ui, "Loading…", &pal);
+            } else if events.is_empty() && !words.is_empty() {
+                small(ui, &format!("Nothing in the log has \"{words}\". Try fewer words, or another person, kind or date."), &pal);
             } else if events.is_empty() {
                 small(ui, "No matching events. Choose another person, kind or date.", &pal);
             }

@@ -14,7 +14,7 @@ use fileflop_shared::users::UsersView;
 
 pub const PAGE: super::Page = super::Page {
     id: "start",
-    title: "Control panel",
+    title: "Overview",
     // (Its line says the version and more: drawn by the page.)
     line: "",
     icon: Icon::Sliders,

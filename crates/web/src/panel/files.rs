@@ -1,5 +1,6 @@
-//! The control panel's page about files: which helper programs make thumbnails. A member sees the
-//! same card in Settings, without being able to change it.
+//! The control panel's page "Previews and editors": which helper programs make thumbnails, and which
+//! editors open office files ("Edit in …", the cards of `editors.rs`). One page, as an admin asking "why no
+//! preview of this, why no Edit in" doesn't know which of the two it is.
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
@@ -8,9 +9,13 @@ use crate::widgets::*;
 use eframe::egui::{self, RichText, Sense, Ui};
 
 pub const PAGE: super::Page = super::Page {
-    id: "files", title: "Previews", line: "Programs the server uses for thumbnails and previews.", icon: Icon::Picture, draw: FileflopApp::files_page,
+    id: "files", title: "Previews and editors", line: "Programs in the image that draw previews and edit office files.", icon: Icon::Picture, draw: FileflopApp::files_page,
     kind: super::Kind::Cards,
-    words: &[("", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed"])],
+    words: &[
+        ("Previews", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed"]),
+        ("Office editors", &["Editing in the browser", "Edit in", "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", "Check again"]),
+        ("Custom builds", &[]),
+    ],
     env: &[],
     tag: None,
     unsaved: None,
@@ -18,7 +23,22 @@ pub const PAGE: super::Page = super::Page {
 
 impl FileflopApp {
     fn files_page(&mut self, ui: &mut Ui) {
-        super::one_card(ui, |ui| self.thumbnails_card(ui));
+        let editors = self.state.as_ref().map(|s| s.editors.clone()).unwrap_or_default();
+        let data = if self.admin.data_dir.is_empty() { "/data".to_string() } else { self.admin.data_dir.trim_end_matches('/').to_string() };
+        let mut again = false;
+        super::panel_cards(
+            ui,
+            self,
+            |app, ui| app.thumbnails_card(ui),
+            |app, ui| {
+                app.editors_card(ui, &editors, &data, &mut again);
+                ui.add_space(10.0);
+                app.custom_builds_card(ui, &editors, &data);
+            },
+        );
+        if again {
+            self.check_editors_again();
+        }
     }
 
     /// The helper programs for thumbnails, each switched on or off by an admin.
@@ -29,6 +49,8 @@ impl FileflopApp {
         let helpers = self.state.as_ref().map(|s| s.helpers.clone()).unwrap_or_default();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
+            caption(ui, "Previews", &pal);
+            ui.add_space(4.0);
             ui.label(RichText::new("Fileflop draws pictures and 3D models itself. For videos, PDFs and office documents the server uses these programs, when installed:").font(font(12.5)).color(pal.subtle));
             ui.add_space(6.0);
             let mut changed = None;

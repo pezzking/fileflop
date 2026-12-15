@@ -25,8 +25,6 @@ pub struct FieldSetsForm {
     /// The set being made or changed.
     pub open: Option<Draft>,
     pub error: Option<String>,
-    /// "Delete field set" was pressed once: asks again.
-    pub removing: bool,
 }
 
 /// A set as typed, not saved yet.
@@ -89,7 +87,7 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             if sets.is_empty() {
-                small(ui, "No field sets yet. A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.", &pal);
+                empty_state(ui, PAGE.icon, "No field sets yet", "A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.", None, &pal);
             }
             ui.spacing_mut().item_spacing.y = 2.0;
             for s in &sets {
@@ -108,12 +106,12 @@ impl FileflopApp {
                 let g = elided(&p, &set_words(s), font(11.5), pal.faint, w);
                 p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 25.0), g, pal.faint);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.forms.field_sets = FieldSetsForm { open: Some(Draft::of(s)), error: None, removing: false };
+                    self.forms.field_sets = FieldSetsForm { open: Some(Draft::of(s)), error: None };
                 }
             }
             ui.add_space(8.0);
             if primary_button(ui, "New field set", Some(Icon::Plus), None).clicked() {
-                self.forms.field_sets = FieldSetsForm { open: Some(Draft::new_set()), error: None, removing: false };
+                self.forms.field_sets = FieldSetsForm { open: Some(Draft::new_set()), error: None };
             }
         });
     }
@@ -216,23 +214,15 @@ impl FileflopApp {
                 if primary_button(ui, if is_new { "Create field set" } else { "Save" }, None, None).clicked() {
                     save = true;
                 }
-                if !is_new && !form.removing && soft_button(ui, "Delete field set", Some(Icon::Trash), &pal, true).clicked() {
-                    form.removing = true;
+                // (Last, at the right; what it means is asked in a dialog.)
+                if !is_new {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if soft_button(ui, "Delete field set", Some(Icon::Trash), &pal, true).clicked() {
+                            remove = true;
+                        }
+                    });
                 }
             });
-            if form.removing {
-                ui.add_space(6.0);
-                note(ui, "Deleting the field set takes its values off every file, hidden fields too. This can't be undone.", true, &pal);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    if soft_button(ui, "Delete it and its values", Some(Icon::Trash), &pal, true).clicked() {
-                        remove = true;
-                    }
-                    if soft_button(ui, "Keep it", None, &pal, false).clicked() {
-                        form.removing = false;
-                    }
-                });
-            }
         });
         let done = |app: &mut FileflopApp, r: Result<(), String>| match r {
             Ok(()) => app.forms.field_sets = FieldSetsForm::default(),
@@ -242,8 +232,15 @@ impl FileflopApp {
             let set = d.to_send();
             self.admin_op(AdminOp::SaveFieldSet(set), done);
         } else if remove {
-            let id = d.set.id.clone();
-            self.admin_op(AdminOp::RemoveFieldSet { id }, done);
+            self.dialog = Some(crate::app::Dialog::RemoveFieldSet { id: d.set.id.clone(), name: d.set.name.clone() });
         }
+    }
+
+    /// Deletes a field set and its values (asked first in `Dialog::RemoveFieldSet`).
+    pub fn remove_field_set(&mut self, id: String) {
+        self.admin_op(AdminOp::RemoveFieldSet { id }, |app, r| match r {
+            Ok(()) => app.forms.field_sets = FieldSetsForm::default(),
+            Err(e) => app.forms.field_sets.error = Some(e),
+        });
     }
 }

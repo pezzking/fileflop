@@ -54,6 +54,10 @@ pub enum Dialog {
     RemoveUser { id: String, name: String },
     /// Take a shared section (`section`) or a mount out of Fileflop; its files stay where they are.
     RemovePlace { id: String, name: String, section: bool },
+    /// Deleting a group of the control panel (plan 034): what its people lose.
+    RemoveGroup { id: String, name: String },
+    /// Deleting a field set and its values on every file.
+    RemoveFieldSet { id: String, name: String },
     NewFolder { name: String },
     /// A new folder in the folder shown, with the selected files and folders moved into it.
     NewFolderWith { name: String, paths: Vec<PathBuf> },

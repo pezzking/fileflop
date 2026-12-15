@@ -1236,10 +1236,10 @@ pub(crate) fn info(app: &App) -> SearchInfo {
     }
     let h = app.helpers();
     if h.gs.is_none() {
-        i.notes.push("Ghostscript isn't installed or isn't allowed (Previews page): PDFs aren't searched inside.".into());
+        i.notes.push("Ghostscript isn't installed or isn't allowed (Previews and editors page): PDFs aren't searched inside.".into());
     }
     if h.soffice.is_none() {
-        i.notes.push("LibreOffice isn't installed or isn't allowed (Previews page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
+        i.notes.push("LibreOffice isn't installed or isn't allowed (Previews and editors page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
     }
     i.meaning = s.meaning.info(app);
     if let Some(d) = &s.dir {

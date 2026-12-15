@@ -413,6 +413,73 @@ pub fn two_columns<T: ?Sized>(ui: &mut Ui, ctx: &mut T, left: impl FnOnce(&mut T
     });
 }
 
+/// A step inside a card ("Server", "Finding people"): a small heading with room above it, under a thin line.
+pub fn sub_caption(ui: &mut Ui, text: &str, pal: &Pal) {
+    ui.add_space(10.0);
+    let y = ui.cursor().top();
+    ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, pal.border));
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new(text.to_uppercase()).font(font(11.0)).color(pal.subtle).extra_letter_spacing(0.6));
+    ui.add_space(2.0);
+}
+
+/// Two fields side by side, each half the width; one under the other in a narrow card.
+pub fn field_pair(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    if ui.available_width() < 440.0 {
+        left(ui);
+        right(ui);
+        return;
+    }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.columns(2, |cols| {
+            cols[0].with_layout(egui::Layout::top_down(egui::Align::Min), left);
+            cols[1].with_layout(egui::Layout::top_down(egui::Align::Min), right);
+        });
+    });
+}
+
+/// A fact in a detail view: what it is at the left (a fixed column), its value beside it, and the button that
+/// changes it at the right (pressed: true).
+pub fn fact_row(ui: &mut Ui, label: &str, value: &str, button: Option<&str>, pal: &Pal) -> bool {
+    let mut pressed = false;
+    ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
+        let w = if ui.available_width() < 420.0 { 92.0 } else { 130.0 };
+        let (cell, _) = ui.allocate_exact_size(egui::vec2(w, 20.0), Sense::hover());
+        ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, label, font(12.5), pal.subtle);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(b) = button {
+                pressed = soft_button(ui, b, None, pal, false).clicked();
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(value).font(font(13.5)).color(pal.text)).truncate());
+            });
+        });
+    });
+    pressed
+}
+
+/// A list with nothing in it yet: an icon, what is not there, one line why it helps, and the button that adds
+/// one (pressed: true).
+pub fn empty_state(ui: &mut Ui, icon: Icon, head: &str, line: &str, button: Option<&str>, pal: &Pal) -> bool {
+    let mut pressed = false;
+    ui.vertical_centered(|ui| {
+        ui.add_space(18.0);
+        let (cell, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::hover());
+        icons::draw(ui.painter(), cell, icon, pal.faint);
+        ui.add_space(6.0);
+        ui.label(RichText::new(head).font(font(14.5)).color(pal.text));
+        ui.add(egui::Label::new(RichText::new(line).font(font(12.5)).color(pal.subtle)).wrap());
+        if let Some(b) = button {
+            ui.add_space(8.0);
+            pressed = primary_button(ui, b, Some(Icon::Plus), None).clicked();
+        }
+        ui.add_space(14.0);
+    });
+    pressed
+}
+
 /// A card: a rounded panel with a border.
 pub fn card<R>(ui: &mut Ui, pal: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()

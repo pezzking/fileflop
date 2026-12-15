@@ -31,8 +31,6 @@ pub struct GroupsForm {
     pub open: Option<String>,
     /// The name and the people of groups as typed, kept until saved or discarded (also of groups left).
     pub drafts: Vec<GroupDraft>,
-    /// "Remove" was pressed once: asks again.
-    pub removing: bool,
     /// Rights of people and groups as typed, kept the same way.
     pub rights: Vec<RightsDraft>,
     /// The section or mount whose "who sees it" is being changed: only for groups, and the groups.
@@ -271,7 +269,7 @@ impl FileflopApp {
             }
             ui.add_space(4.0);
             if self.admin.groups.is_empty() {
-                small(ui, "No groups yet. Give a group shared sections and folders, or switch permissions off for all its people.", &pal);
+                empty_state(ui, PAGE.icon, "No groups yet", "Give a group shared sections and folders, or switch permissions off for all its people.", None, &pal);
             }
             let mut groups = self.admin.groups.clone();
             groups.sort_by_key(|g| g.name.to_lowercase());
@@ -303,7 +301,6 @@ impl FileflopApp {
                 p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 25.0), gal, pal.faint);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.forms.groups.open = Some(g.id.clone());
-                    self.forms.groups.removing = false;
                     self.forms.groups.error = None;
                 }
             }
@@ -371,23 +368,15 @@ impl FileflopApp {
                         if ui.add_enabled_ui(renamed, |ui| soft_button(ui, "Rename", None, &pal, false)).inner.clicked() {
                             app.rename_group(&g.id);
                         }
-                        if !app.forms.groups.removing {
-                            if soft_button(ui, "Remove", Some(Icon::Trash), &pal, true).clicked() {
-                                app.forms.groups.removing = true;
-                            }
-                        } else {
-                            if soft_button(ui, "Delete group", Some(Icon::Trash), &pal, true).clicked() {
-                                ops.push(AdminOp::RemoveGroup { id: g.id.clone() });
-                                app.forms.groups.open = None;
-                            }
-                            if soft_button(ui, "Cancel", None, &pal, false).clicked() {
-                                app.forms.groups.removing = false;
-                            }
+                    });
+                    // (Last, at the right, under a line, so it isn't pressed in passing; what it means is asked.)
+                    ui.add_space(14.0);
+                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 7.0, egui::Stroke::new(1.0, pal.border));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                        if soft_button(ui, "Delete group", Some(Icon::Trash), &pal, true).clicked() {
+                            app.dialog = Some(crate::app::Dialog::RemoveGroup { id: g.id.clone(), name: g.name.clone() });
                         }
                     });
-                    if app.forms.groups.removing {
-                        small(ui, "Its people lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted.", &pal);
-                    }
                 });
                 ui.add_space(10.0);
 
@@ -504,6 +493,20 @@ impl FileflopApp {
                 (Err(e), Some(d)) => d.error = Some(e),
                 (Err(e), None) => app.oops(e),
             }
+        });
+    }
+
+    /// Deletes a group (asked first in `Dialog::RemoveGroup`); its page closes once it is gone.
+    pub fn remove_group(&mut self, id: String) {
+        let key = id.clone();
+        self.admin_op(AdminOp::RemoveGroup { id }, move |app, r| match r {
+            Ok(()) => {
+                if app.forms.groups.open.as_deref() == Some(key.as_str()) {
+                    app.forms.groups.open = None;
+                }
+                app.forms.groups.drafts.retain(|d| d.id != key);
+            }
+            Err(e) => app.oops(e),
         });
     }
 

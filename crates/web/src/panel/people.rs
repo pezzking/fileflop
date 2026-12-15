@@ -594,24 +594,34 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "Account", &pal);
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                // (Someone who signs in through the organisation or the directory needs no Fileflop password;
-                // one who has one already can still be given another.)
-                if (u.has_password || !u.linked) && soft_button(ui, "Set password", None, &pal, false).clicked() {
-                    self.forms.reset = Some((u.id.clone(), String::new()));
-                }
-                if soft_button(ui, if u.admin { "Make member" } else { "Make admin" }, None, &pal, false).clicked() {
-                    ops.push(AdminOp::SetRole { id: u.id.clone(), admin: !u.admin });
-                }
-                if u.id != me && soft_button(ui, if u.disabled { "Enable" } else { "Disable" }, None, &pal, false).clicked() {
-                    ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
-                }
-                if (self.admin.directory.settings.enabled || u.directory || u.linked) && soft_button(ui, "Linked sign-in", None, &pal, false).clicked() {
+            // One fact a row, with what changes it at the right; each acts at once.
+            if fact_row(ui, "Role", if u.admin { "Admin" } else { "Member" }, Some(if u.admin { "Make member" } else { "Make admin" }), &pal) {
+                ops.push(AdminOp::SetRole { id: u.id.clone(), admin: !u.admin });
+            }
+            // (Someone who signs in through the organisation or the directory needs no Fileflop password;
+            // one who has one already can still be given another.)
+            let how = how_they_sign_in(u);
+            let how = how.strip_prefix("signs in ").unwrap_or(how);
+            let how = format!("{}{}", how[..1].to_uppercase(), &how[1..]);
+            if fact_row(ui, "Sign-in", &how, (u.has_password || !u.linked).then_some("Set password"), &pal) {
+                self.forms.reset = Some((u.id.clone(), String::new()));
+            }
+            if self.admin.directory.settings.enabled || u.directory || u.linked {
+                let linked = match (u.linked, u.directory) {
+                    (true, true) => "OIDC and LDAP",
+                    (true, false) => "OIDC",
+                    (false, true) => "LDAP",
+                    (false, false) => "Not linked",
+                };
+                if fact_row(ui, "Linked sign-in", linked, Some("Link…"), &pal) {
                     let open = self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false);
                     self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
                 }
-            });
+            }
+            let access = if u.disabled { "Disabled" } else { "Can sign in" };
+            if fact_row(ui, "Access", access, (u.id != me).then_some(if u.disabled { "Enable" } else { "Disable" }), &pal) {
+                ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
+            }
             if self.forms.reset.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
                 let mut done = false;
                 ui.add_space(6.0);

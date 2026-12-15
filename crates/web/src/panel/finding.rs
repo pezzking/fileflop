@@ -113,6 +113,23 @@ mod tests {
     }
 
     #[test]
+    fn previews_and_editors_are_found_on_one_page() {
+        // What was on Previews and on Office editors is on "Previews and editors" now, in its own card.
+        for (typed, caption) in [("ffmpeg", "Previews"), ("ghostscript", "Previews"), ("wordcraft", "Office editors"), ("pdfcraft", "Office editors"), ("check again", "Office editors")] {
+            let h = find(pages(), typed);
+            assert_eq!(h[0].page.id, "files", "{typed}");
+            assert_eq!(h[0].caption, caption, "{typed}");
+        }
+        // The page's own name, and the editors' old one.
+        assert!(ids("previews and editors").contains(&"files"));
+        assert!(ids("office editors").contains(&"files"));
+        // The switch for editing is on Features as well as on its own page.
+        let editing = ids("editing in the browser");
+        assert!(editing.contains(&"files") && editing.contains(&"features"), "{editing:?}");
+        assert!(ids("sharing links").contains(&"features"));
+    }
+
+    #[test]
     fn finding_nothing_gives_nothing_and_nothing_typed_gives_every_page() {
         assert!(ids("zebra crossing").is_empty());
         assert_eq!(ids("").len(), pages().count());

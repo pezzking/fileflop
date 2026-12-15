@@ -425,7 +425,7 @@ impl MountKind {
     /// The short word for the kind, as the side list and the control panel show it.
     pub fn tag(self) -> &'static str {
         match self {
-            MountKind::Folder => "Mounted source",
+            MountKind::Folder => "Mounted folder",
             MountKind::Nfs => "NFS",
             MountKind::Ftp => "FTP",
             MountKind::S3 => "S3",
