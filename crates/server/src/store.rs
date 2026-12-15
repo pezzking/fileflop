@@ -45,6 +45,17 @@ pub fn data_dir() -> PathBuf {
     std::env::var_os("FILEFLOP_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("data"))
 }
 
+/// The room on the disk the data folder is on; None when it can't be told (or the storage doesn't say).
+pub fn disk() -> Option<fileflop_shared::api::Disk> {
+    #[cfg(unix)]
+    {
+        let s = rustix::fs::statvfs(&data_dir()).ok()?;
+        Some(fileflop_shared::api::Disk { free: s.f_bavail * s.f_frsize, total: s.f_blocks * s.f_frsize }).filter(|d| d.total > 0)
+    }
+    #[cfg(not(unix))]
+    None
+}
+
 pub fn config_dir() -> PathBuf {
     data_dir().join("config")
 }

@@ -645,3 +645,51 @@ fn an_agent_finds_by_meaning_only_what_its_key_sees() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A restart (an update) signs nobody out; signing out, and a new password, hold across it.
+#[test]
+fn a_restart_signs_nobody_out() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-restart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // With an encryption key: what Fileflop keeps itself is encrypted, the sign-ins too.
+    let key = dir.join("key");
+    std::fs::write(&key, "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=").unwrap();
+    let env = [("FILEFLOP_ENCRYPTION_KEY_FILE", key.to_str().unwrap())];
+    let s = Server::start_with(&dir, &env);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    let (status, v) = s.as_page(&admin, "POST", "/api/admin", &json!({ "AddPerson": { "name": "riley", "display": "Riley", "password": RILEY_PASSWORD, "admin": false } }));
+    assert_eq!(status, 200);
+    assert!(v["disk"]["total"].as_u64().unwrap() > v["disk"]["free"].as_u64().unwrap(), "an admin sees the room on the disk: {}", v["disk"]);
+    let riley_id = v["users"].as_array().unwrap().iter().find(|u| u["name"] == "riley").unwrap()["id"].as_str().unwrap().to_string();
+    let riley = s.sign_in("riley", RILEY_PASSWORD);
+    let phone = s.sign_in("riley", RILEY_PASSWORD);
+    let left = s.sign_in("riley", RILEY_PASSWORD);
+    assert_eq!(s.as_page(&left, "POST", "/api/sign-out", &Value::Null).0, 200);
+    let (data, _) = s.stop();
+
+    // Neither a cookie nor who it belongs to can be read in the data folder.
+    let file = std::fs::read(data.join("config/sessions.json")).unwrap();
+    for c in [&admin, &riley, &phone] {
+        assert!(!holds(&file, c.split_once('=').unwrap().1));
+    }
+    assert!(!holds(&file, &riley_id), "encrypted with the server's key");
+
+    let s = Server::start_with(&dir, &env);
+    for c in [&admin, &riley, &phone] {
+        assert_eq!(s.as_page(c, "GET", "/api/admin", &Value::Null).0, 200, "still signed in");
+    }
+    assert_eq!(s.as_page(&left, "GET", "/api/admin", &Value::Null).0, 401, "signed out stays signed out");
+    let (_, mine) = s.as_page(&riley, "GET", "/api/admin", &Value::Null);
+    assert!(mine["disk"].is_null(), "not a member's business");
+    // A new password ends the person's other sign-ins, and nobody else's.
+    assert_eq!(s.as_page(&riley, "POST", "/api/admin", &json!({ "SetPassword": { "id": riley_id, "password": "riley's next long password" } })).0, 200);
+    assert_eq!(s.as_page(&phone, "GET", "/api/admin", &Value::Null).0, 401);
+    s.stop();
+    let s = Server::start_with(&dir, &env);
+    assert_eq!(s.as_page(&phone, "GET", "/api/admin", &Value::Null).0, 401);
+    assert_eq!(s.as_page(&riley, "GET", "/api/admin", &Value::Null).0, 200);
+    assert_eq!(s.as_page(&admin, "GET", "/api/admin", &Value::Null).0, 200);
+    s.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}

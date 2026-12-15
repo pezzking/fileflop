@@ -1548,6 +1548,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         } else {
             ProviderView::default()
         },
+        disk: if admin { store::disk() } else { None },
         data_dir: if admin { store::data_dir().display().to_string() } else { String::new() },
         directory: if admin { crate::ldap::view(&a.ldap) } else { Default::default() },
         groups: if admin { a.groups.iter().map(|g| GroupView { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
@@ -1633,6 +1634,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
     let admin = user.is_admin();
     let only_admin = || if admin { Ok(()) } else { Err(refused()) };
     let noted = crate::log::of_admin(app, user, &body);
+    let new_password = if let AdminOp::SetPassword { id, .. } = &body { Some(id.clone()) } else { None };
     let r: Result<(), Answer> = (|| {
         if let Some(r) = crate::control::admin_op(app, user, &body) {
             return r;
@@ -1970,6 +1972,12 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
     match r {
         Ok(()) => {
             crate::log::done(noted);
+            // A new password signs that person out everywhere but in the browser it was set in.
+            if let Some(id) = new_password {
+                let here = http::session_of(&req);
+                app.sessions.lock().unwrap().end_others(&id, here.as_deref());
+                app.hub.end_others(&id, here.as_deref());
+            }
             // People who were removed or switched off hear nothing more; everyone else looks again at
             // which places they have.
             app.hub.keep_people(&app.accounts.lock().unwrap());

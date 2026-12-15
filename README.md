@@ -167,7 +167,7 @@ instead (Photos its tiles), and the choice is kept for the next folder.
 
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
 directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted source: a volume mounted into the container; an NFS share; an FTP server; an S3 bucket on AWS or another S3 store; a Windows or Samba share over SMB 2 or 3. Fileflop speaks FTP, S3 and SMB itself, so nothing is mounted into the container. When an admin allows it, a member may add an FTP server, bucket or share of their own), and 15 themes besides
-Fileflop's own two. Admins set up users, authentication, shared sections, external storage and previews in the control panel, at the foot
+Fileflop's own two. Admins set up users, sign-in, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
 **My files for members.** An admin can switch off "My files" for everyone who is not an admin (control panel,
@@ -215,6 +215,9 @@ docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data ghcr.io/pezzki
 Then open http://localhost:8080 and make the first admin account (or set `FILEFLOP_ADMIN_PASSWORD` for the first
 start: that makes an admin called `admin`). Your files and Fileflop's settings live in the `/data` volume. To reach Fileflop from other computers (for sharing links and OpenID Connect sign-in), set
 `FILEFLOP_PUBLIC_URL` to the address people use, such as `https://files.example.com`.
+
+People stay signed in across a restart or an update, until 30 days after their last visit. Signing out ends that
+browser's sign-in; a new password ends the person's sign-ins in all other browsers.
 
 **Signing in through an LDAP directory** (OpenLDAP, Active Directory): in the control panel (at the foot of the
 sidebar, for admins), Sign-in, fill in the "LDAP / Active Directory" card: the address (`ldaps://ldap.example.com`, or `ldap://` with StartTLS), a service
@@ -287,6 +290,11 @@ the person's own files, the trash included. The strictest setting wins: a permis
 in; the smallest limit counts. Admins always have every permission. The server checks every request; the page only hides
 what is off. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
 mount that was only for groups then stays closed to everyone but admins.
+
+**The control panel** opens with how everything stands: what needs an admin (mail that failed, storage that can't be
+reached, a disk almost full), a line for each area, and the free space on the disk of `/data`. "Find a setting" goes
+to a setting by a word of it, or by its environment variable. What you typed and didn't save stays until you save or
+discard it, also when you open another page of the panel.
 
 **Features** (control panel, Features) switches the Scratchpad, comments, folder upload and the update check on
 or off for everyone, admins too; sharing links and editing in the browser are switched at the top of their own pages

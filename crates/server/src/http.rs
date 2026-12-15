@@ -2,6 +2,7 @@
 
 use crate::accounts::{Accounts, User};
 use crate::share::{header, url_decode};
+use crate::sessions::{Sessions, SESSION_SECONDS};
 use crate::store;
 use crate::thumbs::Helpers;
 use fileflop_shared::api::CHANGE_HEADER;
@@ -15,18 +16,12 @@ use tiny_http::{Method, Request, Response, Server};
 /// Requests handled at the same time.
 const WORKERS: usize = 16;
 /// A sign-in lasts this long without being used.
-pub const SESSION_SECONDS: u64 = 30 * 24 * 3600;
 /// A sign-in at the provider has this long to come back.
 const PROVIDER_SECONDS: u64 = 600;
 /// A JSON request body is at most this big (uploads are not JSON and have no limit here).
 pub(crate) const MOST_JSON: u64 = 8 * 1024 * 1024;
 const SESSION_COOKIE: &str = "ff_session";
 const PROVIDER_COOKIE: &str = "ff_signin";
-
-pub struct Session {
-    pub user: String,
-    pub expires: u64,
-}
 
 pub struct Pending {
     pub started: crate::oidc::Started,
@@ -38,7 +33,7 @@ pub struct Pending {
 pub struct App {
     pub accounts: Mutex<Accounts>,
     pub settings: Mutex<ServerSettings>,
-    pub sessions: Mutex<HashMap<String, Session>>,
+    pub sessions: Mutex<Sessions>,
     pub pending: Mutex<HashMap<String, Pending>>,
     pub found: Helpers,
     /// The open pages, and what they are told by themselves.
@@ -196,7 +191,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     let app = Arc::new(App {
         accounts: Mutex::new(accounts),
         settings: Mutex::new(store::load_settings()),
-        sessions: Mutex::new(HashMap::new()),
+        sessions: Mutex::new(Sessions::open(store::config_dir().join("sessions.json"), now())),
         pending: Mutex::new(HashMap::new()),
         found: Helpers::detect(),
         hub: Default::default(),
@@ -306,16 +301,13 @@ pub fn start_session(app: &App, user: &str) -> tiny_http::Header {
         let _ = a.save();
     }
     let token = format!("{}{}", crate::share::new_token(), crate::share::new_token());
-    let mut sessions = app.sessions.lock().unwrap();
-    let t = now();
-    sessions.retain(|_, s| s.expires > t);
-    sessions.insert(token.clone(), Session { user: user.to_string(), expires: t + SESSION_SECONDS });
+    app.sessions.lock().unwrap().start(&token, user, now());
     session_cookie(app, &token, SESSION_SECONDS)
 }
 
 pub fn end_session(app: &App, req: &Request) -> tiny_http::Header {
     if let Some(token) = cookie(req, SESSION_COOKIE) {
-        app.sessions.lock().unwrap().remove(&token);
+        app.sessions.lock().unwrap().end(&token);
         app.hub.end_session(&token);
     }
     session_cookie(app, "", 0)
@@ -329,16 +321,7 @@ pub fn session_of(req: &Request) -> Option<String> {
 /// Who sent this request: a signed-in person whose account still works.
 pub fn signed_in(app: &App, req: &Request) -> Option<User> {
     let token = cookie(req, SESSION_COOKIE)?;
-    let id = {
-        let mut sessions = app.sessions.lock().unwrap();
-        let s = sessions.get_mut(&token)?;
-        if s.expires <= now() {
-            sessions.remove(&token);
-            return None;
-        }
-        s.expires = now() + SESSION_SECONDS;
-        s.user.clone()
-    };
+    let id = app.sessions.lock().unwrap().user_of(&token, now())?;
     // Switched off or past its last day: the session is worth nothing any more.
     app.accounts.lock().unwrap().user(&id).filter(|u| u.works()).cloned()
 }

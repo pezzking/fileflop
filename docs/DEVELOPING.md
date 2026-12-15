@@ -129,6 +129,9 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
   or in Fileflop's own `.fileflop` folder (`api::Place::find`, `share::inside`). A folder someone shared with the
   person is one more such folder (`RootKind::Shared`, from `accounts::shares`), checked the same way with that
   folder as the limit; what only its owner may do (the trash, sharing links) is refused there (`sharing.rs`).
+- Who is signed in is kept in `<data>/config/sessions.json` (`sessions.rs`), so a restart signs nobody out: only the
+  SHA-256 of each cookie, its person and its last day (30 days after its last use), encrypted when there is a key.
+  Signing out ends that one; a new password ends the person's others. The account is looked up at every request.
 - What a person may do (upload, download, sharing links, sharing with people, the Scratchpad, emptying the
   trash, the space of their home) is worked out at every request from the accounts (`Accounts::rights_of`)
   and checked where the request is handled in `api.rs` and `sharing.rs`; the page only hides what is off.
@@ -162,7 +165,8 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | File | What it does |
 |---|---|
 | `crates/server/src/main.rs` | Starts the server, `--version`, `--health`, `--screenshot` |
-| `crates/server/src/http.rs` | The web server: sessions, the page's files, sign-in through a provider, handing on requests |
+| `crates/server/src/http.rs` | The web server: who a request comes from, the page's files, sign-in through a provider, handing on requests |
+| `crates/server/src/sessions.rs` | Who is signed in, kept across restarts |
 | `crates/server/src/api.rs` | Everything under `/api`: listing, files, changes, uploads, settings, people and places |
 | `crates/server/src/download.rs` | Downloads got ready first (`/api/download`, `/api/ticket/...`): encrypted zips, one-time tickets; zips sent while they are made |
 | `crates/server/src/live.rs` | The news for open pages (`/api/events`): who is told what changed, and watching open folders |

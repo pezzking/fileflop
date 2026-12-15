@@ -48,6 +48,7 @@ mod picture;
 mod search;
 mod s3;
 mod sealed;
+mod sessions;
 mod share;
 mod sharing;
 mod smb;

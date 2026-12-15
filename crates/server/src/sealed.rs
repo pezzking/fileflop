@@ -770,6 +770,23 @@ pub fn own_bytes(at: &Path, content: &[u8]) -> Result<Vec<u8>, String> {
     w.finish().map_err(|e| e.to_string())
 }
 
+/// As `own_write`, a file only Fileflop's own user can read.
+pub fn own_write_private(path: &Path, content: &[u8]) -> Result<(), String> {
+    let bytes = own_bytes(path, content)?;
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".new");
+    let tmp = path.with_file_name(name);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(&tmp).and_then(|mut f| f.write_all(&bytes)).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 /// Writes one of Fileflop's own files: beside it first, then in its place.
 pub fn own_write(path: &Path, content: &[u8]) -> Result<(), String> {
     let bytes = own_bytes(path, content)?;

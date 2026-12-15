@@ -509,6 +509,23 @@ pub struct AdminView {
     /// admins may add an FTP server, an S3 bucket or an SMB share of their own. Off unless an admin says so.
     #[serde(default)]
     pub members_add_storage: bool,
+    /// Admins only: the disk the data folder is on.
+    #[serde(default)]
+    pub disk: Option<Disk>,
+}
+
+/// How much room a disk has, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Disk {
+    pub free: u64,
+    pub total: u64,
+}
+
+impl Disk {
+    /// Less than a twentieth is free.
+    pub fn almost_full(&self) -> bool {
+        self.free < self.total / 20
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

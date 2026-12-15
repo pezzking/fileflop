@@ -6,7 +6,8 @@ use crate::icons::Icon;
 use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Color32, RichText, Ui};
-use fileflop_shared::api::{AdminView, LinkInfo, MailLogEntry};
+use fileflop_shared::api::{AdminView, Disk, LinkInfo, MailLogEntry};
+use fileflop_shared::model::human_size;
 use fileflop_shared::encryption::{EncryptionInfo, KeyState};
 use fileflop_shared::search::SearchInfo;
 use fileflop_shared::users::UsersView;
@@ -96,6 +97,9 @@ pub fn needs(f: &Facts) -> Vec<Line> {
     let problem = |text: String, page, open| Line { problem: true, text, page, open };
     let notice = |text: String, page, open| Line { problem: false, text, page, open };
     let mut silent: Vec<&str> = Vec::new();
+    if let Some(d) = f.admin.disk.filter(|d| d.almost_full()) {
+        out.push(problem(format!("The disk of the data folder is almost full: {} free of {}.", human_size(d.free), human_size(d.total)), "start", ""));
+    }
     match &f.encryption {
         Known::Got(e) => {
             if e.key == KeyState::Wrong {
@@ -457,6 +461,9 @@ impl FileflopApp {
             });
             ui.add_space(gap);
         }
+        if let Some(d) = self.admin.disk {
+            disk_card(ui, d, &pal);
+        }
         if let Some((page, adding)) = go {
             self.start_go(page, adding);
         }
@@ -478,6 +485,22 @@ impl FileflopApp {
         }
         self.panel_page(page, None);
     }
+}
+
+/// The room on the data folder's disk, across the whole width: in words, and as a bar of what is used.
+fn disk_card(ui: &mut Ui, d: Disk, pal: &Pal) {
+    card(ui, pal, |ui| {
+        ui.set_min_width(ui.available_width());
+        caption(ui, "Disk of the data folder", pal);
+        ui.add_space(4.0);
+        ui.label(RichText::new(format!("{} free of {}", human_size(d.free), human_size(d.total))).font(font(15.5)).color(pal.text));
+        ui.add_space(6.0);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::hover());
+        let used = (1.0 - d.free as f32 / d.total.max(1) as f32).clamp(0.0, 1.0);
+        ui.painter().rect_filled(r, egui::CornerRadius::same(3), pal.hover);
+        let full = egui::Rect::from_min_size(r.min, egui::vec2((r.width() * used).max(6.0), r.height()));
+        ui.painter().rect_filled(full, egui::CornerRadius::same(3), if d.almost_full() { pal.danger } else { pal.accent });
+    });
 }
 
 /// A line of "Needs you": a dot, the sentence, and the button to its page at the right (under it when narrow).
@@ -615,6 +638,19 @@ mod tests {
         // Each one opens the page that deals with it.
         assert_eq!(lines.iter().find(|l| l.text.contains("Archive")).unwrap().page, "mounts");
         assert_eq!(lines.iter().find(|l| l.text.contains("mail")).unwrap().page, "mail");
+    }
+
+    #[test]
+    fn a_full_disk_is_a_problem_before_it_is_full() {
+        let mut admin = AdminView { disk: Some(Disk { free: 60_000_000_000, total: 1_000_000_000_000 }), ..Default::default() };
+        assert!(needs(&facts(&admin)).is_empty());
+        admin.disk = Some(Disk { free: 40_000_000_000, total: 1_000_000_000_000 });
+        let lines = needs(&facts(&admin));
+        assert_eq!(texts(&lines), vec!["The disk of the data folder is almost full: 40.0 GB free of 1.0 TB."]);
+        assert!(lines[0].problem && lines[0].open.is_empty());
+        // Not told by the storage: nothing is said.
+        admin.disk = None;
+        assert!(needs(&facts(&admin)).is_empty());
     }
 
     #[test]

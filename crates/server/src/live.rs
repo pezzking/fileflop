@@ -93,6 +93,11 @@ impl Hub {
         self.listeners.lock().unwrap().retain(|l| l.session != session);
     }
 
+    /// A new password ends a person's other sign-ins, and what they hear.
+    pub fn end_others(&self, user: &str, keep: Option<&str>) {
+        self.listeners.lock().unwrap().retain(|l| l.user != user || Some(l.session.as_str()) == keep);
+    }
+
     /// People who were removed or switched off stop hearing anything at once.
     pub fn keep_people(&self, accounts: &Accounts) {
         self.listeners.lock().unwrap().retain(|l| accounts.user(&l.user).map(|u| u.works()).unwrap_or(false));
