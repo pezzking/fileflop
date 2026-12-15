@@ -1552,6 +1552,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         directory: if admin { crate::ldap::view(&a.ldap) } else { Default::default() },
         groups: if admin { a.groups.iter().map(|g| GroupView { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
         mail: if admin { crate::mail::view(&a.mail, &app.public_url) } else { Default::default() },
+        meaning: if admin { crate::meaning::view(&a.meaning) } else { Default::default() },
         env: if admin { a.env.view() } else { Default::default() },
         no_member_homes: admin && a.no_member_homes,
         members_add_storage: a.members_add_storage,
@@ -1881,6 +1882,18 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 }
                 a.mail = next.mail;
             }
+            AdminOp::SaveMeaning(n) => {
+                only_admin()?;
+                let typed = n.key.as_deref().is_some_and(|s| !s.is_empty());
+                let mut next = crate::env::Parts::of(&a);
+                next.meaning = crate::meaning::merged(&a.meaning, n);
+                crate::env::guard(&a, fileflop_shared::env::EMBEDDINGS, &mut next, typed).map_err(bad)?;
+                if next.meaning.enabled {
+                    crate::meaning::check(&next.meaning).map_err(bad)?;
+                }
+                a.meaning = next.meaning;
+                app.search.meaning.changed();
+            }
             AdminOp::Unlink { id, directory } => {
                 only_admin()?;
                 a.unlink(&id, directory).map_err(bad)?;
@@ -2017,6 +2030,15 @@ fn mail_try(mut req: Request, app: &App, user: &User) {
     reply(req, r);
 }
 
+/// "Test" of search by meaning (admins only): the settings as typed; a sentence.
+fn meaning_try(mut req: Request, app: &App, user: &User) {
+    if !user.is_admin() {
+        return respond(req, refused());
+    }
+    let r = read_json::<fileflop_shared::search::MeaningSettings>(&mut req).and_then(|s| crate::meaning::try_it(app, s).map_err(bad));
+    reply(req, r);
+}
+
 // ───────────────────────── the way in ─────────────────────────
 
 /// `by_key`: the person of a key for other programs the request came with (http.rs let it through, to
@@ -2129,6 +2151,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("pad/from-file", true) => pad_from_file(req, app, &user),
         ("ldap-try", true) => ldap_try(req, app, &user),
         ("mail-try", true) => mail_try(req, app, &user),
+        ("meaning-try", true) => meaning_try(req, app, &user),
         ("mail-log", false) if user.is_admin() => reply(req, Ok(crate::mail::log_for_admin(app))),
         ("mail-log", false) => respond(req, refused()),
         ("log", false) if user.is_admin() => {
@@ -2151,6 +2174,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("keys", true) => crate::keys::change(req, app, &user),
         ("links/all", false) => crate::control::links_for_admin(req, app, &user),
         ("search", false) => crate::search::answer(req, app, &user),
+        ("search/pads", false) => crate::search::pads_answer(req, app, &user),
         ("search/state", false) => crate::search::state(req, app, &user),
         ("encryption", false) => crate::convert::state(req, app, &user),
         // "Edit in …" (editors.rs).

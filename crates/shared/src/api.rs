@@ -496,6 +496,9 @@ pub struct AdminView {
     /// Admins only.
     #[serde(default)]
     pub mail: MailView,
+    /// Search by meaning.
+    #[serde(default)]
+    pub meaning: crate::search::MeaningView,
     /// Admins only: what the server's environment sets (shown as "set by the environment", not changeable).
     #[serde(default)]
     pub env: crate::env::EnvView,
@@ -654,6 +657,8 @@ pub enum AdminOp {
     SetMembersAddStorage { on: bool },
     /// Reads every file again for searching inside them.
     RebuildSearch,
+    /// Search by meaning: the embedding server.
+    SaveMeaning(crate::search::MeaningSettings),
     /// Encryption of what is already there (the Encryption page).
     Encryption(crate::encryption::EncOp),
 }

@@ -37,8 +37,9 @@ pub struct PadsState {
     /// The pads removed in the last month, and whether their list is shown instead of the pads.
     removed: Vec<PadInfo>,
     show_removed: bool,
-    /// Words the list is filtered by (the field shows once there are more than `FILTER_FROM` pads).
+    /// Words the list is filtered by, and what the server found for them (pad_find.rs).
     pub(crate) filter: String,
+    pub(crate) find: crate::pad_find::PadFind,
     /// The pad is being drawn beside the files (the split view): its top line is the short one.
     split_now: bool,
     /// The pads were asked for from the split view (once).
@@ -87,9 +88,6 @@ fn pad_colour_menu(ui: &mut Ui, now: u8, pal: &crate::theme::Pal) -> Option<u8> 
     }
     chosen
 }
-
-/// With more pads than this, a field above the list filters them.
-const FILTER_FROM: usize = 8;
 
 /// A choice from the menu of how the text is shown.
 #[derive(Clone, Copy)]
@@ -403,7 +401,7 @@ impl FileflopApp {
 
     /// Opens the pad `step` places below the open one in the list as it is shown (above, when negative).
     fn pad_step(&mut self, step: i32) {
-        let shown: Vec<String> = self.pads.list.iter().filter(|p| pad_matches(p, &self.pads.filter)).map(|p| p.id.clone()).collect();
+        let shown: Vec<String> = self.pads_shown().into_iter().map(|p| p.id).collect();
         // (While one is still being fetched, from that one: several presses go on as far.)
         let now = self.pads.opening.clone().or_else(|| self.pads.open.as_ref().map(|p| p.id().to_string()));
         if let Some(at) = step_in(&shown, now.as_deref(), step) {
@@ -989,15 +987,15 @@ impl FileflopApp {
             self.pad_new("", "");
         }
         ui.add_space(4.0);
-        // Many pads: a field to find one by its title or its first lines.
-        let filtering = self.pads.list.len() > FILTER_FROM;
-        if filtering {
+        // A field to find a pad (none with a single pad).
+        if self.pads.list.len() > 1 {
             ui.add_space(2.0);
-            ui.add(egui::TextEdit::singleline(&mut self.pads.filter).font(font(13.5)).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 5)).hint_text("Filter pads"));
+            ui.add(egui::TextEdit::singleline(&mut self.pads.filter).font(font(13.5)).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 5)).hint_text("Find in all pads"));
             ui.add_space(8.0);
         } else if self.pads.loaded {
             self.pads.filter.clear();
         }
+        self.pad_find_tick(ui.ctx());
         let open = self.pads.open.as_ref().map(|p| p.id().to_string());
         // The open pad's card shows what is in the editor now, not what the list said when it was read.
         if let Some(p) = &self.pads.open {
@@ -1014,14 +1012,12 @@ impl FileflopApp {
         let mut colour = None;
         let (mut share, mut remove) = (None, None);
         let may_share = self.may().share;
-        let words = self.pads.filter.clone();
+        let pads = self.pads_shown();
         // Room below the pads for the way to the removed ones.
         let foot = if self.pads.removed.is_empty() { 0.0 } else { 56.0 };
         ScrollArea::vertical().id_salt("pads").auto_shrink([false, false]).max_height((ui.available_height() - foot).max(60.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            let mut shown = 0;
-            for pad in self.pads.list.iter().filter(|p| pad_matches(p, &words)) {
-                shown += 1;
+            for pad in &pads {
                 let active = open.as_deref() == Some(pad.id.as_str());
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 78.0), Sense::click());
                 if !ui.is_rect_visible(rect) {
@@ -1085,11 +1081,10 @@ impl FileflopApp {
                 let beside = if tools { 24.0 + if may_share { 56.0 } else { 28.0 } } else { 24.0 };
                 let g = elided(p, &pad.title, font(14.5), pal.text, width - beside);
                 p.galley(rect.min + egui::vec2(12.0, 9.0), g, pal.text);
-                let mut y = rect.min.y + 31.0;
-                for line in pad.preview.lines().take(1) {
-                    let g = elided(p, line, font(12.5), pal.subtle, width);
+                let y = rect.min.y + 31.0;
+                if let Some(line) = self.pad_found_line(pad).or_else(|| pad.preview.lines().next().map(String::from)) {
+                    let g = elided(p, &line, font(12.5), pal.subtle, width);
                     p.galley(Pos2::new(rect.min.x + 12.0, y), g, pal.subtle);
-                    y += 17.0;
                 }
                 let when = format!("{} · {}", model::human_time(pad.changed), model::human_size(pad.size));
                 let when = p.text(Pos2::new(rect.min.x + 12.0, rect.max.y - 15.0), Align2::LEFT_CENTER, when, font(11.5), pal.faint);
@@ -1098,9 +1093,9 @@ impl FileflopApp {
                     chosen = Some(pad.id.clone());
                 }
             }
-            if shown == 0 && !words.trim().is_empty() {
+            if let Some(words) = self.pad_find_note(pads.is_empty()) {
                 ui.add_space(6.0);
-                ui.label(RichText::new("No pad has these words in its title or first lines.").font(font(13.0)).color(pal.subtle));
+                ui.add(egui::Label::new(RichText::new(words).font(font(13.0)).color(pal.subtle)).wrap());
             }
         });
         if let Some((id, on)) = pin {

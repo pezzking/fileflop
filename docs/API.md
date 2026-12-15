@@ -141,6 +141,8 @@ claude mcp add --transport http fileflop https://files.example.com/mcp --header 
 - **Writing** never overwrites someone's change: `write_file` needs the `stamp` that `read_file` gave. Pads change live
   for everyone who has them open, and their history keeps the earlier text. Of a file an agent changes, the text of
   before goes to the trash. No tool deletes, moves or shares.
+- **Searching**: `search_files` and `search_pads` look for words. Where an admin set up search by meaning they also give a
+  few that are about the same thing, marked `"by": "meaning"` (`GET /api/search` does with `&meaning=1`).
 - **Only text**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and not FTP, S3 or SMB
   storage.
 - **Be careful with text of others.** A pad or file can hold words meant to mislead an agent. Let it write only where you

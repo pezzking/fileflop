@@ -19,6 +19,10 @@ struct Server {
 
 impl Server {
     fn start(dir: &Path) -> Server {
+        Server::start_with(dir, &[])
+    }
+
+    fn start_with(dir: &Path, env: &[(&str, &str)]) -> Server {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let data = dir.join("data");
         let output = dir.join(format!("output-{port}.txt"));
@@ -31,6 +35,7 @@ impl Server {
             .env("FILEFLOP_ADMIN_PASSWORD", ADMIN_PASSWORD)
             // Each refusal below comes "from" an address of its own, so they don't add up.
             .env("FILEFLOP_TRUST_PROXY", "1")
+            .envs(env.iter().copied())
             .stdout(Stdio::from(out.try_clone().unwrap()))
             .stderr(Stdio::from(out))
             .spawn()
@@ -575,5 +580,68 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
     // A Fileflop from before limits reads a limited key's hash as one no key has.
     let accounts = files.iter().find(|(p, _)| p.file_name().is_some_and(|n| n == "accounts.json")).map(|(_, b)| String::from_utf8_lossy(b).to_string()).unwrap();
     assert!(accounts.contains("\"limited:"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Search by meaning set up by the environment, with a made-up embedding server: an agent finds what its key
+/// sees and nothing else, and the embedding server's key is nowhere to be read.
+#[test]
+fn an_agent_finds_by_meaning_only_what_its_key_sees() {
+    const EMBEDDING_KEY: &str = "embedding-key-Wm41";
+    let embedder = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", embedder.server_addr());
+    std::thread::spawn(move || {
+        for mut req in embedder.incoming_requests() {
+            let mut body = String::new();
+            let _ = req.as_reader().read_to_string(&mut body);
+            let v: Value = serde_json::from_str(&body).unwrap();
+            let allowed = req.headers().iter().any(|h| h.value == format!("Bearer {EMBEDDING_KEY}"));
+            let about = |t: &str| if ["boiler", "heating"].iter().any(|w| t.contains(w)) { json!([1.0, 0.1]) } else { json!([0.1, 1.0]) };
+            let data: Vec<Value> = v["input"].as_array().unwrap().iter().enumerate().map(|(n, t)| json!({ "index": n, "embedding": about(t.as_str().unwrap()) })).collect();
+            let _ = req.respond(tiny_http::Response::from_string(json!({ "data": data }).to_string()).with_status_code(if allowed { 200 } else { 401 }));
+        }
+    });
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-meaning-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = Server::start_with(&dir, &[("FILEFLOP_EMBEDDINGS_URL", &url), ("FILEFLOP_EMBEDDINGS_MODEL", "made-up"), ("FILEFLOP_EMBEDDINGS_KEY", EMBEDDING_KEY)]);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    let full = s.make_key(&admin, "Agent", false, "");
+    let home = home_of(&s.with_key(&full, "GET", "/api/state", b"", "127.0.0.1").1);
+    for name in ["Notes", "Private"] {
+        assert_eq!(s.as_page(&admin, "POST", "/api/op", &json!({ "root": home, "op": { "NewFolder": { "dir": "/", "name": name } } })).0, 200);
+    }
+    for (at, name, text) in [("/Notes", "a.txt", "the boiler\n"), ("/Notes", "b.txt", "a cat\n"), ("/Notes", "c.txt", "a dog\n"), ("/Private", "d.txt", "SECRETDIARY boiler\n")] {
+        assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir={at}&name={name}"), &[("Cookie", &admin), ("X-Fileflop", "1")], text.as_bytes()).0, 200);
+    }
+    let found = |key: &str| s.tool(key, "search_files", json!({ "query": "heating" })).unwrap().concat();
+    let all = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let f = found(&full);
+        f.contains("/Notes/a.txt") && f.contains("/Private/d.txt") && f.contains("\"by\": \"meaning\"")
+    });
+    assert!(all, "{}", found(&full));
+    assert!(!found(&full).contains("b.txt"), "what is about something else isn't");
+    let (_, v) = s.limited_key(&admin, "Notes only", false, json!({ "pads": false, "places": [{ "root": home, "name": "", "path": "/Notes" }] }));
+    let notes = v["made"].as_str().unwrap();
+    let f = found(notes);
+    assert!(f.contains("/Notes/a.txt") && !f.contains("d.txt") && !f.contains("SECRETDIARY"), "{f}");
+    assert!(s.tool(notes, "search_pads", json!({ "query": "heating" })).is_err());
+    // The environment's settings can't be changed on the page, and its key isn't shown or written.
+    let (_, v) = s.as_page(&admin, "GET", "/api/admin", &Value::Null);
+    assert!(v["meaning"]["has_key"] == true && v["meaning"]["settings"]["enabled"] == true && !v.to_string().contains(EMBEDDING_KEY));
+    let mut other = v["meaning"]["settings"].clone();
+    other["url"] = json!("http://192.0.2.1");
+    let body = json!({ "SaveMeaning": other }).to_string();
+    let (status, _, b) = s.ask("POST", "/api/admin", &[("Cookie", &admin), ("X-Fileflop", "1"), ("Content-Type", "application/json")], body.as_bytes());
+    let said = String::from_utf8_lossy(&b);
+    assert!(status == 400 && said.contains("FILEFLOP_EMBEDDINGS_URL"), "{status} {said}");
+    let (data, output) = s.stop();
+    let mut files = vec![(output.clone(), std::fs::read(&output).unwrap())];
+    every_file(&data, &mut files);
+    assert!(files.iter().any(|(p, _)| p.ends_with("index/meaning/list.json")));
+    for (p, b) in &files {
+        assert!(!holds(b, EMBEDDING_KEY), "the key is in {}", p.display());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

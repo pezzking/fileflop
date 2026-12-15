@@ -1,5 +1,5 @@
 //! Settings from the environment (plan 025): sign-in through an organisation (OpenID Connect) and a
-//! directory (LDAP), e-mail, shared sections and mounts, given as `FILEFLOP_<PART>_<FIELD>` variables
+//! directory (LDAP), e-mail, search by meaning, shared sections and mounts, given as `FILEFLOP_<PART>_<FIELD>` variables
 //! (names in `fileflop_shared::env`), for Docker Compose and Kubernetes.
 //!
 //! - The environment wins at every start. What it sets is locked: the page shows it as "set by the
@@ -103,16 +103,18 @@ pub struct Parts {
     pub provider: Provider,
     pub ldap: crate::ldap::Settings,
     pub mail: crate::mail::Settings,
+    pub meaning: crate::meaning::Settings,
 }
 
 impl Parts {
     pub fn of(a: &Accounts) -> Parts {
-        Parts { provider: a.provider.clone(), ldap: a.ldap.clone(), mail: a.mail.clone() }
+        Parts { provider: a.provider.clone(), ldap: a.ldap.clone(), mail: a.mail.clone(), meaning: a.meaning.clone() }
     }
     fn put(self, a: &mut Accounts) {
         a.provider = self.provider;
         a.ldap = self.ldap;
         a.mail = self.mail;
+        a.meaning = self.meaning;
     }
 }
 
@@ -195,7 +197,7 @@ fn flag(v: &str) -> Result<bool, String> {
 /// Sets one field from its variable's value. The error says what is wrong without the value.
 fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
     let t = v.trim().to_string();
-    let (o, l, m) = (&mut p.provider, &mut p.ldap, &mut p.mail);
+    let (o, l, m, e) = (&mut p.provider, &mut p.ldap, &mut p.mail, &mut p.meaning);
     match name {
         OIDC_ENABLED => o.enabled = flag(v)?,
         OIDC_ISSUER => o.config.issuer = t,
@@ -237,6 +239,13 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
         MAIL_FROM_ADDRESS => m.from_address = t,
         MAIL_FROM_NAME => m.from_name = crate::mail::clean_line(&t, 80),
         MAIL_PUBLIC_URL => m.public_url = t.trim_end_matches('/').to_string(),
+        EMBEDDINGS_ENABLED => e.enabled = flag(v)?,
+        EMBEDDINGS_URL => e.url = t,
+        EMBEDDINGS_MODEL => e.model = t,
+        EMBEDDINGS_KEY => e.key = v.trim().to_string(),
+        EMBEDDINGS_QUERY_PREFIX => e.query_prefix = t,
+        EMBEDDINGS_TEXT_PREFIX => e.text_prefix = t,
+        EMBEDDINGS_ENCRYPTED => e.encrypted = flag(v)?,
         _ => return Err("isn't a setting Fileflop knows.".into()),
     }
     Ok(())
@@ -244,8 +253,8 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
 
 /// Copies one field, by its variable, from `from` to `to`.
 fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
-    let (o, l, m) = (&mut to.provider, &mut to.ldap, &mut to.mail);
-    let (fo, fl, fm) = (&from.provider, &from.ldap, &from.mail);
+    let (o, l, m, e) = (&mut to.provider, &mut to.ldap, &mut to.mail, &mut to.meaning);
+    let (fo, fl, fm, fe) = (&from.provider, &from.ldap, &from.mail, &from.meaning);
     match name {
         OIDC_ENABLED => o.enabled = fo.enabled,
         OIDC_ISSUER => o.config.issuer = fo.config.issuer.clone(),
@@ -280,6 +289,13 @@ fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
         MAIL_FROM_ADDRESS => m.from_address = fm.from_address.clone(),
         MAIL_FROM_NAME => m.from_name = fm.from_name.clone(),
         MAIL_PUBLIC_URL => m.public_url = fm.public_url.clone(),
+        EMBEDDINGS_ENABLED => e.enabled = fe.enabled,
+        EMBEDDINGS_URL => e.url = fe.url.clone(),
+        EMBEDDINGS_MODEL => e.model = fe.model.clone(),
+        EMBEDDINGS_KEY => e.key = fe.key.clone(),
+        EMBEDDINGS_QUERY_PREFIX => e.query_prefix = fe.query_prefix.clone(),
+        EMBEDDINGS_TEXT_PREFIX => e.text_prefix = fe.text_prefix.clone(),
+        EMBEDDINGS_ENCRYPTED => e.encrypted = fe.encrypted,
         _ => {}
     }
 }
@@ -291,6 +307,7 @@ fn beside(secret: &str) -> &'static [&'static str] {
         OIDC_CLIENT_SECRET => &[OIDC_ISSUER, OIDC_CLIENT_ID],
         LDAP_BIND_PASSWORD => &[LDAP_ADDRESS, LDAP_BIND_DN],
         MAIL_PASSWORD => &[MAIL_HOST, MAIL_PORT, MAIL_USER],
+        EMBEDDINGS_KEY => &[EMBEDDINGS_URL],
         _ => &[],
     }
 }
@@ -353,7 +370,7 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
     }
     let mut parts = Parts::of(a);
     let mut used: Vec<&str> = Vec::new();
-    let parts_list: [(&[&str], &str, &str); 3] = [(OIDC, OIDC_ENABLED, "Sign-in through your organisation"), (LDAP, LDAP_ENABLED, "Sign-in through a directory"), (MAIL, MAIL_ENABLED, "E-mail")];
+    let parts_list: [(&[&str], &str, &str); 4] = [(OIDC, OIDC_ENABLED, "Sign-in through your organisation"), (LDAP, LDAP_ENABLED, "Sign-in through a directory"), (MAIL, MAIL_ENABLED, "E-mail"), (EMBEDDINGS, EMBEDDINGS_ENABLED, "Search by meaning")];
     for (names, enabled, what) in parts_list {
         if part(a, env, &mut parts, &mut state, &mut out, names, enabled, what) {
             used.push(what);
@@ -441,8 +458,8 @@ fn known(name: &str) -> bool {
     if plain == LDAP_SYNC_HOURS {
         return true;
     }
-    if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_"].iter().any(|p| plain.starts_with(p)) {
-        return OIDC.contains(&plain) || LDAP.contains(&plain) || MAIL.contains(&plain);
+    if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_", "FILEFLOP_EMBEDDINGS_"].iter().any(|p| plain.starts_with(p)) {
+        return OIDC.contains(&plain) || LDAP.contains(&plain) || MAIL.contains(&plain) || EMBEDDINGS.contains(&plain);
     }
     for (prefix, fields) in [("FILEFLOP_SECTION_", SECTION_FIELDS), ("FILEFLOP_MOUNT_", MOUNT_FIELDS)] {
         if let Some(rest) = plain.strip_prefix(prefix) {
@@ -498,6 +515,7 @@ fn part(a: &Accounts, env: &Env, parts: &mut Parts, state: &mut State, out: &mut
         let on = match enabled {
             OIDC_ENABLED => next.provider.enabled.then(|| check_oidc(a, &next.provider)),
             LDAP_ENABLED => next.ldap.enabled.then(|| check_ldap(a, &next.ldap)),
+            EMBEDDINGS_ENABLED => next.meaning.enabled.then(|| crate::meaning::check(&next.meaning)),
             _ => next.mail.enabled.then(|| crate::mail::check(&next.mail)),
         };
         match on {

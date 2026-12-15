@@ -11,7 +11,7 @@ use fileflop_shared::model::human_size;
 use fileflop_shared::search::SearchInfo;
 use std::sync::{Arc, Mutex};
 
-pub const PAGE: super::Page = super::Page { id: "search", title: "Full-text search", line: "Find words inside files, not only in their names.", icon: Icon::Search, draw: FileflopApp::search_page };
+pub const PAGE: super::Page = super::Page { id: "search", title: "Full-text search", line: "Find words inside files, and files by what they are about.", icon: Icon::Search, draw: FileflopApp::search_page };
 
 /// Asked again after this long; more often while the index is being built.
 const AGAIN: f64 = 20.0;
@@ -58,7 +58,7 @@ impl FileflopApp {
         let now = ui.input(|i| i.time);
         let (due, busy) = {
             let v = view.lock().unwrap();
-            let busy = v.info.as_ref().map(|i| i.on && !i.ready).unwrap_or(false);
+            let busy = v.info.as_ref().map(|i| i.on && (!i.ready || i.meaning.waiting > 0)).unwrap_or(false);
             (v.at.map(|t| now - t > if busy { AGAIN_BUSY } else { AGAIN }).unwrap_or(true), busy)
         };
         if due {
@@ -71,6 +71,8 @@ impl FileflopApp {
         let info = v.info.clone();
         let error = v.error.clone();
         drop(v);
+        let v_info = info.clone();
+        let view_again = { let view = view.clone(); move || view.lock().unwrap().at = None };
         let mut switch = None;
         let mut again = false;
         card(ui, &pal, |ui| {
@@ -107,6 +109,10 @@ impl FileflopApp {
                 small(ui, "Reads every file again. Results are incomplete until it is done.", &pal);
             });
         });
+        if let Some(i) = v_info {
+            ui.add_space(10.0);
+            self.meaning_card(ui, i.on, &i.meaning, &view_again);
+        }
         if let Some(on) = switch {
             let v = view.clone();
             self.admin_op(AdminOp::SetSearch { on }, move |app, r| match r {

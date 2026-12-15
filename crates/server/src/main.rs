@@ -35,6 +35,7 @@ mod ldap;
 mod log;
 mod mail;
 mod mcp;
+mod meaning;
 mod newer;
 mod nfs;
 mod oidc;

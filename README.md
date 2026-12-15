@@ -62,7 +62,25 @@ files, the trash, NFS mounts, FTP servers, S3 buckets and SMB shares are not rea
 text in `/data/index` (only its own user can read it): at most 5 MB of text of one file, 500 MB in all, and a PDF or
 office file that takes longer than a minute is left out. Changes made through Fileflop are found at once; changes made
 by other programs when the folder is open in a page, or within ten minutes. An admin switches it off (which removes
-the index) or rebuilds it in the control panel, Full-text search.
+the index) or rebuilds it in the control panel, Full-text search. The field above the list of pads finds words anywhere
+in your pads.
+
+**Search by meaning.** Off until an admin gives Fileflop an embedding server (control panel, Full-text search, or
+`FILEFLOP_EMBEDDINGS_…`): any that answers `/v1/embeddings` as OpenAI does, such as Text Embeddings Inference, Ollama or
+vLLM. Search then also finds files and pads about the same thing in other words or another language: at most ten, below the
+others and marked "By meaning". The text of files and pads, and what people search for, is sent to that server; Fileflop
+keeps only numbers made from it (at most 256 MB, in `/data/index`). Encrypted places, and pads when the server has an
+encryption key, are left out unless the admin ticks them. It needs full-text search. An example beside Fileflop, from the
+documentation of Text Embeddings Inference (take a current version from its page):
+
+    docker network create fileflop
+    docker run -d --name embeddings --network fileflop -v embeddings:/data \
+      ghcr.io/huggingface/text-embeddings-inference:cpu-<version> --model-id intfloat/multilingual-e5-base
+
+and for Fileflop, in the same network: `FILEFLOP_EMBEDDINGS_URL=http://embeddings`,
+`FILEFLOP_EMBEDDINGS_MODEL=intfloat/multilingual-e5-base`, `FILEFLOP_EMBEDDINGS_QUERY_PREFIX=query:`,
+`FILEFLOP_EMBEDDINGS_TEXT_PREFIX=passage:`. In Kubernetes: a Deployment and a Service of that image, and the Service's name
+in the address. Let nothing but Fileflop reach it.
 
 **Editing office files and PDFs in the browser.** The image comes with four web editors: WordCraft 0.21.0 (`.docx`,
 `.odt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.ods`, `.csv`, …), DeckCraft 0.20.0 (`.pptx`, …) and PdfCraft 0.23.2
@@ -289,6 +307,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them may sign in there. `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups` |
 | `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
+| `FILEFLOP_EMBEDDINGS_URL`, `_MODEL`, `_KEY`, `_QUERY_PREFIX`, `_TEXT_PREFIX`, `_ENCRYPTED` (1: also what is kept encrypted), `_ENABLED` | Search by meaning: the embedding server |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `0`: people who are not admins have no "My files" (their files stay where they are); `1` or not set: they do |
 | `FILEFLOP_HOME_TEMPLATE` | Where new users' "My files" are made: `<mounted source's name>/users/{name}` (`{name}`: the sign-in name before the "@"; `{login}`: all of it); not set: Fileflop's own storage |
 | `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
@@ -307,7 +326,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also sits very faintly behind the files). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 
-Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`,
+Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`, `FILEFLOP_EMBEDDINGS_KEY`,
 `FILEFLOP_MOUNT_<n>_FTP_PASSWORD`, `FILEFLOP_MOUNT_<n>_S3_SECRET_KEY`, `FILEFLOP_MOUNT_<n>_SMB_PASSWORD`, `FILEFLOP_ADMIN_PASSWORD`. While a password comes from the environment, the
 server and name it is sent to can't be changed in the control panel either.
 

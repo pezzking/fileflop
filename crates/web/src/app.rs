@@ -337,6 +337,7 @@ pub struct Forms {
     pub people: crate::panel::PeopleForm,
     pub groups: crate::panel::GroupsForm,
     pub mail: crate::panel::MailForm,
+    pub meaning: crate::panel::MeaningForm,
     pub field_sets: crate::panel::FieldSetsForm,
 }
 
@@ -389,6 +390,7 @@ impl Default for Forms {
             people: Default::default(),
             groups: Default::default(),
             mail: Default::default(),
+            meaning: Default::default(),
             field_sets: Default::default(),
         }
     }
@@ -1489,6 +1491,7 @@ impl FileflopApp {
                 app.forms.provider_groups_scope = v.provider.groups_scope;
                 app.forms.directory.load(&v.directory);
                 app.forms.mail.load(&v.mail);
+                app.forms.meaning.load(&v.meaning);
                 app.admin = v;
             }
         });
@@ -1834,6 +1837,14 @@ impl FileflopApp {
                 items.truncate(RECENT_COUNT);
             }
             _ => self.sort_items(&mut items),
+        }
+        // What was found by meaning comes last, the closest first, whatever the column sorted by.
+        if self.place == Place::Search {
+            let (by_field, typed) = fileflop_shared::fields::field_words(&self.search, self.field_sets());
+            if by_field.is_empty() {
+                let have: BTreeSet<PathBuf> = items.iter().map(|e| e.path.clone()).collect();
+                items.extend(self.near_entries(&have, fileflop_shared::meta::search_words(&typed).1));
+            }
         }
         self.items = items;
         let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();

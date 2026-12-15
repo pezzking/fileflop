@@ -436,6 +436,7 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SetSectionAccess { id, everyone, .. } => (LogKind::Settings, place(id), if *everyone { "A shared section is for everyone".into() } else { "A shared section is for chosen groups".into() }),
         AdminOp::SetMountAccess { id, everyone, .. } => (LogKind::Settings, place(id), if *everyone { "External storage is for everyone".into() } else { "External storage is for chosen groups".into() }),
         AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => return None,
+        AdminOp::SaveMeaning(s) => (LogKind::Settings, String::new(), format!("Saved the settings of search by meaning ({}{})", if s.enabled { "on" } else { "off" }, if s.enabled && s.encrypted { ", also what is encrypted" } else { "" })),
         AdminOp::SetSearch { on } => (LogKind::Settings, String::new(), if *on { "Switched full-text search on".into() } else { "Switched full-text search off".into() }),
         AdminOp::RebuildSearch => (LogKind::Settings, String::new(), "Rebuilt the search index".into()),
         AdminOp::Encryption(op) => {

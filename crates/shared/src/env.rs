@@ -44,6 +44,15 @@ pub const MAIL_FROM_ADDRESS: &str = "FILEFLOP_MAIL_FROM_ADDRESS";
 pub const MAIL_FROM_NAME: &str = "FILEFLOP_MAIL_FROM_NAME";
 pub const MAIL_PUBLIC_URL: &str = "FILEFLOP_MAIL_PUBLIC_URL";
 
+/// Search by meaning, through an embedding server of one's own (meaning.rs).
+pub const EMBEDDINGS_ENABLED: &str = "FILEFLOP_EMBEDDINGS_ENABLED";
+pub const EMBEDDINGS_URL: &str = "FILEFLOP_EMBEDDINGS_URL";
+pub const EMBEDDINGS_MODEL: &str = "FILEFLOP_EMBEDDINGS_MODEL";
+pub const EMBEDDINGS_KEY: &str = "FILEFLOP_EMBEDDINGS_KEY";
+pub const EMBEDDINGS_QUERY_PREFIX: &str = "FILEFLOP_EMBEDDINGS_QUERY_PREFIX";
+pub const EMBEDDINGS_TEXT_PREFIX: &str = "FILEFLOP_EMBEDDINGS_TEXT_PREFIX";
+pub const EMBEDDINGS_ENCRYPTED: &str = "FILEFLOP_EMBEDDINGS_ENCRYPTED";
+
 /// Whether people who are not admins have their own files ("My files"): 1 (the default) or 0.
 pub const MY_FILES_FOR_MEMBERS: &str = "FILEFLOP_MY_FILES_FOR_MEMBERS";
 /// Where new users' "My files" are made: "<mounted source's name>/users/{name}" ({name}: the sign-in name
@@ -61,6 +70,7 @@ pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
 pub const OIDC: &[&str] = &[OIDC_ENABLED, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_CREATE_ACCOUNTS, OIDC_GROUPS, OIDC_GROUPS_SCOPE];
 pub const LDAP: &[&str] = &[LDAP_ENABLED, LDAP_ADDRESS, LDAP_STARTTLS, LDAP_BIND_DN, LDAP_BIND_PASSWORD, LDAP_BASE, LDAP_FILTER, LDAP_ID_ATTRIBUTE, LDAP_NAME_ATTRIBUTE, LDAP_MEMBER_GROUP, LDAP_ADMIN_GROUP, LDAP_JOIN_BY_NAME, LDAP_CREATE_ACCOUNTS, LDAP_JOIN_PROVIDER, LDAP_JOIN_CLAIM, LDAP_JOIN_ATTRIBUTE, LDAP_CA_CERT];
 pub const MAIL: &[&str] = &[MAIL_ENABLED, MAIL_HOST, MAIL_PORT, MAIL_SECURITY, MAIL_USER, MAIL_PASSWORD, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_PUBLIC_URL];
+pub const EMBEDDINGS: &[&str] = &[EMBEDDINGS_ENABLED, EMBEDDINGS_URL, EMBEDDINGS_MODEL, EMBEDDINGS_KEY, EMBEDDINGS_QUERY_PREFIX, EMBEDDINGS_TEXT_PREFIX, EMBEDDINGS_ENCRYPTED];
 
 /// The fields of a numbered shared section (`FILEFLOP_SECTION_<n>_<field>`).
 pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS", "ENCRYPT"];
@@ -72,14 +82,14 @@ pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP
 
 /// Secrets: each also taken from a file named by `<name>_FILE`, and never written down or shown.
 pub fn is_secret(name: &str) -> bool {
-    matches!(name, OIDC_CLIENT_SECRET | LDAP_BIND_PASSWORD | MAIL_PASSWORD | "FILEFLOP_ADMIN_PASSWORD") || (name.starts_with("FILEFLOP_MOUNT_") && ["_FTP_PASSWORD", "_S3_SECRET_KEY", "_SMB_PASSWORD"].iter().any(|s| name.ends_with(s)))
+    matches!(name, OIDC_CLIENT_SECRET | LDAP_BIND_PASSWORD | MAIL_PASSWORD | EMBEDDINGS_KEY | "FILEFLOP_ADMIN_PASSWORD") || (name.starts_with("FILEFLOP_MOUNT_") && ["_FTP_PASSWORD", "_S3_SECRET_KEY", "_SMB_PASSWORD"].iter().any(|s| name.ends_with(s)))
 }
 
 /// What the environment gives, as an admin's page is told (no values: those are in the settings).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EnvView {
-    /// The variables in use for sign-in and e-mail.
+    /// The variables in use for sign-in, e-mail and search by meaning.
     pub set: Vec<String>,
     /// Fields that stay as they are because a secret beside them is set by the environment (a password
     /// is only sent to the server it was given for): the variables they would have.

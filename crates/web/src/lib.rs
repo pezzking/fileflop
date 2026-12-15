@@ -21,6 +21,7 @@ mod mdtools;
 mod net;
 mod pad_paste;
 mod pad_share;
+mod pad_find;
 mod pads;
 mod pages;
 mod places;

@@ -368,10 +368,12 @@ const PLACE: (&str, &str, bool) = ("place", "The place's name or id, from list_p
 const PAD: (&str, &str, bool) = ("pad", "The pad's title or id.", true);
 const FROM: (&str, &str, bool) = ("from_line#", "The first line to give, counted from 1. For long texts.", false);
 
+const AWAY: &str = "Only words were looked for: the server that searches by meaning doesn't answer now.";
+
 const TOOLS: &[Tool] = &[
     Tool { name: "list_pads", title: "List pads", about: About::Pads, writes: false, says: "Lists the pads of the Scratchpad, the one changed last first: id, title, when it was changed, whose it is.", takes: &[] },
     Tool { name: "read_pad", title: "Read a pad", about: About::Pads, writes: false, says: "Gives the text of a pad.", takes: &[PAD, FROM] },
-    Tool { name: "search_pads", title: "Search the pads", about: About::Pads, writes: false, says: "Finds pads whose title and text hold all the words, with the lines found.", takes: &[("query", "The words to look for.", true)] },
+    Tool { name: "search_pads", title: "Search the pads", about: About::Pads, writes: false, says: "Finds pads whose title and text hold all the words, with the lines found. Where this Fileflop can search by meaning, also the few pads that are closest to what you ask, marked \"by\": \"meaning\": they may be about something else.", takes: &[("query", "The words to look for, or a short question.", true)] },
     Tool { name: "create_pad", title: "Create a pad", about: About::Pads, writes: true, says: "Makes a new pad.", takes: &[("title", "Its title.", true), ("text", "Its text, in Markdown.", true)] },
     Tool { name: "append_to_pad", title: "Add to a pad", about: About::Pads, writes: true, says: "Adds text on a new line at the end of a pad.", takes: &[PAD, ("text", "The text to add.", true)] },
     Tool { name: "edit_pad", title: "Edit a pad", about: About::Pads, writes: true, says: "Replaces one piece of a pad's text. People who have the pad open see it at once.", takes: &[PAD, ("old_text", "The piece as it is now. It must be there exactly once.", true), ("new_text", "What comes in its place; empty removes it.", true)] },
@@ -379,7 +381,7 @@ const TOOLS: &[Tool] = &[
     Tool { name: "list_folder", title: "List a folder", about: About::Files, writes: false, says: "Lists what is in a folder.", takes: &[PLACE, ("path", "The folder, like /Notes. Left out: the top.", false)] },
     Tool { name: "read_file", title: "Read a text file", about: About::Files, writes: false, says: "Gives the text of a text, Markdown or code file, and its stamp (needed by write_file).", takes: &[PLACE, ("path", "The file, like /Notes/todo.md.", true), FROM] },
     Tool { name: "find_files", title: "Find files by name", about: About::Files, writes: false, says: "Finds files and folders whose name holds all the words.", takes: &[("query", "The words to look for in names.", true), ("place", "Only this place. Left out: all of them.", false)] },
-    Tool { name: "search_files", title: "Search inside files", about: About::Files, writes: false, says: "Finds files that hold all the words, each with a line found.", takes: &[("query", "The words to look for.", true), ("place", "Only this place. Left out: all of them.", false)] },
+    Tool { name: "search_files", title: "Search inside files", about: About::Files, writes: false, says: "Finds files that hold all the words, each with a line found. Where this Fileflop can search by meaning, also the few files that are closest to what you ask, marked \"by\": \"meaning\": they may be about something else.", takes: &[("query", "The words to look for, or a short question.", true), ("place", "Only this place. Left out: all of them.", false)] },
     Tool { name: "create_file", title: "Create a text file", about: About::Files, writes: true, says: "Makes a new text or Markdown file. Refused when the name is taken.", takes: &[PLACE, ("path", "The new file, like /Notes/plan.md. Its folder must be there.", true), ("text", "What it holds.", true)] },
     Tool { name: "edit_file", title: "Edit a text file", about: About::Files, writes: true, says: "Replaces one piece of a text file.", takes: &[PLACE, ("path", "The file.", true), ("old_text", "The piece as it is now. It must be there exactly once.", true), ("new_text", "What comes in its place; empty removes it.", true)] },
     Tool { name: "write_file", title: "Rewrite a text file", about: About::Files, writes: true, says: "Puts a new text in place of everything in a text file. Refused when it was changed since it was read.", takes: &[PLACE, ("path", "The file.", true), ("text", "All of the new text.", true), ("stamp", "The stamp read_file gave.", true)] },
@@ -531,7 +533,23 @@ fn call(r: &Reach, tool: &Tool, a: &Args) -> Said<Vec<String>> {
                 v["found"] = json!(lines);
                 found.push(v);
             }
-            one(json!({ "pads": found }))
+            let near = crate::meaning::pads(r.app, r.user, a.must("query")?);
+            let pads = crate::pad_share::list(r.app, r.user);
+            for h in near.hits {
+                let Some(pad) = pads.iter().find(|p| p.id == h.id) else { continue };
+                let mut v = about_pad(pad);
+                if found.iter().any(|f| f["id"] == v["id"]) {
+                    continue;
+                }
+                v["by"] = json!("meaning");
+                v["found"] = json!([{ "line": h.line, "text": h.text }]);
+                found.push(v);
+            }
+            let mut v = json!({ "pads": found });
+            if near.away {
+                v["note"] = json!(AWAY);
+            }
+            one(v)
         }
         "create_pad" => {
             let pad = r.app.pads.create(&r.user.id, a.must("title")?, a.must("text")?).map_err(|e| words_of(api::pad_no(e)))?;
@@ -631,7 +649,8 @@ fn call(r: &Reach, tool: &Tool, a: &Args) -> Said<Vec<String>> {
             let query = a.must("query")?;
             words(query)?;
             let mut found = Vec::new();
-            let (mut more, mut ready) = (false, true);
+            let (mut more, mut ready, mut away) = (false, true, false);
+            let mut near: Vec<Value> = Vec::new();
             for (p, only) in places(r, a.may("place"))? {
                 let x = crate::search::inside_only(r.app, r.user, &p.root.id, query, only.as_deref()).map_err(words_of)?;
                 if !x.on {
@@ -650,8 +669,24 @@ fn call(r: &Reach, tool: &Tool, a: &Args) -> Said<Vec<String>> {
                     }
                     found.push(v);
                 }
+                if x.meaning {
+                    let x = crate::meaning::files(r.app, r.user, &p.root.id, query, only.as_deref()).map_err(words_of)?;
+                    away |= x.away;
+                    for h in x.hits {
+                        let mut v = json!({ "place": p.root.name, "path": h.entry.path.to_string_lossy(), "text": h.text, "by": "meaning" });
+                        if h.line > 0 {
+                            v["line"] = json!(h.line);
+                        }
+                        near.push(v);
+                    }
+                }
             }
+            near.retain(|n| !found.iter().any(|f: &Value| f["place"] == n["place"] && f["path"] == n["path"]));
+            found.extend(near);
             let mut v = json!({ "found": found, "more": more });
+            if away {
+                v["note"] = json!(AWAY);
+            }
             if !ready {
                 v["note"] = json!("Fileflop is still reading files: there may be more.");
             }

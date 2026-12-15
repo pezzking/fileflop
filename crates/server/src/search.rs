@@ -24,7 +24,7 @@ use crate::accounts::{MountKind, User};
 use crate::http::{json, problem, respond, Answer, App};
 use crate::model::{self, Kind, OWN_DIR};
 use crate::thumbs::{self, Helpers, Ran};
-use fileflop_shared::search::{InsideAnswer, InsideHit, SearchInfo};
+use fileflop_shared::search::{InsideAnswer, InsideHit, PadAnswer, PadHit, SearchInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
@@ -309,6 +309,8 @@ pub struct Search {
     skip: Vec<PathBuf>,
     /// The index thread is reading files now.
     busy: Mutex<bool>,
+    /// Search by meaning (meaning.rs): kept beside the index, in `index/meaning`.
+    pub meaning: crate::meaning::Meaning,
 }
 
 impl Search {
@@ -317,7 +319,7 @@ impl Search {
     pub fn new(data: &Path) -> Search {
         let data = data.canonicalize().unwrap_or_else(|_| data.to_path_buf());
         let skip = ["config", "pads", "cache", "work", "log", "index", "editors"].iter().map(|n| data.join(n)).collect();
-        Search { dir: Some(data.join("index")), skip, ..Search::default() }
+        Search { dir: Some(data.join("index")), skip, meaning: crate::meaning::Meaning::new(data.join("index").join("meaning")), ..Search::default() }
     }
 
     /// Whether the index leaves this path alone (Fileflop's own folders).
@@ -330,14 +332,20 @@ impl Search {
         Some(self.dir.as_ref()?.join("text").join(format!("{n}.txt")))
     }
 
-    /// Forgets everything, on disk too.
-    fn forget(&self) {
+    /// Forgets everything, on disk too. (`again`: it is made again at once, and what search by meaning keeps
+    /// of files that stayed the same is left there.)
+    fn forget(&self, again: bool) {
         let mut ix = self.index.lock().unwrap();
         // (The numbers of kept texts go on rising: an answer being made now never reads another file's text
         // under an old number.)
         *ix = Index { loaded: true, next_stored: ix.next_stored, ..Index::default() };
         if let Some(d) = &self.dir {
-            let _ = std::fs::remove_dir_all(d);
+            if again {
+                let _ = std::fs::remove_dir_all(d.join("text"));
+                let _ = std::fs::remove_file(d.join("files.json"));
+            } else {
+                let _ = std::fs::remove_dir_all(d);
+            }
         }
     }
 
@@ -373,7 +381,7 @@ impl Search {
 }
 
 /// A folder only Fileflop's user may open.
-fn make_private_dir(d: &Path) -> std::io::Result<()> {
+pub(crate) fn make_private_dir(d: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(d)?;
     #[cfg(unix)]
     {
@@ -384,7 +392,7 @@ fn make_private_dir(d: &Path) -> std::io::Result<()> {
 }
 
 /// Writes a file only Fileflop's user may read, by way of a new file put in its place.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     // (Sealed when the server has a key. The index can always be made again, so what is there is written
     // over, whatever it is: `own_bytes` is asked about a path where nothing is.)
     let bytes = &crate::sealed::own_bytes(&path.with_extension("new"), bytes).map_err(std::io::Error::other)?;
@@ -420,7 +428,7 @@ pub fn catch_up(app: &App) {
     work(app, q);
 }
 
-fn on(app: &App) -> bool {
+pub(crate) fn on(app: &App) -> bool {
     app.settings.lock().unwrap().search
 }
 
@@ -432,12 +440,13 @@ fn work(app: &App, mut q: Queue) {
     if !on(app) {
         let had = { s.index.lock().unwrap().live > 0 } || s.dir.as_ref().map(|d| d.exists()).unwrap_or(false);
         if had {
-            s.forget();
+            s.forget(false);
+            s.meaning.changed();
         }
         return;
     }
     if q.again {
-        s.forget();
+        s.forget(true);
     }
     let first = !s.index.lock().unwrap().loaded;
     s.load();
@@ -473,6 +482,70 @@ fn work(app: &App, mut q: Queue) {
         s.save();
     }
     *s.busy.lock().unwrap() = false;
+    s.meaning.files_read();
+}
+
+/// A file whose text is in the index, for search by meaning.
+pub(crate) struct Known {
+    pub path: PathBuf,
+    pub size: u64,
+    pub modified: u64,
+}
+
+/// Every file whose text is in the index, and whether all have been looked at since the start.
+pub(crate) fn known(app: &App) -> (Vec<Known>, bool) {
+    let ix = app.search.index.lock().unwrap();
+    (ix.docs.iter().flatten().filter(|d| d.how.searched()).map(|d| Known { path: d.path.clone(), size: d.size, modified: d.modified }).collect(), ix.ready)
+}
+
+/// The text of a file of the index, when the file is still as it was read.
+pub(crate) fn known_text(app: &App, path: &Path) -> Option<String> {
+    let d = {
+        let ix = app.search.index.lock().unwrap();
+        ix.by_path.get(path).and_then(|id| ix.docs[*id as usize].clone())
+    }?;
+    text_now(app, &d)
+}
+
+/// The same for a person: the file is looked up again in their place, as listing does (links resolved, inside
+/// it, not hidden). None: not to be shown. The second: its lines aren't those of the file (a PDF, an office file).
+pub(crate) fn seen_text(app: &App, p: &crate::api::Place, path: &Path) -> Option<(String, bool)> {
+    let d = {
+        let ix = app.search.index.lock().unwrap();
+        ix.by_path.get(path).and_then(|id| ix.docs[*id as usize].clone())
+    }?;
+    Some((seen_now(app, p, &d)?, d.stored.is_some()))
+}
+
+fn seen_now(app: &App, p: &crate::api::Place, d: &Doc) -> Option<String> {
+    let rel = d.path.strip_prefix(&p.folder).ok()?;
+    if hidden_in(rel) || rel.components().any(|c| c.as_os_str() == OWN_DIR) {
+        return None;
+    }
+    let real = p.find(&format!("/{}", rel.to_string_lossy())).ok()?;
+    if real != d.path {
+        return None;
+    }
+    text_now(app, d)
+}
+
+fn text_now(app: &App, d: &Doc) -> Option<String> {
+    let s = &app.search;
+    let md = std::fs::symlink_metadata(&d.path).ok()?;
+    if !md.is_file() {
+        return None;
+    }
+    if md.len() != d.size || nanos(&md) != d.modified {
+        // Changed since it was read: read again soon; not shown from what the index remembers.
+        if let Some(dir) = d.path.parent() {
+            s.jobs.folders([&dir.to_path_buf()]);
+        }
+        return None;
+    }
+    match d.stored {
+        Some(n) => s.text_path(n).and_then(|t| kept_text(&t)),
+        None => read_text(&d.path).ok().map(|t| cut_text(t).0),
+    }
 }
 
 /// Removes texts in `text/` that no file of the index has.
@@ -1009,7 +1082,7 @@ fn line_of(text: &str, words: &[String]) -> Option<(u32, String)> {
 
 /// A line as shown: tabs as spaces, nothing that isn't printed, at most `LINE_MOST` letters around the
 /// first word.
-fn shown_line(line: &str, words: &[String]) -> String {
+pub(crate) fn shown_line(line: &str, words: &[String]) -> String {
     let chars: Vec<char> = line.chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| !c.is_control()).collect();
     let low: Vec<char> = chars.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
     let low_text: String = low.iter().collect();
@@ -1048,7 +1121,7 @@ pub(crate) fn inside_only(app: &App, user: &User, root: &str, q: &str, only: Opt
         let found: Vec<Doc> = if words.is_empty() { Vec::new() } else { ix.matching(&words).into_iter().filter_map(|id| ix.docs[id as usize].as_ref()).filter(|d| d.how.searched() && d.path.starts_with(&p.folder) && only.is_none_or(|o| o.iter().any(|b| d.path.starts_with(b)))).cloned().collect() };
         (found, ix.ready)
     };
-    let mut answer = InsideAnswer { on: true, ready, hits: Vec::new(), more: false };
+    let mut answer = InsideAnswer { on: true, ready, hits: Vec::new(), more: false, meaning: crate::meaning::on(app), away: false };
     let mut found = found;
     found.sort_by(|a, b| a.path.cmp(&b.path));
     let start = Instant::now();
@@ -1057,35 +1130,11 @@ pub(crate) fn inside_only(app: &App, user: &User, root: &str, q: &str, only: Opt
             answer.more = true;
             break;
         }
-        let Ok(rel) = d.path.strip_prefix(&p.folder) else { continue };
-        if hidden_in(rel) || rel.components().any(|c| c.as_os_str() == OWN_DIR) {
-            continue;
-        }
-        // Looked up again in the person's place, as listing does: links resolved, inside it, not hidden.
-        let Ok(real) = p.find(&format!("/{}", rel.to_string_lossy())) else { continue };
-        if real != d.path {
-            continue;
-        }
-        let Ok(md) = std::fs::symlink_metadata(&real) else { continue };
-        if !md.is_file() {
-            continue;
-        }
-        if md.len() != d.size || nanos(&md) != d.modified {
-            // Changed since it was read: read again soon; not shown from what the index remembers.
-            if let Some(dir) = real.parent() {
-                s.jobs.folders([&dir.to_path_buf()]);
-            }
-            continue;
-        }
-        let text = match d.stored {
-            Some(n) => s.text_path(n).and_then(|t| kept_text(&t)),
-            None => read_text(&real).ok().map(|t| cut_text(t).0),
-        };
-        let Some(text) = text else { continue };
+        let Some(text) = seen_now(app, &p, d) else { continue };
         let Some((line, shown)) = line_of(&text, &words) else { continue };
-        let Some(entry) = model::Entry::from_path(&real) else { continue };
+        let Some(entry) = model::Entry::from_path(&d.path) else { continue };
         let line = if d.stored.is_some() { 0 } else { line };
-        answer.hits.push(InsideHit { entry: p.entry(entry), line, text: shown });
+        answer.hits.push(InsideHit { entry: p.entry(entry), line, text: shown, by_meaning: false });
     }
     Ok(answer)
 }
@@ -1094,10 +1143,47 @@ pub(crate) fn inside_only(app: &App, user: &User, root: &str, q: &str, only: Opt
 pub fn answer(req: tiny_http::Request, app: &App, user: &User) {
     let root = crate::http::query(&req, "root").unwrap_or_default();
     let q = crate::http::query(&req, "q").unwrap_or_default();
-    match inside(app, user, &root, &q) {
+    let by_meaning = crate::http::query(&req, "meaning").is_some_and(|v| v == "1");
+    match if by_meaning { crate::meaning::files(app, user, &root, &q, None) } else { inside(app, user, &root, &q) } {
         Ok(a) => respond(req, json(&a)),
         Err(a) => respond(req, a),
     }
+}
+
+/// `GET /api/search/pads?q=`: the person's pads with the words in their title or text; with `&meaning=1` those
+/// about the same.
+pub fn pads_answer(req: tiny_http::Request, app: &App, user: &User) {
+    if let Err(a) = crate::control::gate(app, "pads", "") {
+        return respond(req, a);
+    }
+    if !crate::api::rights(app, user).pad {
+        return respond(req, problem(403, "You may not do that."));
+    }
+    let q = crate::http::query(&req, "q").unwrap_or_default();
+    let a = if crate::http::query(&req, "meaning").is_some_and(|v| v == "1") { crate::meaning::pads(app, user, &q) } else { pads_with(app, user, &q) };
+    respond(req, json(&a))
+}
+
+/// Pads are found whether searching inside files is on or not: there is no index of them.
+fn pads_with(app: &App, user: &User, q: &str) -> PadAnswer {
+    let mut a = PadAnswer { meaning: crate::meaning::on(app), ..Default::default() };
+    let words: Vec<String> = q.split_whitespace().map(small_letters).collect();
+    if words.is_empty() {
+        return a;
+    }
+    for pad in crate::pad_share::list(app, user) {
+        let Ok(access) = crate::pad_share::access(app, user, &pad.id) else { continue };
+        let Ok((title, text)) = app.pads.text(&access.owner, &pad.id) else { continue };
+        let all = small_letters(&format!("{title}\n{text}"));
+        if !words.iter().all(|w| all.contains(w.as_str())) {
+            continue;
+        }
+        // (The line with most of the words; none when they are all in the title.)
+        let best = text.lines().enumerate().map(|(n, l)| (words.iter().filter(|w| small_letters(l).contains(w.as_str())).count(), n, l)).filter(|b| b.0 > 0).max_by_key(|b| (b.0, std::cmp::Reverse(b.1)));
+        let (line, text) = best.map(|(_, n, l)| (n as u32 + 1, shown_line(l, &words))).unwrap_or_default();
+        a.hits.push(PadHit { id: pad.id, line, text, by_meaning: false });
+    }
+    a
 }
 
 /// `GET /api/search/state` (admins only): what the control panel's page shows.
@@ -1155,6 +1241,7 @@ pub(crate) fn info(app: &App) -> SearchInfo {
     if h.soffice.is_none() {
         i.notes.push("LibreOffice isn't installed or isn't allowed (Previews page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
     }
+    i.meaning = s.meaning.info(app);
     if let Some(d) = &s.dir {
         i.disk_bytes = crate::ops::folder_size(d, Duration::from_secs(2), 1_000_000).bytes;
     }

@@ -26,6 +26,9 @@ key also loses the accounts, the pads and the notes, not only the files:** keep 
 - When the server can open encrypted files but has no key to encrypt with (only earlier keys), it keeps no
   small pictures of them and doesn't read their words for searching.
 
+- **Search by meaning** (when an admin set it up) leaves out encrypted places, and pads while the server has a key. With
+  "Also what is kept encrypted" ticked their text is sent to the embedding server, readable for whoever runs that one.
+
 ## What it protects
 
 Whoever reads the storage directly (its owner, someone with a copy or a backup of it) sees the names of files and

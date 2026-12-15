@@ -426,6 +426,8 @@ pub struct Accounts {
     pub keys: Vec<crate::keys::Key>,
     /// The mail server (its password is kept here, like the directory's).
     pub mail: crate::mail::Settings,
+    /// The embedding server of search by meaning (its key is kept here, like the mail server's password).
+    pub meaning: crate::meaning::Settings,
     /// The shared sections and mounts the environment made at the last start: ids and names only (env.rs).
     pub env_places: Vec<crate::env::Before>,
     /// People who are not admins have no "My files": their home is no place of theirs (`roots_for`), and

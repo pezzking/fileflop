@@ -216,6 +216,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     crate::live::watch(app.clone());
     crate::pads::watch(app.clone());
     crate::search::start(app.clone());
+    crate::meaning::start(app.clone());
     crate::convert::start(app.clone());
     // `FILEFLOP_LDAP_SYNC_HOURS` (sync.rs).
     if !alone {
