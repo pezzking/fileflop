@@ -3330,6 +3330,17 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     refused("new folder", op_as(&riley, &riley_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#), "may not upload");
     works("new folder", op_as(&casey, &casey_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#));
     refused("new note", op_as(&riley, &riley_home, r#"{"NewNote":{"dir":"/","name":"n"}}"#), "may not upload");
+    // Nor anything else that adds files: copies, zips, unzipping, sending to another place.
+    for (what, op) in [
+        ("copy", r#"{"Copy":{"paths":["/mine.txt"],"target":"/Inside"}}"#),
+        ("duplicate", r#"{"Duplicate":{"paths":["/mine.txt"]}}"#),
+        ("zip", r#"{"Zip":{"paths":["/mine.txt"],"name":"z"}}"#),
+        ("unzip", r#"{"Unzip":{"path":"/mine.txt"}}"#),
+    ] {
+        refused(what, op_as(&riley, &riley_home, op), "may not upload");
+    }
+    refused("send to", op_as(&riley, &riley_home, &format!(r#"{{"SendTo":{{"paths":["/mine.txt"],"to":"{riley_home}"}}}}"#)), "may not upload");
+    assert_eq!(std::fs::read_dir(root.join("data/homes").join(&riley_id)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("mine")).count(), 1, "nothing was added");
     // Riley still has what came before; download refused, looking stays.
     assert!(std::fs::metadata(root.join("data/homes").join(&riley_id).join("mine.txt")).is_ok());
     refused("download", ask(port, "GET", &format!("/api/file?root={riley_home}&path=/mine.txt&mode=download"), &[("Cookie", member)], b""), "may not download");

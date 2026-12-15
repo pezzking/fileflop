@@ -845,6 +845,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         }
         Op::Copy { paths, target } => {
             p.writable()?;
+            need(may.upload, NO_UPLOAD)?;
             let paths = find_all(&paths)?;
             let target = p.find(&target.to_string_lossy())?;
             if !target.is_dir() {
@@ -862,6 +863,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         }
         Op::Duplicate { paths } => {
             p.writable()?;
+            need(may.upload, NO_UPLOAD)?;
             let paths = find_all(&paths)?;
             fits(app, &p, size_of(&paths)?)?;
             for path in &paths {
@@ -875,6 +877,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         }
         Op::Zip { paths, name } => {
             p.writable()?;
+            need(may.upload, NO_UPLOAD)?;
             ops::valid_name(&name).map_err(bad)?;
             let paths = find_all(&paths)?;
             // (A zip file is at most about as big as what goes in it.)
@@ -888,6 +891,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         }
         Op::Unzip { path } => {
             p.writable()?;
+            need(may.upload, NO_UPLOAD)?;
             let path = p.find(&path.to_string_lossy())?;
             let room = room_left(app, &p)?;
             let dir = ops::unzip_within(&path, room.map(|(left, _)| left)).map_err(|e| match room {
@@ -986,6 +990,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let paths = find_all(&paths)?;
             let other = place(app, user, &to)?;
             other.writable()?;
+            need(may.upload, NO_UPLOAD)?;
             fits(app, &other, size_of(&paths)?)?;
             let mut n = 0;
             for path in &paths {
