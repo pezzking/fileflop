@@ -397,6 +397,7 @@ impl FileflopApp {
                 }
             })
         });
+        self.page_scrolls(&out.inner);
         self.columns.offsets.insert(dir.to_path_buf(), out.inner.state.clamped_offset().y);
     }
 

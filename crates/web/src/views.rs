@@ -206,13 +206,15 @@ impl FileflopApp {
                 self.uploads_ui(&ctx);
                 return;
             }
-            // The sign-in screen's painted sky, far behind the files: a veil of the page's colour over it keeps
-            // it faint, so nothing on the page is harder to read.
+            // The sign-in screen's painted sky and hills behind the files, under a veil of the page's colour: clear
+            // at the foot of the window, and stepping back when the files reach down there.
             let scenic = self.site_looks().sign_in_background == "scenic";
             if scenic {
                 let all = ui.max_rect();
-                crate::scene::paint(ui.painter(), all, &pal);
-                ui.painter().rect_filled(all, CornerRadius::ZERO, pal.bg.gamma_multiply(if pal.dark { 0.86 } else { 0.90 }));
+                // (As the page was last drawn; a page that doesn't say is taken to reach the foot.)
+                let low = self.page_low.take().map(|y| ((y - all.min.y) / all.height().max(1.0)).clamp(0.0, 1.0)).unwrap_or(1.0);
+                let low = ctx.animate_value_with_time(egui::Id::unique("scene: how low the files reach"), low, 0.25);
+                crate::scene::behind(ui.painter(), all, &pal, low);
             }
             let page = if scenic { Color32::TRANSPARENT } else { pal.bg };
             if if self.tiny { self.side_open } else { self.settings.side } {
@@ -292,6 +294,16 @@ impl FileflopApp {
         self.uploads_ui(&ctx);
         self.undo_ui(&ctx);
         self.drop_hint(&ctx);
+    }
+
+    /// Said by a page as it is drawn: what is written on it reaches down to `y` (for the scene behind it).
+    pub fn page_reaches(&mut self, y: f32) {
+        self.page_low = Some(self.page_low.map_or(y, |low| low.max(y)));
+    }
+
+    /// The same, for a page that scrolls.
+    pub fn page_scrolls<R>(&mut self, out: &egui::scroll_area::ScrollAreaOutput<R>) {
+        self.page_reaches(out.inner_rect.min.y + out.content_size.y.min(out.inner_rect.height()));
     }
 
     // ───────────────────────── the side list ─────────────────────────
@@ -1065,6 +1077,7 @@ impl FileflopApp {
             // (An empty folder still has the columns before it.)
             self.columns_view(ui);
         } else if self.items.is_empty() {
+            self.page_reaches(0.0);
             self.empty_state(ui);
         } else if self.settings.grid || self.place == Place::Photos {
             self.grid(ui);
@@ -1246,7 +1259,7 @@ impl FileflopApp {
         }
         let ticking = !self.selected().is_empty();
         let now = model::now();
-        sa.show_rows(ui, tile_h, rows, |ui, range| {
+        let out = sa.show_rows(ui, tile_h, rows, |ui, range| {
             for row in range {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = TILE_GAP;
@@ -1259,6 +1272,7 @@ impl FileflopApp {
             }
             ui.add_space(6.0);
         });
+        self.page_scrolls(&out);
     }
 
     fn tile(&mut self, ui: &mut Ui, e: &Entry, size: egui::Vec2, thumb_h: f32, ticking: bool, now: u64) {
@@ -1611,7 +1625,7 @@ impl FileflopApp {
             self.scroll_top = false;
         }
         let now = model::now();
-        sa.show_rows(ui, ROW_HEIGHT, self.items.len(), |ui, range| {
+        let out = sa.show_rows(ui, ROW_HEIGHT, self.items.len(), |ui, range| {
             for i in range {
                 let e = self.items[i].clone();
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), Sense::click_and_drag());
@@ -1794,6 +1808,7 @@ impl FileflopApp {
             }
             ui.add_space(6.0);
         });
+        self.page_scrolls(&out);
     }
 
     // ───────────────────────── the details panel ─────────────────────────
