@@ -465,6 +465,10 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
     assert_eq!(read[1], "# To do\n- paint the fence\n");
     let stamp = serde_json::from_str::<Value>(&read[0]).unwrap()["stamp"].as_str().unwrap().to_string();
     s.tool(&full, "edit_file", json!({ "place": "My files", "path": "/Notes/todo.md", "old_text": "fence", "new_text": "door" })).unwrap();
+    // (The text of before is in the trash.)
+    let mut kept = Vec::new();
+    every_file(&s.data, &mut kept);
+    assert!(kept.iter().any(|(_, b)| b == b"# To do\n- paint the fence\n"), "a copy of before");
     let late = s.tool(&full, "write_file", json!({ "path": "/Notes/todo.md", "text": "X", "stamp": stamp })).unwrap_err();
     assert!(late.contains("was changed by someone else") && !late.contains('{'), "{late}");
     s.tool(&full, "create_file", json!({ "path": "/Notes/plan.md", "text": "made by an agent" })).unwrap();
@@ -558,7 +562,7 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
 
     // The log says which key; no key is in the data folder or the output.
     let (_, log) = s.as_page(&admin, "GET", "/api/log", &Value::Null);
-    assert!(log.to_string().contains("an agent") && log.to_string().contains("Notes only"));
+    assert!(log.to_string().contains("saved by an agent") && log.to_string().contains("Notes only"));
     let (data, output) = s.stop();
     let mut files = Vec::new();
     every_file(&data, &mut files);

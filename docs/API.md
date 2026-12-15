@@ -139,7 +139,8 @@ claude mcp add --transport http fileflop https://files.example.com/mcp --header 
   everything you see.
 - **A read-only key** isn't offered the tools that write, and is refused them.
 - **Writing** never overwrites someone's change: `write_file` needs the `stamp` that `read_file` gave. Pads change live
-  for everyone who has them open, and their history keeps the earlier text. No tool deletes, moves or shares.
+  for everyone who has them open, and their history keeps the earlier text. Of a file an agent changes, the text of
+  before goes to the trash. No tool deletes, moves or shares.
 - **Only text**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and not FTP, S3 or SMB
   storage.
 - **Be careful with text of others.** A pad or file can hold words meant to mislead an agent. Let it write only where you
@@ -157,4 +158,5 @@ The answer is a plain sentence, with:
 | 404 | Not there, or not one of your places |
 | 429 | Too many wrong keys or passwords from this address: wait a minute |
 
-What a key did is in the activity log under your name, "with the key" and its name.
+What a key changed in files is in the activity log under your name, "with the key" and its name. Reading, and typing in
+pads, isn't logged; a pad's history shows its earlier texts.

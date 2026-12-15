@@ -291,11 +291,11 @@ pub fn file(user: &User, kind: LogKind, place: &str, path: &str) {
 }
 
 /// A file saved from an editor ("Edit in …"): which place and path, and the editor's name; never what is in it.
-pub fn saved_in_editor(user: &User, place: &str, path: &str, editor: &str) {
+pub fn saved_in_editor(user: &User, place: &str, path: &str, how: &str) {
     let mut e = by(LogKind::Upload, user);
     e.place = place.to_string();
     e.paths.push(clean(path));
-    e.detail = format!("saved in {editor}");
+    e.detail = format!("saved {how}");
     write(&e);
 }
 

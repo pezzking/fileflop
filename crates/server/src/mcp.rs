@@ -682,7 +682,7 @@ fn call(r: &Reach, tool: &Tool, a: &Args) -> Said<Vec<String>> {
             if !text.is_empty() {
                 let saved = p.find(&path).map_err(words_of).and_then(|real| {
                     let t = crate::editors::text_of(r.app, r.user, &p, &real).map_err(words_of)?;
-                    save(r, &p, &path, text.to_string(), t.stamp)
+                    save(r, &p, &path, text.to_string(), t.stamp, false)
                 });
                 if let Err(e) = saved {
                     return Err(format!("\"{path}\" was made but is still empty: {e}"));
@@ -696,14 +696,14 @@ fn call(r: &Reach, tool: &Tool, a: &Args) -> Said<Vec<String>> {
             let real = r.find(&p, &only, path)?;
             let t = crate::editors::text_of(r.app, r.user, &p, &real).map_err(words_of)?;
             let new = replaced(&t.text, a.must("old_text")?, a.must("new_text")?)?;
-            let stamp = save(r, &p, path, new, t.stamp)?;
+            let stamp = save(r, &p, path, new, t.stamp, true)?;
             one(json!({ "saved": path, "stamp": stamp }))
         }
         "write_file" => {
             let (p, only) = r.place(a.may("place"))?;
             let path = a.must("path")?;
             r.find(&p, &only, path)?;
-            let stamp = save(r, &p, path, a.must("text")?.to_string(), a.must("stamp")?.to_string())?;
+            let stamp = save(r, &p, path, a.must("text")?.to_string(), a.must("stamp")?.to_string(), true)?;
             one(json!({ "saved": path, "stamp": stamp }))
         }
         _ => Err("There is no such tool.".into()),
@@ -718,10 +718,11 @@ fn places(r: &Reach, named: Option<&str>) -> Said<Vec<(Place, Option<Vec<PathBuf
     }
 }
 
-/// Saved as the page's text editor does: only over the file with this stamp.
-fn save(r: &Reach, p: &Place, path: &str, text: String, stamp: String) -> Said<String> {
+/// Saved as the page's text editor does: only over the file with this stamp. `copy`: the text of before goes
+/// to the trash, so that what an agent did can be taken back.
+fn save(r: &Reach, p: &Place, path: &str, text: String, stamp: String, copy: bool) -> Said<String> {
     let s = TextSave { root: p.root.id.clone(), path: path.to_string(), text, stamp, overwrite: false };
-    crate::editors::put_text(r.app, r.user, s, "", "an agent").map(|s| s.stamp).map_err(words_of)
+    crate::editors::put_text(r.app, r.user, s, "", "by an agent", copy).map(|s| s.stamp).map_err(words_of)
 }
 
 /// Whether a thing listed is really in the place and in what the key sees: a link may lead out of it.

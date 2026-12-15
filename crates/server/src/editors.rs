@@ -864,7 +864,7 @@ pub fn save(mut req: Request, app: &App, user: &User) {
         let md = std::fs::metadata(&made).map_err(|_| problem(500, "The file was saved but can't be read back."))?;
         let virt = p.virt(&made);
         let made_name = model::shown_name(&made);
-        crate::log::saved_in_editor(user, &crate::log::shown_place(&p.root), &virt.to_string_lossy(), editor.name);
+        crate::log::saved_in_editor(user, &crate::log::shown_place(&p.root), &virt.to_string_lossy(), &format!("in {}", editor.name));
         app.hub.changed(&app.accounts.lock().unwrap(), &[dir.clone()], None, &page);
         let text = match how {
             How::Save | How::Overwrite => "Saved".to_string(),
@@ -982,7 +982,7 @@ pub(crate) fn text_of(app: &App, user: &User, p: &Place, real: &Path) -> Result<
 /// whatever happened to it, when `overwrite`).
 pub fn save_text(mut req: Request, app: &App, user: &User) {
     let page = http::page_of(&req);
-    let r = http::read_json(&mut req).and_then(|s| put_text(app, user, s, &page, "the text editor"));
+    let r = http::read_json(&mut req).and_then(|s| put_text(app, user, s, &page, "in the text editor", false));
     match r {
         Ok(s) => http::respond(req, json(&s)),
         Err(a) => http::respond(req, a),
@@ -990,7 +990,8 @@ pub fn save_text(mut req: Request, app: &App, user: &User) {
 }
 
 /// The save itself, for the page's editor and for an agent (mcp.rs); `by`: which of them, for the log.
-pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave, page: &str, by: &str) -> Result<fileflop_shared::api::TextSaved, http::Answer> {
+/// `copy`: what was there goes to the trash first, also when nobody else changed it.
+pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave, page: &str, by: &str, copy: bool) -> Result<fileflop_shared::api::TextSaved, http::Answer> {
     if s.text.len() as u64 > fileflop_shared::api::TEXT_EDIT_MOST {
         return Err(too_big_to_edit());
     }
@@ -1022,7 +1023,7 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let there = std::fs::symlink_metadata(&target).ok();
     check(how, there.as_ref(), &s.stamp, &name)?;
-    if how == How::Overwrite && there.is_some() {
+    if (how == How::Overwrite || copy) && there.is_some() {
         crate::with_meta(&p.base, |meta| ops::trash_copy(&p.base, meta, &target)).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
     }
     std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
