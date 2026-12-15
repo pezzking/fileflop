@@ -329,6 +329,8 @@ pub struct Forms {
     pub renaming: Option<(String, String, Option<String>, bool)>,
     /// The page whose form to add something is open ("people", "groups", "sections", "mounts").
     pub adding: Option<&'static str>,
+    /// The shared section or the mount whose own view is open (its id).
+    pub place_open: Option<String>,
     pub directory: crate::panel::DirectoryForm,
     pub people: crate::panel::PeopleForm,
     pub groups: crate::panel::GroupsForm,
@@ -375,6 +377,7 @@ impl Default for Forms {
             place_error: None,
             renaming: None,
             adding: None,
+            place_open: None,
             directory: Default::default(),
             people: Default::default(),
             groups: Default::default(),

@@ -208,6 +208,15 @@ impl FileflopApp {
     pub(super) fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
         self.panel.page = id;
         seek_caption(caption.filter(|c| !c.is_empty()));
+        // (A setting of a "New …" form found: the form opens.)
+        match (id, caption) {
+            ("sections", Some(sections::NEW_SECTION)) => self.forms.adding = Some("sections"),
+            ("mounts", Some(sections::NEW_MOUNT)) => self.forms.adding = Some("mounts"),
+            _ => {}
+        }
+        if self.forms.adding.is_some_and(|a| a != id) {
+            self.forms.adding = None;
+        }
         // (On Sign-in, a way in that is off shows its fields only when asked: a setting found in it is.)
         if id == sign_in::PAGE.id {
             if let Some(c) = caption.filter(|c| !c.is_empty()) {
@@ -229,10 +238,25 @@ impl FileflopApp {
     /// How wide the page shown gets: by its kind, or by the view open on it (one user, one group, a form).
     fn kind_now(&self, page: &Page) -> Kind {
         match page.id {
+            "people" | "groups" | "sections" | "mounts" if self.forms.adding == Some(page.id) => Kind::Form,
             "people" if self.forms.people.open.is_some() => Kind::Cards,
             "groups" if self.forms.groups.open.is_some() => Kind::Cards,
             "fields" if self.forms.field_sets.open.is_some() => Kind::Form,
+            "sections" | "mounts" if self.view_open(page) => Kind::Cards,
             _ => page.kind,
+        }
+    }
+
+    /// A view of one thing (or a "New …" form) is open on the page: it has a head of its own.
+    fn view_open(&self, page: &Page) -> bool {
+        let open = self.forms.place_open.as_deref().unwrap_or("");
+        match page.id {
+            "sections" => self.forms.adding == Some("sections") || self.admin.sections.iter().any(|s| s.id == open),
+            "mounts" => self.forms.adding == Some("mounts") || self.admin.mounts.iter().any(|m| m.id == open),
+            "groups" => self.forms.adding == Some("groups") || self.forms.groups.open.as_ref().is_some_and(|id| self.admin.groups.iter().any(|g| &g.id == id)),
+            "fields" => self.forms.field_sets.open.is_some(),
+            "people" => self.forms.adding == Some("people") || self.forms.people.open.as_ref().is_some_and(|f| self.admin.users.iter().any(|u| u.id == f.id)),
+            _ => false,
         }
     }
 
@@ -308,6 +332,11 @@ impl FileflopApp {
             ScrollArea::vertical().id_salt(("panel", page.id)).auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(most));
                 ui.add_space(2.0);
+                if self.view_open(page) {
+                    (page.draw)(self, ui);
+                    ui.add_space(18.0);
+                    return;
+                }
                 let tag = page.tag.and_then(|t| t(self, ui));
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(page.title).font(display(22.0)).color(pal.text));
@@ -488,6 +517,17 @@ mod tests {
         assert_eq!(page_of("editors").id, "files", "the old page's name opens the merged one");
         assert_eq!(PanelState::default().page, "start");
         assert_eq!(page_of("start").title, "Overview");
+    }
+
+    /// A label of a "New …" form is found under the form's title, which opens the form (`panel_page`).
+    #[test]
+    fn a_setting_of_a_new_form_names_the_form() {
+        let hits = finding::find(pages(), "S3 bucket");
+        let h = hits.iter().find(|h| h.page.id == "mounts").expect("found on External storage");
+        assert_eq!(h.caption, sections::NEW_MOUNT);
+        let hits = finding::find(pages(), "Existing server folder");
+        assert_eq!(hits[0].page.id, "sections");
+        assert_eq!(hits[0].caption, sections::NEW_SECTION);
     }
 
     /// The words "Find a setting" finds are labels really drawn on their page: written in its code.

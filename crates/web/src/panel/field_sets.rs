@@ -3,10 +3,10 @@
 //! taken out). The server checks and keeps them (`crates/server/src/fields.rs`).
 
 use crate::app::FileflopApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme::font;
 use crate::widgets::*;
-use eframe::egui::{self, Rect, RichText, Sense, Ui};
+use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::AdminOp;
 use fileflop_shared::fields::{Field, FieldKind, FieldSet};
 
@@ -84,45 +84,43 @@ impl FileflopApp {
         }
         let pal = self.pal;
         let sets = self.field_sets().to_vec();
+        let mut open = None;
+        let mut new = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             if sets.is_empty() {
-                empty_state(ui, PAGE.icon, "No field sets yet", "A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.", None, &pal);
+                new = empty_state(ui, PAGE.icon, "No field sets yet", "A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.", Some("New field set"), &pal);
+                return;
             }
+            let n = sets.len();
+            new = list_head(ui, &if n == 1 { "1 field set".to_string() } else { format!("{n} field sets") }, Some("New field set"), &pal);
+            let fit = fit_table(ui.available_width(), 40.0, 36.0, 200.0, &[], &[]);
             ui.spacing_mut().item_spacing.y = 2.0;
             for s in &sets {
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), Sense::click());
-                if !ui.is_rect_visible(rect) {
-                    continue;
+                let row = RowLook { mark: RowMark::Icon(Icon::List), name: &s.name, off: false, tags: &[], second: &set_words(s), cells: &[] };
+                if list_row(ui, &fit, &row, true, &pal).clicked() {
+                    open = Some(s.clone());
                 }
-                let p = ui.painter().clone();
-                if resp.hovered() {
-                    p.rect_filled(rect, egui::CornerRadius::same(9), pal.hover);
-                }
-                icons::draw(&p, Rect::from_center_size(egui::pos2(rect.min.x + 20.0, rect.center().y), egui::vec2(18.0, 18.0)), Icon::List, pal.accent);
-                let w = rect.width() - 50.0;
-                let g = elided(&p, &s.name, font(14.0), pal.text, w);
-                p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 6.0), g, pal.text);
-                let g = elided(&p, &set_words(s), font(11.5), pal.faint, w);
-                p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 25.0), g, pal.faint);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.forms.field_sets = FieldSetsForm { open: Some(Draft::of(s)), error: None };
-                }
-            }
-            ui.add_space(8.0);
-            if primary_button(ui, "New field set", Some(Icon::Plus), None).clicked() {
-                self.forms.field_sets = FieldSetsForm { open: Some(Draft::new_set()), error: None };
             }
         });
+        if new {
+            self.forms.field_sets = FieldSetsForm { open: Some(Draft::new_set()), error: None };
+        } else if let Some(s) = open {
+            self.forms.field_sets = FieldSetsForm { open: Some(Draft::of(&s)), error: None };
+        }
     }
 
     fn field_set_form(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        if soft_button(ui, "All field sets", Some(Icon::Left), &pal, false).clicked() {
+        let esc = self.esc_goes_back();
+        let (title, line) = match self.forms.field_sets.open.as_ref() {
+            Some(d) if !d.set.id.is_empty() => (self.field_sets().iter().find(|s| s.id == d.set.id).map(|s| s.name.clone()).unwrap_or_else(|| d.set.name.clone()), "Fields people fill in on files of these types."),
+            _ => ("New field set".to_string(), "Fields people fill in on files, such as an invoice's number, date and amount."),
+        };
+        if view_head(ui, "Fields on files", &title, &[], line, None, esc, &pal) {
             self.forms.field_sets = FieldSetsForm::default();
             return;
         }
-        ui.add_space(10.0);
         let form = &mut self.forms.field_sets;
         let Some(d) = form.open.as_mut() else { return };
         let is_new = d.set.id.is_empty();
@@ -130,8 +128,6 @@ impl FileflopApp {
         let mut remove = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, if is_new { "New field set" } else { "Field set" }, &pal);
-            ui.add_space(4.0);
             field(ui, "Name", &mut d.set.name, false, "For example Invoice", &pal);
             ui.add_space(6.0);
             field(ui, "File types", &mut d.endings, false, "For example pdf, jpg", &pal);
@@ -209,21 +205,14 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                if primary_button(ui, if is_new { "Create field set" } else { "Save" }, None, None).clicked() {
-                    save = true;
-                }
-                // (Last, at the right; what it means is asked in a dialog.)
-                if !is_new {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if soft_button(ui, "Delete field set", Some(Icon::Trash), &pal, true).clicked() {
-                            remove = true;
-                        }
-                    });
-                }
-            });
+            if primary_button(ui, if is_new { "Create field set" } else { "Save" }, None, None).clicked() {
+                save = true;
+            }
         });
+        // (Last, alone at the right under a line; what it means is asked in a dialog.)
+        if !is_new && view_end(ui, "Delete field set", None, &pal) {
+            remove = true;
+        }
         let done = |app: &mut FileflopApp, r: Result<(), String>| match r {
             Ok(()) => app.forms.field_sets = FieldSetsForm::default(),
             Err(e) => app.forms.field_sets.error = Some(e),

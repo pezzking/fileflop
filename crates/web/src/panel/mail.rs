@@ -273,8 +273,14 @@ impl FileflopApp {
             }
             // In a wide page one line a mail, in columns: when, to whom, which kind, and how it went.
             let columns = ui.available_width() >= 560.0;
-            if columns {
+            if columns && !f.log.is_empty() {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // The names of the columns, where each row has them.
+                let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
+                for (x, name) in [(0.0, "When"), (122.0, "To"), (244.0, "Kind of mail"), (414.0, "Result")] {
+                    ui.painter().text(egui::Pos2::new(r.min.x + x, r.center().y), egui::Align2::LEFT_CENTER, name, font(12.0), pal.faint);
+                }
+                ui.painter().hline(r.x_range(), r.max.y, egui::Stroke::new(1.0, pal.border));
             }
             for (i, e) in f.log.iter().enumerate() {
                 if columns {
@@ -300,9 +306,9 @@ impl FileflopApp {
                     at(rect.min.x, &time, 12.5, pal.subtle, 112.0);
                     at(rect.min.x + 122.0, who, 13.0, pal.text, 112.0);
                     let left = rect.min.x + 244.0;
-                    let used = at(left, e.kind.label(), 13.0, pal.text, 170.0);
+                    at(left, e.kind.label(), 13.0, pal.text, 160.0);
                     let (text, ink) = if e.sent { ("Sent".to_string(), pal.good) } else if e.why.is_empty() { ("Failed".to_string(), pal.danger) } else { (format!("Failed: {}", e.why), pal.danger) };
-                    let x = (left + used + 14.0).max(left + 150.0);
+                    let x = left + 170.0;
                     at(x, &text, 12.5, ink, rect.max.x - x);
                     resp.on_hover_text(format!("{time}  ·  {who}  ·  {}\n{text}", e.kind.label()));
                     continue;

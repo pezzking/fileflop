@@ -4,16 +4,16 @@
 
 use super::draft::Draft;
 use crate::app::FileflopApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme::{font, Pal};
 use crate::widgets::*;
-use eframe::egui::{self, Rect, RichText, Sense, Ui};
+use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::{AdminOp, GroupView, Rights, SectionGroup};
 
 pub const PAGE: super::Page = super::Page {
     id: "groups", title: "Groups", line: "Groups of people, for giving access to shared sections and folders, and setting permissions.", icon: Icon::People, draw: FileflopApp::groups_page,
     kind: super::Kind::List,
-    words: &[("", &["New group", "Permissions", "Storage quota", "Upload files, make new folders", "Download files and folders", "Create sharing links", "Share folders with people and groups", "Use the Scratchpad", "Delete permanently and empty the trash", "Who is in it", "Synced at sign-in", "Rename", "Delete group"])],
+    words: &[("", &["New group", "Permissions", "Storage quota", "Upload files, make new folders", "Download files and folders", "Create sharing links", "Share folders with people and groups", "Use the Scratchpad", "Delete permanently and empty the trash", "Who is in it", "Synced at sign-in", "Rename", "Delete group", "Limits"])],
     env: &[],
     tag: None,
     unsaved: Some(super::Unsaved { dirty: FileflopApp::groups_dirty, failed: FileflopApp::groups_failed, save: FileflopApp::save_groups, discard: FileflopApp::discard_groups }),
@@ -29,12 +29,14 @@ pub struct GroupsForm {
     pub error: Option<String>,
     /// The group whose form is open.
     pub open: Option<String>,
+    /// A group just made, whose page opens once the list has it.
+    pub open_named: Option<String>,
     /// The name and the people of groups as typed, kept until saved or discarded (also of groups left).
     pub drafts: Vec<GroupDraft>,
     /// Rights of people and groups as typed, kept the same way.
     pub rights: Vec<RightsDraft>,
-    /// The section or mount whose "who sees it" is being changed: only for groups, and the groups.
-    pub section: Option<(String, bool, Vec<SectionGroup>)>,
+    /// Who sees a section or a mount, as chosen on its page and not saved yet.
+    pub access: Vec<AccessDraft>,
     /// A new section only for the groups chosen.
     pub new_section_groups_only: bool,
     pub new_section_groups: Vec<SectionGroup>,
@@ -77,6 +79,45 @@ impl Draft for GroupDraft {
         self.saved.as_ref()
     }
     fn set_saved(&mut self, s: (String, Vec<String>)) {
+        self.saved = Some(s);
+    }
+}
+
+/// Who sees a section or a mount, as chosen: only chosen groups (else everyone), and each group's way in.
+pub struct AccessDraft {
+    pub id: String,
+    pub groups_only: bool,
+    pub chosen: Vec<SectionGroup>,
+    pub error: Option<String>,
+    saved: Option<AccessSnap>,
+}
+
+/// Only for groups, and each group with whether it may edit, in the groups' order.
+pub type AccessSnap = (bool, Vec<(String, bool)>);
+
+impl AccessDraft {
+    pub fn snap_of(everyone: bool, groups: &[SectionGroup]) -> AccessSnap {
+        let mut g: Vec<(String, bool)> = groups.iter().map(|g| (g.id.clone(), g.writable)).collect();
+        g.sort();
+        (!everyone, g)
+    }
+}
+
+impl Draft for AccessDraft {
+    type Snap = AccessSnap;
+    fn snap(&self) -> AccessSnap {
+        let mut g: Vec<(String, bool)> = self.chosen.iter().map(|g| (g.id.clone(), g.writable)).collect();
+        g.sort();
+        (self.groups_only, g)
+    }
+    fn put(&mut self, s: AccessSnap) {
+        self.groups_only = s.0;
+        self.chosen = s.1.into_iter().map(|(id, writable)| SectionGroup { id, writable }).collect();
+    }
+    fn saved(&self) -> Option<&AccessSnap> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: AccessSnap) {
         self.saved = Some(s);
     }
 }
@@ -183,10 +224,33 @@ impl GroupsForm {
         d
     }
 
+    /// Who sees a section or a mount as chosen, made from what the server has when nothing is chosen yet.
+    pub fn access_of(&mut self, id: &str, everyone: bool, groups: &[SectionGroup]) -> &mut AccessDraft {
+        let i = match self.access.iter().position(|d| d.id == id) {
+            Some(i) => i,
+            None => {
+                self.access.push(AccessDraft { id: id.to_string(), groups_only: false, chosen: Vec::new(), error: None, saved: None });
+                self.access.len() - 1
+            }
+        };
+        let d = &mut self.access[i];
+        d.load(AccessDraft::snap_of(everyone, groups));
+        d
+    }
+
     /// Rights of this one are typed and not saved.
     pub fn rights_dirty(&self, id: &str) -> bool {
         self.rights.iter().any(|d| d.id == id && d.dirty())
     }
+}
+
+/// The columns of the table of groups, and which go first when the room is short.
+const GROUP_COLS: [TableCol; 3] = [TableCol { label: "People", width: 100.0, grow: false }, TableCol { label: "Who is in it", width: 150.0, grow: false }, TableCol { label: "Limits", width: 200.0, grow: true }];
+const GROUP_DROP: [usize; 3] = [1, 2, 0];
+
+fn upper(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// What a right is called on the page.
@@ -248,6 +312,15 @@ impl FileflopApp {
     }
 
     fn groups_page(&mut self, ui: &mut Ui) {
+        if self.forms.adding == Some("groups") {
+            return self.new_group_view(ui);
+        }
+        if let Some(name) = self.forms.groups.open_named.clone() {
+            if let Some(g) = self.admin.groups.iter().find(|g| g.name == name) {
+                self.forms.groups.open = Some(g.id.clone());
+                self.forms.groups.open_named = None;
+            }
+        }
         if let Some(id) = self.forms.groups.open.clone() {
             match self.admin.groups.iter().find(|g| g.id == id).cloned() {
                 Some(g) => return self.group_page(ui, &g),
@@ -255,65 +328,66 @@ impl FileflopApp {
             }
         }
         let pal = self.pal;
-        let adding = self.forms.adding == Some("groups");
-        if adding {
-            super::one_card(ui, |ui| self.add_group_card(ui));
-            ui.add_space(10.0);
-        }
+        let mut open = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             let n = self.admin.groups.len();
-            if list_head(ui, &if n == 1 { "1 group".to_string() } else { format!("{n} groups") }, (!adding).then_some("New group"), &pal) {
+            if n == 0 {
+                if empty_state(ui, PAGE.icon, "No groups yet", "Give a group shared sections and storage, or switch permissions off for all its people.", Some("New group"), &pal) {
+                    self.forms.adding = Some("groups");
+                    self.forms.groups.error = None;
+                }
+                return;
+            }
+            if list_head(ui, &if n == 1 { "1 group".to_string() } else { format!("{n} groups") }, Some("New group"), &pal) {
                 self.forms.adding = Some("groups");
                 self.forms.groups.error = None;
             }
-            ui.add_space(4.0);
-            if self.admin.groups.is_empty() {
-                empty_state(ui, PAGE.icon, "No groups yet", "Give a group shared sections and folders, or switch permissions off for all its people.", None, &pal);
-            }
             let mut groups = self.admin.groups.clone();
             groups.sort_by_key(|g| g.name.to_lowercase());
+            let fit = fit_table(ui.available_width(), 40.0, 36.0, 200.0, &GROUP_COLS, &GROUP_DROP);
+            table_head(ui, &fit, "Name", &GROUP_COLS, &pal);
             ui.spacing_mut().item_spacing.y = 2.0;
             for g in groups {
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 46.0), Sense::click());
-                if !ui.is_rect_visible(rect) {
-                    continue;
-                }
-                let p = ui.painter().clone();
-                if resp.hovered() {
-                    p.rect_filled(rect, egui::CornerRadius::same(9), pal.hover);
-                }
-                icons::draw(&p, Rect::from_center_size(egui::pos2(rect.min.x + 20.0, rect.center().y), egui::vec2(18.0, 18.0)), Icon::People, pal.accent);
-                row_chevron(&p, rect, &pal);
-                let w = rect.width() - 76.0;
-                let gal = elided(&p, &g.name, font(14.0), pal.text, w);
-                p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 6.0), gal, pal.text);
                 let n = g.members.len();
-                let mut second = if n == 1 { "1 person".to_string() } else { format!("{n} people") };
-                if g.directory {
-                    second.push_str(" · synced at sign-in");
-                }
                 let off = rights_words(&g.rights);
-                if !off.is_empty() {
-                    second = format!("{second} · {off}");
-                }
-                let gal = elided(&p, &second, font(11.5), pal.faint, w);
-                p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 25.0), gal, pal.faint);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.forms.groups.open = Some(g.id.clone());
-                    self.forms.groups.error = None;
+                let cells = [
+                    (if n == 1 { "1 person".to_string() } else { format!("{n} people") }, pal.subtle, false),
+                    ((if g.directory { "Synced at sign-in" } else { "Chosen here" }).to_string(), pal.subtle, false),
+                    (if off.is_empty() { "—".to_string() } else { upper(&off) }, pal.subtle, false),
+                ];
+                // (Dropped, a cell says its own words: "chosen here" and no "—".)
+                let cells: Vec<(String, egui::Color32, bool)> = cells.into_iter().enumerate().map(|(i, c)| if fit.cols[i].is_none() && (c.0 == "—" || i == 1) { (if i == 1 && g.directory { "synced at sign-in".into() } else { String::new() }, c.1, c.2) } else { c }).collect();
+                let row = RowLook { mark: RowMark::Icon(Icon::People), name: &g.name, off: false, tags: &[], second: "", cells: &cells };
+                if list_row(ui, &fit, &row, true, &pal).clicked() {
+                    open = Some(g.id.clone());
                 }
             }
         });
+        if let Some(id) = open {
+            self.forms.groups.open = Some(id);
+            self.forms.groups.error = None;
+            self.forms.renaming = None;
+        }
     }
 
-    /// The form to add a group, open after "New group".
+    /// The form of a new group, as a view of its own; once made, the group's page opens.
+    fn new_group_view(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let esc = self.esc_goes_back();
+        if view_head(ui, "Groups", "New group", &[], "People together, to give them sections and storage, or to limit what they may do.", None, esc, &pal) {
+            self.forms.adding = None;
+            self.forms.groups.error = None;
+            return;
+        }
+        super::one_card(ui, |ui| self.add_group_card(ui));
+    }
+
+    /// The form to add a group.
     fn add_group_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "New group", &pal);
-            ui.add_space(4.0);
             field(ui, "Name", &mut self.forms.groups.new_name, false, "Designers", &pal);
             small(ui, "To sync it from LDAP or OIDC, give it the same name as the group there.", &pal);
             if let Some(e) = &self.forms.groups.error {
@@ -326,12 +400,18 @@ impl FileflopApp {
                 self.forms.groups.error = None;
             }
             if ok {
-                let name = self.forms.groups.new_name.clone();
-                self.admin_op(AdminOp::AddGroup { name }, |app, r| match r {
+                let name = self.forms.groups.new_name.trim().to_string();
+                self.admin_op(AdminOp::AddGroup { name: name.clone() }, move |app, r| match r {
                     Ok(()) => {
                         app.forms.groups.new_name.clear();
                         app.forms.groups.error = None;
                         app.forms.adding = None;
+                        // (The next thing is nearly always its people: its page opens.)
+                        if let Some(g) = app.admin.groups.iter().find(|g| g.name == name) {
+                            app.forms.groups.open = Some(g.id.clone());
+                        } else {
+                            app.forms.groups.open_named = Some(name);
+                        }
                     }
                     Err(e) => app.forms.groups.error = Some(e),
                 });
@@ -342,44 +422,22 @@ impl FileflopApp {
     fn group_page(&mut self, ui: &mut Ui, g: &GroupView) {
         let pal = self.pal;
         let mut ops: Vec<AdminOp> = Vec::new();
-        if soft_button(ui, "All groups", Some(Icon::Left), &pal, false).clicked() {
+        let n = g.members.len();
+        let mut line = vec![if n == 1 { "1 person".to_string() } else { format!("{n} people") }, (if g.directory { "synced at sign-in" } else { "chosen here" }).to_string()];
+        let off = rights_words(&g.rights);
+        if !off.is_empty() {
+            line.push(off);
+        }
+        if self.place_head(ui, "Groups", &g.id, &g.name, &[], &line.join(" · "), super::sections::Renamed::Group, true) {
             self.forms.groups.open = None;
+            self.forms.renaming = None;
             return;
         }
-        ui.add_space(10.0);
-        // Its name and who is in it; beside them what its people may do.
+        // Who is in it; beside it what its people may do.
         super::panel_cards(
             ui,
             self,
             |app, ui| {
-                card(ui, &pal, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.add(egui::Label::new(RichText::new(&g.name).font(font(17.0)).color(pal.text)).truncate());
-                    ui.add_space(4.0);
-                    let d = app.forms.groups.draft_of(g);
-                    field(ui, "Name", &mut d.rename, false, "", &pal);
-                    let renamed = d.rename != g.name;
-                    if let Some(e) = &d.error {
-                        note(ui, e, true, &pal);
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                        if ui.add_enabled_ui(renamed, |ui| soft_button(ui, "Rename", None, &pal, false)).inner.clicked() {
-                            app.rename_group(&g.id);
-                        }
-                    });
-                    // (Last, at the right, under a line, so it isn't pressed in passing; what it means is asked.)
-                    ui.add_space(14.0);
-                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 7.0, egui::Stroke::new(1.0, pal.border));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        if soft_button(ui, "Delete group", Some(Icon::Trash), &pal, true).clicked() {
-                            app.dialog = Some(crate::app::Dialog::RemoveGroup { id: g.id.clone(), name: g.name.clone() });
-                        }
-                    });
-                });
-                ui.add_space(10.0);
-
                 card(ui, &pal, |ui| {
                     ui.set_min_width(ui.available_width());
                     caption(ui, "People in this group", &pal);
@@ -414,15 +472,23 @@ impl FileflopApp {
                             }
                         }
                     }
+                    if let Some(e) = &d.error {
+                        note(ui, e, true, &pal);
+                    }
                     ui.add_space(6.0);
+                    ui.spacing_mut().item_spacing.y = 6.0;
                     let changed = d.snap().1 != GroupDraft::of(g).1;
-                    if changed && primary_button(ui, "Save people", None, None).clicked() {
+                    if ui.add_enabled_ui(changed, |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
                         app.save_members(&g.id);
                     }
                 });
             },
             |app, ui| app.rights_card(ui, &g.id, true, &g.rights, "Permissions", ""),
         );
+        // (Last, alone at the right under a line, so it isn't pressed in passing; what it means is asked.)
+        if view_end(ui, "Delete group", None, &pal) {
+            self.dialog = Some(crate::app::Dialog::RemoveGroup { id: g.id.clone(), name: g.name.clone() });
+        }
 
         for op in ops {
             self.admin_op(op, |app, r| {
@@ -510,25 +576,6 @@ impl FileflopApp {
         });
     }
 
-    fn rename_group(&mut self, id: &str) {
-        let Some(d) = self.forms.groups.drafts.iter().find(|d| d.id == id) else { return };
-        let name = d.rename.clone();
-        let key = id.to_string();
-        self.admin_op(AdminOp::RenameGroup { id: id.to_string(), name: name.clone() }, move |app, r| {
-            let Some(d) = app.forms.groups.drafts.iter_mut().find(|d| d.id == key) else { return };
-            match r {
-                Ok(()) => {
-                    d.error = None;
-                    if let Some((_, m)) = d.saved.clone() {
-                        d.set_saved((name, m));
-                    }
-                    app.toast("Renamed");
-                }
-                Err(e) => d.error = Some(e),
-            }
-        });
-    }
-
     fn save_members(&mut self, id: &str) {
         let Some(d) = self.forms.groups.drafts.iter().find(|d| d.id == id) else { return };
         let members = d.members.clone();
@@ -564,11 +611,8 @@ impl FileflopApp {
     fn save_groups(&mut self) {
         for g in self.admin.groups.clone() {
             let Some(d) = self.forms.groups.drafts.iter().find(|d| d.id == g.id) else { continue };
-            let (name, members) = d.snap();
-            let (was_name, was_members) = GroupDraft::of(&g);
-            if name != was_name {
-                self.rename_group(&g.id);
-            }
+            let (_, members) = d.snap();
+            let (_, was_members) = GroupDraft::of(&g);
             if members != was_members {
                 self.save_members(&g.id);
             }
@@ -626,54 +670,6 @@ impl FileflopApp {
         small(ui, "Only these groups see it. Admins always do.", pal);
     }
 
-    /// Whether the access of a section or a mount (`id`) is being changed.
-    pub fn access_open(&self, id: &str) -> bool {
-        self.forms.groups.section.as_ref().map(|(s, _, _)| s == id).unwrap_or(false)
-    }
-
-    /// Opens the change of who sees a section or a mount ("Access…" on its row).
-    pub fn open_access(&mut self, id: &str, everyone: bool, groups: &[SectionGroup]) {
-        self.forms.groups.section = Some((id.to_string(), !everyone, groups.to_vec()));
-    }
-
-    /// Under a section's row (or, `mount`, a mount's), while its access is being changed: everyone or
-    /// groups, with Save and Cancel. Nothing otherwise, and nothing for one set by the environment.
-    pub fn section_access(&mut self, ui: &mut Ui, id: &str, mount: bool) {
-        let pal = self.pal;
-        if !self.access_open(id) || self.admin.env.is_place(id) {
-            return;
-        }
-        let all = self.admin.groups.clone();
-        let mut save = None;
-        let mut cancel = false;
-        ui.indent(("access", id), |ui| {
-            ui.add_space(4.0);
-            if let Some((_, groups_only, chosen)) = self.forms.groups.section.as_mut() {
-                Self::access_editor(ui, &pal, &all, groups_only, chosen);
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if soft_button(ui, "Save", None, &pal, false).clicked() {
-                        save = Some((!*groups_only, chosen.clone()));
-                    }
-                    if soft_button(ui, "Cancel", None, &pal, false).clicked() {
-                        cancel = true;
-                    }
-                });
-            }
-        });
-        if cancel {
-            self.forms.groups.section = None;
-        }
-        if let Some((everyone, groups)) = save {
-            let id = id.to_string();
-            let op = if mount { AdminOp::SetMountAccess { id, everyone, groups } } else { AdminOp::SetSectionAccess { id, everyone, groups } };
-            self.admin_op(op, |app, r| match r {
-                Ok(()) => app.forms.groups.section = None,
-                Err(e) => app.oops(e),
-            });
-        }
-    }
-
     /// The rights card on a person's form, with the groups they are in.
     pub fn person_rights(&mut self, ui: &mut Ui, id: &str, admin: bool, current: &Rights) {
         if admin {
@@ -701,6 +697,35 @@ impl FileflopApp {
             .collect();
         let more = if groups.is_empty() { "In no group.".to_string() } else { format!("In: {}.", groups.join("; ")) };
         self.rights_card(ui, id, false, current, "Permissions", &more);
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+
+    #[test]
+    fn who_sees_a_place_is_kept_as_chosen_until_saved() {
+        let mut f = GroupsForm::default();
+        let staff = SectionGroup { id: "g2".into(), writable: false };
+        let design = SectionGroup { id: "g1".into(), writable: true };
+        let d = f.access_of("s1", false, &[staff.clone(), design.clone()]);
+        assert!(d.groups_only && !d.dirty());
+        // The order the groups come in says nothing.
+        let d = f.access_of("s1", false, &[design.clone(), staff.clone()]);
+        assert!(!d.dirty());
+        d.chosen.retain(|g| g.id != "g2");
+        assert!(d.dirty());
+        // Asked again (another page opened and left): the choice stays.
+        let d = f.access_of("s1", false, &[staff.clone(), design.clone()]);
+        assert_eq!(d.chosen.len(), 1);
+        assert!(d.dirty());
+        d.discard();
+        assert_eq!(d.chosen.len(), 2);
+        // To everyone: no groups are sent, and that is a change.
+        d.groups_only = false;
+        assert!(d.dirty());
+        assert!(f.rights_dirty("s1") == false, "rights are apart");
     }
 }
 

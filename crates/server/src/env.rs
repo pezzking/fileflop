@@ -180,7 +180,7 @@ impl State {
     }
     /// What an admin's page is told.
     pub fn view(&self) -> EnvView {
-        EnvView { set: self.set.clone(), held: self.held.clone(), places: self.places.iter().map(|p| p.id.clone()).collect() }
+        EnvView { set: self.set.clone(), held: self.held.clone(), places: self.places.iter().map(|p| p.id.clone()).collect(), place_vars: self.places.iter().map(|p| (p.id.clone(), p.var.clone())).collect() }
     }
 }
 

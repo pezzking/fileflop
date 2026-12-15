@@ -1,7 +1,7 @@
 //! Small drawn controls shared by Fileflop's screens.
 
 use crate::icons::{self, Icon};
-use crate::theme::{font, mono, Pal};
+use crate::theme::{display, font, mono, Pal};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui};
 use std::sync::Arc;
 
@@ -715,6 +715,309 @@ pub fn row_chevron(p: &egui::Painter, row: Rect, pal: &Pal) {
     icons::draw(p, Rect::from_center_size(Pos2::new(row.max.x - 16.0, row.center().y), egui::vec2(14.0, 14.0)), Icon::Right, pal.faint);
 }
 
+/// A column of a table of `list_row`s: its name in the head, its width, and whether it takes a share of
+/// what is left over (a path, which reads better the more of it is seen).
+#[derive(Clone, Copy, Debug)]
+pub struct TableCol {
+    pub label: &'static str,
+    pub width: f32,
+    pub grow: bool,
+}
+
+/// Room between two columns.
+const COL_GAP: f32 = 12.0;
+
+/// How a table's rows are laid out at one width: what is before the name (its mark), what is after the last
+/// column (the arrow, or a button), the name's own width, and where each column is (None: it didn't fit, and
+/// its words go to the row's second line).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableFit {
+    pub lead: f32,
+    pub tail: f32,
+    pub name: f32,
+    pub cols: Vec<Option<(f32, f32)>>,
+}
+
+/// The columns that fit beside a name that keeps at least `name_min`: those of `drop` go first, in its order.
+/// The name and the growing columns share what is left over.
+pub fn fit_table(width: f32, lead: f32, tail: f32, name_min: f32, cols: &[TableCol], drop: &[usize]) -> TableFit {
+    let room = (width - lead - tail).max(0.0);
+    let mut shown = vec![true; cols.len()];
+    let need = |shown: &[bool]| cols.iter().zip(shown).filter(|(_, s)| **s).map(|(c, _)| c.width + COL_GAP).sum::<f32>();
+    for &d in drop {
+        if room - need(&shown) >= name_min {
+            break;
+        }
+        if d < shown.len() {
+            shown[d] = false;
+        }
+    }
+    let rest = (room - need(&shown)).max(0.0);
+    let sharers = 1 + cols.iter().zip(&shown).filter(|(c, s)| **s && c.grow).count();
+    let extra = (rest - name_min).max(0.0) / sharers as f32;
+    let name = if rest > name_min { name_min + extra } else { rest };
+    let mut x = lead + name + COL_GAP;
+    let cols = cols
+        .iter()
+        .zip(&shown)
+        .map(|(c, s)| {
+            s.then(|| {
+                let w = c.width + if c.grow { extra } else { 0.0 };
+                let at = (x, w);
+                x += w + COL_GAP;
+                at
+            })
+        })
+        .collect();
+    TableFit { lead, tail, name, cols }
+}
+
+/// How many of a row's tags fit after its name in the name's cell (the rest go to the second line, as words).
+/// The name is never cut for a tag.
+pub fn tags_that_fit(cell: f32, name: f32, tags: &[f32]) -> usize {
+    let mut used = name;
+    for (i, t) in tags.iter().enumerate() {
+        used += 6.0 + t;
+        if used > cell {
+            return i;
+        }
+    }
+    tags.len()
+}
+
+/// What is drawn before a row's name.
+#[derive(Clone, Copy)]
+pub enum RowMark {
+    Icon(Icon),
+    /// A painted dot: how something stands (reached, not yet, can't be reached).
+    Dot(Color32),
+}
+
+/// One row of a list or table: its mark, name and tags, a second line, and a cell for each column.
+pub struct RowLook<'a> {
+    pub mark: RowMark,
+    pub name: &'a str,
+    /// Off or ended: the name in the faint colour.
+    pub off: bool,
+    pub tags: &'a [(String, Color32)],
+    pub second: &'a str,
+    /// One for each column: its words, their colour, and whether a cut takes their start (a path).
+    pub cells: &'a [(String, Color32, bool)],
+}
+
+/// A row is this high.
+pub const ROW_HIGH: f32 = 46.0;
+
+/// The names of a table's columns over its rows (nothing when only the name fits).
+pub fn table_head(ui: &mut Ui, fit: &TableFit, name: &str, cols: &[TableCol], pal: &Pal) {
+    if fit.cols.iter().all(|c| c.is_none()) {
+        return;
+    }
+    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), Sense::hover());
+    let p = ui.painter();
+    p.text(Pos2::new(r.min.x + fit.lead, r.center().y), Align2::LEFT_CENTER, name, font(12.0), pal.faint);
+    for (c, at) in cols.iter().zip(&fit.cols) {
+        if let Some((x, _)) = at {
+            p.text(Pos2::new(r.min.x + x, r.center().y), Align2::LEFT_CENTER, c.label, font(12.0), pal.faint);
+        }
+    }
+    p.hline(r.x_range(), r.max.y, Stroke::new(1.0, pal.border));
+    ui.add_space(2.0);
+}
+
+/// A row of a list: `opens` makes the whole of it a button with the arrow at its end (Tab reaches it, Enter
+/// opens it); otherwise the caller puts its action in the row's end (`fit.tail` wide). Columns that didn't fit
+/// and tags without room move into the second line, so nothing is hidden at any width.
+pub fn list_row(ui: &mut Ui, fit: &TableFit, row: &RowLook, opens: bool, pal: &Pal) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HIGH), if opens { Sense::click() } else { Sense::hover() });
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
+    let p = ui.painter().clone();
+    if opens && (resp.hovered() || resp.has_focus()) {
+        p.rect_filled(rect, CornerRadius::same(9), pal.hover);
+    }
+    if resp.has_focus() {
+        p.rect_stroke(rect, CornerRadius::same(9), Stroke::new(1.5, pal.accent), StrokeKind::Inside);
+    }
+    let mid = Pos2::new(rect.min.x + 20.0, rect.center().y);
+    match row.mark {
+        RowMark::Icon(i) => icons::draw(&p, Rect::from_center_size(mid, egui::vec2(18.0, 18.0)), i, pal.accent),
+        RowMark::Dot(c) => {
+            p.circle_filled(mid, 3.5, c);
+        }
+    }
+    if opens {
+        row_chevron(&p, rect, pal);
+    }
+    // The second line: what was given, then tags and columns without room.
+    let name_ink = if row.off { pal.faint } else { pal.text };
+    let name_w = text_width(&p, row.name, font(14.0));
+    let tag_ws: Vec<f32> = row.tags.iter().map(|(t, _)| text_width(&p, t, font(11.5)) + 16.0).collect();
+    let fit_n = tags_that_fit(fit.name - 8.0, name_w, &tag_ws);
+    let mut second: Vec<String> = Vec::new();
+    if !row.second.is_empty() {
+        second.push(row.second.to_string());
+    }
+    second.extend(row.tags[fit_n..].iter().map(|(t, _)| t.clone()));
+    for (cell, at) in row.cells.iter().zip(&fit.cols) {
+        if at.is_none() && !cell.0.is_empty() {
+            second.push(cell.0.clone());
+        }
+    }
+    let second = second.join(" · ");
+    let x0 = rect.min.x + fit.lead;
+    let top = if second.is_empty() { rect.center().y - 10.0 } else { rect.min.y + 6.0 };
+    let g = elided(&p, row.name, font(14.0), name_ink, fit.name - 8.0);
+    let mut x = x0 + g.size().x;
+    p.galley(Pos2::new(x0, top), g, name_ink);
+    for ((t, ink), w) in row.tags.iter().zip(&tag_ws).take(fit_n) {
+        let r = Rect::from_min_size(Pos2::new(x + 6.0, top - 1.0), egui::vec2(*w, 22.0));
+        p.rect(r, CornerRadius::same(11), pal.raised, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+        p.text(r.center(), Align2::CENTER_CENTER, t, font(11.5), *ink);
+        x = r.max.x;
+    }
+    if !second.is_empty() {
+        // (Under the name and any column it can use: it runs to the end of the row.)
+        let room = rect.max.x - fit.tail - x0 - 8.0;
+        let g = elided(&p, &second, font(11.5), pal.faint, room);
+        p.galley(Pos2::new(x0, rect.min.y + 25.0), g, pal.faint);
+    }
+    let second_room = second.is_empty();
+    for (cell, at) in row.cells.iter().zip(&fit.cols) {
+        if let Some((cx, w)) = at {
+            let g = if cell.2 { elided_left(&p, &cell.0, font(13.0), cell.1, *w) } else { elided(&p, &cell.0, font(13.0), cell.1, *w) };
+            // (With a second line under the name, the cells keep to the first, so the two don't meet.)
+            let y = if second_room { rect.center().y - g.size().y / 2.0 } else { top + 1.0 };
+            p.galley(Pos2::new(rect.min.x + cx, y), g, cell.1);
+        }
+    }
+    if opens {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// A button at the end of a row that doesn't open (`fit.tail` wide). True when pressed.
+pub fn row_action(ui: &mut Ui, row: Rect, fit: &TableFit, label: &str, pal: &Pal) -> bool {
+    let r = Rect::from_min_max(Pos2::new(row.max.x - fit.tail, row.min.y), Pos2::new(row.max.x - 4.0, row.max.y));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| soft_button(ui, label, None, pal, true).clicked()).inner
+}
+
+/// Under a row whose Revoke was pressed once: what it does, the red button that does it, and Cancel. Some(true)
+/// revoke, Some(false) cancel.
+pub fn revoke_step(ui: &mut Ui, button: &str, what: &str, pal: &Pal) -> Option<bool> {
+    let mut out = None;
+    egui::Frame::new().fill(pal.raised).corner_radius(CornerRadius::same(9)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        // (The words on a line of their own when they don't fit beside the buttons, so none wraps around them.)
+        let words = text_width(ui.painter(), what, font(12.5));
+        let buttons = text_width(ui.painter(), button, font(14.0)) + text_width(ui.painter(), "Cancel", font(14.0)) + 110.0;
+        let fits = words + buttons <= ui.available_width();
+        if !fits {
+            ui.label(RichText::new(what).font(font(12.5)).color(pal.text));
+            ui.add_space(2.0);
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+            if fits {
+                ui.label(RichText::new(what).font(font(12.5)).color(pal.text));
+            }
+            if soft_button(ui, button, Some(Icon::Trash), pal, true).clicked() {
+                out = Some(true);
+            }
+            if soft_button(ui, "Cancel", None, pal, false).clicked() {
+                out = Some(false);
+            }
+        });
+    });
+    ui.add_space(4.0);
+    out
+}
+
+/// A field to narrow a list by what is typed (at the left of its head).
+pub fn find_field(ui: &mut Ui, text: &mut String, hint: &str, room: f32) -> Response {
+    ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(room.clamp(140.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)))
+}
+
+/// "More about this": a quiet button that unfolds a longer explanation under it (folded at first; kept per
+/// `id` while the page is open).
+pub fn more_about(ui: &mut Ui, id: &str, pal: &Pal, add: impl FnOnce(&mut Ui)) {
+    let key = egui::Id::unique(("more-about", id));
+    let open = ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+    ui.add_space(4.0);
+    if soft_button(ui, "More about this", Some(if open { Icon::Up } else { Icon::Down }), pal, false).clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(key, !open));
+    }
+    if open {
+        add(ui);
+    }
+}
+
+/// The head of a view of one thing (a section, a user, a "New …" form): a quiet way back above, the thing's
+/// name as the title, with its tags (and a pencil to rename it), and a line of its facts. True when the way back
+/// was taken (also by Esc, when `esc` and no field has the keys).
+pub fn view_head(ui: &mut Ui, back: &str, title: &str, tags: &[(String, Color32)], line: &str, pencil: Option<&mut bool>, esc: bool, pal: &Pal) -> bool {
+    let mut gone;
+    {
+        let w = text_width(ui.painter(), back, font(12.5));
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(w + 18.0, 20.0), Sense::click());
+        let ink = if resp.hovered() { pal.text } else { pal.subtle };
+        icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(r.min.x + 6.0, r.center().y), egui::vec2(12.0, 12.0)), Icon::Left, ink);
+        ui.painter().text(Pos2::new(r.min.x + 18.0, r.center().y), Align2::LEFT_CENTER, back, font(12.5), ink);
+        if resp.hovered() {
+            ui.painter().hline(egui::Rangef::new(r.min.x + 18.0, r.max.x), r.center().y + 8.0, Stroke::new(1.0, ink));
+        }
+        gone = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    }
+    ui.add_space(2.0);
+    if esc && !ui.ctx().text_edit_focused() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        gone = true;
+    }
+    // (No title: the caller draws its own row there, such as the field to rename it.)
+    if !title.is_empty() {
+        title_row(ui, title, tags, pencil, pal);
+    }
+    if !line.is_empty() {
+        ui.add(egui::Label::new(RichText::new(line).font(font(13.5)).color(pal.subtle)).wrap());
+    }
+    ui.add_space(12.0);
+    gone
+}
+
+/// A view's title, its tags after it (on the next line when there is no room), and the pencil.
+pub fn title_row(ui: &mut Ui, title: &str, tags: &[(String, Color32)], pencil: Option<&mut bool>, pal: &Pal) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+        ui.add(egui::Label::new(RichText::new(title).font(display(22.0)).color(pal.text)).wrap());
+        if let Some(p) = pencil {
+            if icon_button(ui, Icon::Pencil, "Rename", pal, false, true).clicked() {
+                *p = true;
+            }
+        }
+        for (t, ink) in tags {
+            tag_ink(ui, t, *ink, pal);
+        }
+    });
+}
+
+/// The last thing of a view: its one dangerous act, alone at the right under a line (true: pressed); or,
+/// with `why`, only those words where it would be.
+pub fn view_end(ui: &mut Ui, label: &str, why: Option<&str>, pal: &Pal) -> bool {
+    ui.add_space(18.0);
+    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, pal.border));
+    ui.add_space(12.0);
+    let mut pressed = false;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| match why {
+        Some(w) => {
+            ui.label(RichText::new(w).font(font(12.5)).color(pal.subtle));
+        }
+        None => pressed = soft_button(ui, label, Some(Icon::Trash), pal, true).clicked(),
+    });
+    pressed
+}
+
 /// A switch for a whole feature: its name, and Off | On at the right, always in that order. It saves at once;
 /// a checkbox is part of a form and waits for Save. The new state when it was changed.
 pub fn switch_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> Option<bool> {
@@ -971,4 +1274,44 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
         }
     });
     *value != before
+}
+
+#[cfg(test)]
+mod table_tests {
+    use super::*;
+
+    const COLS: [TableCol; 3] = [TableCol { label: "Kind", width: 130.0, grow: false }, TableCol { label: "Who sees it", width: 280.0, grow: false }, TableCol { label: "Where", width: 200.0, grow: true }];
+
+    #[test]
+    fn a_wide_table_shows_every_column_and_shares_what_is_left() {
+        let f = fit_table(1248.0, 40.0, 36.0, 200.0, &COLS, &[0, 2, 1]);
+        assert!(f.cols.iter().all(|c| c.is_some()));
+        let (where_x, where_w) = f.cols[2].unwrap();
+        assert!(where_w > 200.0, "the path gets more room");
+        assert!(f.name > 200.0);
+        assert!((where_x + where_w - (1248.0 - 36.0)).abs() < 0.5, "the last column ends at the row's end");
+        // Nothing overlaps: each column starts after the one before.
+        let (k, _) = f.cols[0].unwrap();
+        assert!(k >= 40.0 + f.name);
+    }
+
+    #[test]
+    fn a_narrow_table_drops_columns_in_their_order_and_the_name_keeps_its_room() {
+        let f = fit_table(900.0, 40.0, 36.0, 200.0, &COLS, &[0, 2, 1]);
+        assert_eq!(f.cols.iter().map(|c| c.is_some()).collect::<Vec<_>>(), [false, true, true]);
+        let f = fit_table(600.0, 40.0, 36.0, 200.0, &COLS, &[0, 2, 1]);
+        assert_eq!(f.cols.iter().map(|c| c.is_some()).collect::<Vec<_>>(), [false, true, false]);
+        // A phone: only the name, across the row.
+        let f = fit_table(352.0, 40.0, 36.0, 200.0, &COLS, &[0, 2, 1]);
+        assert!(f.cols.iter().all(|c| c.is_none()));
+        assert_eq!(f.name, 352.0 - 76.0);
+    }
+
+    #[test]
+    fn tags_go_to_the_second_line_before_the_name_is_cut() {
+        assert_eq!(tags_that_fit(300.0, 80.0, &[70.0, 70.0]), 2);
+        assert_eq!(tags_that_fit(200.0, 80.0, &[70.0, 70.0]), 1);
+        assert_eq!(tags_that_fit(100.0, 80.0, &[70.0]), 0);
+        assert_eq!(tags_that_fit(50.0, 80.0, &[]), 0);
+    }
 }

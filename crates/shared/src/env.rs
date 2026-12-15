@@ -96,6 +96,8 @@ pub struct EnvView {
     pub held: Vec<String>,
     /// Shared sections and mounts made from the environment: their ids.
     pub places: Vec<String>,
+    /// The same, each with the start of its variables ("FILEFLOP_SECTION_2").
+    pub place_vars: Vec<(String, String)>,
 }
 
 impl EnvView {
@@ -120,5 +122,9 @@ impl EnvView {
     }
     pub fn is_place(&self, id: &str) -> bool {
         self.places.iter().any(|p| p == id)
+    }
+    /// The start of the variables a section or a mount of the environment is made from ("FILEFLOP_MOUNT_1").
+    pub fn place_var(&self, id: &str) -> Option<&str> {
+        self.place_vars.iter().find(|(p, _)| p == id).map(|(_, v)| v.as_str())
     }
 }

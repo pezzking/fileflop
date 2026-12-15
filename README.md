@@ -253,6 +253,13 @@ working. The time of their last sign-in is kept, whichever way they came in. The
 (its `mail`) fill in a name and an e-mail address that are still empty, never over what an admin typed. E-mail
 addresses are shown only to admins and never written to the server's output.
 
+**Lists and their pages.** Groups, shared sections, external storage, API keys and sharing links are tables too. A
+click on a group, section or storage opens its own page: who sees it (with Save), where it is, and at the foot
+Remove (asked first). A pencil beside the name renames it. One set in the environment (`FILEFLOP_SECTION_<n>_…`,
+`FILEFLOP_MOUNT_<n>_…`) opens read-only and names its variables. A key or link is revoked from its row, with a second
+press to be sure. "New user", "New group", "New shared section" and "New external storage" open a form of their own;
+once added, a new user's or group's page opens.
+
 **Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups let
 in, before their first sign-in, so their folders, groups and sections can be prepared. Who is let in, and each new
 account (name, full name, e-mail, admin, groups, the directory's way in), is decided by the same code as a first

@@ -478,6 +478,7 @@ impl FileflopApp {
         if page == "start" {
             return;
         }
+        self.forms.place_open = None;
         if let Some(a) = adding {
             self.forms.adding = Some(a);
             self.forms.people.leave();

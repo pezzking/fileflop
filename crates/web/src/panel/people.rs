@@ -80,6 +80,8 @@ pub struct PeopleForm {
     /// Biggest or latest first.
     pub down: bool,
     pub open: Option<PersonForm>,
+    /// A person just added, whose page opens once the list has them.
+    pub open_named: Option<String>,
     /// Forms of people left with something typed and not saved: found again when they are opened.
     pub kept: Vec<PersonForm>,
     /// Syncing with the directory, where people's files are (users.rs).
@@ -231,10 +233,17 @@ impl FileflopApp {
             }
         }
         let pal = self.pal;
-        let adding = self.forms.adding == Some("people");
-        if adding {
-            super::one_card(ui, |ui| self.add_person_card(ui));
-            ui.add_space(10.0);
+        if self.forms.adding == Some("people") {
+            return self.new_person_view(ui);
+        }
+        if let Some(name) = self.forms.people.open_named.take() {
+            match self.admin.users.iter().find(|u| u.name == name).cloned() {
+                Some(u) => {
+                    self.forms.people.open_form(&u);
+                    return self.person_page(ui, &u);
+                }
+                None => self.forms.people.open_named = Some(name),
+            }
         }
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
@@ -242,11 +251,11 @@ impl FileflopApp {
                 ui.set_min_height(36.0);
                 let count = self.admin.users.len();
                 let words = if count == 1 { "1 user".to_string() } else { format!("{count} users") };
-                let button = if adding { 0.0 } else { text_width(ui.painter(), "New user", font(14.5)) + 62.0 };
+                let button = text_width(ui.painter(), "New user", font(14.5)) + 62.0;
                 let words_w = text_width(ui.painter(), &words, font(12.5)) + 12.0;
                 ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a user").desired_width((ui.available_width() - words_w - button - 8.0).clamp(110.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !adding && primary_button(ui, "New user", Some(Icon::Plus), None).clicked() {
+                    if primary_button(ui, "New user", Some(Icon::Plus), None).clicked() {
                         self.forms.adding = Some("people");
                         self.forms.user_error = None;
                     }
@@ -370,16 +379,24 @@ impl FileflopApp {
         }
     }
 
+    /// The form of a new user, as a view of its own; once added, their page opens.
+    fn new_person_view(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let esc = self.esc_goes_back();
+        if view_head(ui, "Users", "New user", &[], "An account that signs in with a password. People of OIDC or LDAP get theirs at their first sign-in.", None, esc, &pal) {
+            self.forms.adding = None;
+            self.forms.user_error = None;
+            return;
+        }
+        super::one_card(ui, |ui| self.add_person_card(ui));
+    }
+
     fn add_person_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "New user", &pal);
-            ui.add_space(4.0);
-            ui.columns(2, |cols| {
-                field(&mut cols[0], "Username", &mut self.forms.user_name, false, "riley", &pal);
-                field(&mut cols[1], "Full name (optional)", &mut self.forms.user_display, false, "Riley Reader", &pal);
-            });
+            let f = &mut self.forms;
+            field_pair(ui, |ui| _ = field(ui, "Username", &mut f.user_name, false, "riley", &pal), |ui| _ = field(ui, "Full name (optional)", &mut f.user_display, false, "Riley Reader", &pal));
             field(ui, "Password", &mut self.forms.user_password, true, "At least 8 characters", &pal);
             ui.add_space(2.0);
             ui.checkbox(&mut self.forms.user_admin, "Admin: can open the control panel");
@@ -396,8 +413,11 @@ impl FileflopApp {
                 let f = &self.forms;
                 let op = AdminOp::AddPerson { name: f.user_name.clone(), display: f.user_display.clone(), password: f.user_password.clone(), admin: f.user_admin };
                 let who = if f.user_display.trim().is_empty() { f.user_name.trim().to_string() } else { f.user_display.trim().to_string() };
+                let name = f.user_name.trim().to_string();
                 self.admin_op(op, move |app, r| match r {
                     Ok(()) => {
+                        // (The next thing is nearly always their details or groups: their page opens.)
+                        app.forms.people.open_named = Some(name);
                         app.forms.user_name.clear();
                         app.forms.user_display.clear();
                         app.forms.user_password.clear();
@@ -417,44 +437,27 @@ impl FileflopApp {
         let pal = self.pal;
         let me = self.user.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         let mut ops: Vec<AdminOp> = Vec::new();
-        if soft_button(ui, "All users", Some(Icon::Left), &pal, false).clicked() {
+        let mut tags = vec![((if u.admin { "Admin" } else { "Member" }).to_string(), pal.subtle)];
+        if u.id == me {
+            tags.push(("you".into(), pal.subtle));
+        }
+        if u.disabled {
+            tags.push(("disabled".into(), pal.subtle));
+        }
+        if u.ended {
+            tags.push(("expired".into(), pal.danger));
+        }
+        let line = format!("Username {} · {} · added {} · last sign-in {}", u.name, how_they_sign_in(u), day_of(u.made, "not known"), last_sign_in(u.last_sign_in));
+        let esc = self.esc_goes_back();
+        if view_head(ui, "Users", u.shown_name(), &tags, &line, None, esc, &pal) {
             self.forms.people.leave();
             self.forms.people.users.chooser = None;
             return;
         }
-        ui.add_space(10.0);
-
-        card(ui, &pal, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let (dot, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), Sense::hover());
-                initial(ui, dot.center(), 18.0, u, &pal);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(egui::Label::new(RichText::new(u.shown_name()).font(font(17.0)).color(if u.disabled || u.ended { pal.faint } else { pal.text })).truncate());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        tag(ui, if u.admin { "Admin" } else { "Member" }, &pal);
-                        if u.id == me {
-                            tag(ui, "you", &pal);
-                        }
-                        if u.disabled {
-                            tag(ui, "disabled", &pal);
-                        }
-                        if u.ended {
-                            tag(ui, "expired", &pal);
-                        }
-                    });
-                });
-            });
-            ui.add_space(6.0);
-            small(ui, &format!("Username: {} · {} · Added: {} · Last sign-in: {}", u.name, how_they_sign_in(u), day_of(u.made, "not known"), last_sign_in(u.last_sign_in)), &pal);
-            if u.ended {
-                note(ui, &format!("Expired on {}: they can't sign in. Choose a later date, or Never, to let them in again.", last_day(&u.ends_on)), true, &pal);
-            }
-        });
-        ui.add_space(10.0);
+        if u.ended {
+            note(ui, &format!("Expired on {}: they can't sign in. Choose a later date, or Never, to let them in again.", last_day(&u.ends_on)), true, &pal);
+            ui.add_space(10.0);
+        }
         // Details and where their files are; beside them the account and what they may do.
         super::panel_cards(
             ui,
@@ -470,6 +473,11 @@ impl FileflopApp {
                 app.person_rights(ui, &u.id, u.admin, &u.rights);
             },
         );
+
+        // (Last, alone at the right under a line, so it isn't pressed in passing; what it means is asked.)
+        if u.id != me && view_end(ui, "Delete account", None, &pal) {
+            self.dialog = Some(Dialog::RemoveUser { id: u.id.clone(), name: u.shown_name().to_string() });
+        }
 
         for op in ops {
             self.admin_op(op, |app, r| {
@@ -618,7 +626,7 @@ impl FileflopApp {
                     self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
                 }
             }
-            let access = if u.disabled { "Disabled" } else { "Can sign in" };
+            let access = if u.disabled { "Disabled" } else if u.expired(model::now()) { "Expired: can't sign in" } else { "Can sign in" };
             if fact_row(ui, "Access", access, (u.id != me).then_some(if u.disabled { "Enable" } else { "Disable" }), &pal) {
                 ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
             }
@@ -645,16 +653,6 @@ impl FileflopApp {
             if self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
                 ui.add_space(6.0);
                 self.ways_row(ui, u, ops);
-            }
-            // (Apart from the common buttons, at the end, so it isn't pressed in passing.)
-            if u.id != me {
-                ui.add_space(14.0);
-                ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y - 7.0, Stroke::new(1.0, pal.border));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if soft_button(ui, "Delete account", Some(Icon::Trash), &pal, true).on_hover_text("Their files stay on the server").clicked() {
-                        self.dialog = Some(Dialog::RemoveUser { id: u.id.clone(), name: u.shown_name().to_string() });
-                    }
-                });
             }
         });
     }

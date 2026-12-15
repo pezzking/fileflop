@@ -6,7 +6,7 @@ use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
 use crate::widgets::*;
-use eframe::egui::{self, RichText, Stroke, Ui};
+use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::{AdminOp, LinkInfo};
 use fileflop_shared::model::human_time;
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "links", title: "Sharing links", line: "Public links people made. Revoke one to stop it working for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page,
     kind: super::Kind::List,
-    words: &[("", &["Revoke the link", "Links have no passwords"])],
+    words: &[("", &["Revoke the link", "Links have no passwords", "Find a link, person or folder", "Downloads"])],
     env: &[],
     tag: None,
     unsaved: None,
@@ -34,6 +34,8 @@ struct LinksView {
     ending: Option<String>,
     /// The server answered once.
     seen: bool,
+    /// What is typed to find a link.
+    find: String,
 }
 
 fn downloads(n: u64) -> String {
@@ -44,15 +46,41 @@ fn downloads(n: u64) -> String {
     }
 }
 
-/// "In alice's files  ·  by alice  ·  made 3 Dec  ·  expires 19 Dec  ·  2 downloads  ·  Ab3x…"
-fn line_of(l: &LinkInfo) -> String {
-    let by = if l.by.is_empty() { "by: not known".to_string() } else { format!("by {}", l.by) };
+/// The columns of the table of links, and which go first when the room is short.
+const LINK_COLS: [TableCol; 6] = [
+    TableCol { label: "In", width: 150.0, grow: false },
+    TableCol { label: "By", width: 90.0, grow: false },
+    TableCol { label: "Made", width: 90.0, grow: false },
+    TableCol { label: "Expires", width: 110.0, grow: false },
+    TableCol { label: "Downloads", width: 80.0, grow: false },
+    TableCol { label: "Starts", width: 70.0, grow: false },
+];
+const LINK_DROP: [usize; 6] = [5, 2, 0, 4, 1, 3];
+
+/// A link's value in column `i`: alone under its head (`in_table`), or with words that say what it is (in
+/// the second line, when its column didn't fit).
+fn cell_of(l: &LinkInfo, i: usize, in_table: bool) -> String {
     let ends = match l.ends {
         _ if l.ended => "expired".to_string(),
-        Some(t) => format!("expires {}", human_time(t)),
-        None => "never expires".to_string(),
+        Some(t) => human_time(t),
+        None => "never".to_string(),
     };
-    format!("In {}  ·  {by}  ·  made {}  ·  {ends}  ·  {}  ·  {}…", l.place, human_time(l.made), downloads(l.downloads), l.start)
+    match (i, in_table) {
+        (0, true) => l.place.clone(),
+        (0, false) => format!("in {}", l.place),
+        (1, _) if l.by.is_empty() => if in_table { "not known".into() } else { "by: not known".into() },
+        (1, true) => l.by.clone(),
+        (1, false) => format!("by {}", l.by),
+        (2, true) => human_time(l.made),
+        (2, false) => format!("made {}", human_time(l.made)),
+        (3, true) => ends,
+        (3, false) if l.ended => ends,
+        (3, false) if l.ends.is_none() => "never expires".into(),
+        (3, false) => format!("expires {ends}"),
+        (4, true) => l.downloads.to_string(),
+        (4, false) => downloads(l.downloads),
+        _ => format!("{}…", l.start),
+    }
 }
 
 impl FileflopApp {
@@ -110,41 +138,57 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             self.feature_switch(ui, super::features::SHARING, false);
             ui.add_space(4.0);
-            small(ui, "Anyone with a link can download what it shares, without signing in. Links have no passwords. Only the first characters of each link are shown.", &pal);
-            ui.add_space(4.0);
+            small(ui, "Links have no passwords. Only the first characters of each link are shown.", &pal);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);
             }
+        });
+        ui.add_space(10.0);
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
             if v.links.is_empty() && v.error.is_none() {
                 if v.at.is_some() {
-                    empty_state(ui, PAGE.icon, "No sharing links yet", "People make them from a file's or folder's menu, while sharing links are on.", None, &pal);
+                    empty_state(ui, PAGE.icon, "No sharing links yet", "People make them from a file's or folder's menu, with Share.", None, &pal);
                 } else {
                     small(ui, "Asking the server…", &pal);
                 }
+                return;
             }
-            let links = v.links.clone();
-            for (i, l) in links.iter().enumerate() {
-                if i > 0 {
-                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, pal.border));
-                }
-                ui.add_space(6.0);
-                ui.add(egui::Label::new(RichText::new(&l.path).font(font(14.0)).color(if l.ended { pal.subtle } else { pal.text })).wrap());
-                small(ui, &line_of(l), &pal);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if v.ending.as_deref() == Some(l.id.as_str()) {
-                        if soft_button(ui, "Revoke the link", Some(Icon::Trash), &pal, true).clicked() {
-                            end = Some(l.id.clone());
-                        }
-                        if soft_button(ui, "Cancel", None, &pal, false).clicked() {
-                            v.ending = None;
-                        }
-                        small(ui, "It stops working at once. This can't be undone.", &pal);
-                    } else if soft_button(ui, "Revoke", None, &pal, true).clicked() {
-                        v.ending = Some(l.id.clone());
-                    }
+            ui.horizontal(|ui| {
+                ui.set_min_height(36.0);
+                let n = v.links.len();
+                let words = if n == 1 { "1 link".to_string() } else { format!("{n} links") };
+                let room = ui.available_width() - text_width(ui.painter(), &words, font(12.5)) - 20.0;
+                find_field(ui, &mut v.find, "Find a link, person or folder", room);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(words).font(font(12.5)).color(pal.subtle));
                 });
-                ui.add_space(4.0);
+            });
+            ui.add_space(4.0);
+            let q = v.find.trim().to_lowercase();
+            let links: Vec<LinkInfo> = v.links.iter().filter(|l| q.is_empty() || [&l.path, &l.place, &l.by].iter().any(|t| t.to_lowercase().contains(&q))).cloned().collect();
+            if links.is_empty() {
+                small(ui, "No link matches that.", &pal);
+                return;
+            }
+            let fit = fit_table(ui.available_width(), 40.0, 100.0, 200.0, &LINK_COLS, &LINK_DROP);
+            table_head(ui, &fit, "What", &LINK_COLS, &pal);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for l in &links {
+                let cells: Vec<(String, egui::Color32, bool)> = (0..LINK_COLS.len()).map(|i| (cell_of(l, i, fit.cols[i].is_some()), if i == 3 && l.ended { pal.danger } else { pal.subtle }, false)).collect();
+                let row = RowLook { mark: RowMark::Icon(Icon::Link), name: &l.path, off: l.ended, tags: &[], second: "", cells: &cells };
+                let r = list_row(ui, &fit, &row, false, &pal);
+                let asking = v.ending.as_deref() == Some(l.id.as_str());
+                if !asking && row_action(ui, r.rect, &fit, "Revoke", &pal) {
+                    v.ending = Some(l.id.clone());
+                }
+                if asking {
+                    match revoke_step(ui, "Revoke the link", "It stops working at once. This can't be undone.", &pal) {
+                        Some(true) => end = Some(l.id.clone()),
+                        Some(false) => v.ending = None,
+                        None => {}
+                    }
+                }
             }
         });
         v.ending = v.ending.take().filter(|_| end.is_none());
@@ -161,5 +205,28 @@ impl FileflopApp {
                 app.ask_links(&view, now);
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn link(ends: Option<u64>, ended: bool, by: &str) -> LinkInfo {
+        LinkInfo { id: "x".into(), start: "Ab3x".into(), by: by.into(), place: "alice's files".into(), path: "/plan.txt".into(), made: 0, ends, ended, downloads: 1 }
+    }
+
+    #[test]
+    fn a_cell_says_what_it_is_only_when_it_moved_under_the_name() {
+        let l = link(None, false, "alice");
+        assert_eq!(cell_of(&l, 0, true), "alice's files");
+        assert_eq!(cell_of(&l, 0, false), "in alice's files");
+        assert_eq!(cell_of(&l, 1, false), "by alice");
+        assert_eq!(cell_of(&l, 3, true), "never");
+        assert_eq!(cell_of(&l, 3, false), "never expires");
+        assert_eq!(cell_of(&l, 4, false), "1 download");
+        assert_eq!(cell_of(&l, 5, true), "Ab3x…");
+        assert_eq!(cell_of(&link(Some(5), true, ""), 3, false), "expired");
+        assert_eq!(cell_of(&link(None, false, ""), 1, false), "by: not known");
     }
 }

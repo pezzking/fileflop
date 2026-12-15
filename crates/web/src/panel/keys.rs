@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "keys", title: "API keys", line: "Keys people made for scripts and other programs. Revoke one to shut its program out.", icon: Icon::Key, draw: FileflopApp::keys_page,
     kind: super::Kind::List,
-    words: &[("", &["Revoke the key", "My settings"])],
+    words: &[("", &["Revoke the key", "My settings", "Find a key or person", "Last used", "Expires"])],
     env: &[],
     tag: None,
     unsaved: None,
@@ -51,6 +51,8 @@ struct KeysView {
     help: bool,
     /// "Revoke" was pressed once for this key: asks again.
     ending: Option<String>,
+    /// What is typed to find a key (the control panel's list).
+    find: String,
 }
 
 /// The folders shown while choosing one.
@@ -123,6 +125,29 @@ fn line_of(k: &KeyInfo) -> String {
     let used = if k.last_used == 0 { "never used".to_string() } else { format!("last used {}", human_time(k.last_used)) };
     let until = if k.last_day.is_empty() { "never expires".to_string() } else { format!("expires {}", k.last_day) };
     format!("Made {}  ·  {used}  ·  {until}  ·  {}…", human_time(k.made), k.start)
+}
+
+/// The columns of the control panel's table of keys, and which go first when the room is short.
+const KEY_COLS: [TableCol; 6] = [
+    TableCol { label: "Person", width: 110.0, grow: false },
+    TableCol { label: "Can", width: 110.0, grow: false },
+    TableCol { label: "Last used", width: 110.0, grow: false },
+    TableCol { label: "Expires", width: 100.0, grow: false },
+    TableCol { label: "Made", width: 100.0, grow: false },
+    TableCol { label: "Starts", width: 80.0, grow: false },
+];
+const KEY_DROP: [usize; 6] = [5, 4, 3, 1, 2, 0];
+
+/// A key's value in column `i` of the table, without the words that say which (the head says it).
+fn cell_value(i: usize, k: &KeyInfo) -> String {
+    match i {
+        0 => k.owner.clone(),
+        1 => kind_of(k).to_string(),
+        2 => if k.last_used == 0 { "never".to_string() } else { human_time(k.last_used) },
+        3 => if k.last_day.is_empty() { "—".to_string() } else { k.last_day.clone() },
+        4 => human_time(k.made),
+        _ => format!("{}…", k.start),
+    }
 }
 
 fn kind_of(k: &KeyInfo) -> &'static str {
@@ -601,24 +626,71 @@ impl FileflopApp {
         let mut end = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            small(ui, "Each person makes their own keys in My settings. A key can do what its person may, and no more; when a person is disabled, their keys stop working too. \"How to use a key\" in My settings shows this Fileflop's API address with examples.", &pal);
-            ui.add_space(4.0);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);
             }
             if v.keys.is_empty() {
-                empty_state(ui, PAGE.icon, "No API keys yet", "Each person makes their own in My settings.", None, &pal);
+                empty_state(ui, PAGE.icon, "No API keys yet", "People make their own in My settings, under API keys.", None, &pal);
+                return;
             }
-            let keys = v.keys.clone();
-            for (i, k) in keys.iter().enumerate() {
-                if i > 0 {
-                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, pal.border));
+            ui.horizontal(|ui| {
+                ui.set_min_height(36.0);
+                let n = v.keys.len();
+                let words = if n == 1 { "1 key".to_string() } else { format!("{n} keys") };
+                let room = ui.available_width() - text_width(ui.painter(), &words, font(12.5)) - 20.0;
+                find_field(ui, &mut v.find, "Find a key or person", room);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(words).font(font(12.5)).color(pal.subtle));
+                });
+            });
+            ui.add_space(4.0);
+            let q = v.find.trim().to_lowercase();
+            let keys: Vec<KeyInfo> = v.keys.iter().filter(|k| q.is_empty() || k.name.to_lowercase().contains(&q) || k.owner.to_lowercase().contains(&q)).cloned().collect();
+            if keys.is_empty() {
+                small(ui, "No key matches that.", &pal);
+                return;
+            }
+            let fit = fit_table(ui.available_width(), 40.0, 100.0, 180.0, &KEY_COLS, &KEY_DROP);
+            table_head(ui, &fit, "Key", &KEY_COLS, &pal);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for k in &keys {
+                let tags: Vec<(String, egui::Color32)> = if k.limit.is_some() { vec![("agent".into(), pal.subtle)] } else { Vec::new() };
+                let second = k.limit.as_ref().map(sees).unwrap_or_default();
+                let used = if k.last_used == 0 { "never".to_string() } else { human_time(k.last_used) };
+                let until = if k.last_day.is_empty() { "—".to_string() } else { k.last_day.clone() };
+                let cells = [
+                    (k.owner.clone(), pal.text, false),
+                    (kind_of(k).to_string(), pal.subtle, false),
+                    (if k.last_used == 0 { "never used".to_string() } else { format!("used {used}") }, pal.subtle, false),
+                    (if k.last_day.is_empty() { "never expires".to_string() } else { format!("expires {until}") }, pal.subtle, false),
+                    (format!("made {}", human_time(k.made)), pal.subtle, false),
+                    (format!("{}…", k.start), pal.faint, false),
+                ];
+                // (In the table the head names each column: the cells say only the value.)
+                let shown: Vec<(String, egui::Color32, bool)> = cells
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| if fit.cols[i].is_some() { (cell_value(i, k), c.1, c.2) } else { c.clone() })
+                    .collect();
+                let row = RowLook { mark: RowMark::Icon(Icon::Key), name: &k.name, off: false, tags: &tags, second: &second, cells: &shown };
+                let r = list_row(ui, &fit, &row, false, &pal);
+                let asking = v.ending.as_deref() == Some(k.id.as_str());
+                if !asking && row_action(ui, r.rect, &fit, "Revoke", &pal) {
+                    v.ending = Some(k.id.clone());
                 }
-                if key_row(ui, k, true, &mut v, &pal) {
-                    end = Some(k.id.clone());
+                if asking {
+                    match revoke_step(ui, "Revoke the key", "A program using it is refused from then on. This can't be undone.", &pal) {
+                        Some(true) => end = Some(k.id.clone()),
+                        Some(false) => v.ending = None,
+                        None => {}
+                    }
                 }
             }
         });
+        if !v.keys.is_empty() {
+            ui.add_space(8.0);
+            small(ui, "A key can do what its person may, and no more; a disabled person's keys stop working too. People make their own keys in My settings.", &pal);
+        }
         drop(v);
         if let Some(id) = end {
             self.end_key(&view, id, true, now);

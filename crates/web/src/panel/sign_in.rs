@@ -18,7 +18,7 @@ pub const PAGE: super::Page = super::Page {
         (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Who may sign in", "Existing accounts", "Match existing accounts by username", "Link OIDC and LDAP accounts", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
     ],
     env: &[(OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
-    tag: None,
+    tag: Some(FileflopApp::sign_in_tag),
     unsaved: Some(super::Unsaved { dirty: |app| app.forms.provider.dirty() || app.forms.directory.dirty(), failed: |app| app.forms.provider.failed() || app.forms.directory.failed(), save: FileflopApp::save_sign_in, discard: |app| {
         app.forms.provider.discard();
         app.forms.provider.note = None;
@@ -161,6 +161,21 @@ fn on_tag(on: bool, pal: &crate::theme::Pal) -> (&'static str, eframe::egui::Col
 }
 
 impl FileflopApp {
+    /// The ways in that are switched on, as saved: "Password only", "Password and OIDC", …
+    fn sign_in_tag(&mut self, _ui: &Ui) -> Option<(&'static str, egui::Color32)> {
+        let oidc = self.admin.provider.enabled;
+        let ldap = self.admin.directory.settings.enabled;
+        Some((
+            match (oidc, ldap) {
+                (false, false) => "Password only",
+                (true, false) => "Password and OIDC",
+                (false, true) => "Password and LDAP",
+                (true, true) => "Password, OIDC and LDAP",
+            },
+            self.pal.subtle,
+        ))
+    }
+
     fn sign_in_page(&mut self, ui: &mut Ui) {
         // Both ways in at once: side by side with room, else one under the other.
         super::panel_cards(ui, self, |app, ui| app.provider_card(ui), |app, ui| app.directory_card(ui));
@@ -206,7 +221,7 @@ impl FileflopApp {
                 env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider.now.create, "Create an account on first sign-in (as a member)", &pal);
                 small(ui, "Off: only people who already have an account can sign in this way.", &pal);
                 ui.add_space(2.0);
-                env_field(ui, &env, OIDC_GROUPS, "Allowed groups (comma-separated; empty: everyone)", &mut self.forms.provider.now.groups, false, "staff, design", &pal);
+                env_field(ui, &env, OIDC_GROUPS, "Allowed groups", &mut self.forms.provider.now.groups, false, "staff, design (empty: everyone)", &pal);
                 small(ui, "Applies to existing accounts too. Signing in with a Fileflop password isn't affected.", &pal);
                 env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider.now.groups_scope, "Request the \"groups\" scope", &pal);
                 small(ui, "Asked only when groups are needed: allowed groups above, or a group synced at sign-in. Switch it off if your provider refuses the scope.", &pal);
@@ -284,7 +299,7 @@ impl FileflopApp {
                 env_check(ui, &env, LDAP_STARTTLS, &mut f.settings.starttls, "Use StartTLS for ldap:// URLs (plain ldap:// only works to this computer)", &pal);
                 field_pair(
                     ui,
-                    |ui| env_field(ui, &env, LDAP_BIND_DN, "Bind DN (empty: anonymous bind)", &mut f.settings.bind_dn, false, "cn=fileflop,ou=services,dc=example,dc=com", &pal),
+                    |ui| env_field(ui, &env, LDAP_BIND_DN, "Bind DN", &mut f.settings.bind_dn, false, "empty: anonymous", &pal),
                     |ui| env_field(ui, &env, LDAP_BIND_PASSWORD, "Bind password", &mut f.password, true, if has_password { "Saved. Type to replace it." } else { "" }, &pal),
                 );
                 env_field(ui, &env, LDAP_CA_CERT, "CA certificate, a file in the data folder (empty: system CAs)", &mut f.settings.ca_file, false, "ldap-ca.pem", &pal);
@@ -303,15 +318,15 @@ impl FileflopApp {
                 sub_caption(ui, "Who may sign in", &pal);
                 field_pair(
                     ui,
-                    |ui| env_field(ui, &env, LDAP_MEMBER_GROUP, "Allowed groups (names with commas, or DNs with ;)", &mut f.settings.member_group, false, "cn=fileflop,ou=groups,dc=example,dc=com", &pal),
+                    |ui| env_field(ui, &env, LDAP_MEMBER_GROUP, "Allowed groups", &mut f.settings.member_group, false, "staff, design or cn=…;cn=…", &pal),
                     |ui| env_field(ui, &env, LDAP_ADMIN_GROUP, "Admin group (DN)", &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal),
                 );
-                small(ui, "Both can stay empty: then everyone the filter finds may sign in, and admins are made by hand. Being in one of the groups that may sign in is enough. Signing in with a Fileflop password isn't affected.", &pal);
+                small(ui, "Both empty: everyone the filter finds may sign in, and admins are made by hand. Fileflop passwords aren't affected.", &pal);
                 ui.add_space(2.0);
                 env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, "Create an account on first sign-in (as a member)", &pal);
                 sub_caption(ui, "Existing accounts", &pal);
                 env_check(ui, &env, LDAP_JOIN_BY_NAME, &mut f.settings.join_by_name, "Match existing accounts by username", &pal);
-                small(ui, "Without this, someone called \"alice\" in the directory gets an account of their own (\"alice2\") when Fileflop already has an \"alice\". With it, they get into that account: only switch it on when the names mean the same people. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
+                small(ui, "Without this, \"alice\" of the directory gets her own account (\"alice2\") when Fileflop already has an \"alice\". Only switch it on when the names mean the same people.", &pal);
                 ui.add_space(2.0);
                 env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, "Link OIDC and LDAP accounts", &pal);
                 // (The risk of it, always seen and in red: the rest of what it does is under the fields.)
@@ -324,7 +339,10 @@ impl FileflopApp {
                         |ui| env_field(ui, &env, LDAP_JOIN_ATTRIBUTE, "Matching LDAP attribute", &mut f.settings.join_attribute, false, "uid", &pal),
                     );
                 }
-                small(ui, "People who sign in both ways share the account of the directory entry whose attribute holds their claim. Accounts with a Fileflop password are never joined. Active Directory: userPrincipalName.", &pal);
+                more_about(ui, "ldap-existing", &pal, |ui| {
+                    small(ui, "Matching by username: with it, someone of the directory gets into the Fileflop account of the same name. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
+                    small(ui, "Linking: people who sign in both ways share the account of the directory entry whose attribute holds their claim. Accounts with a Fileflop password are never joined. Active Directory: userPrincipalName.", &pal);
+                });
             }
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
