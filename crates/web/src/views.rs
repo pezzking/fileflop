@@ -400,13 +400,13 @@ impl FileflopApp {
         if !self.no_places() {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
         let away = self.roots.get(self.root).is_some_and(|r| !r.away.is_empty());
-        let line = if away { "Can't be reached right now".to_string() } else if self.index_ready { format!("{} {} · {}", self.file_count(), if self.file_count() == 1 { "file" } else { "files" }, model::human_size(self.total_size())) } else { "Reading your files…".to_string() };
+        let (files, bytes, pictures) = self.index_numbers();
+        let line = if away { "Can't be reached right now".to_string() } else if self.index_ready { format!("{} {} · {}", files, if files == 1 { "file" } else { "files" }, model::human_size(bytes)) } else { "Reading your files…".to_string() };
         ui.painter().text(Pos2::new(rect.min.x + 10.0, rect.min.y + 8.0), Align2::LEFT_CENTER, line, font(12.0), pal.subtle);
         let bar = Rect::from_min_size(Pos2::new(rect.min.x + 10.0, rect.min.y + 21.0), egui::vec2(rect.width() - 20.0, 4.0));
         ui.painter().rect_filled(bar, CornerRadius::same(2), pal.border);
         // The bar shows how much of the files are pictures, as a small flourish of the brand colours.
-        let pictures: u64 = self.index.iter().filter(|e| e.kind.is_picture()).map(|e| e.size).sum();
-        let share = if self.total_size() > 0 { pictures as f32 / self.total_size() as f32 } else { 0.0 };
+        let share = if bytes > 0 { pictures as f32 / bytes as f32 } else { 0.0 };
         if share > 0.0 {
             gradient_rect(ui.painter(), Rect::from_min_size(bar.min, egui::vec2((bar.width() * share).max(6.0), 4.0)), 2.0, 1.0);
         }
@@ -458,18 +458,22 @@ impl FileflopApp {
         });
     }
 
-    /// Draws the folders inside `dir` (and, when opened, what's inside those); returns how many.
+    /// Draws the folders inside `dir` (and, when opened, what's inside those); returns how many there are at
+    /// the top. The rows are worked out only when the folders or what is open changed, and only the rows that
+    /// can be seen are drawn: the others just take their room.
     fn tree(&mut self, ui: &mut Ui, dir: &Path, depth: usize) -> usize {
         let pal = self.pal;
-        let folders = self.subfolders(dir);
-        if depth > 14 {
-            return 0;
-        }
-        for (path, name) in &folders {
+        let (rows, count) = self.tree_rows(dir, depth);
+        for row in rows.iter() {
+            let width = ui.available_width();
+            if !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, egui::vec2(width, 30.0))) {
+                ui.allocate_space(egui::vec2(width, 30.0));
+                continue;
+            }
+            let (path, name, depth, has_children) = (&row.path, &row.name, row.depth, row.has_children);
             let open = self.tree_open.contains(path);
-            let has_children = !self.subfolders(path).is_empty();
             let active = matches!(&self.place, Place::Files(d) if d == path);
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), Sense::click());
             let p = ui.painter();
             if active {
                 p.rect_filled(rect, CornerRadius::same(8), pal.accent_soft);
@@ -501,11 +505,8 @@ impl FileflopApp {
             }
             resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             self.drop_spot(ui, rect, DropAt::Folder(path.clone()));
-            if open && has_children {
-                self.tree(ui, path, depth + 1);
-            }
         }
-        folders.len()
+        count
     }
 
     // ───────────────────────── the top bar ─────────────────────────
@@ -906,7 +907,7 @@ impl FileflopApp {
         // A strip above the files: how many there are, or what can be done with the chosen ones.
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 40.0), Layout::left_to_right(Align::Center), |ui| {
             if selected.is_empty() {
-                let folders = self.items.iter().filter(|e| e.is_dir).count();
+                let folders = self.folder_count();
                 let files = self.items.len() - folders;
                 let mut words = Vec::new();
                 if folders > 0 {
@@ -976,13 +977,13 @@ impl FileflopApp {
                         }
                     }
                     if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
-                        self.actions.push(Action::SaveCopy(selected.clone()));
+                        self.actions.push(Action::SaveCopy(selected.to_vec()));
                     }
                     if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
-                        self.actions.push(Action::AskCollect(selected.clone()));
+                        self.actions.push(Action::AskCollect(selected.to_vec()));
                     }
                     if action_button(ui, Icon::Minus, "Take out of this collection", &pal).clicked() {
-                        self.actions.push(Action::TakeOut(selected.clone()));
+                        self.actions.push(Action::TakeOut(selected.to_vec()));
                     }
                     return;
                 }
@@ -1007,22 +1008,22 @@ impl FileflopApp {
                 }
                 let all_starred = selected.iter().all(|p| self.starred(p));
                 if action_button(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal).clicked() {
-                    self.actions.push(Action::Star(selected.clone()));
+                    self.actions.push(Action::Star(selected.to_vec()));
                 }
                 if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
-                    self.actions.push(Action::AskCollect(selected.clone()));
+                    self.actions.push(Action::AskCollect(selected.to_vec()));
                 }
                 if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
-                    self.actions.push(Action::SaveCopy(selected.clone()));
+                    self.actions.push(Action::SaveCopy(selected.to_vec()));
                 }
                 if action_button_if(ui, Icon::Move, if far { FAR } else { "Move to…" }, &pal, !far).clicked() {
-                    self.actions.push(Action::AskTarget(selected.clone(), false));
+                    self.actions.push(Action::AskTarget(selected.to_vec(), false));
                 }
                 if action_button_if(ui, Icon::Zip, if far { FAR } else { "Zip…" }, &pal, !far).clicked() {
-                    self.actions.push(Action::AskZip(selected.clone()));
+                    self.actions.push(Action::AskZip(selected.to_vec()));
                 }
                 if action_button_if(ui, Icon::Trash, if far { FAR } else { "Move to the trash (Delete)" }, &pal, !far).clicked() {
-                    self.actions.push(Action::AskDelete(selected.clone()));
+                    self.actions.push(Action::AskDelete(selected.to_vec()));
                 }
             }
         });
@@ -1095,7 +1096,7 @@ impl FileflopApp {
             self.collection_menu(ui);
         }
         if !self.items.is_empty() && menu_row(ui, Icon::Check, "Select everything", &pal, false) {
-            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+            *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
         }
         if from_path {
             if let Some(d) = folder.clone().filter(|d| *d != self.home && may.links && may.download) {
@@ -1371,7 +1372,7 @@ impl FileflopApp {
     pub(crate) fn item_menu(&mut self, ui: &mut Ui, e: &Entry) {
         let pal = self.pal;
         ui.spacing_mut().item_spacing.y = 1.0;
-        let mut paths = self.selected();
+        let mut paths = self.selected().to_vec();
         if !paths.contains(&e.path) {
             paths = vec![e.path.clone()];
         }
@@ -2005,7 +2006,7 @@ impl FileflopApp {
         gradient_rect(ui.painter(), well, 10.0, if pal.dark { 0.55 } else { 0.95 });
         let p = ui.painter();
         if selected.len() > 1 {
-            let size: u64 = self.items.iter().filter(|e| self.selection.contains(&e.path)).map(|e| e.size).sum();
+            let size = self.selected_size();
             p.text(well.center() - egui::vec2(0.0, 10.0), Align2::CENTER_CENTER, format!("{}", selected.len()), font(40.0), Color32::WHITE);
             p.text(well.center() + egui::vec2(0.0, 26.0), Align2::CENTER_CENTER, format!("items selected · {}", model::human_size(size)), font(13.0), Color32::from_white_alpha(230));
             ui.add_space(12.0);

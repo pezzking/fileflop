@@ -491,6 +491,21 @@ pub fn card<R>(ui: &mut Ui, pal: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
+/// Draws `add` when it can be seen; when it can't (scrolled away), only takes the room it took the last time it
+/// was drawn at this width. For long lists of things whose heights differ: only what is in sight is drawn.
+pub fn when_seen(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui)) {
+    let width = ui.available_width();
+    let id = id.with(width.round() as i32);
+    if let Some(height) = ui.data(|d| d.get_temp::<f32>(id)) {
+        if !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, egui::vec2(width, height))) {
+            ui.allocate_space(egui::vec2(width, height));
+            return;
+        }
+    }
+    let height = ui.scope(add).response.rect.height();
+    ui.data_mut(|d| d.insert_temp(id, height));
+}
+
 /// A line to type in, with what it is for written above it.
 pub fn field(ui: &mut Ui, label: &str, value: &mut String, secret: bool, hint: &str, pal: &Pal) -> Response {
     if !label.is_empty() {

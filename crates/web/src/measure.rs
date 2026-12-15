@@ -113,17 +113,20 @@ fn measure_frames() {
         app.settings.side = true;
         let plain = frame_ms(&ctx, &mut app);
         app.measure_select_all();
+        let t = Instant::now();
+        let _ = step(&ctx, &mut app, true);
+        let first_all = t.elapsed().as_secs_f64() * 1000.0;
         let all = frame_ms(&ctx, &mut app);
         app.measure_select_none();
         // Every folder of the tree open.
-        app.tree_open = index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
+        *app.tree_open = index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
         let open = frame_ms(&ctx, &mut app);
         app.settings.side = false;
         let no_side = frame_ms(&ctx, &mut app);
         let shapes = step(&ctx, &mut app, true);
         assert!(app.items.len() == files && shapes > 100);
         println!(
-            "{files} files, {} in the index: index arrives {index_ms:.1} ms, list arrives {list_ms:.1} ms; a frame: {plain:.2} ms, all selected {all:.2} ms, tree all open {open:.2} ms, without the side list {no_side:.2} ms",
+            "{files} files, {} in the index: index arrives {index_ms:.1} ms, list arrives {list_ms:.1} ms; a frame: {plain:.2} ms, all selected {all:.2} ms (the first frame after {first_all:.2} ms), tree all open {open:.2} ms, without the side list {no_side:.2} ms",
             index.len()
         );
     }

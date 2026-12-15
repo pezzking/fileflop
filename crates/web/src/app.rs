@@ -2,6 +2,7 @@
 //! every change is a request, and the answer says what to show.
 
 use crate::model::{self, Entry, Kind, OWN_DIR};
+use crate::tracked::Tracked;
 use crate::net::{self, Body};
 use crate::theme::{self, Pal};
 use eframe::egui;
@@ -574,6 +575,26 @@ impl Thumbs {
 
 // ───────────────────────── the page ─────────────────────────
 
+/// One row of the folder tree at the side.
+pub struct TreeRow {
+    pub path: PathBuf,
+    pub name: String,
+    pub depth: usize,
+    pub has_children: bool,
+}
+
+/// What the list and the selection give, worked out once per change of either (`FileflopApp::selected`).
+#[derive(Default)]
+struct Picked {
+    /// The versions of the list and the selection this was worked out from.
+    at: Option<(u64, u64)>,
+    paths: Rc<Vec<PathBuf>>,
+    size: u64,
+    /// Where the one selected thing is in the list, when exactly one is.
+    single: Option<usize>,
+    folders: usize,
+}
+
 pub struct FileflopApp {
     pub(crate) ctx: egui::Context,
     inbox: Rc<RefCell<Vec<Job>>>,
@@ -616,20 +637,30 @@ pub struct FileflopApp {
     pub home: PathBuf,
     /// A place and folder a link from a mail asked for, opened once the person is in.
     pub wanted: Option<(String, String)>,
-    pub meta: Meta,
+    pub meta: Tracked<Meta>,
     pub place: Place,
     back: Vec<Place>,
     forward: Vec<Place>,
-    pub items: Vec<Entry>,
+    pub items: Tracked<Vec<Entry>>,
     /// The folder `items` came from, and whether it is being asked for now.
     items_dir: Option<PathBuf>,
     pub listing: bool,
-    pub selection: BTreeSet<PathBuf>,
+    pub selection: Tracked<BTreeSet<PathBuf>>,
+    picked: RefCell<Picked>,
     anchor: Option<PathBuf>,
-    pub index: Vec<Entry>,
+    pub index: Tracked<Vec<Entry>>,
     pub index_ready: bool,
-    pub tree_open: BTreeSet<PathBuf>,
-    tree_cache: HashMap<PathBuf, Vec<(PathBuf, String)>>,
+    pub tree_open: Tracked<BTreeSet<PathBuf>>,
+    tree_cache: Tracked<HashMap<PathBuf, Vec<(PathBuf, String)>>>,
+    /// The rows of the tree as last worked out, and from what (`tree_rows`).
+    #[allow(clippy::type_complexity)]
+    tree_rows: RefCell<(Option<(u64, u64, PathBuf, usize)>, Rc<Vec<TreeRow>>)>,
+    /// The side list's numbers, and the version of the index they are of (`index_numbers`).
+    index_numbers: RefCell<(Option<u64>, (usize, u64, u64))>,
+    /// The trash's order and the links' files, and the versions they are of.
+    trash_order: RefCell<(Option<u64>, Rc<Vec<usize>>)>,
+    #[allow(clippy::type_complexity)]
+    link_entries: RefCell<(Option<(u64, u64, u64)>, Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>>)>,
     pub thumbs: Thumbs,
     pub logo: egui::TextureHandle,
     /// Which of this Fileflop's pictures `logo` shows (`Looks::picture`; 0: Fileflop's own).
@@ -729,19 +760,24 @@ impl FileflopApp {
             load_error: None,
             user: None,
             home: PathBuf::from("/"),
-            meta: Meta::default(),
+            meta: Tracked::default(),
             place: Place::Files(PathBuf::from("/")),
             back: Vec::new(),
             forward: Vec::new(),
-            items: Vec::new(),
+            items: Tracked::default(),
             items_dir: None,
             listing: false,
-            selection: BTreeSet::new(),
+            selection: Tracked::default(),
+            picked: Default::default(),
             anchor: None,
-            index: Vec::new(),
+            index: Tracked::default(),
             index_ready: false,
-            tree_open: BTreeSet::new(),
-            tree_cache: HashMap::new(),
+            tree_open: Tracked::default(),
+            tree_cache: Tracked::default(),
+            tree_rows: Default::default(),
+            index_numbers: Default::default(),
+            trash_order: Default::default(),
+            link_entries: Default::default(),
             thumbs: Thumbs::new(),
             logo,
             logo_for: 0,
@@ -1113,7 +1149,7 @@ impl FileflopApp {
         self.index_ready = false;
         self.tree_cache.clear();
         self.selection.clear();
-        self.meta = Meta::default();
+        *self.meta = Meta::default();
         self.place = Place::Files(self.home.clone());
         self.back.clear();
         self.forward.clear();
@@ -1450,7 +1486,7 @@ impl FileflopApp {
         }
         self.generation += 1;
         self.thumbs.clear(&root.id);
-        self.meta = Meta::default();
+        *self.meta = Meta::default();
         self.back.clear();
         self.forward.clear();
         self.tree_open.clear();
@@ -1698,7 +1734,7 @@ impl FileflopApp {
         self.get(net::url("/api/meta", &[("root", &root)]), move |app, r: Result<Meta, String>| {
             if app.generation == generation {
                 if let Ok(m) = r {
-                    app.meta = m;
+                    *app.meta = m;
                     if app.place == Place::Starred || app.place == Place::Search || app.min_rating > 0 || app.settings.sort_key == model::SortKey::Rating {
                         app.refresh_items();
                     }
@@ -1718,7 +1754,7 @@ impl FileflopApp {
 
     /// The index of the place arrived.
     fn take_index(&mut self, index: Vec<Entry>) {
-        self.index = index;
+        *self.index = index;
         self.index_ready = true;
         // (What was found inside files is asked again too: something may have moved or gone.)
         self.inside_again();
@@ -1726,7 +1762,7 @@ impl FileflopApp {
         if !matches!(self.place, Place::Files(_)) {
             let keep = self.selection.clone();
             self.refresh_items();
-            self.selection = keep.into_iter().filter(|p| self.items.iter().any(|e| &e.path == p)).collect();
+            *self.selection = keep.into_iter().filter(|p| self.items.iter().any(|e| &e.path == p)).collect();
         }
     }
 
@@ -1766,7 +1802,7 @@ impl FileflopApp {
         self.tree_cache.insert(dir.clone(), folders);
         // (The tree at the side keeps every folder; the rating filter is for the list only.)
         self.keep_rated(&mut items);
-        self.items = items;
+        *self.items = items;
         self.items_dir = Some(dir);
         let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();
         self.selection.retain(|p| present.contains(p));
@@ -1785,7 +1821,7 @@ impl FileflopApp {
 
     #[cfg(test)]
     pub(crate) fn measure_select_all(&mut self) {
-        self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+        *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
     }
 
     #[cfg(test)]
@@ -1810,7 +1846,7 @@ impl FileflopApp {
         for v in tree.values_mut() {
             v.sort_by_cached_key(|f| model::NaturalKey::new(&f.1));
         }
-        self.tree_cache = tree;
+        *self.tree_cache = tree;
     }
 
     /// Works out what the current place shows.
@@ -1878,7 +1914,7 @@ impl FileflopApp {
                 items.extend(self.near_entries(&have, fileflop_shared::meta::search_words(&typed).1));
             }
         }
-        self.items = items;
+        *self.items = items;
         let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();
         self.selection.retain(|p| present.contains(p));
         self.detail = None;
@@ -1929,17 +1965,70 @@ impl FileflopApp {
         self.folder_size.as_ref().filter(|a| a.generation == self.generation && a.path == path)
     }
 
-    /// The folders inside a folder, for the tree at the side.
-    pub fn subfolders(&mut self, dir: &Path) -> Vec<(PathBuf, String)> {
-        self.tree_cache.get(dir).cloned().unwrap_or_default()
+    /// The rows of the tree at the side, below `dir` (whose own folders are at `depth`): its folders, and inside
+    /// each open one its folders, and so on; and how many folders `dir` has. Worked out again only when the
+    /// folders known or the ones open changed.
+    pub fn tree_rows(&self, dir: &Path, depth: usize) -> (Rc<Vec<TreeRow>>, usize) {
+        let at = (self.tree_cache.version(), self.tree_open.version(), dir.to_path_buf(), depth);
+        let mut kept = self.tree_rows.borrow_mut();
+        if kept.0.as_ref() != Some(&at) {
+            let mut rows = Vec::new();
+            self.tree_rows_into(&mut rows, dir, depth);
+            *kept = (Some(at), Rc::new(rows));
+        }
+        (kept.1.clone(), self.tree_cache.get(dir).map(|v| v.len()).unwrap_or(0))
     }
 
-    pub fn total_size(&self) -> u64 {
-        self.index.iter().map(|e| e.size).sum()
+    fn tree_rows_into(&self, rows: &mut Vec<TreeRow>, dir: &Path, depth: usize) {
+        // (As deep as 14 folders below the top: deeper ones aren't shown.)
+        if depth > 14 {
+            return;
+        }
+        for (path, name) in self.tree_cache.get(dir).map(|v| v.as_slice()).unwrap_or_default() {
+            let has_children = self.tree_cache.get(path).is_some_and(|v| !v.is_empty());
+            rows.push(TreeRow { path: path.clone(), name: name.clone(), depth, has_children });
+            if has_children && self.tree_open.contains(path) {
+                self.tree_rows_into(rows, path, depth + 1);
+            }
+        }
     }
 
-    pub fn file_count(&self) -> usize {
-        self.index.iter().filter(|e| !e.is_dir).count()
+    /// The things in the trash, newest first (as places in `meta.trash`); worked out again only when the notes
+    /// changed.
+    pub fn trash_newest_first(&self) -> Rc<Vec<usize>> {
+        let mut kept = self.trash_order.borrow_mut();
+        if kept.0 != Some(self.meta.version()) {
+            let mut order: Vec<usize> = (0..self.meta.trash.len()).collect();
+            order.sort_by_key(|&k| std::cmp::Reverse(self.meta.trash[k].deleted));
+            *kept = (Some(self.meta.version()), Rc::new(order));
+        }
+        kept.1.clone()
+    }
+
+    /// Every sharing link with what it leads to, when the page knows it (`known`); worked out again only when the
+    /// notes, the list or the index changed.
+    pub fn link_entries(&self) -> Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>> {
+        let at = (self.meta.version(), self.items.version(), self.index.version());
+        let mut kept = self.link_entries.borrow_mut();
+        if kept.0 != Some(at) {
+            let by_path: HashMap<&Path, &Entry> = self.index.iter().chain(self.items.iter()).map(|e| (e.path.as_path(), e)).collect();
+            let links = self.meta.links.iter().map(|l| (l.clone(), by_path.get(model::abs(&self.home, &l.path).as_path()).map(|e| (*e).clone()))).collect();
+            *kept = (Some(at), Rc::new(links));
+        }
+        kept.1.clone()
+    }
+
+    /// How many files the index found, what they hold together, and how much of that is pictures; worked out
+    /// again only when the index changed.
+    pub fn index_numbers(&self) -> (usize, u64, u64) {
+        let mut kept = self.index_numbers.borrow_mut();
+        if kept.0 != Some(self.index.version()) {
+            let files = self.index.iter().filter(|e| !e.is_dir).count();
+            let bytes = self.index.iter().map(|e| e.size).sum();
+            let pictures = self.index.iter().filter(|e| e.kind.is_picture()).map(|e| e.size).sum();
+            *kept = (Some(self.index.version()), (files, bytes, pictures));
+        }
+        kept.1
     }
 
     // ───────────────────────── going places ─────────────────────────
@@ -2063,7 +2152,7 @@ impl FileflopApp {
         if !self.items.is_empty() && self.items.iter().all(|e| self.selection.contains(&e.path)) {
             self.selection.clear();
         } else {
-            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+            *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
         }
         self.detail = None;
     }
@@ -2078,17 +2167,47 @@ impl FileflopApp {
         }
     }
 
-    pub fn selected(&self) -> Vec<PathBuf> {
-        self.items.iter().filter(|e| self.selection.contains(&e.path)).map(|e| e.path.clone()).collect()
+    /// What is selected, in the list's order. Worked out again only when the list or the selection changed:
+    /// it is asked for several times in every frame.
+    pub fn selected(&self) -> Rc<Vec<PathBuf>> {
+        self.picked().paths.clone()
+    }
+
+    /// How much the selected things hold together (a folder counts as nothing).
+    pub fn selected_size(&self) -> u64 {
+        self.picked().size
+    }
+
+    /// How many folders the list shows.
+    pub fn folder_count(&self) -> usize {
+        self.picked().folders
+    }
+
+    fn picked(&self) -> std::cell::Ref<'_, Picked> {
+        let at = (self.items.version(), self.selection.version());
+        if self.picked.borrow().at != Some(at) {
+            let mut p = Picked { at: Some(at), folders: self.items.iter().filter(|e| e.is_dir).count(), ..Default::default() };
+            if !self.selection.is_empty() {
+                let mut paths = Vec::with_capacity(self.selection.len());
+                for (i, e) in self.items.iter().enumerate() {
+                    if self.selection.contains(&e.path) {
+                        paths.push(e.path.clone());
+                        p.size += e.size;
+                        p.single = Some(i);
+                    }
+                }
+                if paths.len() != 1 || self.selection.len() != 1 {
+                    p.single = None;
+                }
+                p.paths = Rc::new(paths);
+            }
+            *self.picked.borrow_mut() = p;
+        }
+        self.picked.borrow()
     }
 
     pub fn single(&self) -> Option<&Entry> {
-        if self.selection.len() == 1 {
-            let p = self.selection.iter().next()?;
-            self.items.iter().find(|e| &e.path == p)
-        } else {
-            None
-        }
+        self.picked().single.and_then(|i| self.items.get(i))
     }
 
     /// What the details panel needs to know about the one selected thing.
@@ -2223,7 +2342,7 @@ impl FileflopApp {
             }
             match r {
                 Ok(done) => {
-                    app.meta = done.meta.clone();
+                    *app.meta = done.meta.clone();
                     app.toast(done.text.clone());
                     for p in &done.problems {
                         app.oops(p.clone());
@@ -2245,7 +2364,7 @@ impl FileflopApp {
         self.reload();
         if !select.is_empty() {
             // The new list isn't here yet: the selection waits for it.
-            self.selection = select.into_iter().collect();
+            *self.selection = select.into_iter().collect();
         }
     }
 
@@ -2596,7 +2715,7 @@ impl FileflopApp {
             self.anchor = Some(e.path.clone());
         }
         let paths = self.selected();
-        let paths = if paths.is_empty() { vec![e.path.clone()] } else { paths };
+        let paths = if paths.is_empty() { vec![e.path.clone()] } else { paths.to_vec() };
         let label = if paths.len() == 1 { e.name.clone() } else { count_words(paths.len()) };
         self.drag = Some(Drag { paths, label, is_dir: e.is_dir });
     }
@@ -3019,7 +3138,7 @@ impl FileflopApp {
             return;
         }
         if cmd && pressed(Key::A) {
-            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+            *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
             self.detail = None;
         }
         if cmd && shift && pressed(Key::N) && self.may().upload {
@@ -3028,9 +3147,9 @@ impl FileflopApp {
         let selected = self.selected();
         // Delete asks to move to the trash; Shift+Delete asks to delete for good at once.
         if shift && pressed(Key::Delete) && !selected.is_empty() {
-            self.actions.push(Action::AskDeleteForGood(selected.clone()));
+            self.actions.push(Action::AskDeleteForGood(selected.to_vec()));
         } else if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
-            self.actions.push(Action::AskDelete(selected.clone()));
+            self.actions.push(Action::AskDelete(selected.to_vec()));
         }
         if let Some(e) = self.single().cloned() {
             if pressed(Key::Enter) {
@@ -3164,8 +3283,59 @@ impl FileflopApp {
 
 #[cfg(test)]
 mod tests {
-    use super::picture_path;
-    use std::path::Path;
+    use super::{picture_path, FileflopApp};
+    use crate::model::{kind_of, Entry};
+    use std::path::{Path, PathBuf};
+
+    fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
+        let name = path.rsplit('/').next().unwrap_or_default().to_string();
+        Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    #[test]
+    fn what_is_worked_out_once_is_worked_out_again_after_a_change() {
+        let mut app = FileflopApp::new(&egui::Context::default());
+        *app.items = vec![entry("/a.txt", false, 1), entry("/b", true, 0), entry("/c.jpg", false, 4)];
+        assert!(app.selected().is_empty() && app.folder_count() == 1);
+        app.selection.insert(PathBuf::from("/c.jpg"));
+        app.selection.insert(PathBuf::from("/a.txt"));
+        // In the list's order, with their size; asking again gives the same, without working it out again.
+        assert_eq!(*app.selected(), vec![PathBuf::from("/a.txt"), PathBuf::from("/c.jpg")]);
+        assert!(std::rc::Rc::ptr_eq(&app.selected(), &app.selected()));
+        assert_eq!(app.selected_size(), 5);
+        assert!(app.single().is_none());
+        // The list changes: what is gone from it is no longer selected.
+        app.items.retain(|e| e.name != "a.txt");
+        assert_eq!(*app.selected(), vec![PathBuf::from("/c.jpg")]);
+        assert_eq!(app.single().map(|e| e.name.as_str()), None, "two are still in the selection");
+        app.selection.remove(Path::new("/a.txt"));
+        assert_eq!(app.single().map(|e| e.name.as_str()), Some("c.jpg"));
+        app.selection.clear();
+        assert!(app.selected().is_empty() && app.selected_size() == 0);
+
+        // The side list's numbers follow the index.
+        *app.index = vec![entry("/a.txt", false, 1), entry("/c.jpg", false, 4)];
+        assert_eq!(app.index_numbers(), (2, 5, 4));
+        app.index.push(entry("/d.png", false, 10));
+        assert_eq!(app.index_numbers(), (3, 15, 14));
+
+        // The tree's rows follow what is open and the folders known.
+        app.tree_cache.insert(PathBuf::from("/"), vec![(PathBuf::from("/b"), "b".into())]);
+        app.tree_cache.insert(PathBuf::from("/b"), vec![(PathBuf::from("/b/in"), "in".into())]);
+        let names = |app: &FileflopApp| app.tree_rows(Path::new("/"), 0).0.iter().map(|r| (r.name.clone(), r.depth, r.has_children)).collect::<Vec<_>>();
+        assert_eq!(names(&app), vec![("b".to_string(), 0, true)]);
+        app.tree_open.insert(PathBuf::from("/b"));
+        assert_eq!(names(&app), vec![("b".to_string(), 0, true), ("in".to_string(), 1, false)]);
+        app.tree_cache.insert(PathBuf::from("/b"), Vec::new());
+        assert_eq!(names(&app), vec![("b".to_string(), 0, false)]);
+
+        // The trash, newest first, follows the notes.
+        let gone = |id: &str, deleted: u64| fileflop_shared::meta::TrashItem { id: id.into(), name: id.into(), from: id.into(), deleted, is_dir: false, size: 1 };
+        app.meta.trash = vec![gone("old", 1), gone("new", 9)];
+        assert_eq!(*app.trash_newest_first(), vec![1, 0]);
+        app.meta.trash.push(gone("newest", 20));
+        assert_eq!(*app.trash_newest_first(), vec![2, 1, 0]);
+    }
 
     #[test]
     fn markdown_pictures_are_only_ones_inside_the_place() {

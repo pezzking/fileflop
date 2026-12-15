@@ -86,10 +86,11 @@ impl FileflopApp {
             }
 
             let now = model::now();
-            for link in self.meta.links.clone() {
+            let links = self.link_entries();
+            for (link, entry) in links.iter() {
                 let path = model::abs(&self.home, &link.path);
-                let entry = self.known(&path).cloned();
                 let gone = entry.is_none() && self.index_ready;
+                when_seen(ui, egui::Id::unique(("link", &link.token)), |ui| {
                 let address = self.link_address(&link.token);
                 card(ui, &pal, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -139,6 +140,7 @@ impl FileflopApp {
                             }
                         });
                     });
+                });
                 });
                 ui.add_space(8.0);
             }
@@ -227,9 +229,12 @@ impl FileflopApp {
                 });
                 return;
             }
-            let mut items = self.meta.trash.clone();
-            items.sort_by_key(|i| std::cmp::Reverse(i.deleted));
-            for item in items {
+            let items = self.trash_newest_first();
+            for &k in items.iter() {
+                let id = self.meta.trash[k].id.clone();
+                // (Only the ones in sight are drawn: the trash can hold many.)
+                when_seen(ui, egui::Id::unique(("trash", &id)), |ui| {
+                let item = self.meta.trash[k].clone();
                 card(ui, &pal, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -260,6 +265,7 @@ impl FileflopApp {
                             }
                         });
                     });
+                });
                 });
                 ui.add_space(8.0);
             }

@@ -35,6 +35,7 @@ mod textedit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod picture;
 mod theme;
+mod tracked;
 mod themes;
 mod uploads;
 mod views;
