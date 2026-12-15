@@ -1594,6 +1594,25 @@ fn the_server_lets_in_only_who_signed_in() {
     assert!(up, "the server started");
     assert_eq!(get(port, "/healthz").0, 200);
 
+    // The page: whole for a browser that takes nothing packed, the packed copy for one that does, and nothing
+    // but "still the same" for one that has it. A copy older than the page is never sent.
+    let web = root.join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("app.js"), b"the whole page").unwrap();
+    std::fs::write(web.join("app.js.br"), b"packed").unwrap();
+    let (status, head, body) = ask(port, "GET", "/app.js", &[], b"");
+    assert_eq!((status, body.as_slice()), (200, b"the whole page".as_slice()));
+    let tag = head.lines().find_map(|l| l.strip_prefix("ETag: ")).expect("a tag").trim().to_string();
+    let (_, head, body) = ask(port, "GET", "/app.js", &[("Accept-Encoding", "gzip, br")], b"");
+    assert_eq!(body, b"packed");
+    assert!(head.contains("Content-Encoding: br") && head.contains(&tag));
+    assert_eq!(ask(port, "GET", "/app.js", &[("Accept-Encoding", "br;q=0")], b"").2, b"the whole page");
+    let (status, _, body) = ask(port, "GET", "/app.js", &[("If-None-Match", &tag)], b"");
+    assert_eq!((status, body.len()), (304, 0));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(web.join("app.js"), b"a newer page").unwrap();
+    assert_eq!(ask(port, "GET", "/app.js", &[("Accept-Encoding", "br"), ("If-None-Match", &tag)], b"").2, b"a newer page");
+
     // Nothing without signing in.
     assert_eq!(get(port, "/api/list?root=x&path=/").0, 401);
     assert_eq!(get(port, "/api/comments?root=x&path=/").0, 401);
@@ -1617,6 +1636,12 @@ fn the_server_lets_in_only_who_signed_in() {
     let text = String::from_utf8_lossy(&body).to_string();
     let at = text.find("\"home-").expect("a home folder") + 1;
     let home_id = &text[at..at + text[at..].find('"').unwrap()];
+    // A long answer is packed for a browser that takes that, and says the same.
+    let (_, head, packed) = ask(port, "GET", "/api/state", &[("Cookie", session.as_str()), ("Accept-Encoding", "gzip, br")], b"");
+    assert!(head.contains("Content-Encoding: gzip") && packed.len() < body.len());
+    let mut plain = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(packed.as_slice()), &mut plain).unwrap();
+    assert!(plain.contains(home_id));
 
     // Inside the home: fine. Outside it, however asked: not found.
     let me_change = [("Cookie", session.as_str()), (CHANGE_HEADER, "1")];

@@ -226,7 +226,7 @@ fn editor_policy(app: &App, req: &Request, e: &Editor, scripts: &[String]) -> St
     )
 }
 
-fn stamp_of(md: &std::fs::Metadata) -> String {
+pub(crate) fn stamp_of(md: &std::fs::Metadata) -> String {
     let nanos = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
     #[cfg(unix)]
     let ino = std::os::unix::fs::MetadataExt::ino(md);

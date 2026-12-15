@@ -263,9 +263,43 @@ fn hardened<R: Read>(r: Response<R>) -> Response<R> {
     r.with_header(header("X-Content-Type-Options", "nosniff")).with_header(header("Referrer-Policy", "no-referrer")).with_header(header("X-Frame-Options", "DENY"))
 }
 
+thread_local! {
+    /// Whether the browser of the request this worker is answering takes packed (gzip) answers.
+    static TAKES_GZIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// An answer smaller than this goes as it is: packing it would win nothing.
+const WORTH_PACKING: usize = 1400;
+
+/// Whether the browser takes answers packed in this way.
+fn takes(req: &Request, way: &str) -> bool {
+    req.headers().iter().filter(|h| h.field.equiv("Accept-Encoding")).any(|h| takes_way(h.value.as_str(), way))
+}
+
+fn takes_way(accepts: &str, way: &str) -> bool {
+    accepts.split(',').any(|a| {
+        let mut parts = a.split(';').map(str::trim);
+        let refused = |q: &str| q.strip_prefix("q=").and_then(|n| n.parse::<f32>().ok()) == Some(0.0);
+        parts.next().is_some_and(|w| w.eq_ignore_ascii_case(way)) && !parts.any(refused)
+    })
+}
+
+fn gzip(body: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(Vec::with_capacity(body.len() / 8), flate2::Compression::fast());
+    e.write_all(body).ok()?;
+    e.finish().ok()
+}
+
+/// An answer for the page, packed when that is worth it: a long list of files becomes ten times smaller.
 pub fn json<T: serde::Serialize>(value: &T) -> Answer {
     let body = serde_json::to_vec(value).unwrap_or_default();
-    Response::from_data(body).with_header(header("Content-Type", "application/json")).with_header(header("Cache-Control", "no-store"))
+    let packed = (body.len() >= WORTH_PACKING && TAKES_GZIP.get()).then(|| gzip(&body)).flatten();
+    let r = match packed {
+        Some(small) => Response::from_data(small).with_header(header("Content-Encoding", "gzip")),
+        None => Response::from_data(body),
+    };
+    r.with_header(header("Content-Type", "application/json")).with_header(header("Cache-Control", "no-store")).with_header(header("Vary", "Accept-Encoding"))
 }
 
 /// A refusal with a sentence the page shows as it is.
@@ -347,7 +381,26 @@ fn page_file(req: Request, app: &App, name: &str) {
     let path = app.web_dir.join(name);
     match (ok, std::fs::File::open(&path)) {
         (true, Ok(file)) => {
-            let mut r = Response::from_file(file).with_header(header("Content-Type", content_type(name))).with_header(header("Cache-Control", "no-cache"));
+            // The browser keeps the page and asks each time whether it is still the same one: then a few bytes
+            // go over the line instead of all of it.
+            let tag = file.metadata().map(|md| format!("\"{}\"", crate::editors::stamp_of(&md))).unwrap_or_default();
+            let known = req.headers().iter().filter(|h| h.field.equiv("If-None-Match")).any(|h| h.value.as_str().split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
+            if !tag.is_empty() && known {
+                let r = Response::from_data(Vec::new()).with_status_code(304).with_header(header("ETag", &tag)).with_header(header("Cache-Control", "no-cache")).with_header(header("Vary", "Accept-Encoding"));
+                return respond(req, r);
+            }
+            // The packed copy made with the page (`.br` beside the file), when the browser takes it. (Never one
+            // older than the file: then the page was built anew and the copy was left behind.)
+            let newer = |f: &std::fs::File| f.metadata().and_then(|m| m.modified()).ok() >= file.metadata().and_then(|m| m.modified()).ok();
+            let packed = takes(&req, "br").then(|| std::fs::File::open(app.web_dir.join(format!("{name}.br"))).ok()).flatten().filter(newer);
+            let small = packed.is_some();
+            let mut r = Response::from_file(packed.unwrap_or(file)).with_header(header("Content-Type", content_type(name))).with_header(header("Cache-Control", "no-cache")).with_header(header("Vary", "Accept-Encoding"));
+            if small {
+                r = r.with_header(header("Content-Encoding", "br"));
+            }
+            if !tag.is_empty() {
+                r = r.with_header(header("ETag", &tag));
+            }
             if name == "index.html" {
                 r = r.with_header(header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
             }
@@ -454,6 +507,7 @@ pub fn page_of(req: &Request) -> String {
 }
 
 fn handle(req: Request, app: &Arc<App>) {
+    TAKES_GZIP.set(takes(&req, "gzip"));
     let path = req.url().split('?').next().unwrap_or("").to_string();
     let method = req.method().clone();
     if path == "/healthz" {

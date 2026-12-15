@@ -31,6 +31,14 @@ opt-level = 3
 [profile.release]
 opt-level = 2
 
-# The page is downloaded by every browser: smaller is faster.
-[profile.release.package.fileflop-web]
+# The page is downloaded by every browser: smaller is faster. (Its own profile, as the whole of it is put together
+# at the end, which takes longer.)
+[profile.page]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[profile.page.package.fileflop-web]
 opt-level = "s"

@@ -8,6 +8,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/logo.png">
+<!-- Both fetched at once, not one after the other. -->
+<link rel="modulepreload" href="/fileflop_web.js">
+<link rel="preload" href="/fileflop_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1117; }
   @media (prefers-color-scheme: light) { html, body { background: #f7f8fc; } }

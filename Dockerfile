@@ -18,6 +18,7 @@ ARG ZIG_VERSION=0.17.1
 ARG ZIGBUILD_VERSION=0.24.1
 WORKDIR /src
 
+RUN apt-get update && apt-get install -y --no-install-recommends brotli && rm -rf /var/lib/apt/lists/*
 RUN rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu wasm32-unknown-unknown \
  && curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-$(uname -m)-linux-${ZIG_VERSION}.tar.xz" \
     | tar -xJ -C /opt && ln -s /opt/zig-*/zig /usr/local/bin/zig \
@@ -37,9 +38,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
                           *) echo "unsupported: $TARGETARCH" >&2; exit 1 ;; esac \
  && cargo zigbuild --release --locked -p fileflop-server --no-default-features --target "$T.2.36" \
  && mkdir -p /out && cp "target/$T/release/fileflop" /out/fileflop \
- && cargo build --release --locked -p fileflop-web --target wasm32-unknown-unknown \
- && wasm-bindgen --target web --no-typescript --out-dir /out/web target/wasm32-unknown-unknown/release/fileflop_web.wasm \
- && cp crates/web/static/* /out/web/
+ && cargo build --profile page --locked -p fileflop-web --target wasm32-unknown-unknown \
+ && wasm-bindgen --target web --no-typescript --remove-name-section --out-dir /out/web target/wasm32-unknown-unknown/page/fileflop_web.wasm \
+ && cp crates/web/static/* /out/web/ \
+ && for f in /out/web/*.wasm /out/web/*.js; do brotli -q 11 -w 24 -f -o "$f.br" "$f" && touch "$f.br"; done
 
 # ---- The editors: the four web editors "Edit in …" opens, as their releases publish them (plan 026) ----------
 # Pinned by SHA-256 in editors.lock; scripts/editors.sh stops on a mismatch, unpacks, keeps the licence files
