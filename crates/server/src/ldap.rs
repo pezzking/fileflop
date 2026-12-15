@@ -665,7 +665,7 @@ pub type JoinLookup<'a> = &'a dyn Fn(&Settings, &str) -> Result<Found, Failure>;
 /// The accounts are only held to look, and let go before the directory is asked. Never fails: when the
 /// directory can't be reached or is set up wrong, one line goes to the server's output (never the value
 /// or a secret) and the sign-in goes on without a join.
-pub fn entry_for_provider(accounts: &std::sync::Mutex<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup) -> Option<Person> {
+pub fn entry_for_provider(accounts: &crate::http::Lock<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup) -> Option<Person> {
     let (s, value) = accounts.lock().unwrap().join_lookup_for(identity)?;
     match look(&s, &value) {
         Ok(Found::One(p)) => Some(p),
@@ -684,7 +684,7 @@ pub fn entry_for_provider(accounts: &std::sync::Mutex<crate::accounts::Accounts>
 /// A sign-in through the provider, once it vouched for `identity`: the directory is asked (through `look`)
 /// for an entry to join without holding the accounts, then the account is found, joined or made, saved,
 /// and a join is noted in the activity log.
-pub fn provider_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup, homes: &Path) -> Result<crate::accounts::User, String> {
+pub fn provider_sign_in(accounts: &crate::http::Lock<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup, homes: &Path) -> Result<crate::accounts::User, String> {
     let entry = entry_for_provider(accounts, identity, look);
     let mut a = accounts.lock().unwrap();
     crate::env::first_admin_made(&a)?;
@@ -953,7 +953,7 @@ pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: 
 
 /// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account
 /// is found, joined or made, saved, and a join is noted in the activity log.
-pub fn directory_sign_in(accounts: &std::sync::Mutex<crate::accounts::Accounts>, name: &str, person: &Person, homes: &Path) -> Result<crate::accounts::User, String> {
+pub fn directory_sign_in(accounts: &crate::http::Lock<crate::accounts::Accounts>, name: &str, person: &Person, homes: &Path) -> Result<crate::accounts::User, String> {
     let mut a = accounts.lock().unwrap();
     if !a.ldap.enabled {
         return Err(crate::accounts::WRONG.into());

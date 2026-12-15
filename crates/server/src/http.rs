@@ -30,11 +30,32 @@ pub struct Pending {
     pub error: Option<String>,
 }
 
+/// A lock that a request which failed halfway (a panic) doesn't spoil for everyone after it: the next one takes
+/// it as it was left. (`lock()` never fails; it returns a `Result` so it reads like a `Mutex`.)
+#[derive(Default)]
+pub struct Lock<T>(Mutex<T>);
+
+impl<T> Lock<T> {
+    pub const fn new(value: T) -> Lock<T> {
+        Lock(Mutex::new(value))
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    #[allow(dead_code, clippy::unnecessary_wraps)]
+    pub fn into_inner(self) -> Result<T, std::convert::Infallible> {
+        Ok(self.0.into_inner().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    pub fn lock(&self) -> Result<std::sync::MutexGuard<'_, T>, std::convert::Infallible> {
+        Ok(self.0.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+}
+
 pub struct App {
-    pub accounts: Mutex<Accounts>,
-    pub settings: Mutex<ServerSettings>,
-    pub sessions: Mutex<Sessions>,
-    pub pending: Mutex<HashMap<String, Pending>>,
+    pub accounts: Lock<Accounts>,
+    pub settings: Lock<ServerSettings>,
+    pub sessions: Lock<Sessions>,
+    pub pending: Lock<HashMap<String, Pending>>,
     pub found: Helpers,
     /// The open pages, and what they are told by themselves.
     pub hub: crate::live::Hub,
@@ -83,6 +104,11 @@ pub fn healthy() -> bool {
 }
 
 pub fn serve() -> Result<(), String> {
+    // A failure inside the server says only where it was: its message could hold what a request carried.
+    std::panic::set_hook(Box::new(|info| {
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        eprintln!("fileflop: something went wrong inside the server ({at})");
+    }));
     serve_with(crate::env::Env::of_process())
 }
 
@@ -189,10 +215,10 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         std::env::var("FILEFLOP_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()).unwrap_or_else(|_| "http://localhost:8080".into())
     };
     let app = Arc::new(App {
-        accounts: Mutex::new(accounts),
-        settings: Mutex::new(store::load_settings()),
-        sessions: Mutex::new(Sessions::open(store::config_dir().join("sessions.json"), now())),
-        pending: Mutex::new(HashMap::new()),
+        accounts: Lock::new(accounts),
+        settings: Lock::new(store::load_settings()),
+        sessions: Lock::new(Sessions::open(store::config_dir().join("sessions.json"), now())),
+        pending: Lock::new(HashMap::new()),
         found: Helpers::detect(),
         hub: Default::default(),
         pads: Default::default(),
@@ -230,11 +256,19 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         let (server, app) = (server.clone(), app.clone());
         workers.push(std::thread::spawn(move || {
             while let Ok(req) = server.recv() {
-                handle(req, &app);
+                guarded(|| handle(req, &app));
             }
         }));
     }
     Ok((port, workers))
+}
+
+/// Runs one request's work. A panic in it ends only that request (a request dropped unanswered is answered
+/// 500), never the thread, and the locks it held stay usable (`Lock`).
+pub(crate) fn guarded(work: impl FnOnce()) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_err() {
+        eprintln!("fileflop: a request failed inside the server and was answered with an error");
+    }
 }
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -571,6 +605,21 @@ fn path_for_the_log(url: &str) -> String {
 #[cfg(test)]
 mod said_tests {
     use super::path_for_the_log;
+
+    #[test]
+    fn a_panic_in_a_request_ends_neither_the_thread_nor_a_lock() {
+        let lock = std::sync::Arc::new(super::Lock::new(1));
+        let held = lock.clone();
+        super::guarded(move || {
+            let mut n = held.lock().unwrap();
+            *n = 2;
+            panic!("a request went wrong");
+        });
+        // Still here, and the lock that was held while it failed still works.
+        assert_eq!(*lock.lock().unwrap(), 2);
+        *lock.lock().unwrap() = 3;
+        assert_eq!(*lock.lock().unwrap(), 3);
+    }
 
     #[test]
     fn the_output_never_shows_a_token_or_what_follows_the_question_mark() {

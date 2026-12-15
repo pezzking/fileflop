@@ -879,7 +879,6 @@ mod join {
     use crate::oidc::Identity;
     use std::cell::RefCell;
     use std::path::Path;
-    use std::sync::Mutex;
 
     const ISSUER: &str = "https://login.example.org";
 
@@ -905,7 +904,7 @@ mod join {
 
     /// A sign-in through the provider as the server makes it: the directory is asked (through `look`)
     /// without holding the accounts, then the account is found, joined or made.
-    fn provider_sign_in(m: &Mutex<Accounts>, who: &Identity, look: JoinLookup, homes: &Path) -> Result<(User, bool), String> {
+    fn provider_sign_in(m: &crate::http::Lock<Accounts>, who: &Identity, look: JoinLookup, homes: &Path) -> Result<(User, bool), String> {
         let entry = crate::ldap::entry_for_provider(m, who, look);
         m.lock().unwrap().user_for_identity_joined(who, entry.as_ref(), homes)
     }
@@ -985,7 +984,7 @@ mod join {
         a.provider.groups = "staff".into();
         let alice = entry("entryuuid:1", "alice");
         let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let asked = RefCell::new(0);
         let look = |_: &crate::ldap::Settings, _: &str| {
             *asked.borrow_mut() += 1;
@@ -1023,7 +1022,7 @@ mod join {
         let alice = entry("entryuuid:1", "alice");
         let (dir, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
         assert!(!joined && dir.password.is_none());
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let asked = RefCell::new(Vec::<String>::new());
         let look = |s: &crate::ldap::Settings, v: &str| {
             asked.borrow_mut().push(crate::ldap::join_filter(&s.join_attribute, v));
@@ -1046,7 +1045,7 @@ mod join {
         let d = scratch("join-provider-first");
         let mut a = joining();
         a.provider.create_accounts = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         // The directory is away at the provider sign-in: no join, the sign-in goes on, the value is remembered.
         let away = |_: &crate::ldap::Settings, _: &str| Err(Failure::Unreachable);
         let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("Alice")), &away, &d).unwrap();
@@ -1065,7 +1064,7 @@ mod join {
         // With the directory there, the first sign-in through the provider makes one account with both links.
         let mut b = joining();
         b.provider.create_accounts = true;
-        let m = Mutex::new(b);
+        let m = crate::http::Lock::new(b);
         let bob = Person { id: "entryuuid:2".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), ..entry("", "bob") };
         let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(bob.clone()));
         let (u, joined) = provider_sign_in(&m, &Identity { name: "Bob".into(), ..who("sub-2", Some("bob")) }, &found, &d).unwrap();
@@ -1091,7 +1090,7 @@ mod join {
                 "ended" => a.users.iter_mut().find(|u| u.id == dir.id).unwrap().ends_on = "2000-01-01".into(),
                 _ => a.users.iter_mut().find(|u| u.id == dir.id).unwrap().links.push(Linked::Oidc { issuer: ISSUER.into(), subject: "other".into(), join: None }),
             }
-            let m = Mutex::new(a);
+            let m = crate::http::Lock::new(a);
             let r = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d);
             assert!(r.is_err(), "{case}: no join, and the provider may not make accounts");
             {
@@ -1170,7 +1169,7 @@ mod join {
             std::fs::create_dir_all(&l.home).unwrap();
             std::fs::write(l.home.join("note.txt"), "kept").unwrap();
             a.ldap.join_provider = true;
-            let m = Mutex::new(a);
+            let m = crate::http::Lock::new(a);
             let (u, joined) = if way == "provider" {
                 provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap()
             } else {
@@ -1198,7 +1197,7 @@ mod join {
         a.provider.create_accounts = true;
         let (p, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
         a.ldap.join_provider = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap();
         assert!(joined && u.id == p.id && links(&u) == (1, 1));
         // An account with a Fileflop password is never made one with another.
@@ -1211,7 +1210,7 @@ mod join {
         let (l, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
         a.set_password(&l.id, "a long password").unwrap();
         a.ldap.join_provider = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap();
         assert!(!joined && u.id == p.id && m.lock().unwrap().users.len() == 3);
     }
@@ -1228,7 +1227,7 @@ mod join {
         // A first sign-in through the provider: the account has the directory's name at once.
         let mut a = joining();
         a.provider.create_accounts = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let (u, _) = provider_sign_in(&m, &upn, &found, &d).unwrap();
         assert_eq!((u.display.as_str(), links(&u)), ("Alice Example", (1, 1)));
         // Without the directory the address is no full name: the account has none, not the address.
@@ -1242,10 +1241,10 @@ mod join {
         for way in ["provider", "directory"] {
             let mut a = joining();
             a.provider.create_accounts = true;
-            let m = Mutex::new(a);
+            let m = crate::http::Lock::new(a);
             let (u, _) = provider_sign_in(&m, &upn, &found, &d).unwrap();
             m.lock().unwrap().users.iter_mut().find(|x| x.id == u.id).unwrap().display = "alice@example.com".into();
-            let sign_in = |m: &Mutex<Accounts>| if way == "provider" { provider_sign_in(m, &upn, &found, &d).unwrap().0 } else { m.lock().unwrap().user_for_ldap_joined("alice", &alice, &d).unwrap().0 };
+            let sign_in = |m: &crate::http::Lock<Accounts>| if way == "provider" { provider_sign_in(m, &upn, &found, &d).unwrap().0 } else { m.lock().unwrap().user_for_ldap_joined("alice", &alice, &d).unwrap().0 };
             assert_eq!(sign_in(&m).display, "Alice Example", "{way}");
             m.lock().unwrap().users.iter_mut().find(|x| x.id == u.id).unwrap().display = "Alice E.".into();
             assert_eq!(sign_in(&m).display, "Alice E.", "{way}: what an admin typed stays");
@@ -1261,7 +1260,7 @@ mod join {
             a.ldap.create_accounts = true;
             a.provider.create_accounts = true;
             let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
-            (Mutex::new(a), dir)
+            (crate::http::Lock::new(a), dir)
         };
         let answers: [(&str, &dyn Fn(&crate::ldap::Settings, &str) -> Result<Found, Failure>); 5] = [
             ("two entries", &|_, _| Ok(Found::Many)),
@@ -1319,7 +1318,7 @@ mod join {
         let mut a = joining();
         a.ldap.create_accounts = true;
         a.provider.create_accounts = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let notes = |words: &str| crate::log::read(&crate::log::Filter::default(), None, 100).events.iter().filter(|e| e.detail == words).count();
         // Directory first, then the provider.
         let alice = entry("entryuuid:1", "alice");

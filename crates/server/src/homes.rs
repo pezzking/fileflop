@@ -343,7 +343,7 @@ impl Reach {
 }
 
 /// Makes sure a person's files are there (after the accounts are let go of); the words when not.
-pub fn ready(accounts: &std::sync::Mutex<Accounts>, user: &User) -> Result<PathBuf, String> {
+pub fn ready(accounts: &crate::http::Lock<Accounts>, user: &User) -> Result<PathBuf, String> {
     let r = reach(&accounts.lock().unwrap(), user);
     r.make()
 }

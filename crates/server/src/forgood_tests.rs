@@ -8,7 +8,6 @@ use fileflop_shared::api::{Op, OpRequest};
 use fileflop_shared::collections::{CollectionOp, Thing};
 use fileflop_shared::comments::{CommentOp, CommentRequest};
 use std::path::PathBuf;
-use std::sync::Mutex;
 use tiny_http::Response;
 
 type Answer = Response<std::io::Cursor<Vec<u8>>>;
@@ -22,10 +21,10 @@ impl Drop for Scratch {
 
 fn app_with(a: Accounts) -> App {
     App {
-        accounts: Mutex::new(a),
-        settings: Mutex::new(Default::default()),
-        sessions: Mutex::new(Default::default()),
-        pending: Mutex::new(Default::default()),
+        accounts: crate::http::Lock::new(a),
+        settings: crate::http::Lock::new(Default::default()),
+        sessions: crate::http::Lock::new(Default::default()),
+        pending: crate::http::Lock::new(Default::default()),
         found: Default::default(),
         hub: Default::default(),
         pads: Default::default(),
