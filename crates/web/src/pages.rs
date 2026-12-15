@@ -24,6 +24,10 @@ fn text_wraps(choice: u8, e: &Entry, md: bool) -> bool {
     }
 }
 
+/// My settings has two columns from this width on, and gets no wider than the second.
+const SETTINGS_TWO: f32 = 940.0;
+const SETTINGS_WIDE: f32 = 1500.0;
+
 fn page_title(ui: &mut Ui, title: &str, line: &str, pal: &theme::Pal) {
     ui.add_space(2.0);
     ui.label(RichText::new(title).font(display(22.0)).color(pal.text));
@@ -267,7 +271,8 @@ impl FileflopApp {
     pub fn settings_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(760.0));
+            let room = ui.available_width();
+            ui.set_max_width(room.min(760.0));
             page_title(ui, "My settings", "", &pal);
 
             // A person's own things. What only admins change is in the control panel; a member also
@@ -289,116 +294,156 @@ impl FileflopApp {
                 }
             }
 
-            card(ui, &pal, |ui| {
-                ui.set_min_width(ui.available_width());
-                caption(ui, "Your account", &pal);
-                ui.add_space(4.0);
-                if let Some(me) = self.user.clone() {
-                    ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { "admin" } else { "member" })).font(font(13.5)).color(pal.text));
-                    ui.label(RichText::new(if me.has_password { "You sign in with a password." } else if me.directory { "You sign in with your directory password." } else if me.linked { "You sign in at your organisation." } else { "You have no password yet." }).font(font(12.5)).color(pal.subtle));
-                    ui.add_space(6.0);
-                    // (Wrapped, so a narrow window shows it all rather than widen the page.)
-                    ui.horizontal_wrapped(|ui| {
-                        // Someone who signs in through the directory or the organisation has no password of
-                        // Fileflop's to change (an admin can still give one, on their page under Users).
-                        let own = me.has_password || !(me.directory || me.linked);
-                        if own {
-                            let w = ui.available_width().min(260.0);
-                            ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
-                        }
-                        if own && soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
-                            let pw = std::mem::take(&mut self.forms.my_password);
-                            self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw }, |app, r| {
-                                app.forms.my_note = Some(match r {
-                                    Ok(()) => ("Your password is set.".into(), false),
-                                    Err(e) => (e, true),
-                                });
-                            });
-                        }
-                        if soft_button(ui, "Sign out", Some(Icon::Exit), &pal, false).clicked() {
-                            self.actions.push(Action::SignOut);
-                        }
+            // With room for it, two columns: who you are and what gets in as you; and how things look and behave.
+            // The first reads from the top: version, account, agent, keys. In a narrow window all are below each other.
+            ui.set_max_width(room.min(SETTINGS_WIDE));
+            if room >= SETTINGS_TWO {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.columns(2, |cols| {
+                    // (A layout of their own: in a column's own one, text is stretched to both edges.)
+                    let left = |c: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+                        c.spacing_mut().item_spacing.x = 8.0;
+                        c.with_layout(Layout::top_down(Align::Min), |ui| add(ui));
+                    };
+                    left(&mut cols[0], &mut |ui| {
+                        self.settings_me(ui);
+                        self.my_sign_ins_card(ui);
                     });
-                    if let Some((text, bad)) = &self.forms.my_note {
-                        ui.label(RichText::new(text).font(font(12.5)).color(if *bad { pal.danger } else { pal.good }));
-                    }
-                }
-            });
-            ui.add_space(10.0);
+                    left(&mut cols[1], &mut |ui| self.settings_ways(ui));
+                });
+            } else {
+                self.settings_me(ui);
+                self.settings_ways(ui);
+                self.my_sign_ins_card(ui);
+            }
+            ui.add_space(18.0);
+        });
+    }
 
-            self.agent_card(ui);
-            ui.add_space(10.0);
+    /// Settings: the version, the account, the agent and the keys.
+    fn settings_me(&mut self, ui: &mut Ui) {
+        self.version_card(ui);
+        ui.add_space(10.0);
+        self.account_card(ui);
+        ui.add_space(10.0);
+        self.agent_card(ui);
+        ui.add_space(10.0);
+        self.my_keys_card(ui);
+        ui.add_space(10.0);
+    }
 
-            card(ui, &pal, |ui| {
-                ui.set_min_width(ui.available_width());
-                caption(ui, "Looks", &pal);
-                ui.add_space(4.0);
-                self.looks(ui, true);
-                ui.add_space(10.0);
-                let mut hidden = self.settings.show_hidden;
-                if ui.checkbox(&mut hidden, "Show hidden files (names that start with a dot)").changed() {
-                    self.settings.show_hidden = hidden;
-                    self.save_settings();
-                    self.reload();
-                }
-                self.order_reset_line(ui);
-            });
-            ui.add_space(10.0);
+    /// Settings: looks, mail and downloads.
+    fn settings_ways(&mut self, ui: &mut Ui) {
+        self.looks_card(ui);
+        ui.add_space(10.0);
+        self.mail_me_card(ui);
+        ui.add_space(10.0);
+        self.encrypt_card(ui);
+        ui.add_space(10.0);
+    }
 
-            self.mail_me_card(ui);
-            ui.add_space(10.0);
-
-            self.encrypt_card(ui);
-            ui.add_space(10.0);
-
-            self.my_sign_ins_card(ui);
-            ui.add_space(10.0);
-
-            self.my_keys_card(ui);
-            ui.add_space(10.0);
-
-            card(ui, &pal, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
-                    egui::Image::new(&self.logo).paint_at(ui, r);
-                    ui.add_space(6.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Fileflop").font(display(18.0)).color(pal.text));
-                        let server_version = self.state.as_ref().map(|s| s.version.clone()).unwrap_or_default();
-                        ui.label(RichText::new(format!("Version {server_version}  ·  your files, tidy and close at hand")).font(font(12.5)).color(pal.subtle));
-                        // Where Fileflop comes from; and for admins, whether a newer version is out.
-                        let newest = self.state.as_ref().and_then(|s| s.newest.clone());
-                        let admin = self.state.as_ref().and_then(|s| s.me.as_ref()).map(|m| m.admin).unwrap_or(false);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let link = |ui: &mut Ui, text: &str, to: &str| {
-                                let r = ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(pal.accent)).sense(Sense::click()));
-                                if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(to).clicked() {
-                                    ui.ctx().open_url(egui::OpenUrl::new_tab(to));
+    /// Settings: which Fileflop this is, where it comes from, and for admins whether a newer one is out.
+    fn version_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
+                egui::Image::new(&self.logo).paint_at(ui, r);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Fileflop").font(display(18.0)).color(pal.text));
+                    let server_version = self.state.as_ref().map(|s| s.version.clone()).unwrap_or_default();
+                    ui.label(RichText::new(format!("Version {server_version}  ·  your files, tidy and close at hand")).font(font(12.5)).color(pal.subtle));
+                    // Where Fileflop comes from; and for admins, whether a newer version is out.
+                    let newest = self.state.as_ref().and_then(|s| s.newest.clone());
+                    let admin = self.state.as_ref().and_then(|s| s.me.as_ref()).map(|m| m.admin).unwrap_or(false);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let link = |ui: &mut Ui, text: &str, to: &str| {
+                            let r = ui.add(egui::Label::new(RichText::new(text).font(font(12.5)).color(pal.accent)).sense(Sense::click()));
+                            if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(to).clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(to));
+                            }
+                        };
+                        link(ui, "github.com/pezzking/fileflop", "https://github.com/pezzking/fileflop");
+                        if admin {
+                            let dot = |ui: &mut Ui| ui.label(RichText::new("·").font(font(12.5)).color(pal.subtle));
+                            dot(ui);
+                            match newest {
+                                Some(v) if v != server_version => {
+                                    link(ui, &format!("Version {v} is out: what is new"), &format!("https://github.com/pezzking/fileflop/releases/tag/v{v}"));
                                 }
-                            };
-                            link(ui, "github.com/pezzking/fileflop", "https://github.com/pezzking/fileflop");
-                            if admin {
-                                let dot = |ui: &mut Ui| ui.label(RichText::new("·").font(font(12.5)).color(pal.subtle));
-                                dot(ui);
-                                match newest {
-                                    Some(v) if v != server_version => {
-                                        link(ui, &format!("Version {v} is out: what is new"), &format!("https://github.com/pezzking/fileflop/releases/tag/v{v}"));
-                                    }
-                                    Some(_) => {
-                                        ui.label(RichText::new("This is the newest version").font(font(12.5)).color(pal.subtle));
-                                    }
-                                    None => {
-                                        ui.label(RichText::new("Newest version: not known").font(font(12.5)).color(pal.subtle));
-                                    }
+                                Some(_) => {
+                                    ui.label(RichText::new("This is the newest version").font(font(12.5)).color(pal.subtle));
+                                }
+                                None => {
+                                    ui.label(RichText::new("Newest version: not known").font(font(12.5)).color(pal.subtle));
                                 }
                             }
-                        });
+                        }
                     });
                 });
             });
-            ui.add_space(18.0);
+        });
+    }
+
+    /// Settings: who is signed in, the password, "Sign out".
+    fn account_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Your account", &pal);
+            ui.add_space(4.0);
+            if let Some(me) = self.user.clone() {
+                ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { "admin" } else { "member" })).font(font(13.5)).color(pal.text));
+                ui.label(RichText::new(if me.has_password { "You sign in with a password." } else if me.directory { "You sign in with your directory password." } else if me.linked { "You sign in at your organisation." } else { "You have no password yet." }).font(font(12.5)).color(pal.subtle));
+                ui.add_space(6.0);
+                // (Wrapped, so a narrow window shows it all rather than widen the page.)
+                ui.horizontal_wrapped(|ui| {
+                    // Someone who signs in through the directory or the organisation has no password of
+                    // Fileflop's to change (an admin can still give one, on their page under Users).
+                    let own = me.has_password || !(me.directory || me.linked);
+                    if own {
+                        let w = ui.available_width().min(260.0);
+                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                    }
+                    if own && soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
+                        let pw = std::mem::take(&mut self.forms.my_password);
+                        self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw }, |app, r| {
+                            app.forms.my_note = Some(match r {
+                                Ok(()) => ("Your password is set.".into(), false),
+                                Err(e) => (e, true),
+                            });
+                        });
+                    }
+                    if soft_button(ui, "Sign out", Some(Icon::Exit), &pal, false).clicked() {
+                        self.actions.push(Action::SignOut);
+                    }
+                });
+                if let Some((text, bad)) = &self.forms.my_note {
+                    ui.label(RichText::new(text).font(font(12.5)).color(if *bad { pal.danger } else { pal.good }));
+                }
+            }
+        });
+    }
+
+    /// Settings: the theme, the zoom, hidden files.
+    fn looks_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, "Looks", &pal);
+            ui.add_space(4.0);
+            self.looks(ui, true);
+            ui.add_space(10.0);
+            let mut hidden = self.settings.show_hidden;
+            if ui.checkbox(&mut hidden, "Show hidden files (names that start with a dot)").changed() {
+                self.settings.show_hidden = hidden;
+                self.save_settings();
+                self.reload();
+            }
+            self.order_reset_line(ui);
         });
     }
 
@@ -1706,13 +1751,20 @@ pub fn theme_chooser(ui: &mut egui::Ui, current: &str, auto_label: &str, pal: &t
     let mut group = |ui: &mut egui::Ui, title: &str, items: Vec<(&str, [Color32; 3])>| {
         ui.label(egui::RichText::new(title).font(font(12.0)).color(pal.faint));
         ui.add_space(2.0);
+        // All of a group as wide as its longest name needs, or a little wider to fill the line.
+        let name_of = |id: &str| if id == "auto" { auto_label.to_string() } else { theme::theme_name(id).to_string() };
+        // (Light and dark ones alike, so they stand in the same columns.)
+        let ids: Vec<&str> = if items.iter().any(|(id, _)| *id == "auto") { items.iter().map(|i| i.0).collect() } else { crate::themes::THEMES.iter().map(|t| t.id).collect() };
+        let need = ids.iter().map(|id| crate::widgets::text_width(ui.painter(), &name_of(id), font(13.0)) + 74.0).fold(128.0, f32::max);
+        let room = ui.available_width();
+        let on_a_line = ((room + 8.0) / (need + 8.0)).floor().clamp(1.0, ids.len() as f32);
+        let w = ((room - (on_a_line - 1.0) * 8.0) / on_a_line - 0.5).floor().clamp(need.min(room), need * 1.35);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
             for (id, dots) in items {
-                let name = if id == "auto" { auto_label } else { theme::theme_name(id) };
+                let name = name_of(id);
                 let on = current == id;
-                let w = crate::widgets::text_width(ui.painter(), name, font(13.0)) + 74.0;
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w.max(128.0), 38.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 38.0), Sense::click());
                 let fill = if on { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
                 ui.painter().rect(rect, CornerRadius::same(10), fill, Stroke::new(if on { 1.5 } else { 1.0 }, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
                 for (i, c) in dots.iter().enumerate() {

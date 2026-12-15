@@ -6,7 +6,7 @@ last day, your keys stop working too.
 
 ## Making a key
 
-In Fileflop, open My settings, find "Keys for other programs" and press "New key…". Give it a name (the program it is
+In Fileflop, open My settings, find "API keys" and press "New key…". Give it a name (the program it is
 for), choose "A script", "Read only" or "Read and write", and if you like a last day. (A key for "An agent" sees only
 what you tick and works only at `/mcp`: see [Agents](#agents-mcp).) The key is shown once, right after it
 is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is ended

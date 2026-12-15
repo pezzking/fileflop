@@ -411,7 +411,7 @@ impl FileflopApp {
         let base = self.own_address();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Keys for other programs", &pal);
+            caption(ui, "API keys", &pal);
             ui.add_space(4.0);
             small(ui, "A key lets an agent or a script use your files and pads as you, without your password. It can't change your password, make keys or open the control panel.", &pal);
             ui.add_space(6.0);
@@ -457,7 +457,7 @@ impl FileflopApp {
             }
             ui.add_space(6.0);
 
-            // ("Make a key for it" was pressed at the top of the page.)
+            // ("Make a key for it" was pressed on the card above.)
             if std::mem::take(&mut v.come) {
                 ui.scroll_to_cursor(Some(egui::Align::TOP));
             }

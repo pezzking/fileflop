@@ -486,8 +486,7 @@ Code:
 An agent's key works at `/mcp` only. It can't delete, move or share. What an agent reads goes to the company whose model
 it uses, also from encrypted places. The tools and the fine print: [docs/API.md](docs/API.md#agents-mcp).
 
-**Keys for other programs.** A script can use Fileflop as you with a key, made in My settings ("Keys for other
-programs": a name, read only or read and write, an optional expiry date). The key is shown once and kept only
+**API keys.** A script can use Fileflop as you with a key, made in My settings ("API keys": a name, read only or read and write, an optional expiry date). The key is shown once and kept only
 scrambled; it is sent as `Authorization: Bearer ffk_…`. It can do what you may, never more, and only with files,
 notes, comments and sharing: no keys, passwords or control panel. Admins see and revoke everyone's keys (control
 panel, API keys). How to use one, with examples: [docs/API.md](docs/API.md).
