@@ -400,9 +400,18 @@ fn sample_own_storage(picture: &Picture, password: &str) -> Result<(), String> {
 /// made-up one (FILEFLOP_SHOT_KEYS=shown).
 fn sample_keys(picture: &Picture) -> Result<(), String> {
     use fileflop_shared::api::KeyOp;
-    let make = |name: &str, change: bool, last_day: &str| ask("/api/keys", &KeyOp::Make { name: name.into(), change, last_day: last_day.into() });
+    let make = |name: &str, change: bool, last_day: &str| ask("/api/keys", &KeyOp::Make { name: name.into(), change, last_day: last_day.into(), limit: None });
     make("Backup script", true, "")?;
     make("Calendar sync", false, "2027-06-30")?;
+    // (An agent's key: the Scratchpad and one folder of the admin's own files.)
+    let state: fileflop_shared::api::State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    if let Some(home) = state.roots.iter().find(|r| r.kind == fileflop_shared::api::RootKind::Home) {
+        let places = vec![fileflop_shared::api::KeyPlace { root: home.id.clone(), name: String::new(), path: "/Projects".into() }];
+        ask("/api/keys", &KeyOp::Make { name: "Claude Code".into(), change: false, last_day: String::new(), limit: Some(fileflop_shared::api::KeyLimit { pads: true, places }) })?;
+    }
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) {
         let password = format!("{}-sample", picture.password);
         for (person, key, change) in [("alice", "Photo frame", false), ("taylor", "Nightly copy", true)] {

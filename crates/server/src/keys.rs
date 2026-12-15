@@ -8,12 +8,16 @@
 //! route added later until it is listed here. The check is `check` and `may_reach`, called once for every
 //! `/api` request in `http::handle`.
 //!
+//! A key with a limit (only the Scratchpad, only certain folders) works for agents at `/mcp` (mcp.rs) and
+//! nowhere else: many routes of the API reach over places (the index, shares, the trash, news), so all of
+//! them are closed to it, also those added later.
+//!
 //! The key is shown once when it is made. Only its SHA-256 is kept, with its first characters to tell keys
 //! apart; it is never logged, never in an error text.
 
 use crate::accounts::{self, Accounts, User};
 use crate::http::{self, json, problem, read_json, respond, App};
-use fileflop_shared::api::{KeyAnswer, KeyInfo, KeyOp};
+use fileflop_shared::api::{KeyAnswer, KeyInfo, KeyLimit, KeyOp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tiny_http::{Method, Request};
@@ -37,6 +41,13 @@ pub const REFUSED: &str = "That key doesn't work. It may be wrong or ended, or i
 const SLOWED: &str = "Too many wrong keys from here. Please wait a minute, then try again.";
 const LOOK_ONLY: &str = "This key may only look. Make a key that may change things for this.";
 const NOT_FOR_KEYS: &str = "A key can't do that. Keys are for files, notes, comments and sharing; sign in on the page for the rest.";
+
+const LIMITED: &str = "This key is limited to certain pads or folders, and works only for agents (MCP). Make a key without limits for this.";
+/// Before the hash of a key with a limit. An earlier Fileflop doesn't know limits and would drop them: it
+/// finds no key with such a hash, so a limited key never turns into one that sees everything.
+const LIMITED_HASH: &str = "limited:";
+/// Places a limited key may name.
+const MOST_PLACES: usize = 50;
 
 /// Routes a key may read (GET or HEAD).
 const LOOK: &[&str] = &[
@@ -72,6 +83,9 @@ pub struct Key {
     pub hash: String,
     /// Its first characters ("ffk_3fa9").
     pub start: String,
+    /// What it sees; None: everything its person sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<KeyLimit>,
 }
 
 impl Key {
@@ -87,6 +101,7 @@ pub struct KeyUse {
     pub id: String,
     pub name: String,
     pub change: bool,
+    pub limit: Option<KeyLimit>,
 }
 
 /// The SHA-256 of a key, as hex.
@@ -129,7 +144,7 @@ pub fn make(a: &mut Accounts, owner: &str, name: &str, change: bool, last_day: &
         return Err(format!("You have {MOST_KEYS} keys, the most there may be. End one you don't use first."));
     }
     let secret = new_secret()?;
-    let key = Key { id: accounts::new_id("k"), owner: owner.to_string(), name, change, last_day, made: now, last_used: 0, hash: hash_of(&secret), start: secret.chars().take(START).collect() };
+    let key = Key { id: accounts::new_id("k"), owner: owner.to_string(), name, change, last_day, made: now, last_used: 0, hash: hash_of(&secret), start: secret.chars().take(START).collect(), limit: None };
     a.keys.push(key.clone());
     Ok((key, secret))
 }
@@ -138,13 +153,16 @@ pub fn make(a: &mut Accounts, owner: &str, name: &str, change: bool, last_day: &
 /// unknown, past its last day, or its person is switched off, ended or gone.
 fn find<'a>(a: &'a Accounts, secret: &str, today: chrono::NaiveDate) -> (Option<&'a Key>, Option<&'a User>) {
     let hash = hash_of(secret);
-    let key = a.keys.iter().find(|k| same(&k.hash, &hash));
+    let key = a.keys.iter().find(|k| match k.hash.strip_prefix(LIMITED_HASH) {
+        Some(h) => k.limit.is_some() && same(h, &hash),
+        None => k.limit.is_none() && same(&k.hash, &hash),
+    });
     let user = key.filter(|k| k.works_on(today)).and_then(|k| a.user(&k.owner)).filter(|u| u.works());
     (key, user)
 }
 
 fn info(a: &Accounts, k: &Key) -> KeyInfo {
-    KeyInfo { id: k.id.clone(), name: k.name.clone(), change: k.change, made: k.made, last_used: k.last_used, last_day: k.last_day.clone(), start: k.start.clone(), owner: a.user(&k.owner).map(|u| u.name.clone()).unwrap_or_default(), owner_id: k.owner.clone() }
+    KeyInfo { id: k.id.clone(), name: k.name.clone(), change: k.change, made: k.made, last_used: k.last_used, last_day: k.last_day.clone(), start: k.start.clone(), owner: a.user(&k.owner).map(|u| u.name.clone()).unwrap_or_default(), owner_id: k.owner.clone(), limit: k.limit.clone() }
 }
 
 fn of(a: &Accounts, owner: &str) -> Vec<KeyInfo> {
@@ -190,7 +208,7 @@ pub fn check(app: &App, req: &Request) -> Result<Option<(User, KeyUse)>, http::A
                 // (Not being able to write the time down is no reason to refuse the key.)
                 let _ = a.save();
             }
-            Ok(Some((u, KeyUse { id: k.id, name: k.name, change: k.change })))
+            Ok(Some((u, KeyUse { id: k.id, name: k.name, change: k.change, limit: k.limit })))
         }
         (k, _) => {
             let owner = k.and_then(|k| a.user(&k.owner).cloned());
@@ -205,6 +223,9 @@ pub fn check(app: &App, req: &Request) -> Result<Option<(User, KeyUse)>, http::A
 /// Whether a request with this key may go to this route: look-only keys never change anything, and every
 /// key reaches only the routes listed in `LOOK` and `CHANGE`.
 pub fn may_reach(route: &str, method: &Method, key: &KeyUse) -> Result<(), http::Answer> {
+    if key.limit.is_some() {
+        return Err(problem(403, LIMITED));
+    }
     let look = matches!(method, Method::Get | Method::Head);
     if !look && !key.change {
         return Err(problem(403, LOOK_ONLY));
@@ -223,6 +244,28 @@ pub fn stream_of(key_id: &str) -> String {
 }
 
 // ───────────────────────── making and ending keys (on the page) ─────────────────────────
+
+/// A limit as asked for, checked against what the person sees now: places that are theirs, folders or
+/// files that are there. The places' names are filled in.
+fn checked(app: &App, user: &User, limit: KeyLimit) -> Result<KeyLimit, http::Answer> {
+    if !limit.pads && limit.places.is_empty() {
+        return Err(problem(400, "Choose what the key may see: the Scratchpad, or at least one place."));
+    }
+    if limit.places.len() > MOST_PLACES {
+        return Err(problem(400, &format!("A key names at most {MOST_PLACES} places.")));
+    }
+    let mut out = KeyLimit { pads: limit.pads, places: Vec::new() };
+    for w in limit.places {
+        let p = crate::api::place(app, user, &w.root)?;
+        let real = p.find(&w.path).map_err(|_| problem(400, &format!("\"{}\" isn't in {}.", w.path, p.root.name)))?;
+        let path = p.virt(&real).to_string_lossy().to_string();
+        let kept = fileflop_shared::api::KeyPlace { root: w.root, name: p.root.name.clone(), path };
+        if !out.places.contains(&kept) {
+            out.places.push(kept);
+        }
+    }
+    Ok(out)
+}
 
 /// `GET /api/keys`: the person's own keys.
 pub fn mine(req: Request, app: &App, user: &User) {
@@ -252,9 +295,14 @@ pub fn change(mut req: Request, app: &App, user: &User) {
     };
     let saved = |a: &Accounts| a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")));
     let r: Result<KeyAnswer, http::Answer> = (|| match op {
-        KeyOp::Make { name, change, last_day } => {
+        KeyOp::Make { name, change, last_day, limit } => {
+            let limit = limit.map(|l| checked(app, user, l)).transpose()?;
             let mut a = app.accounts.lock().unwrap();
             let (key, secret) = make(&mut a, &user.id, &name, change, &last_day, http::now(), accounts::today()).map_err(|e| problem(400, &e))?;
+            if let Some(kept) = a.keys.iter_mut().find(|k| k.id == key.id && limit.is_some()) {
+                kept.hash = format!("{LIMITED_HASH}{}", kept.hash);
+                kept.limit = limit;
+            }
             if let Err(e) = saved(&a) {
                 a.keys.retain(|k| k.id != key.id);
                 return Err(e);
@@ -381,7 +429,7 @@ mod tests {
 
     #[test]
     fn only_listed_routes_are_open_to_keys_and_look_only_keys_change_nothing() {
-        let look = KeyUse { id: "k1".into(), name: "n".into(), change: false };
+        let look = KeyUse { id: "k1".into(), name: "n".into(), change: false, limit: None };
         let change = KeyUse { change: true, ..look.clone() };
         for route in ["keys", "keys/all", "admin", "sign-in", "sign-out", "first", "log", "log/mine", "prefs", "prefs/zip-password", "download", "ticket/abc", "folders", "ldap-try", "something-new"] {
             for m in [Method::Get, Method::Post] {

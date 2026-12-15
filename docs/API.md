@@ -7,7 +7,8 @@ last day, your keys stop working too.
 ## Making a key
 
 In Fileflop, open My settings, find "Keys for other programs" and press "New key…". Give it a name (the program it is
-for), choose "Look only" or "Look and change", and if you like a last day. The key is shown once, right after it
+for), choose "A script", "Read only" or "Read and write", and if you like a last day. (A key for "An agent" sees only
+what you tick and works only at `/mcp`: see [Agents](#agents-mcp).) The key is shown once, right after it
 is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is ended
 ("End it") and replaced by a new one. A person can have up to 20 keys; an admin sees everyone's keys (never the
 keys themselves) on the Keys page of the control panel and can end any of them.
@@ -117,6 +118,34 @@ curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" -d "{\"root\":\"$ROOT
 Other operations go to `/api/op` the same way: `Rename {path, name}`, `Copy {paths, target}`, `Zip {paths, name}`,
 `Unzip {path}`, `Duplicate {paths}`, `Unstar {paths}`. The messages are written down in `crates/shared/src/api.rs` (`Op`).
 
+## Agents (MCP)
+
+An agent connects to `https://files.example.com/mcp` (Model Context Protocol, Streamable HTTP) with a key in the same
+header. In My settings make a key for "An agent" and tick what it sees: the Scratchpad, whole places, or one folder of a
+place. For Claude Code:
+
+```sh
+claude mcp add --transport http fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
+```
+
+| | Tools |
+|---|---|
+| Pads | `list_pads`, `read_pad`, `search_pads`, `create_pad`, `append_to_pad`, `edit_pad` |
+| Files, looking | `list_places`, `list_folder`, `read_file`, `find_files`, `search_files` |
+| Files, writing | `create_file`, `edit_file`, `write_file` |
+
+- **A limited key** sees nothing but what was ticked, also through links, and is refused by the rest of the API. A folder
+  that is renamed or removed is gone for the key: make a new one. A key for a script works at `/mcp` too and sees
+  everything you see.
+- **A read-only key** isn't offered the tools that write, and is refused them.
+- **Writing** never overwrites someone's change: `write_file` needs the `stamp` that `read_file` gave. Pads change live
+  for everyone who has them open, and their history keeps the earlier text. No tool deletes, moves or shares.
+- **Only text**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and not FTP, S3 or SMB
+  storage.
+- **Be careful with text of others.** A pad or file can hold words meant to mislead an agent. Let it write only where you
+  need that. What it reads goes to the company whose model it uses.
+- Clients that only sign in through OAuth (connectors on the claude.ai website) can't connect.
+
 ## When something is refused
 
 The answer is a plain sentence, with:
@@ -124,7 +153,7 @@ The answer is a plain sentence, with:
 | Status | Meaning |
 |---|---|
 | 401 | The key is wrong or ended, or its account is switched off or past its last day |
-| 403 | Not allowed: a look-only key, something keys can't do, a right of yours that is off, or `X-Fileflop` missing |
+| 403 | Not allowed: a look-only key, an agent's key outside `/mcp`, something keys can't do, a right of yours that is off, or `X-Fileflop` missing |
 | 404 | Not there, or not one of your places |
 | 429 | Too many wrong keys or passwords from this address: wait a minute |
 

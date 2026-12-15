@@ -419,6 +419,15 @@ are, and admins see in My settings whether a newer one is out, with a link to wh
 the server; nothing about your Fileflop is sent. Switch it off on the Features page of the control panel ("Update
 check"); on a server without a way out the newest version is simply "not known".
 
+**Agents (MCP).** An agent such as Claude Code can read and write your pads and text files: Fileflop speaks the
+Model Context Protocol at `/mcp`. In My settings, "Keys for other programs", make a key for an agent: read only or read
+and write, and tick what it sees (the Scratchpad, whole places, or one folder of a place). Then connect it:
+
+    claude mcp add --transport http fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
+
+An agent's key works at `/mcp` only. It can't delete, move or share. What an agent reads goes to the company whose model
+it uses, also from encrypted places. The tools and the fine print: [docs/API.md](docs/API.md#agents-mcp).
+
 **Keys for other programs.** A script can use Fileflop as you with a key, made in My settings ("Keys for other
 programs": a name, read only or read and write, an optional expiry date). The key is shown once and kept only
 scrambled; it is sent as `Authorization: Bearer ffk_…`. It can do what you may, never more, and only with files,

@@ -347,3 +347,229 @@ fn keys_let_a_program_in_as_its_person_and_no_further() {
     assert!(log.contains("with the key \\\"Backup\\\""), "an upload with a key says so");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ───────────────────────── agents: /mcp ─────────────────────────
+
+impl Server {
+    /// A question to `/mcp` with the greeting kind of protocol: the status and the answer.
+    fn mcp(&self, key: &str, method: &str, params: Value) -> (u16, Value) {
+        let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string();
+        let auth = format!("Bearer {key}");
+        let (status, _, b) = self.ask("POST", "/mcp", &[("Authorization", &auth), ("Content-Type", "application/json"), ("MCP-Protocol-Version", "2025-11-25")], body.as_bytes());
+        (status, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    /// A tool used: the texts of the answer, or (Err) what it says is wrong.
+    fn tool(&self, key: &str, name: &str, args: Value) -> Result<Vec<String>, String> {
+        let (status, v) = self.mcp(key, "tools/call", json!({ "name": name, "arguments": args }));
+        assert_eq!(status, 200, "{name}: {v}");
+        let texts: Vec<String> = v["result"]["content"].as_array().unwrap_or_else(|| panic!("{name}: {v}")).iter().map(|c| c["text"].as_str().unwrap().to_string()).collect();
+        if v["result"]["isError"] == true {
+            Err(texts.concat())
+        } else {
+            Ok(texts)
+        }
+    }
+
+    fn tool_names(&self, key: &str) -> Vec<String> {
+        let (_, v) = self.mcp(key, "tools/list", json!({}));
+        v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    fn limited_key(&self, cookie: &str, name: &str, change: bool, limit: Value) -> (u16, Value) {
+        self.as_page(cookie, "POST", "/api/keys", &json!({ "Make": { "name": name, "change": change, "last_day": "", "limit": limit } }))
+    }
+}
+
+#[test]
+fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-mcp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = Server::start(&dir);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "AddPerson": { "name": "riley", "display": "Riley", "password": RILEY_PASSWORD, "admin": false } })).0, 200);
+    let riley = s.sign_in("riley", RILEY_PASSWORD);
+    let full = s.make_key(&riley, "Agent", true, "");
+    let look = s.make_key(&riley, "Reader", false, "");
+
+    // Files, through the API: /Notes/todo.md, /Notes/deep/more.md, /Private/diary.md.
+    let (_, state) = s.with_key(&full, "GET", "/api/state", b"", "127.0.0.1");
+    let home = home_of(&state);
+    for (at, name) in [("/", "Notes"), ("/Notes", "deep"), ("/", "Private"), ("/", "Notes2")] {
+        let op = json!({ "root": home, "op": { "NewFolder": { "dir": at, "name": name } } }).to_string();
+        assert_eq!(s.with_key(&full, "POST", "/api/op", op.as_bytes(), "127.0.0.1").0, 200);
+    }
+    for (at, name, text) in [("/Notes", "todo.md", "# To do\n- paint the fence\n"), ("/Notes/deep", "more.md", "more\n"), ("/Private", "diary.md", "SECRETDIARY\n"), ("/Notes2", "todo.md", "OTHERTODO\n")] {
+        assert_eq!(s.with_key(&full, "POST", &format!("/api/upload?root={home}&dir={at}&name={name}"), text.as_bytes(), "127.0.0.1").0, 200);
+    }
+
+    // ── who may ask at all ──
+    let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }).to_string();
+    let (status, head, _) = s.ask("POST", "/mcp", &[], hello.as_bytes());
+    assert_eq!(status, 401);
+    assert!(head.to_ascii_lowercase().contains("www-authenticate: bearer"));
+    assert_eq!(s.ask("POST", "/mcp", &[("Cookie", &riley), ("X-Fileflop", "1")], hello.as_bytes()).0, 401, "a session is no key here");
+    let auth = format!("Bearer {full}");
+    assert_eq!(s.ask("POST", "/mcp", &[("Authorization", &auth), ("Origin", "https://evil.example.com")], hello.as_bytes()).0, 403);
+    assert_eq!(s.ask("POST", "/mcp", &[("Authorization", &auth), ("Origin", &format!("http://127.0.0.1:{}", s.port))], hello.as_bytes()).0, 200);
+    assert_eq!(s.ask("GET", "/mcp", &[("Authorization", &auth)], b"").0, 405);
+    assert_eq!(s.ask("DELETE", "/mcp", &[("Authorization", &auth)], b"").0, 405);
+
+    // ── both ways of speaking ──
+    let (_, v) = s.mcp(&full, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }));
+    assert_eq!(v["result"]["protocolVersion"], "2025-06-18");
+    assert!(v["result"]["capabilities"]["tools"].is_object());
+    let (_, v) = s.mcp(&full, "initialize", json!({ "protocolVersion": "1999-01-01" }));
+    assert_eq!(v["result"]["protocolVersion"], "2025-11-25");
+    let (status, _, b) = s.ask("POST", "/mcp", &[("Authorization", &auth)], br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    assert_eq!((status, b.len()), (202, 0));
+    assert_eq!(s.mcp(&full, "resources/list", json!({})).1["error"]["code"], -32601);
+    assert_eq!(s.mcp(&full, "tools/call", json!({ "name": "nothing" })).1["error"]["code"], -32602);
+    assert_eq!(s.ask("POST", "/mcp", &[("Authorization", &auth)], b"{").0, 400);
+    let now = |method: &str, version: &str, heads: &[(&str, &str)], mut params: Value| {
+        params["_meta"] = json!({ "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {} });
+        let body = json!({ "jsonrpc": "2.0", "id": "a", "method": method, "params": params }).to_string();
+        let mut h = vec![("Authorization", auth.as_str())];
+        h.extend_from_slice(heads);
+        let (status, _, b) = s.ask("POST", "/mcp", &h, body.as_bytes());
+        (status, serde_json::from_slice::<Value>(&b).unwrap())
+    };
+    let v28 = ("MCP-Protocol-Version", "2026-07-28");
+    let (status, v) = now("server/discover", "2026-07-28", &[v28, ("Mcp-Method", "server/discover")], json!({}));
+    assert_eq!((status, &v["result"]["resultType"], &v["result"]["supportedVersions"][0]), (200, &json!("complete"), &json!("2026-07-28")));
+    let (status, v) = now("tools/call", "2026-07-28", &[v28, ("Mcp-Method", "tools/call"), ("Mcp-Name", "list_pads")], json!({ "name": "list_pads", "arguments": {} }));
+    assert_eq!((status, &v["result"]["resultType"]), (200, &json!("complete")));
+    let (status, v) = now("tools/call", "2026-07-28", &[v28, ("Mcp-Method", "tools/call"), ("Mcp-Name", "read_pad")], json!({ "name": "list_pads" }));
+    assert_eq!((status, &v["error"]["code"]), (400, &json!(-32020)));
+    let (status, v) = now("ping", "2030-01-01", &[("MCP-Protocol-Version", "2030-01-01")], json!({}));
+    assert_eq!((status, &v["error"]["code"]), (400, &json!(-32022)));
+
+    // ── pads ──
+    let made = s.tool(&full, "create_pad", json!({ "title": "Release plan", "text": "one\ntwo" })).unwrap();
+    assert!(made[0].contains("Release plan"));
+    s.tool(&full, "append_to_pad", json!({ "pad": "release plan", "text": "three é" })).unwrap();
+    s.tool(&full, "append_to_pad", json!({ "pad": "Release plan", "text": "four" })).unwrap();
+    s.tool(&full, "edit_pad", json!({ "pad": "Release plan", "old_text": "two", "new_text": "2" })).unwrap();
+    assert_eq!(s.tool(&look, "read_pad", json!({ "pad": "Release plan" })).unwrap()[1], "one\n2\nthree é\nfour");
+    assert!(s.tool(&full, "edit_pad", json!({ "pad": "Release plan", "old_text": "nine", "new_text": "9" })).is_err());
+    assert!(s.tool(&look, "search_pads", json!({ "query": "THREE release" })).unwrap()[0].contains("three é"));
+    // (The page sees the same text.)
+    let (_, pads) = s.as_page(&riley, "GET", "/api/pads", &Value::Null);
+    let id = pads.as_array().unwrap().iter().find(|p| p["title"] == "Release plan").unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(s.as_page(&riley, "GET", &format!("/api/pad?pad={id}"), &Value::Null).1["text"], "one\n2\nthree é\nfour");
+    assert!(s.tool(&s.make_key(&admin, "Other", true, ""), "read_pad", json!({ "pad": id })).is_err(), "another person's pad");
+
+    // ── files ──
+    let read = s.tool(&full, "read_file", json!({ "path": "/Notes/todo.md" })).unwrap();
+    assert_eq!(read[1], "# To do\n- paint the fence\n");
+    let stamp = serde_json::from_str::<Value>(&read[0]).unwrap()["stamp"].as_str().unwrap().to_string();
+    s.tool(&full, "edit_file", json!({ "place": "My files", "path": "/Notes/todo.md", "old_text": "fence", "new_text": "door" })).unwrap();
+    let late = s.tool(&full, "write_file", json!({ "path": "/Notes/todo.md", "text": "X", "stamp": stamp })).unwrap_err();
+    assert!(late.contains("was changed by someone else") && !late.contains('{'), "{late}");
+    s.tool(&full, "create_file", json!({ "path": "/Notes/plan.md", "text": "made by an agent" })).unwrap();
+    assert!(s.tool(&full, "create_file", json!({ "path": "/Notes/plan.md", "text": "again" })).is_err());
+    assert!(s.tool(&full, "create_file", json!({ "path": "/Notes/plan.exe", "text": "x" })).is_err());
+    assert_eq!(s.tool(&full, "read_file", json!({ "path": "/Notes/plan.md" })).unwrap()[1], "made by an agent");
+    assert!(s.tool(&full, "find_files", json!({ "query": "PLAN" })).unwrap()[0].contains("/Notes/plan.md"));
+    for out in ["/../admin", "/Notes/../../admin", "/.fileflop", "../../accounts.json"] {
+        assert!(s.tool(&full, "list_folder", json!({ "path": out })).is_err(), "{out}");
+    }
+
+    // ── a read-only key ──
+    let names = s.tool_names(&look);
+    assert!(names.contains(&"read_pad".to_string()) && !names.iter().any(|n| n.starts_with("create") || n.starts_with("edit") || n.starts_with("write") || n.starts_with("append")), "{names:?}");
+    for (tool, args) in [("create_pad", json!({ "title": "a", "text": "b" })), ("append_to_pad", json!({ "pad": "Release plan", "text": "b" })), ("create_file", json!({ "path": "/a.md", "text": "b" })), ("edit_file", json!({ "path": "/Notes/todo.md", "old_text": "door", "new_text": "b" }))] {
+        assert!(s.tool(&look, tool, args).unwrap_err().contains("only read"), "{tool}");
+    }
+
+    // ── a limited key: one folder, no Scratchpad ──
+    assert_eq!(s.limited_key(&riley, "None", false, json!({ "pads": false, "places": [] })).0, 400);
+    assert_eq!(s.limited_key(&riley, "Gone", false, json!({ "pads": false, "places": [{ "root": home, "path": "/Nope" }] })).0, 400);
+    let (_, admins) = s.as_page(&admin, "GET", "/api/state", &Value::Null);
+    assert_eq!(s.limited_key(&riley, "Theirs", false, json!({ "pads": false, "places": [{ "root": home_of(&admins.to_string()), "path": "/" }] })).0, 404);
+    let (status, v) = s.limited_key(&riley, "Notes only", true, json!({ "pads": false, "places": [{ "root": home, "path": "/Notes" }] }));
+    assert_eq!(status, 200, "{v}");
+    let notes = v["made"].as_str().unwrap().to_string();
+    assert!(v["keys"].as_array().unwrap().iter().any(|k| k["limit"]["places"][0]["path"] == "/Notes" && k["limit"]["places"][0]["name"] == "My files"));
+    #[cfg(unix)]
+    {
+        // (A link in the folder that leads out of it, still inside the home.)
+        fn find(dir: &Path) -> Option<PathBuf> {
+            std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).find_map(|p| if p.file_name()? == "Notes" { Some(p) } else { find(&p) })
+        }
+        let real = find(&s.data).expect("the Notes folder on the disk");
+        std::os::unix::fs::symlink("../Private", real.join("way-out")).unwrap();
+        std::os::unix::fs::symlink("../Private/diary.md", real.join("diary-link.md")).unwrap();
+    }
+    assert_eq!(s.tool(&notes, "read_file", json!({ "path": "/Notes/deep/more.md" })).unwrap()[1], "more\n");
+    let listed = s.tool(&notes, "list_folder", json!({ "path": "/Notes" })).unwrap().concat();
+    assert!(listed.contains("todo.md") && !listed.contains("way-out") && !listed.contains("diary"), "{listed}");
+    let top = s.tool(&notes, "list_folder", json!({})).unwrap().concat();
+    assert!(top.contains("/Notes") && !top.contains("Private"), "{top}");
+    for path in ["/Private/diary.md", "/Notes/../Private/diary.md", "/Notes/way-out/diary.md", "/Notes/diary-link.md", "/Notes2/todo.md", "/Nope"] {
+        assert_eq!(s.tool(&notes, "read_file", json!({ "path": path })).unwrap_err(), "That isn't there, or this key may not see it.", "{path}");
+    }
+    assert!(s.tool(&notes, "edit_file", json!({ "path": "/Private/diary.md", "old_text": "SECRETDIARY", "new_text": "x" })).is_err());
+    assert!(s.tool(&notes, "write_file", json!({ "path": "/Notes2/todo.md", "text": "x", "stamp": "" })).is_err());
+    assert!(s.tool(&notes, "create_file", json!({ "path": "/Private/new.md", "text": "x" })).is_err());
+    assert!(s.tool(&notes, "create_file", json!({ "path": "/new.md", "text": "x" })).is_err());
+    s.tool(&notes, "create_file", json!({ "path": "/Notes/deep/new.md", "text": "ok" })).unwrap();
+    let found = s.tool(&notes, "find_files", json!({ "query": "md" })).unwrap().concat();
+    assert!(found.contains("/Notes/todo.md") && !found.contains("diary") && !found.contains("Notes2"), "{found}");
+    // What is inside files: the server reads them shortly after they are put there.
+    let mut seen = String::new();
+    for _ in 0..100 {
+        seen = s.tool(&full, "search_files", json!({ "query": "SECRETDIARY" })).map(|t| t.concat()).unwrap_or_else(|e| e);
+        if seen.contains("/Private/diary.md") || seen.contains("switched off") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(seen.contains("/Private/diary.md"), "{seen}");
+    assert!(!s.tool(&notes, "search_files", json!({ "query": "SECRETDIARY" })).unwrap().concat().contains("diary"));
+    assert!(s.tool(&notes, "search_files", json!({ "query": "door" })).unwrap().concat().contains("/Notes/todo.md"));
+    assert!(!s.tool_names(&notes).iter().any(|n| n.contains("pad")));
+    for (tool, args) in [("list_pads", json!({})), ("read_pad", json!({ "pad": id })), ("search_pads", json!({ "query": "one" })), ("create_pad", json!({ "title": "a", "text": "b" }))] {
+        assert!(s.tool(&notes, tool, args).unwrap_err().contains("may not see the Scratchpad"), "{tool}");
+    }
+    // And the rest of the API is closed to it, whatever the route.
+    for (method, path) in [("GET", "/api/state".to_string()), ("GET", format!("/api/list?root={home}&path=/Notes")), ("GET", format!("/api/index?root={home}")), ("GET", format!("/api/file?root={home}&path=/Private/diary.md")), ("GET", "/api/pads".into()), ("GET", "/api/starred".into()), ("GET", "/api/events".into()), ("POST", "/api/op".into()), ("POST", format!("/api/upload?root={home}&dir=/Notes&name=x.txt"))] {
+        let (status, text) = s.with_key(&notes, method, &path, b"{}", "127.0.0.1");
+        assert!(status == 403 && text.contains("limited"), "{path}: {status} {text}");
+    }
+
+    // ── only the Scratchpad ──
+    let (_, v) = s.limited_key(&riley, "Pads only", false, json!({ "pads": true, "places": [] }));
+    let pads_only = v["made"].as_str().unwrap().to_string();
+    assert!(s.tool_names(&pads_only).iter().all(|n| n.contains("pad")));
+    assert!(s.tool(&pads_only, "read_pad", json!({ "pad": "Release plan" })).is_ok());
+    assert!(s.tool(&pads_only, "read_file", json!({ "place": home, "path": "/Notes/todo.md" })).is_err());
+    assert!(s.tool(&pads_only, "find_files", json!({ "query": "todo" })).unwrap().concat().contains("\"found\": []"));
+
+    // ── the folder renamed: the key sees nothing of it; ended: refused ──
+    let op = json!({ "root": home, "op": { "Rename": { "path": "/Notes", "name": "Moved" } } }).to_string();
+    assert_eq!(s.with_key(&full, "POST", "/api/op", op.as_bytes(), "127.0.0.1").0, 200);
+    assert!(s.tool(&notes, "read_file", json!({ "path": "/Moved/todo.md" })).is_err());
+    let (_, mine) = s.as_page(&riley, "GET", "/api/keys", &Value::Null);
+    let key_id = mine.as_array().unwrap().iter().find(|k| k["name"] == "Notes only").unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(s.as_page(&riley, "POST", "/api/keys", &json!({ "End": { "id": key_id } })).0, 200);
+    assert_eq!(s.mcp(&notes, "tools/list", json!({})).0, 401);
+
+    // The log says which key; no key is in the data folder or the output.
+    let (_, log) = s.as_page(&admin, "GET", "/api/log", &Value::Null);
+    assert!(log.to_string().contains("an agent") && log.to_string().contains("Notes only"));
+    let (data, output) = s.stop();
+    let mut files = Vec::new();
+    every_file(&data, &mut files);
+    files.push((output.clone(), std::fs::read(&output).unwrap()));
+    for key in [&full, &look, &notes, &pads_only] {
+        for (p, b) in &files {
+            assert!(!holds(b, key), "a key is in {}", p.display());
+        }
+    }
+    // A Fileflop from before limits reads a limited key's hash as one no key has.
+    let accounts = files.iter().find(|(p, _)| p.file_name().is_some_and(|n| n == "accounts.json")).map(|(_, b)| String::from_utf8_lossy(b).to_string()).unwrap();
+    assert!(accounts.contains("\"limited:"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -689,18 +689,25 @@ fn op(mut req: Request, app: &App, user: &User) {
         Ok(b) => b,
         Err(a) => return respond(req, a),
     };
+    let page = http::page_of(&req);
+    let r = run_op(app, user, body, &page);
+    reply(req, r);
+}
+
+/// An operation done, told to the other open pages and written in the log (the page's, and an agent's: mcp.rs).
+pub(crate) fn run_op(app: &App, user: &User, body: OpRequest, page: &str) -> Result<OpResult, Answer> {
     let (root, touched) = (body.root.clone(), touched(&body.op));
     let noted = crate::log::of_op(app, user, &root, &body.op);
     let mut follow = crate::sharing::Follow::default();
     let r = do_op(app, user, body, &mut follow);
     if r.is_ok() {
-        tell(app, user, &root, &touched, &http::page_of(&req));
+        tell(app, user, &root, &touched, page);
         crate::log::done_op(noted, r.as_ref().map(|o| o.problems.len()).unwrap_or(0));
     }
     // Shares of folders that were renamed, moved or put in the trash follow them (or end), and whoever
     // they touch looks again at their places. (Also after a failure: some items may have gone through.)
     crate::sharing::follow(app, user, follow);
-    reply(req, r);
+    r
 }
 
 /// Where an operation changes something: folders of the place it is done in (as the page names them),
@@ -1165,7 +1172,7 @@ use pad_no as no;
 
 /// Every request about one pad starts here: whose it is and what this person may do with it
 /// (pad_share.rs). A pad that isn't theirs nor shared with them is answered as one that isn't there.
-fn pad_access(app: &App, user: &User, pad: &str) -> Result<crate::pad_share::Access, Answer> {
+pub(crate) fn pad_access(app: &App, user: &User, pad: &str) -> Result<crate::pad_share::Access, Answer> {
     crate::pad_share::access(app, user, pad).map_err(no)
 }
 

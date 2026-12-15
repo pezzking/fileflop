@@ -1229,13 +1229,43 @@ pub struct KeyInfo {
     /// Whose it is: the sign-in name, and the id.
     pub owner: String,
     pub owner_id: String,
+    /// What it sees; None: everything its person sees.
+    #[serde(default)]
+    pub limit: Option<KeyLimit>,
+}
+
+/// What a limited key sees. Such a key works only for agents (`/mcp`), never on the rest of the API.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeyLimit {
+    /// The Scratchpad: the person's pads and those shared with them.
+    pub pads: bool,
+    pub places: Vec<KeyPlace>,
+}
+
+/// One place a limited key sees, or one folder (or file) in it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeyPlace {
+    /// The place's id.
+    pub root: String,
+    /// Its name when the key was made (the server fills it in).
+    #[serde(default)]
+    pub name: String,
+    /// "/" is all of it.
+    pub path: String,
 }
 
 /// A change to keys (`POST /api/keys`, only signed in on the page, never with a key).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum KeyOp {
     /// `last_day`: "2027-03-31", or empty for no end.
-    Make { name: String, change: bool, last_day: String },
+    /// `limit`: what it sees; None: everything the person sees.
+    Make {
+        name: String,
+        change: bool,
+        last_day: String,
+        #[serde(default)]
+        limit: Option<KeyLimit>,
+    },
     /// One's own; an admin's, anyone's.
     End { id: String },
 }

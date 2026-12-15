@@ -19,7 +19,7 @@ pub const SESSION_SECONDS: u64 = 30 * 24 * 3600;
 /// A sign-in at the provider has this long to come back.
 const PROVIDER_SECONDS: u64 = 600;
 /// A JSON request body is at most this big (uploads are not JSON and have no limit here).
-const MOST_JSON: u64 = 8 * 1024 * 1024;
+pub(crate) const MOST_JSON: u64 = 8 * 1024 * 1024;
 const SESSION_COOKIE: &str = "ff_session";
 const PROVIDER_COOKIE: &str = "ff_signin";
 
@@ -484,6 +484,10 @@ fn handle(req: Request, app: &Arc<App>) {
             crate::log::link_used(app, &folder, &file, &from);
         }
         return;
+    }
+    // Agents, through the Model Context Protocol: with a key only, never a session cookie (mcp.rs).
+    if path == "/mcp" {
+        return crate::mcp::handle(req, app);
     }
     if path.starts_with("/api/") {
         // A change must carry the header that a page of another site can't add.

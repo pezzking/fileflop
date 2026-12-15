@@ -191,6 +191,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/starred.rs`, `crates/web/src/starred.rs` | The Starred page across places: `GET /api/starred` reads each place's stars on a thread of its own with a time limit, finds each one again there as the person (`Place::find`), and names places that are away; on the page, rows of other places (paths under `ELSEWHERE`) are read through their own place (`read_at`), unstarred there (`Op::Unstar`) and changed only in their folder |
 | `crates/server/src/sharing.rs` | Sharing a folder with other people: giving, ending, following a rename or the trash |
 | `crates/server/src/keys.rs`, `crates/web/src/panel/keys.rs` | Keys for other programs: making, ending, checking a request's key, the routes keys may reach; the Settings card and the Keys page. For scripts: `docs/API.md` |
+| `crates/server/src/mcp.rs` | Agents: `POST /mcp` (Model Context Protocol, with and without the greeting), with a key only. `Reach` says what the key sees, and every tool goes through it and then through the page's own code. Tests: `tests/keys.rs`, against the real server program |
 | `crates/server/src/env.rs`, `crates/shared/src/env.rs` | Settings from the environment: reading them at the start with the control panel's checks, what is locked, what is written |
 | `crates/server/src/log.rs` | The activity log (what is written, never secrets; reading it), and the wait after too many wrong passwords |
 | `crates/server/src/nfs.rs` | NFS mounts Fileflop connects itself |

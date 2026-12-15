@@ -1032,6 +1032,11 @@ fn shown_line(line: &str, words: &[String]) -> String {
 /// Files of one place of this person holding the words: only what they may see now, each looked up
 /// again in that place and read again.
 pub(crate) fn inside(app: &App, user: &User, root: &str, q: &str) -> Result<InsideAnswer, Answer> {
+    inside_only(app, user, root, q, None)
+}
+
+/// The same, only of what is in these folders (or is one of these files), named by their real paths.
+pub(crate) fn inside_only(app: &App, user: &User, root: &str, q: &str, only: Option<&[PathBuf]>) -> Result<InsideAnswer, Answer> {
     if !on(app) {
         return Ok(InsideAnswer::default());
     }
@@ -1040,7 +1045,7 @@ pub(crate) fn inside(app: &App, user: &User, root: &str, q: &str) -> Result<Insi
     let s = &app.search;
     let (found, ready) = {
         let ix = s.index.lock().unwrap();
-        let found: Vec<Doc> = if words.is_empty() { Vec::new() } else { ix.matching(&words).into_iter().filter_map(|id| ix.docs[id as usize].as_ref()).filter(|d| d.how.searched() && d.path.starts_with(&p.folder)).cloned().collect() };
+        let found: Vec<Doc> = if words.is_empty() { Vec::new() } else { ix.matching(&words).into_iter().filter_map(|id| ix.docs[id as usize].as_ref()).filter(|d| d.how.searched() && d.path.starts_with(&p.folder) && only.is_none_or(|o| o.iter().any(|b| d.path.starts_with(b)))).cloned().collect() };
         (found, ix.ready)
     };
     let mut answer = InsideAnswer { on: true, ready, hits: Vec::new(), more: false };

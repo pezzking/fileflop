@@ -34,6 +34,7 @@ mod live;
 mod ldap;
 mod log;
 mod mail;
+mod mcp;
 mod newer;
 mod nfs;
 mod oidc;
