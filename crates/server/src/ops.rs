@@ -376,8 +376,50 @@ fn trash_copy(home: &Path, meta: &mut Meta, path: &Path) -> Result<String, Strin
     Ok(id)
 }
 
+/// Puts a trashed item back where it was (under a free name if that place is taken) and notes it; returns
+/// its path. When the notes can't be saved, it goes back in the trash.
+pub fn restore_noted(home: &Path, id: &str) -> Result<PathBuf, String> {
+    let mut back = None;
+    let r = crate::with_meta(home, |meta| {
+        let b = restore_to(home, meta, id)?;
+        let dest = b.dest.clone();
+        back = Some(b);
+        Ok(dest)
+    });
+    match (r, back) {
+        (Ok(Ok(dest)), Some(b)) => {
+            let now_rel = model::rel(home, &dest);
+            crate::comments::moved(home, &crate::comments::parked(&b.id), &now_rel);
+            crate::collections::moved(home, &crate::comments::parked(&b.id), &now_rel);
+            Ok(dest)
+        }
+        (Ok(r), _) => r,
+        (Err(e), back) => {
+            if let Some(b) = back {
+                let undone = b.kept.parent().map(|d| std::fs::create_dir_all(d).map_err(err)).unwrap_or(Ok(())).and_then(|()| move_path(&b.dest, &b.kept));
+                if let Err(u) = undone {
+                    eprintln!("fileflop: {} was put back, but its notes couldn't be saved, and it couldn't go back in the trash: {u}", b.dest.display());
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Where a trashed item was put back, and where it was kept in the trash.
+struct Back {
+    id: String,
+    dest: PathBuf,
+    kept: PathBuf,
+}
+
 /// Puts a trashed item back where it was (under a free name if that place is taken); returns its path.
+/// (Its comments follow in `restore_noted`, once the notes are saved.)
 pub fn restore(home: &Path, meta: &mut Meta, id: &str) -> Result<PathBuf, String> {
+    restore_to(home, meta, id).map(|b| b.dest)
+}
+
+fn restore_to(home: &Path, meta: &mut Meta, id: &str) -> Result<Back, String> {
     let i = meta.trash.iter().position(|t| t.id == id).ok_or("not in the trash")?;
     let item = meta.trash[i].clone();
     let was = model::abs(home, &item.from);
@@ -392,23 +434,96 @@ pub fn restore(home: &Path, meta: &mut Meta, id: &str) -> Result<PathBuf, String
     if now_rel != item.from {
         meta.moved(&item.from, &now_rel);
     }
-    crate::comments::moved(home, &crate::comments::parked(&item.id), &now_rel);
-    crate::collections::moved(home, &crate::comments::parked(&item.id), &now_rel);
-    Ok(dest)
+    Ok(Back { id: item.id, dest, kept })
 }
 
-/// Removes a trashed item for good.
-pub fn purge(home: &Path, meta: &mut Meta, id: &str) -> Result<(), String> {
-    let i = meta.trash.iter().position(|t| t.id == id).ok_or("not in the trash")?;
-    let item = meta.trash.remove(i);
-    let dir = trash_dir(home).join(&item.id);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(err)?;
+/// Where trashed items wait to be removed for good, out of the trash's list (see `purge_all`).
+fn going_dir(home: &Path) -> PathBuf {
+    home.join(OWN_DIR).join("trash-going")
+}
+
+/// A trashed item taken out of the list, its files set aside to be removed.
+pub struct Going {
+    id: String,
+    /// Where its files are now (None: there were none).
+    at: Option<PathBuf>,
+    /// Where they were in the trash.
+    back: PathBuf,
+}
+
+/// Removes these trashed items for good. Under the lock of the notes, each is only taken out of the list
+/// and its files renamed aside (quick); they are removed once the notes are saved and the lock is let go,
+/// so emptying a big trash holds up nobody's other changes. When the notes can't be saved, everything goes
+/// back in the trash. What couldn't be done is added to `problems`. `ids`: None empties the trash.
+pub fn purge_all(home: &Path, ids: Option<&[String]>, problems: &mut Vec<String>) -> Result<(), String> {
+    let mut going = Vec::new();
+    let saved = crate::with_meta(home, |meta| {
+        let ids: Vec<String> = ids.map(|i| i.to_vec()).unwrap_or_else(|| meta.trash.iter().map(|t| t.id.clone()).collect());
+        for id in &ids {
+            match purge(home, meta, id) {
+                Ok(g) => going.push(g),
+                Err(e) => problems.push(e),
+            }
+        }
+    });
+    if let Err(e) = saved {
+        for g in &going {
+            if let Some(at) = &g.at {
+                let _ = std::fs::rename(at, &g.back);
+            }
+        }
+        return Err(e);
     }
-    meta.removed(&item.from);
-    crate::comments::removed(home, &crate::comments::parked(&item.id));
-    crate::collections::removed(home, &crate::comments::parked(&item.id));
+    for g in going {
+        crate::comments::removed(home, &crate::comments::parked(&g.id));
+        crate::collections::removed(home, &crate::comments::parked(&g.id));
+        if let Some(at) = g.at {
+            #[cfg(test)]
+            test_hold(&at);
+            if let Err(e) = std::fs::remove_dir_all(&at) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    eprintln!("fileflop: {} couldn't be removed: {e}", at.display());
+                    problems.push(format!("Something couldn't be deleted for good: {e}"));
+                }
+            }
+        }
+    }
     Ok(())
+}
+
+/// Takes a trashed item out of the list and sets its files aside (see `purge_all`, which removes them).
+pub fn purge(home: &Path, meta: &mut Meta, id: &str) -> Result<Going, String> {
+    let i = meta.trash.iter().position(|t| t.id == id).ok_or("not in the trash")?;
+    let item = meta.trash[i].clone();
+    let back = trash_dir(home).join(&item.id);
+    let at = if std::fs::symlink_metadata(&back).is_ok() {
+        let to = going_dir(home).join(&item.id);
+        std::fs::create_dir_all(going_dir(home)).map_err(err)?;
+        std::fs::rename(&back, &to).map_err(err)?;
+        Some(to)
+    } else {
+        None
+    };
+    meta.trash.remove(i);
+    meta.removed(&item.from);
+    Ok(Going { id: item.id, at, back })
+}
+
+/// A test can hold the removal of something set aside here: while it holds `HOLD`, the removal waits
+/// (and leaves `WAITING` beside it, to say it is there).
+#[cfg(test)]
+pub const HOLD: &str = "fileflop-test-hold";
+#[cfg(test)]
+pub const WAITING: &str = "fileflop-test-waiting";
+
+#[cfg(test)]
+fn test_hold(at: &Path) {
+    if at.join(HOLD).exists() {
+        let _ = std::fs::write(at.join(WAITING), "");
+        while at.join(HOLD).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
 }
 
 /// Deletes a file or folder for good, without the trash, and the pictures kept of it. A link inside a

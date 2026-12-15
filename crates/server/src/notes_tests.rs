@@ -47,7 +47,7 @@ fn words(a: Answer) -> String {
 
 struct World {
     _keep: Scratch,
-    d: PathBuf,
+    root: PathBuf,
     app: App,
     alice: User,
     riley: User,
@@ -75,7 +75,7 @@ fn world(tag: &str) -> World {
             std::fs::write(u.home.join(f), text).unwrap();
         }
     }
-    World { _keep: keep, d, app: app_with(a), alice, riley }
+    World { _keep: keep, root: d, app: app_with(a), alice, riley }
 }
 
 fn notes_file(home: &Path) -> PathBuf {
@@ -227,4 +227,53 @@ fn a_pad_that_cant_be_read_isnt_opened_as_empty() {
     assert!(pads.rename(&w.alice.id, &made.id, "Other").is_err());
     assert!(text.is_dir(), "left as it was");
     drop(w);
+}
+
+/// While one person empties a big trash (the removal is held here, as a slow disk would), the others'
+/// changes go on: each place's notes have a lock of their own, and nothing is removed while one is held.
+#[test]
+fn emptying_a_big_trash_holds_up_nobody_else() {
+    let w = world("lock");
+    let home = w.alice.home.clone();
+    w.op(&w.alice, Op::Trash { paths: vec!["/Folder".into()] }).unwrap();
+    let id = crate::store::Meta::load(&home).trash[0].id.clone();
+    let own = home.join(crate::model::OWN_DIR);
+    let places = [own.join("trash").join(&id), own.join("trash-going").join(&id)];
+    std::fs::write(places[0].join(crate::ops::HOLD), "").unwrap();
+    let release = || {
+        for p in &places {
+            let _ = std::fs::remove_file(p.join(crate::ops::HOLD));
+        }
+    };
+    let (emptied, other) = std::thread::scope(|sc| {
+        let emptying = sc.spawn(|| {
+            crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(w.root.clone()));
+            w.op(&w.alice, Op::EmptyTrash)
+        });
+        let start = std::time::Instant::now();
+        while !places.iter().any(|p| p.join(crate::ops::WAITING).exists()) {
+            if start.elapsed() > std::time::Duration::from_secs(20) {
+                release();
+                panic!("emptying the trash never reached the removal");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // riley stars a file meanwhile.
+        let (tell, heard) = std::sync::mpsc::channel();
+        let w = &w;
+        sc.spawn(move || {
+            crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(w.root.clone()));
+            let mut meta = crate::store::Meta::default();
+            meta.stars.insert("b.txt".into());
+            let _ = tell.send(w.op(&w.riley, Op::Notes { meta }));
+        });
+        let other = heard.recv_timeout(std::time::Duration::from_secs(5));
+        release();
+        (emptying.join().unwrap(), other)
+    });
+    assert!(matches!(other, Ok(Ok(_))), "riley's change went on while alice's trash was being emptied: {other:?}");
+    assert!(crate::store::Meta::load(&w.riley.home).stars.contains("b.txt"));
+    assert_eq!(emptied.unwrap().text, "The trash is empty");
+    assert!(crate::store::Meta::load(&home).trash.is_empty());
+    assert!(places.iter().all(|p| !p.exists()), "removed for good");
 }

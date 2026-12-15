@@ -809,28 +809,34 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             if !target.is_dir() {
                 return Err(gone());
             }
-            let n = crate::with_meta(&p.base, |meta| {
-                let mut n = 0;
-                for path in &paths {
-                    match ops::move_into(path, &target) {
-                        Ok(new) => {
-                            let (from, to) = (p.noted(path), p.noted(&new));
-                            if from != to {
-                                meta.moved(&from, &to);
-                                crate::comments::moved(&p.base, &from, &to);
-                                crate::collections::moved(&p.base, &from, &to);
-                                follow.moved.push((from, to));
-                                n += 1;
-                            }
-                            // Where each thing is now, in the order asked for (the page can take the move back).
-                            select.push(p.virt(&new));
+            // (Their stars, tags and links follow them: asked first whether they can. A move may copy, which
+            // takes long: the notes aren't held meanwhile, only to note it afterwards.)
+            crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
+            let mut moved = Vec::new();
+            for path in &paths {
+                match ops::move_into(path, &target) {
+                    Ok(new) => {
+                        let (from, to) = (p.noted(path), p.noted(&new));
+                        if from != to {
+                            moved.push((from, to));
                         }
-                        Err(e) => problems.push(e),
+                        // Where each thing is now, in the order asked for (the page can take the move back).
+                        select.push(p.virt(&new));
                     }
+                    Err(e) => problems.push(e),
                 }
-                n
-            })
-            .map_err(|e| problem(500, &e))?;
+            }
+            if !moved.is_empty() {
+                if let Err(e) = crate::with_meta(&p.base, |meta| moved.iter().for_each(|(from, to)| meta.moved(from, to))) {
+                    problems.push(format!("It was moved, but its stars, tags and links didn't follow. {e}"));
+                }
+            }
+            for (from, to) in &moved {
+                crate::comments::moved(&p.base, from, to);
+                crate::collections::moved(&p.base, from, to);
+            }
+            let n = moved.len();
+            follow.moved.extend(moved);
             if n > 0 {
                 format!("Moved {} to \"{}\"", count_words(n), if target == p.folder { p.root.name.clone() } else { file_name(&target) })
             } else {
@@ -917,7 +923,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         Op::Restore { id } => {
             p.writable()?;
             p.owners_only()?;
-            let back = crate::with_meta(&p.base, |meta| ops::restore(&p.base, meta, &id)).map_err(|e| problem(500, &e))?.map_err(bad)?;
+            let back = ops::restore_noted(&p.base, &id).map_err(bad)?;
             select.push(p.virt(&back));
             format!("Put back \"{}\"", file_name(&back))
         }
@@ -925,22 +931,17 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
-            crate::with_meta(&p.base, |meta| ops::purge(&p.base, meta, &id)).map_err(|e| problem(500, &e))?.map_err(bad)?;
+            ops::purge_all(&p.base, Some(&[id]), &mut problems).map_err(|e| problem(500, &e))?;
+            if !problems.is_empty() {
+                return Err(bad(problems.join(" ")));
+            }
             "Deleted for good".into()
         }
         Op::EmptyTrash => {
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
-            crate::with_meta(&p.base, |meta| {
-                let ids: Vec<String> = meta.trash.iter().map(|t| t.id.clone()).collect();
-                for id in ids {
-                    if let Err(e) = ops::purge(&p.base, meta, &id) {
-                        problems.push(e);
-                    }
-                }
-            })
-            .map_err(|e| problem(500, &e))?;
+            ops::purge_all(&p.base, None, &mut problems).map_err(|e| problem(500, &e))?;
             "The trash is empty".into()
         }
         Op::Delete { paths } => {
@@ -953,24 +954,26 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             need(may.empty_trash, NO_PURGE)?;
             let paths = find_all(&paths)?;
             crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
-            let n = crate::with_meta(&p.base, |meta| {
-                let mut n = 0;
-                for path in &paths {
-                    let rel = p.noted(path);
-                    match ops::delete(path) {
-                        Ok(()) => {
-                            meta.removed(&rel);
-                            crate::comments::removed(&p.base, &rel);
-                            crate::collections::removed(&p.base, &rel);
-                            follow.removed.push(rel);
-                            n += 1;
-                        }
-                        Err(e) => problems.push(e),
-                    }
+            // (Deleting can take long: the notes aren't held meanwhile, only to note it afterwards.)
+            let mut gone = Vec::new();
+            for path in &paths {
+                let rel = p.noted(path);
+                match ops::delete(path) {
+                    Ok(()) => gone.push(rel),
+                    Err(e) => problems.push(e),
                 }
-                n
-            })
-            .map_err(|e| problem(500, &e))?;
+            }
+            if !gone.is_empty() {
+                if let Err(e) = crate::with_meta(&p.base, |meta| gone.iter().for_each(|rel| meta.removed(rel))) {
+                    problems.push(format!("What was noted about it (stars, tags, links) couldn't be taken away. {e}"));
+                }
+            }
+            for rel in &gone {
+                crate::comments::removed(&p.base, rel);
+                crate::collections::removed(&p.base, rel);
+            }
+            let n = gone.len();
+            follow.removed.extend(gone);
             if n > 0 {
                 format!("Deleted {} for good", count_words(n))
             } else {
