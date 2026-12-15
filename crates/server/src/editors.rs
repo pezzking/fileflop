@@ -824,7 +824,7 @@ pub fn save(mut req: Request, app: &App, user: &User) {
                 fresh.clone()
             }
             How::New => {
-                if !place_new(&mut incoming, &fresh) {
+                if !put_new(&mut incoming, &fresh)? {
                     return Err(conflict("exists", format!("\"{name}\" already exists here.")));
                 }
                 fresh.clone()
@@ -842,7 +842,7 @@ pub fn save(mut req: Request, app: &App, user: &User) {
                     follow.removed.push(rel);
                     crate::sharing::follow(app, user, follow);
                 }
-                if !place_new(&mut incoming, &fresh) {
+                if !put_new(&mut incoming, &fresh)? {
                     return Err(conflict("exists", format!("\"{name}\" already exists here.")));
                 }
                 fresh.clone()
@@ -851,7 +851,7 @@ pub fn save(mut req: Request, app: &App, user: &User) {
                 let mut made = None;
                 for _ in 0..1000 {
                     let free = crate::sealed::target(&ops::free_path(&dir, &name)).map_err(|e| problem(400, &e))?;
-                    if place_new(&mut incoming, &free) {
+                    if put_new(&mut incoming, &free)? {
                         made = Some(free);
                         break;
                     }
@@ -884,20 +884,12 @@ pub fn save(mut req: Request, app: &App, user: &User) {
     }
 }
 
-/// Puts the file being written under a new name, never over a file that is there: as a second name of the
-/// same file (which fails when the name is taken, also by a file that appeared meanwhile), or where the disk
-/// has no second names, renamed after looking. False: the name is taken.
-fn place_new(incoming: &mut Incoming, to: &Path) -> bool {
-    match std::fs::hard_link(&incoming.path, to) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
-        Err(_) if !ops::taken(to) => {
-            let moved = std::fs::rename(&incoming.path, to).is_ok();
-            incoming.done |= moved;
-            moved
-        }
-        Err(_) => false,
-    }
+/// Puts the file being written under a new name, never over a file that is there (`ops::place_new`).
+/// False: the name is taken.
+fn put_new(incoming: &mut Incoming, to: &Path) -> Result<bool, http::Answer> {
+    let placed = ops::place_new(&incoming.path, to).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
+    incoming.done |= placed;
+    Ok(placed)
 }
 
 /// Whether this save may go ahead with what is there now under its name.

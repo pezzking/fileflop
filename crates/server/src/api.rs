@@ -881,7 +881,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             fits(app, &p, size_of(&paths)?)?;
             let dir = paths.first().and_then(|x| x.parent()).ok_or_else(|| bad("Nothing to zip."))?.to_path_buf();
             let name = if name.to_lowercase().ends_with(".zip") { name.trim().to_string() } else { format!("{}.zip", name.trim()) };
-            let dest = sealed::target(&ops::free_path(&dir, &name)).map_err(bad)?;
+            let dest = ops::claim_target(&dir, &name).map_err(bad)?;
             ops::zip_paths(&paths, &dest, &p.folder).map_err(|e| problem(500, &e))?;
             select.push(p.virt(&dest));
             format!("Made \"{}\"", file_name(&dest))

@@ -41,6 +41,73 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     first
 }
 
+/// A free name in `dir` (see `free_path`), made there at once, an empty file or folder, so that nothing
+/// else takes it meanwhile: what is put there then replaces only that.
+pub fn claim_free(dir: &Path, name: &str, folder: bool) -> Result<PathBuf, String> {
+    for _ in 0..1000 {
+        let path = free_path(dir, name);
+        let made = if folder { std::fs::create_dir(&path) } else { std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(|_| ()) };
+        match made {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(err(e)),
+        }
+    }
+    Err("No free name was found here.".into())
+}
+
+/// As `claim_free`, for a file written where it stays (`sealed::target`: with the ending where files are
+/// encrypted).
+pub fn claim_target(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    for _ in 0..1000 {
+        let path = crate::sealed::target(&free_path(dir, name))?;
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(err(e)),
+        }
+    }
+    Err("No free name was found here.".into())
+}
+
+/// Puts the file `tmp` at `to`, never over anything that is there, also not over a file that came after
+/// the name was chosen. False: the name is taken (and `tmp` stays). True: it is there, and `tmp` is gone.
+/// First as a second name of the same file, which fails when the name is taken; on a disk without second
+/// names, see `place_new_unlinked`.
+pub fn place_new(tmp: &Path, to: &Path) -> Result<bool, String> {
+    match std::fs::hard_link(tmp, to) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(tmp);
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(_) => place_new_unlinked(tmp, to),
+    }
+}
+
+/// `place_new` without second names (or across disks): an empty file is made at `to` only when nothing is
+/// there, then `tmp` is renamed over that one, or copied into it.
+pub(crate) fn place_new_unlinked(tmp: &Path, to: &Path) -> Result<bool, String> {
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(to) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(err(e)),
+    }
+    if std::fs::rename(tmp, to).is_ok() {
+        return Ok(true);
+    }
+    match std::fs::copy(tmp, to) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(tmp);
+            Ok(true)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(to);
+            Err(err(e))
+        }
+    }
+}
+
 /// Names can't be empty, hold a slash or be "." / "..".
 pub fn valid_name(name: &str) -> Result<(), String> {
     let n = name.trim();
@@ -119,11 +186,21 @@ pub fn copy_into(src: &Path, dir: &Path, within: &Path) -> Result<PathBuf, Strin
     if src.is_dir() && dir.starts_with(src) {
         return Err(format!("\"{}\" can't be copied into itself.", model::shown_name(src)));
     }
-    let dest = free_path(dir, &arriving_name(src, dir)?);
+    let name = arriving_name(src, dir)?;
+    // (A link that leads outside the place is left out: nothing is made for it.)
+    let is_link = std::fs::symlink_metadata(src).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    if is_link && crate::share::inside(within, src).is_none_or(|real| !real.is_file()) {
+        return Ok(free_path(dir, &name));
+    }
+    let is_dir = std::fs::symlink_metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+    let dest = claim_free(dir, &name, is_dir)?;
     if let Err(e) = copy_tree(src, &dest, Some(within)) {
-        // (Nothing half is left: a folder that could only be copied in part goes again.)
-        if std::fs::symlink_metadata(&dest).map(|m| m.is_dir()).unwrap_or(false) {
+        // (Nothing half is left: a folder that could only be copied in part goes again. It is the one
+        // made for this copy, never another.)
+        if is_dir {
             let _ = std::fs::remove_dir_all(&dest);
+        } else {
+            let _ = std::fs::remove_file(&dest);
         }
         return Err(e);
     }
@@ -162,23 +239,42 @@ pub fn move_into(src: &Path, dir: &Path) -> Result<PathBuf, String> {
     if src.is_dir() && dir.starts_with(src) {
         return Err(format!("\"{}\" can't be moved into itself.", model::shown_name(src)));
     }
-    let dest = free_path(dir, &arriving_name(src, dir)?);
-    move_path(src, &dest)?;
+    let dest = claim_new(src, dir)?;
+    move_path(src, &dest).inspect_err(|_| unclaim(&dest))?;
     Ok(dest)
+}
+
+/// A free name in `dir` for `src` to be moved to, made there at once (see `claim_free`): `move_path` puts it
+/// over that one (a rename replaces an empty folder too).
+fn claim_new(src: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let is_dir = std::fs::symlink_metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+    claim_free(dir, &arriving_name(src, dir)?, is_dir)
+}
+
+/// Takes away what `claim_new` made when nothing came of it (only when it is still empty).
+fn unclaim(dest: &Path) {
+    match std::fs::symlink_metadata(dest) {
+        Ok(m) if m.is_dir() => {
+            let _ = std::fs::remove_dir(dest);
+        }
+        Ok(m) if m.is_file() && m.len() == 0 => {
+            let _ = std::fs::remove_file(dest);
+        }
+        _ => {}
+    }
 }
 
 /// Puts a file that was written in scratch space the way `stored_as` says (`sealed::create`) into `dir`
 /// under the name people will see, `shown` (a free one when that is taken); returns where it is.
+/// Never over a file that came meanwhile (`place_new`): then under the next free name.
 pub fn place_written(tmp: &Path, dir: &Path, shown: &str) -> Result<PathBuf, String> {
-    let dest = crate::sealed::target(&free_path(dir, shown))?;
-    if std::fs::rename(tmp, &dest).is_err() {
-        std::fs::copy(tmp, &dest).map_err(|e| {
-            let _ = std::fs::remove_file(&dest);
-            err(e)
-        })?;
-        let _ = std::fs::remove_file(tmp);
+    for _ in 0..1000 {
+        let dest = crate::sealed::target(&free_path(dir, shown))?;
+        if place_new(tmp, &dest)? {
+            return Ok(dest);
+        }
     }
-    Ok(dest)
+    Err("No free name was found for it.".into())
 }
 
 /// Is `dest` only another spelling of `src` (other capitals) that the disk takes for the same file, as a
@@ -435,6 +531,7 @@ struct Back {
 
 /// Puts a trashed item back where it was (under a free name if that place is taken); returns its path.
 /// (Its comments follow in `restore_noted`, once the notes are saved.)
+#[cfg(test)]
 pub fn restore(home: &Path, meta: &mut Meta, id: &str) -> Result<PathBuf, String> {
     restore_to(home, meta, id).map(|b| b.dest)
 }
@@ -446,8 +543,8 @@ fn restore_to(home: &Path, meta: &mut Meta, id: &str) -> Result<Back, String> {
     let dir = was.parent().unwrap_or(home).to_path_buf();
     std::fs::create_dir_all(&dir).map_err(err)?;
     let kept = trash_path(home, &item);
-    let dest = free_path(&dir, &arriving_name(&kept, &dir)?);
-    move_path(&kept, &dest)?;
+    let dest = claim_new(&kept, &dir)?;
+    move_path(&kept, &dest).inspect_err(|_| unclaim(&dest))?;
     let _ = std::fs::remove_dir(trash_dir(home).join(&item.id));
     meta.trash.remove(i);
     let now_rel = model::rel(home, &dest);
