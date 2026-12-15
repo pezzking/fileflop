@@ -205,6 +205,10 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(8.0);
+            // (Enter in a one-line field makes a new one, as the button does.)
+            if is_new && enter_submits(ui) {
+                save = true;
+            }
             if primary_button(ui, if is_new { "Create field set" } else { "Save" }, None, None).clicked() {
                 save = true;
             }

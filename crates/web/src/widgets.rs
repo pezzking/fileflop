@@ -700,14 +700,42 @@ pub fn list_head(ui: &mut Ui, words: &str, button: Option<&str>, pal: &Pal) -> b
 }
 
 /// The end of a form that adds something: its main button, and Cancel beside it. (ok pressed, cancel pressed)
+/// Enter in one of the form's one-line fields counts as the main button (see `enter_submits`).
 pub fn form_buttons(ui: &mut Ui, ok: &str, pal: &Pal) -> (bool, bool) {
-    let mut out = (false, false);
+    let mut out = (enter_submits(ui), false);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        out.0 = primary_button(ui, ok, Some(Icon::Plus), None).clicked();
+        out.0 |= primary_button(ui, ok, Some(Icon::Plus), None).clicked();
         out.1 = soft_button(ui, "Cancel", None, pal, false).clicked();
     });
     out
+}
+
+/// True when Enter was just pressed in a one-line field of the form drawn so far in `ui` (called where the
+/// form's main button is, after its fields). A one-line field gives up the keys on Enter, so: the field of this
+/// form that had the keys at the last pass hasn't any more, and Enter is down. Nothing else counts: a field
+/// elsewhere (as "Find a setting", or one in a dialog over the form), a multi-line field (Enter stays in it, as a
+/// new line), or a button with the keys (Enter presses that button itself).
+pub fn enter_submits(ui: &Ui) -> bool {
+    let ctx = ui.ctx();
+    let key = ui.scope_id().with("enter-submits");
+    let pass = ctx.cumulative_pass_nr();
+    let before: Option<(u64, egui::Id)> = ctx.data(|d| d.get_temp(key)).flatten();
+    let now = ctx.memory(|m| m.focused());
+    // (What has the keys now, when it is a field of this form: in the same layer, inside what was drawn of it.)
+    let area = ui.min_rect().expand(2.0);
+    let here = now.filter(|id| egui::TextEdit::load_state(ctx, *id).is_some() && ctx.read_response(*id).is_some_and(|r| r.layer_id == ui.layer_id() && area.contains_rect(r.rect)));
+    ctx.data_mut(|d| d.insert_temp(key, here.map(|id| (pass, id))));
+    entered(ui.input(|i| i.key_pressed(egui::Key::Enter)), before, pass, now)
+}
+
+/// The rule of `enter_submits`: Enter is down, and the form's field that had the keys at the pass just before
+/// (`before`: that pass and the field) has lost them.
+pub fn entered(enter: bool, before: Option<(u64, egui::Id)>, pass: u64, now: Option<egui::Id>) -> bool {
+    match before {
+        Some((at, id)) => enter && at + 1 == pass && now != Some(id),
+        None => false,
+    }
 }
 
 /// The small arrow at the right end of a row that opens something.
@@ -953,6 +981,27 @@ pub fn more_about(ui: &mut Ui, id: &str, pal: &Pal, add: impl FnOnce(&mut Ui)) {
     if open {
         add(ui);
     }
+}
+
+/// A quiet line that folds what follows it in or out: an arrow and its words (wrapped, never cut). `open_at_first`
+/// is how it starts; then it is kept per `id` while the page is open. True while open.
+pub fn fold_line(ui: &mut Ui, id: &str, words: &str, open_at_first: bool, pal: &Pal) -> bool {
+    let key = egui::Id::unique(("fold-line", id));
+    let open = ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(open_at_first);
+    let resp = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (r, icon) = ui.allocate_exact_size(egui::vec2(14.0, 18.0), Sense::click());
+            let label = ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.subtle)).sense(Sense::click()).wrap());
+            let hot = icon.hovered() || label.hovered();
+            icons::draw(ui.painter(), Rect::from_center_size(r.center(), egui::vec2(12.0, 12.0)), if open { Icon::Down } else { Icon::Right }, if hot { pal.text } else { pal.subtle });
+            icon.union(label)
+        })
+        .inner;
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(key, !open));
+    }
+    open
 }
 
 /// The head of a view of one thing (a section, a user, a "New …" form): a quiet way back above, the thing's
@@ -1305,6 +1354,23 @@ mod table_tests {
         let f = fit_table(352.0, 40.0, 36.0, 200.0, &COLS, &[0, 2, 1]);
         assert!(f.cols.iter().all(|c| c.is_none()));
         assert_eq!(f.name, 352.0 - 76.0);
+    }
+
+    #[test]
+    fn enter_counts_only_when_a_field_of_the_form_just_gave_up_the_keys() {
+        let field = egui::Id::unique("name field");
+        let other = egui::Id::unique("find a setting");
+        // Enter in the form's one-line field: it had the keys at the pass before, and hasn't now.
+        assert!(entered(true, Some((41, field)), 42, None));
+        // No Enter: the field was left with the mouse, or Tab.
+        assert!(!entered(false, Some((41, field)), 42, None));
+        assert!(!entered(false, Some((41, field)), 42, Some(other)));
+        // A multi-line field keeps the keys on Enter (a new line).
+        assert!(!entered(true, Some((41, field)), 42, Some(field)));
+        // Nothing of the form had the keys: Enter in "Find a setting", or on a button (which presses itself).
+        assert!(!entered(true, None, 42, None));
+        // What the form knew is old (it wasn't drawn in between): not this Enter's.
+        assert!(!entered(true, Some((30, field)), 42, None));
     }
 
     #[test]
