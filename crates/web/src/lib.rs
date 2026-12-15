@@ -18,6 +18,8 @@ mod icons;
 mod inside;
 mod markdown;
 mod mdtools;
+#[cfg(test)]
+mod measure;
 mod net;
 mod pad_paste;
 mod pad_share;

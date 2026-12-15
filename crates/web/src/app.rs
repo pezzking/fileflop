@@ -1710,21 +1710,24 @@ impl FileflopApp {
                 return;
             }
             match r {
-                Ok(index) => {
-                    app.index = index;
-                    app.index_ready = true;
-                    // (What was found inside files is asked again too: something may have moved or gone.)
-                    app.inside_again();
-                    app.build_tree();
-                    if !matches!(app.place, Place::Files(_)) {
-                        let keep = app.selection.clone();
-                        app.refresh_items();
-                        app.selection = keep.into_iter().filter(|p| app.items.iter().any(|e| &e.path == p)).collect();
-                    }
-                }
+                Ok(index) => app.take_index(index),
                 Err(e) => app.oops(e),
             }
         });
+    }
+
+    /// The index of the place arrived.
+    fn take_index(&mut self, index: Vec<Entry>) {
+        self.index = index;
+        self.index_ready = true;
+        // (What was found inside files is asked again too: something may have moved or gone.)
+        self.inside_again();
+        self.build_tree();
+        if !matches!(self.place, Place::Files(_)) {
+            let keep = self.selection.clone();
+            self.refresh_items();
+            self.selection = keep.into_iter().filter(|p| self.items.iter().any(|e| &e.path == p)).collect();
+        }
     }
 
     /// Asks for what's in one folder.
@@ -1742,19 +1745,7 @@ impl FileflopApp {
             }
             app.listing = false;
             match r {
-                Ok(mut items) => {
-                    app.sort_items(&mut items);
-                    app.columns_heard(&dir, &items);
-                    let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
-                    folders.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
-                    app.tree_cache.insert(dir.clone(), folders);
-                    // (The tree at the side keeps every folder; the rating filter is for the list only.)
-                    app.keep_rated(&mut items);
-                    app.items = items;
-                    app.items_dir = Some(dir);
-                    let present: BTreeSet<&PathBuf> = app.items.iter().map(|e| &e.path).collect();
-                    app.selection.retain(|p| present.contains(p));
-                }
+                Ok(items) => app.take_list(dir, items),
                 Err(e) => {
                     app.oops(e);
                     if dir != app.home {
@@ -1764,6 +1755,48 @@ impl FileflopApp {
                 }
             }
         });
+    }
+
+    /// What is in the folder shown arrived.
+    fn take_list(&mut self, dir: PathBuf, mut items: Vec<Entry>) {
+        self.sort_items(&mut items);
+        self.columns_heard(&dir, &items);
+        let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
+        folders.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
+        self.tree_cache.insert(dir.clone(), folders);
+        // (The tree at the side keeps every folder; the rating filter is for the list only.)
+        self.keep_rated(&mut items);
+        self.items = items;
+        self.items_dir = Some(dir);
+        let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();
+        self.selection.retain(|p| present.contains(p));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_take_index(&mut self, index: Vec<Entry>) {
+        self.take_index(index);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_take_list(&mut self, dir: PathBuf, items: Vec<Entry>) {
+        self.place = Place::Files(dir.clone());
+        self.take_list(dir, items);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_select_all(&mut self) {
+        self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_select_none(&mut self) {
+        self.selection.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_act(&mut self, action: Action) {
+        self.actions.push(action);
+        self.apply_actions();
     }
 
     /// The tree at the side, from everything the index found.
@@ -3089,6 +3122,13 @@ impl eframe::App for FileflopApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
+    }
+}
+
+impl FileflopApp {
+    /// One frame: what arrived, the keys, and the drawing.
+    pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
         self.follow_key_zoom(&ctx);

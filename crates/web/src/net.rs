@@ -389,6 +389,19 @@ mod local {
     /// The server being asked ("http://127.0.0.1:<port>") and the session it gave.
     static SERVER: Mutex<(String, Option<String>)> = Mutex::new((String::new(), None));
 
+    /// Every request sent and the bytes of its answer, for measuring what the page asks (`measure.rs`).
+    static ASKED: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+
+    static COUNTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// What was asked since the last time, each address with the bytes of its answer; forgets them, and
+    /// keeps counting from now on (nothing is kept before the first call).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn asked() -> Vec<(String, usize)> {
+        COUNTING.store(true, std::sync::atomic::Ordering::Relaxed);
+        std::mem::take(&mut *ASKED.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
     type Work = Pin<Box<dyn Future<Output = ()>>>;
     thread_local! {
         /// What was started and hasn't run yet. It runs between two frames (`run_waiting`), never in
@@ -465,6 +478,9 @@ mod local {
         let status = answer.status();
         let mut bytes = Vec::new();
         answer.into_reader().take(MOST_BYTES).read_to_end(&mut bytes).map_err(|_| UNREACHABLE.to_string())?;
+        if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
+            ASKED.lock().unwrap_or_else(|e| e.into_inner()).push((format!("{method} {url}"), bytes.len()));
+        }
         Ok((status, bytes))
     }
 
