@@ -36,6 +36,8 @@ brotli = { version = "8", default-features = false, features = ["std"] }
 sha2 = "0.10"
 # How much room the data folder's disk has (store.rs).
 rustix = { version = "1", features = ["fs"] }
+# Catching SIGTERM and SIGINT, to write the pads before stopping (stop.rs).
+libc = "0.2"
 base64 = "0.22"
 suppaftp = "6"
 # S3 answers (XML): a small reader, no dependencies of its own.

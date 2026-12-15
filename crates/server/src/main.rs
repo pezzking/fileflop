@@ -53,6 +53,7 @@ mod share;
 mod sharing;
 mod smb;
 mod starred;
+mod stop;
 mod store;
 mod sync;
 mod thumbs;
@@ -132,6 +133,9 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+    if let Err(e) = stop::catch() {
+        eprintln!("fileflop: {e}");
     }
     if let Err(e) = http::serve() {
         eprintln!("fileflop: {e}");
