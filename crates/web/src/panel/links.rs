@@ -17,6 +17,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["Revoke the link", "Links have no passwords"])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 /// The list is asked again after this long while the page is shown.
@@ -31,6 +32,8 @@ struct LinksView {
     error: Option<String>,
     /// "Revoke" was pressed once for this link: asks again.
     ending: Option<String>,
+    /// The server answered once.
+    seen: bool,
 }
 
 fn downloads(n: u64) -> String {
@@ -53,6 +56,31 @@ fn line_of(l: &LinkInfo) -> String {
 }
 
 impl FileflopApp {
+    /// The list of links, made afresh for another admin, and asked again when due.
+    fn links_view(&self, ui: &Ui, ask: bool) -> Arc<Mutex<LinksView>> {
+        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
+        let view = ui.ctx().data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::unique("links-all"), || Arc::new(Mutex::new(LinksView::default()))).clone());
+        if view.lock().unwrap().who != me {
+            *view.lock().unwrap() = LinksView { who: me, ..LinksView::default() };
+        }
+        let now = ui.input(|i| i.time);
+        if ask && view.lock().unwrap().at.map(|t| now - t > AGAIN).unwrap_or(true) {
+            self.ask_links(&view, now);
+        }
+        view
+    }
+
+    /// What the Sharing links page knows (the start page reads it).
+    pub(super) fn links_known(&self, ui: &Ui, ask: bool) -> super::overview::Known<Vec<LinkInfo>> {
+        let view = self.links_view(ui, ask);
+        let v = view.lock().unwrap();
+        match (&v.error, v.seen) {
+            (Some(_), _) => super::overview::Known::Failed,
+            (None, true) => super::overview::Known::Got(v.links.clone()),
+            (None, false) => super::overview::Known::Waiting,
+        }
+    }
+
     fn ask_links(&self, view: &Arc<Mutex<LinksView>>, now: f64) {
         view.lock().unwrap().at = Some(now);
         let (v, asked_for) = (view.clone(), view.lock().unwrap().who.clone());
@@ -64,6 +92,7 @@ impl FileflopApp {
             match r {
                 Ok(l) => {
                     v.links = l;
+                    v.seen = true;
                     v.error = None;
                 }
                 Err(e) => v.error = Some(e),
@@ -73,15 +102,8 @@ impl FileflopApp {
 
     fn links_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        let me = self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
-        let view = ui.ctx().data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::unique("links-all"), || Arc::new(Mutex::new(LinksView::default()))).clone());
-        if view.lock().unwrap().who != me {
-            *view.lock().unwrap() = LinksView { who: me, ..LinksView::default() };
-        }
+        let view = self.links_view(ui, true);
         let now = ui.input(|i| i.time);
-        if view.lock().unwrap().at.map(|t| now - t > AGAIN).unwrap_or(true) {
-            self.ask_links(&view, now);
-        }
         let mut v = view.lock().unwrap();
         let mut end = None;
         card(ui, &pal, |ui| {

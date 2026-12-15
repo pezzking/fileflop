@@ -18,6 +18,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["Load older"])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 /// Days offered in the filter (the log keeps 90 by default; older ones with "All dates").

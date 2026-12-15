@@ -18,6 +18,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["encryption key", "Check everything", "Encrypt what is here now", "Decrypt everything here", "Move everything to the new key", "Keep a copy of the key"])],
     env: &[("", &[ENCRYPT_FILES, "FILEFLOP_ENCRYPTION_KEY_FILE", "FILEFLOP_ENCRYPTION_OLD_KEY_FILES"])],
     tag: Some(FileflopApp::encryption_tag),
+    unsaved: None,
 };
 
 /// Asked again after this long; more often while work is going on.
@@ -105,6 +106,21 @@ impl FileflopApp {
             KeyState::None => ("No key", pal.subtle),
             KeyState::Wrong => ("Wrong key", pal.danger),
         })
+    }
+
+    /// What the Encryption page knows, asked again when due (the start page reads it).
+    pub(super) fn encryption_known(&self, ui: &Ui, ask: bool) -> super::overview::Known<EncryptionInfo> {
+        let view = kept(ui);
+        let now = ui.input(|i| i.time);
+        if ask && view.lock().unwrap().at.map(|t| now - t > AGAIN).unwrap_or(true) {
+            self.ask_encryption(&view, now);
+        }
+        let v = view.lock().unwrap();
+        match (&v.info, &v.error) {
+            (_, Some(_)) => super::overview::Known::Failed,
+            (Some(i), None) => super::overview::Known::Got(i.clone()),
+            (None, None) => super::overview::Known::Waiting,
+        }
     }
 
     fn ask_encryption(&self, view: &Arc<Mutex<EncView>>, now: f64) {

@@ -17,6 +17,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["Revoke the key", "My settings"])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 /// The most keys a person may have (the server says so too).

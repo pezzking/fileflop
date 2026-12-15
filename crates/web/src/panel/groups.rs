@@ -2,6 +2,7 @@
 //! it, whether the directory fills it, what its people may do). Also what a person may do (on their form in
 //! People), who sees a shared section or a mount (on Sections), and the rights the page goes by.
 
+use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
 use crate::theme::{font, Pal};
@@ -15,6 +16,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["New group", "Permissions", "Storage quota", "Upload files, make new folders", "Download files and folders", "Create sharing links", "Share folders with people and groups", "Use the Scratchpad", "Delete permanently and empty the trash", "Who is in it", "Synced at sign-in", "Rename", "Delete group"])],
     env: &[],
     tag: None,
+    unsaved: Some(super::Unsaved { dirty: FileflopApp::groups_dirty, failed: FileflopApp::groups_failed, save: FileflopApp::save_groups, discard: FileflopApp::discard_groups }),
 };
 
 /// The rule, said where rights are changed.
@@ -27,12 +29,12 @@ pub struct GroupsForm {
     pub error: Option<String>,
     /// The group whose form is open.
     pub open: Option<String>,
-    pub rename: String,
-    /// Who is ticked in the open group, not saved yet.
-    pub members: Vec<String>,
+    /// The name and the people of groups as typed, kept until saved or discarded (also of groups left).
+    pub drafts: Vec<GroupDraft>,
     /// "Remove" was pressed once: asks again.
     pub removing: bool,
-    pub rights: Option<RightsDraft>,
+    /// Rights of people and groups as typed, kept the same way.
+    pub rights: Vec<RightsDraft>,
     /// The section or mount whose "who sees it" is being changed: only for groups, and the groups.
     pub section: Option<(String, bool, Vec<SectionGroup>)>,
     /// A new section only for the groups chosen.
@@ -40,6 +42,45 @@ pub struct GroupsForm {
     pub new_section_groups: Vec<SectionGroup>,
     /// The groups of a new mount for chosen groups.
     pub new_mount_groups: Vec<SectionGroup>,
+}
+
+/// A group's name and its people as typed.
+pub struct GroupDraft {
+    pub id: String,
+    pub rename: String,
+    /// Who is ticked, in no order.
+    pub members: Vec<String>,
+    pub error: Option<String>,
+    saved: Option<(String, Vec<String>)>,
+}
+
+impl GroupDraft {
+    fn new(id: &str) -> GroupDraft {
+        GroupDraft { id: id.to_string(), rename: String::new(), members: Vec::new(), error: None, saved: None }
+    }
+    fn of(g: &GroupView) -> (String, Vec<String>) {
+        let mut m = g.members.clone();
+        m.sort();
+        (g.name.clone(), m)
+    }
+}
+
+impl Draft for GroupDraft {
+    type Snap = (String, Vec<String>);
+    fn snap(&self) -> (String, Vec<String>) {
+        let mut m = self.members.clone();
+        m.sort();
+        (self.rename.clone(), m)
+    }
+    fn put(&mut self, s: (String, Vec<String>)) {
+        (self.rename, self.members) = s;
+    }
+    fn saved(&self) -> Option<&(String, Vec<String>)> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: (String, Vec<String>)) {
+        self.saved = Some(s);
+    }
 }
 
 /// Rights of a person or a group as typed, not saved yet.
@@ -50,6 +91,24 @@ pub struct RightsDraft {
     /// The quota is typed in GB (else in MB).
     pub gb: bool,
     pub error: Option<String>,
+    saved: Option<(Rights, String, bool)>,
+}
+
+impl Draft for RightsDraft {
+    /// The rights without the quota, and the quota as typed.
+    type Snap = (Rights, String, bool);
+    fn snap(&self) -> (Rights, String, bool) {
+        (Rights { space_mb: 0, ..self.rights.clone() }, self.space.clone(), self.gb)
+    }
+    fn put(&mut self, s: (Rights, String, bool)) {
+        (self.rights, self.space, self.gb) = s;
+    }
+    fn saved(&self) -> Option<&(Rights, String, bool)> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: (Rights, String, bool)) {
+        self.saved = Some(s);
+    }
 }
 
 /// A quota as typed, in MB: a whole number of MB, or GB with up to a few decimals ("1.5" is 1536 MB).
@@ -80,9 +139,55 @@ pub fn quota_typed(mb: u64) -> (String, bool) {
 }
 
 impl RightsDraft {
-    fn of(id: &str, r: &Rights) -> RightsDraft {
+    fn snap_of(r: &Rights) -> (Rights, String, bool) {
         let (space, gb) = quota_typed(r.space_mb);
-        RightsDraft { id: id.to_string(), rights: r.clone(), space, gb, error: None }
+        (Rights { space_mb: 0, ..r.clone() }, space, gb)
+    }
+    /// What to send: the rights with the quota typed. None, with the reason, when it isn't a quota.
+    fn to_send(&mut self) -> Option<Rights> {
+        match quota_mb(&self.space, self.gb) {
+            Some(mb) => Some(Rights { space_mb: mb, ..self.rights.clone() }),
+            None => {
+                self.error = Some(if self.gb { "Enter a number of GB (like 20 or 1.5), or leave it empty." } else { "Enter a whole number of MB, or leave it empty." }.into());
+                None
+            }
+        }
+    }
+}
+
+impl GroupsForm {
+    /// The rights typed for a person or a group, made from what the server has when there are none yet.
+    pub fn rights_of(&mut self, id: &str, current: &Rights) -> &mut RightsDraft {
+        let i = match self.rights.iter().position(|d| d.id == id) {
+            Some(i) => i,
+            None => {
+                let (rights, space, gb) = RightsDraft::snap_of(current);
+                self.rights.push(RightsDraft { id: id.to_string(), rights, space, gb, error: None, saved: None });
+                self.rights.len() - 1
+            }
+        };
+        let d = &mut self.rights[i];
+        d.load(RightsDraft::snap_of(current));
+        d
+    }
+
+    /// The name and people typed for a group.
+    pub fn draft_of(&mut self, g: &GroupView) -> &mut GroupDraft {
+        let i = match self.drafts.iter().position(|d| d.id == g.id) {
+            Some(i) => i,
+            None => {
+                self.drafts.push(GroupDraft::new(&g.id));
+                self.drafts.len() - 1
+            }
+        };
+        let d = &mut self.drafts[i];
+        d.load(GroupDraft::of(g));
+        d
+    }
+
+    /// Rights of this one are typed and not saved.
+    pub fn rights_dirty(&self, id: &str) -> bool {
+        self.rights.iter().any(|d| d.id == id && d.dirty())
     }
 }
 
@@ -198,10 +303,7 @@ impl FileflopApp {
                 p.galley(egui::pos2(rect.min.x + 40.0, rect.min.y + 25.0), gal, pal.faint);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.forms.groups.open = Some(g.id.clone());
-                    self.forms.groups.rename = g.name.clone();
-                    self.forms.groups.members = g.members.clone();
                     self.forms.groups.removing = false;
-                    self.forms.groups.rights = Some(RightsDraft::of(&g.id, &g.rights));
                     self.forms.groups.error = None;
                 }
             }
@@ -257,22 +359,17 @@ impl FileflopApp {
                     ui.set_min_width(ui.available_width());
                     ui.add(egui::Label::new(RichText::new(&g.name).font(font(17.0)).color(pal.text)).truncate());
                     ui.add_space(4.0);
-                    field(ui, "Name", &mut app.forms.groups.rename, false, "", &pal);
-                    if let Some(e) = &app.forms.groups.error {
+                    let d = app.forms.groups.draft_of(g);
+                    field(ui, "Name", &mut d.rename, false, "", &pal);
+                    let renamed = d.rename != g.name;
+                    if let Some(e) = &d.error {
                         note(ui, e, true, &pal);
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                        if soft_button(ui, "Rename", None, &pal, false).clicked() {
-                            let name = app.forms.groups.rename.clone();
-                            app.admin_op(AdminOp::RenameGroup { id: g.id.clone(), name }, |app, r| match r {
-                                Ok(()) => {
-                                    app.forms.groups.error = None;
-                                    app.toast("Renamed");
-                                }
-                                Err(e) => app.forms.groups.error = Some(e),
-                            });
+                        if ui.add_enabled_ui(renamed, |ui| soft_button(ui, "Rename", None, &pal, false)).inner.clicked() {
+                            app.rename_group(&g.id);
                         }
                         if !app.forms.groups.removing {
                             if soft_button(ui, "Remove", Some(Icon::Trash), &pal, true).clicked() {
@@ -316,27 +413,22 @@ impl FileflopApp {
                     let mut people = app.admin.users.clone();
                     people.sort_by_key(|u| u.shown_name().to_lowercase());
                     ui.spacing_mut().item_spacing.y = 1.0;
+                    let d = app.forms.groups.draft_of(g);
                     for u in &people {
-                        let on = app.forms.groups.members.contains(&u.id);
+                        let on = d.members.contains(&u.id);
                         let right = if u.admin { "admin".to_string() } else if !u.shown_name().eq_ignore_ascii_case(&u.name) { u.name.clone() } else { String::new() };
                         if tick_row(ui, u.shown_name(), &right, on, &pal) {
                             if on {
-                                app.forms.groups.members.retain(|m| *m != u.id);
+                                d.members.retain(|m| *m != u.id);
                             } else {
-                                app.forms.groups.members.push(u.id.clone());
+                                d.members.push(u.id.clone());
                             }
                         }
                     }
                     ui.add_space(6.0);
-                    let changed = {
-                        let mut a = app.forms.groups.members.clone();
-                        let mut b = g.members.clone();
-                        a.sort();
-                        b.sort();
-                        a != b
-                    };
+                    let changed = d.snap().1 != GroupDraft::of(g).1;
                     if changed && primary_button(ui, "Save people", None, None).clicked() {
-                        ops.push(AdminOp::SetMembers { id: g.id.clone(), members: app.forms.groups.members.clone() });
+                        app.save_members(&g.id);
                     }
                 });
             },
@@ -356,10 +448,8 @@ impl FileflopApp {
     /// else rights come from.
     pub fn rights_card(&mut self, ui: &mut Ui, id: &str, group: bool, current: &Rights, heading: &str, more: &str) {
         let pal = self.pal;
-        if self.forms.groups.rights.as_ref().map(|d| d.id != id).unwrap_or(true) {
-            self.forms.groups.rights = Some(RightsDraft::of(id, current));
-        }
-        let mut save = None;
+        self.forms.groups.rights_of(id, current);
+        let mut save = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, heading, &pal);
@@ -368,7 +458,7 @@ impl FileflopApp {
                 small(ui, more, &pal);
             }
             ui.add_space(4.0);
-            let Some(d) = self.forms.groups.rights.as_mut() else { return };
+            let d = self.forms.groups.rights_of(id, current);
             for (key, label) in RIGHTS {
                 ui.checkbox(right_mut(&mut d.rights, key), label);
             }
@@ -386,30 +476,116 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if primary_button(ui, "Save", None, None).clicked() {
-                match quota_mb(&d.space, d.gb).ok_or(()) {
-                    Ok(mb) => {
-                        let mut r = d.rights.clone();
-                        r.space_mb = mb;
-                        save = Some(r);
-                    }
-                    Err(_) => d.error = Some(if d.gb { "Enter a number of GB (like 20 or 1.5), or leave it empty." } else { "Enter a whole number of MB, or leave it empty." }.into()),
-                }
+            if ui.add_enabled_ui(d.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                save = true;
             }
         });
-        if let Some(rights) = save {
-            self.admin_op(AdminOp::SetRights { id: id.to_string(), group, rights }, |app, r| match r {
-                Ok(()) => {
-                    if let Some(d) = app.forms.groups.rights.as_mut() {
-                        d.error = None;
-                    }
+        if save {
+            self.save_rights(id, group);
+        }
+    }
+
+    /// Sends the rights typed for a person or a group.
+    pub fn save_rights(&mut self, id: &str, group: bool) {
+        let Some(d) = self.forms.groups.rights.iter_mut().find(|d| d.id == id) else { return };
+        let Some(rights) = d.to_send() else { return };
+        let sent = d.snap();
+        let id = id.to_string();
+        let key = id.clone();
+        self.admin_op(AdminOp::SetRights { id, group, rights }, move |app, r| {
+            let d = app.forms.groups.rights.iter_mut().find(|d| d.id == key);
+            match (r, d) {
+                (Ok(()), Some(d)) => {
+                    d.sent(sent, "");
+                    d.error = None;
                     app.toast("Saved");
                 }
-                Err(e) => match app.forms.groups.rights.as_mut() {
-                    Some(d) => d.error = Some(e),
-                    None => app.oops(e),
-                },
-            });
+                (Ok(()), None) => app.toast("Saved"),
+                (Err(e), Some(d)) => d.error = Some(e),
+                (Err(e), None) => app.oops(e),
+            }
+        });
+    }
+
+    fn rename_group(&mut self, id: &str) {
+        let Some(d) = self.forms.groups.drafts.iter().find(|d| d.id == id) else { return };
+        let name = d.rename.clone();
+        let key = id.to_string();
+        self.admin_op(AdminOp::RenameGroup { id: id.to_string(), name: name.clone() }, move |app, r| {
+            let Some(d) = app.forms.groups.drafts.iter_mut().find(|d| d.id == key) else { return };
+            match r {
+                Ok(()) => {
+                    d.error = None;
+                    if let Some((_, m)) = d.saved.clone() {
+                        d.set_saved((name, m));
+                    }
+                    app.toast("Renamed");
+                }
+                Err(e) => d.error = Some(e),
+            }
+        });
+    }
+
+    fn save_members(&mut self, id: &str) {
+        let Some(d) = self.forms.groups.drafts.iter().find(|d| d.id == id) else { return };
+        let members = d.members.clone();
+        let key = id.to_string();
+        self.admin_op(AdminOp::SetMembers { id: id.to_string(), members: members.clone() }, move |app, r| {
+            let Some(d) = app.forms.groups.drafts.iter_mut().find(|d| d.id == key) else { return };
+            match r {
+                Ok(()) => {
+                    d.error = None;
+                    if let Some((n, _)) = d.saved.clone() {
+                        let mut m = members;
+                        m.sort();
+                        d.set_saved((n, m));
+                    }
+                }
+                Err(e) => d.error = Some(e),
+            }
+        });
+    }
+
+    /// Something typed for a group isn't saved: its name, its people, its rights.
+    fn groups_dirty(&self) -> bool {
+        let ids: Vec<&str> = self.admin.groups.iter().map(|g| g.id.as_str()).collect();
+        self.forms.groups.drafts.iter().any(|d| ids.contains(&d.id.as_str()) && d.dirty()) || self.forms.groups.rights.iter().any(|d| ids.contains(&d.id.as_str()) && d.dirty())
+    }
+
+    fn groups_failed(&self) -> bool {
+        let ids: Vec<&str> = self.admin.groups.iter().map(|g| g.id.as_str()).collect();
+        self.forms.groups.drafts.iter().any(|d| ids.contains(&d.id.as_str()) && d.dirty() && d.error.is_some()) || self.forms.groups.rights.iter().any(|d| ids.contains(&d.id.as_str()) && d.dirty() && d.error.is_some())
+    }
+
+    /// Saves every group typed for: the name, the people, the rights, each if changed.
+    fn save_groups(&mut self) {
+        for g in self.admin.groups.clone() {
+            let Some(d) = self.forms.groups.drafts.iter().find(|d| d.id == g.id) else { continue };
+            let (name, members) = d.snap();
+            let (was_name, was_members) = GroupDraft::of(&g);
+            if name != was_name {
+                self.rename_group(&g.id);
+            }
+            if members != was_members {
+                self.save_members(&g.id);
+            }
+        }
+        for g in self.admin.groups.clone() {
+            if self.forms.groups.rights_dirty(&g.id) {
+                self.save_rights(&g.id, true);
+            }
+        }
+    }
+
+    fn discard_groups(&mut self) {
+        let ids: Vec<String> = self.admin.groups.iter().map(|g| g.id.clone()).collect();
+        for d in self.forms.groups.drafts.iter_mut().filter(|d| ids.contains(&d.id)) {
+            d.discard();
+            d.error = None;
+        }
+        for d in self.forms.groups.rights.iter_mut().filter(|d| ids.contains(&d.id)) {
+            d.discard();
+            d.error = None;
         }
     }
 

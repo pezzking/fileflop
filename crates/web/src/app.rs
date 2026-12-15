@@ -296,16 +296,8 @@ pub struct Forms {
     pub zip_password_shown: bool,
     pub zip_password_open: bool,
     pub zip_note: Option<(String, bool)>,
-    pub provider_enabled: bool,
-    pub provider_issuer: String,
-    pub provider_client_id: String,
-    /// Empty: keep the one there is.
-    pub provider_secret: String,
-    pub provider_create: bool,
-    /// Only these groups may sign in there (names with commas).
-    pub provider_groups: String,
-    pub provider_groups_scope: bool,
-    pub provider_note: Option<(String, bool)>,
+    /// What is typed into the OpenID Connect card.
+    pub provider: crate::panel::ProviderForm,
     pub section_name: String,
     pub section_folder: Option<String>,
     /// The new shared section gets a folder of the server chosen for it (else one in Fileflop's storage).
@@ -357,14 +349,7 @@ impl Default for Forms {
             zip_password_shown: false,
             zip_password_open: false,
             zip_note: None,
-            provider_enabled: false,
-            provider_issuer: String::new(),
-            provider_client_id: String::new(),
-            provider_secret: String::new(),
-            provider_create: false,
-            provider_groups: String::new(),
-            provider_groups_scope: true,
-            provider_note: None,
+            provider: Default::default(),
             section_name: String::new(),
             section_folder: None,
             section_pick: false,
@@ -1123,7 +1108,9 @@ impl FileflopApp {
         self.back.clear();
         self.forward.clear();
         self.sign_in = SignIn::default();
+        // (What was typed in the control panel, secrets with it, goes with the session.)
         self.forms = Forms::default();
+        self.panel.start = Default::default();
         self.admin = AdminView::default();
         self.people = None;
         self.my_shares.clear();
@@ -1471,7 +1458,7 @@ impl FileflopApp {
             app.busy = app.busy.saturating_sub(1);
             match r {
                 Ok(v) => {
-                    app.admin = v;
+                    app.take_admin(v);
                     app.refresh_roots();
                     done(app, Ok(()))
                 }
@@ -1483,18 +1470,20 @@ impl FileflopApp {
     pub fn load_admin(&mut self) {
         self.get("/api/admin".into(), |app, r: Result<AdminView, String>| {
             if let Ok(v) = r {
-                app.forms.provider_enabled = v.provider.enabled;
-                app.forms.provider_issuer = v.provider.issuer.clone();
-                app.forms.provider_client_id = v.provider.client_id.clone();
-                app.forms.provider_create = v.provider.create_accounts;
-                app.forms.provider_groups = v.provider.groups.clone();
-                app.forms.provider_groups_scope = v.provider.groups_scope;
-                app.forms.directory.load(&v.directory);
-                app.forms.mail.load(&v.mail);
-                app.forms.meaning.load(&v.meaning);
-                app.admin = v;
+                app.take_admin(v);
             }
         });
+    }
+
+    /// What the server says of its settings. The forms take it as what is saved; what is typed in them and not
+    /// saved yet stays (`panel::draft`).
+    pub fn take_admin(&mut self, v: AdminView) {
+        use crate::panel::Draft;
+        self.forms.provider.load(crate::panel::ProviderSnap::of(&v.provider));
+        self.forms.directory.load_view(&v.directory);
+        self.forms.mail.load_view(&v.mail);
+        self.forms.meaning.load_view(&v.meaning);
+        self.admin = v;
     }
 
     /// Lists a folder of the server in the folder chooser.

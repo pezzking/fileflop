@@ -1,12 +1,13 @@
 //! The control panel's page about signing in: through an organisation (OpenID Connect) and through
 //! a directory (LDAP), with the directory's "Test sign-in".
 
+use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::mono;
 use crate::widgets::*;
 use eframe::egui::{RichText, Ui};
-use fileflop_shared::api::{AdminOp, DirectorySettings, DirectoryTry, DirectoryView};
+use fileflop_shared::api::{AdminOp, DirectorySettings, DirectoryTry, DirectoryView, ProviderView};
 use fileflop_shared::env::*;
 
 pub const PAGE: super::Page = super::Page {
@@ -18,11 +19,80 @@ pub const PAGE: super::Page = super::Page {
     ],
     env: &[(OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
     tag: None,
+    unsaved: Some(super::Unsaved { dirty: |app| app.forms.provider.dirty() || app.forms.directory.dirty(), failed: |app| app.forms.provider.failed() || app.forms.directory.failed(), save: FileflopApp::save_sign_in, discard: |app| {
+        app.forms.provider.discard();
+        app.forms.provider.note = None;
+        app.forms.directory.discard();
+        app.forms.directory.note = None;
+    } }),
 };
 
 /// The captions of the two cards ("Find a setting" opens the tab of the one that holds what was found).
 pub const OIDC_CAPTION: &str = "OpenID Connect (OIDC)";
 pub const LDAP_CAPTION: &str = "LDAP / Active Directory";
+
+/// What is typed into the OpenID Connect card.
+#[derive(Default)]
+pub struct ProviderForm {
+    pub now: ProviderSnap,
+    /// The client secret as typed; empty: keep the one there is.
+    pub secret: String,
+    pub saved: Option<ProviderSnap>,
+    pub note: Option<(String, bool)>,
+}
+
+/// The OpenID Connect settings, as typed or as saved (the secret apart).
+#[derive(Clone, PartialEq, Debug)]
+pub struct ProviderSnap {
+    pub enabled: bool,
+    pub issuer: String,
+    pub client_id: String,
+    pub create: bool,
+    /// Only these groups may sign in there (names with commas).
+    pub groups: String,
+    pub groups_scope: bool,
+}
+
+impl Default for ProviderSnap {
+    fn default() -> Self {
+        ProviderSnap { enabled: false, issuer: String::new(), client_id: String::new(), create: false, groups: String::new(), groups_scope: true }
+    }
+}
+
+impl ProviderSnap {
+    pub fn of(v: &ProviderView) -> ProviderSnap {
+        ProviderSnap { enabled: v.enabled, issuer: v.issuer.clone(), client_id: v.client_id.clone(), create: v.create_accounts, groups: v.groups.clone(), groups_scope: v.groups_scope }
+    }
+}
+
+impl ProviderForm {
+    /// The last save was refused.
+    pub fn failed(&self) -> bool {
+        self.dirty() && self.note.as_ref().is_some_and(|n| n.1)
+    }
+}
+
+impl Draft for ProviderForm {
+    type Snap = ProviderSnap;
+    fn snap(&self) -> ProviderSnap {
+        self.now.clone()
+    }
+    fn put(&mut self, s: ProviderSnap) {
+        self.now = s;
+    }
+    fn saved(&self) -> Option<&ProviderSnap> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: ProviderSnap) {
+        self.saved = Some(s);
+    }
+    fn secret(&self) -> &str {
+        &self.secret
+    }
+    fn clear_secret(&mut self) {
+        self.secret.clear();
+    }
+}
 
 /// What is typed into the LDAP card and the people's "Linked sign-in" rows.
 #[derive(Default)]
@@ -41,11 +111,38 @@ pub struct DirectoryForm {
     pub ldap_tab: bool,
     /// The test of a sign-in is open under the LDAP form.
     pub test_open: bool,
+    pub saved: Option<DirectorySettings>,
+}
+
+impl Draft for DirectoryForm {
+    type Snap = DirectorySettings;
+    fn snap(&self) -> DirectorySettings {
+        self.settings.clone()
+    }
+    fn put(&mut self, s: DirectorySettings) {
+        self.settings = s;
+    }
+    fn saved(&self) -> Option<&DirectorySettings> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: DirectorySettings) {
+        self.saved = Some(s);
+    }
+    fn secret(&self) -> &str {
+        &self.password
+    }
+    fn clear_secret(&mut self) {
+        self.password.clear();
+    }
 }
 
 impl DirectoryForm {
-    pub fn load(&mut self, v: &DirectoryView) {
-        self.settings = v.settings.clone();
+    pub fn load_view(&mut self, v: &DirectoryView) {
+        self.load(v.settings.clone());
+    }
+    /// The last save was refused.
+    pub fn failed(&self) -> bool {
+        self.dirty() && self.note.as_ref().is_some_and(|n| n.1)
     }
     fn to_send(&self) -> DirectorySettings {
         let mut s = self.settings.clone();
@@ -71,8 +168,8 @@ impl FileflopApp {
         let env = self.admin.env.clone();
         // One way in at a time, each saying whether it is on.
         let on_off = |on: bool| if on { "on" } else { "off" };
-        let oidc = format!("OpenID Connect · {}", on_off(self.forms.provider_enabled));
-        let ldap = format!("LDAP · {}", on_off(self.forms.directory.settings.enabled));
+        let oidc = format!("OpenID Connect · {}", on_off(self.admin.provider.enabled));
+        let ldap = format!("LDAP · {}", on_off(self.admin.directory.settings.enabled));
         let tab = if self.forms.directory.ldap_tab { "ldap" } else { "oidc" };
         if let Some(pick) = segmented(ui, &[("oidc", oidc.as_str()), ("ldap", ldap.as_str())], tab, &pal) {
             self.forms.directory.ldap_tab = pick == "ldap";
@@ -88,13 +185,13 @@ impl FileflopApp {
             env_banner(ui, &env, OIDC, &pal);
             small(ui, "People sign in at your identity provider and come back to Fileflop.", &pal);
             ui.add_space(4.0);
-            env_check(ui, &env, OIDC_ENABLED, &mut self.forms.provider_enabled, "Enable OIDC sign-in", &pal);
+            env_check(ui, &env, OIDC_ENABLED, &mut self.forms.provider.now.enabled, "Enable OIDC sign-in", &pal);
             ui.add_space(2.0);
-            env_field(ui, &env, OIDC_ISSUER, "Issuer URL", &mut self.forms.provider_issuer, false, "https://login.example.org/realms/office", &pal);
+            env_field(ui, &env, OIDC_ISSUER, "Issuer URL", &mut self.forms.provider.now.issuer, false, "https://login.example.org/realms/office", &pal);
             let has_secret = self.admin.provider.has_secret;
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, OIDC_CLIENT_ID, "Client ID", &mut self.forms.provider_client_id, false, "fileflop", &pal);
-                env_field(&mut cols[1], &env, OIDC_CLIENT_SECRET, "Client secret (optional)", &mut self.forms.provider_secret, true, if has_secret { "Saved. Type to replace it." } else { "" }, &pal);
+                env_field(&mut cols[0], &env, OIDC_CLIENT_ID, "Client ID", &mut self.forms.provider.now.client_id, false, "fileflop", &pal);
+                env_field(&mut cols[1], &env, OIDC_CLIENT_SECRET, "Client secret (optional)", &mut self.forms.provider.secret, true, if has_secret { "Saved. Type to replace it." } else { "" }, &pal);
             });
             let back = self.admin.provider.redirect.clone();
             small(ui, "Redirect URI (register exactly this at your provider):", &pal);
@@ -107,31 +204,61 @@ impl FileflopApp {
             });
             small(ui, "Made from FILEFLOP_PUBLIC_URL, the address people use to reach Fileflop.", &pal);
             ui.add_space(2.0);
-            env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider_create, "Create an account on first sign-in (as a member)", &pal);
+            env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider.now.create, "Create an account on first sign-in (as a member)", &pal);
             small(ui, "Off: only people who already have an account can sign in this way.", &pal);
             ui.add_space(2.0);
-            env_field(ui, &env, OIDC_GROUPS, "Allowed groups (comma-separated; empty: everyone)", &mut self.forms.provider_groups, false, "staff, design", &pal);
+            env_field(ui, &env, OIDC_GROUPS, "Allowed groups (comma-separated; empty: everyone)", &mut self.forms.provider.now.groups, false, "staff, design", &pal);
             small(ui, "Applies to existing accounts too. Signing in with a Fileflop password isn't affected.", &pal);
-            env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider_groups_scope, "Request the \"groups\" scope", &pal);
+            env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider.now.groups_scope, "Request the \"groups\" scope", &pal);
             small(ui, "Asked only when groups are needed: allowed groups above, or a group synced at sign-in. Switch it off if your provider refuses the scope.", &pal);
-            if let Some((text, bad)) = &self.forms.provider_note {
+            if let Some((text, bad)) = &self.forms.provider.note {
                 note(ui, text, *bad, &pal);
             }
-            if !env.all(OIDC) && {
+            if !env.all(OIDC) {
                 ui.add_space(6.0);
-                true
-            } && primary_button(ui, "Save", None, None).clicked() {
-                let f = &self.forms;
-                let secret = if f.provider_secret.is_empty() { None } else { Some(f.provider_secret.clone()) };
-                let op = AdminOp::SaveProvider { enabled: f.provider_enabled, issuer: f.provider_issuer.clone(), client_id: f.provider_client_id.clone(), client_secret: secret, create_accounts: f.provider_create, groups: f.provider_groups.clone(), groups_scope: f.provider_groups_scope };
-                self.admin_op(op, |app, r| match r {
-                    Ok(()) => {
-                        app.forms.provider_secret.clear();
-                        app.forms.provider_note = Some(("Saved".into(), false));
-                    }
-                    Err(e) => app.forms.provider_note = Some((e, true)),
-                });
+                // (Nothing changed: Save is there, and says so by being greyed.)
+                if ui.add_enabled_ui(self.forms.provider.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                    self.save_provider();
+                }
             }
+        });
+    }
+
+    /// Saves what is typed on the page: the OpenID Connect card and the LDAP card, each if changed.
+    fn save_sign_in(&mut self) {
+        if self.forms.provider.dirty() {
+            self.save_provider();
+        }
+        if self.forms.directory.dirty() {
+            self.save_directory();
+        }
+    }
+
+    fn save_provider(&mut self) {
+        let f = &self.forms.provider;
+        let sent = f.now.clone();
+        let secret_sent = f.secret.clone();
+        let secret = (!secret_sent.is_empty()).then(|| secret_sent.clone());
+        let op = AdminOp::SaveProvider { enabled: sent.enabled, issuer: sent.issuer.clone(), client_id: sent.client_id.clone(), client_secret: secret, create_accounts: sent.create, groups: sent.groups.clone(), groups_scope: sent.groups_scope };
+        self.admin_op(op, move |app, r| match r {
+            Ok(()) => {
+                app.forms.provider.sent(sent, &secret_sent);
+                app.forms.provider.note = Some(("Saved".into(), false));
+            }
+            Err(e) => app.forms.provider.note = Some((e, true)),
+        });
+    }
+
+    fn save_directory(&mut self) {
+        let f = &self.forms.directory;
+        let sent = f.settings.clone();
+        let secret_sent = f.password.clone();
+        self.admin_op(AdminOp::SaveDirectory(f.to_send()), move |app, r| match r {
+            Ok(()) => {
+                app.forms.directory.sent(sent, &secret_sent);
+                app.forms.directory.note = Some(("Saved".into(), false));
+            }
+            Err(e) => app.forms.directory.note = Some((e, true)),
         });
     }
 
@@ -192,7 +319,7 @@ impl FileflopApp {
             let mut save = false;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if !env.all(LDAP) && primary_button(ui, "Save", None, None).clicked() {
+                if !env.all(LDAP) && ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
                     save = true;
                 }
                 if soft_button(ui, if f.test_open { "Close the test" } else { "Test sign-in" }, None, &pal, false).clicked() {
@@ -200,14 +327,7 @@ impl FileflopApp {
                 }
             });
             if save {
-                let op = AdminOp::SaveDirectory(f.to_send());
-                self.admin_op(op, |app, r| match r {
-                    Ok(()) => {
-                        app.forms.directory.password.clear();
-                        app.forms.directory.note = Some(("Saved".into(), false));
-                    }
-                    Err(e) => app.forms.directory.note = Some((e, true)),
-                });
+                self.save_directory();
             }
             let f = &mut self.forms.directory;
             if !f.test_open {

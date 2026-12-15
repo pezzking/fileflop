@@ -13,6 +13,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed"])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 impl FileflopApp {

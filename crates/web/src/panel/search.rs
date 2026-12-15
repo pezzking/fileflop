@@ -1,6 +1,7 @@
 //! The control panel's page about searching inside files: on or off, how much the index holds, the limits
 //! it met, and "Rebuild index".
 
+use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -21,6 +22,7 @@ pub const PAGE: super::Page = super::Page {
     ],
     env: &[("Search by meaning", EMBEDDINGS)],
     tag: None,
+    unsaved: Some(super::Unsaved { dirty: |app| app.forms.meaning.dirty(), failed: |app| app.forms.meaning.failed(), save: |app| app.forms.meaning.press = true, discard: |app| app.forms.meaning.throw_away() }),
 };
 
 /// Asked again after this long; more often while the index is being built.
@@ -47,6 +49,21 @@ fn count(n: u64, one: &str, many: &str) -> String {
 }
 
 impl FileflopApp {
+    /// What the Search page knows, asked again when due (the start page reads it).
+    pub(super) fn search_known(&self, ui: &Ui, ask: bool) -> super::overview::Known<SearchInfo> {
+        let view = kept(ui);
+        let now = ui.input(|i| i.time);
+        if ask && view.lock().unwrap().at.map(|t| now - t > AGAIN).unwrap_or(true) {
+            self.ask_search_info(&view, now);
+        }
+        let v = view.lock().unwrap();
+        match (&v.info, &v.error) {
+            (_, Some(_)) => super::overview::Known::Failed,
+            (Some(i), None) => super::overview::Known::Got(i.clone()),
+            (None, None) => super::overview::Known::Waiting,
+        }
+    }
+
     fn ask_search_info(&self, view: &Arc<Mutex<SearchView>>, now: f64) {
         view.lock().unwrap().at = Some(now);
         let v = view.clone();

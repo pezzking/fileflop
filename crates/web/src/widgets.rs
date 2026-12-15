@@ -189,6 +189,57 @@ pub fn nav_row_lit(ui: &mut Ui, sense: Sense, icon: Icon, label: &str, count: Op
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A tile of the control panel's start page: the caption, a line of how it stands (with a dot before it when
+/// there is one), and a quieter line under it. The whole tile opens its page: by the pointer, or by Enter once
+/// Tab has come to it.
+#[allow(clippy::too_many_arguments)]
+pub fn status_tile(ui: &mut Ui, width: f32, caption_text: &str, big: &str, small_text: &str, dot: Option<Color32>, pal: &Pal) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 96.0), Sense::click());
+    let hot = resp.hovered() || resp.has_focus();
+    let p = ui.painter();
+    p.rect(rect, CornerRadius::same(12), pal.card, Stroke::new(1.0, if hot { pal.accent } else { pal.border }), StrokeKind::Inside);
+    let inner = rect.shrink(16.0);
+    p.text(inner.min, egui::Align2::LEFT_TOP, caption_text.to_uppercase(), font(11.0), pal.faint);
+    let mut x = inner.min.x;
+    let y = inner.min.y + 30.0;
+    if let Some(ink) = dot {
+        p.circle_filled(Pos2::new(x + 4.0, y), 4.0, ink);
+        x += 14.0;
+    }
+    let g = elided(p, big, font(15.5), pal.text, inner.max.x - x);
+    p.galley(Pos2::new(x, y - g.size().y / 2.0), g, pal.text);
+    if !small_text.is_empty() {
+        let g = elided(p, small_text, font(12.5), pal.subtle, inner.width());
+        p.galley(Pos2::new(inner.min.x, y + 14.0), g, pal.subtle);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The bar at the foot of a page with something typed and not saved: a dot, what it is, Discard and Save.
+/// What was pressed: Some(true) Save, Some(false) Discard.
+pub fn save_bar(ui: &mut Ui, failed: bool, pal: &Pal) -> Option<bool> {
+    let mut out = None;
+    let narrow = ui.available_width() < 520.0;
+    ui.horizontal(|ui| {
+        ui.set_min_height(32.0);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(6.0, 20.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 3.0, if failed { pal.danger } else { pal.accent });
+        ui.add_space(2.0);
+        let (words, ink) = if failed { ("Not saved: see above", pal.danger) } else if narrow { ("Unsaved", pal.text) } else { ("Unsaved changes", pal.text) };
+        ui.label(RichText::new(words).font(font(13.5)).color(ink));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if primary_button(ui, "Save", None, None).on_hover_text("Ctrl+S, or Cmd+S on a Mac").clicked() {
+                out = Some(true);
+            }
+            if soft_button(ui, "Discard", None, pal, false).clicked() {
+                out = Some(false);
+            }
+        });
+    });
+    out
+}
+
 /// A line of a menu: icon and words. Closes the menu when chosen.
 pub fn menu_row(ui: &mut Ui, icon: Icon, label: &str, pal: &Pal, danger: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(210.0), 30.0), Sense::click());
@@ -502,15 +553,17 @@ pub fn env_banner(ui: &mut Ui, env: &fileflop_shared::env::EnvView, names: &[&st
     let n = names.iter().filter(|n| set_var(env, n).is_some()).count();
     let head = match n {
         0 => return,
+        1 if names.len() == 1 => "This setting comes from the environment.".to_string(),
         n if n == names.len() => "All of these settings come from the environment.".to_string(),
         1 => "1 of these settings comes from the environment.".to_string(),
         n => format!("{n} of these settings come from the environment."),
     };
-    env_band(ui, &head, pal);
+    env_band(ui, &head, n == 1, pal);
 }
 
-/// The band itself: the lock, `head` in the text's colour, then where such settings are changed.
-pub fn env_band(ui: &mut Ui, head: &str, pal: &Pal) {
+/// The band itself: the lock, `head` in the text's colour, then where such settings are changed (`one`: the
+/// head names one thing, so "it", else "them").
+pub fn env_band(ui: &mut Ui, head: &str, one: bool, pal: &Pal) {
     egui::Frame::new().fill(pal.raised).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal_top(|ui| {
@@ -520,7 +573,8 @@ pub fn env_band(ui: &mut Ui, head: &str, pal: &Pal) {
             // (No bold face in the fonts: the first sentence stands out by its darker colour.)
             let mut job = egui::text::LayoutJob::default();
             job.append(head, 0.0, egui::TextFormat::simple(font(12.5), pal.text));
-            job.append(" Change them in the server's configuration; Fileflop reads it at start.", 0.0, egui::TextFormat::simple(font(12.5), pal.subtle));
+            let what = if one { "it" } else { "them" };
+            job.append(&format!(" Change {what} in the server's configuration; Fileflop reads it at start."), 0.0, egui::TextFormat::simple(font(12.5), pal.subtle));
             ui.add(egui::Label::new(job).wrap());
         });
     });

@@ -1,5 +1,6 @@
 //! The control panel's page about e-mail: the mail server, "Send a test mail", and the mail log.
 
+use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -18,6 +19,10 @@ pub const PAGE: super::Page = super::Page {
     ],
     env: &[("Mail server (SMTP)", MAIL)],
     tag: None,
+    unsaved: Some(super::Unsaved { dirty: |app| app.forms.mail.dirty(), failed: |app| app.forms.mail.failed(), save: FileflopApp::save_mail, discard: |app| {
+        app.forms.mail.discard();
+        app.forms.mail.note = None;
+    } }),
 };
 
 /// The mail log is asked again after this long while the page is shown.
@@ -37,12 +42,42 @@ pub struct MailForm {
     pub log: Vec<MailLogEntry>,
     pub log_at: Option<f64>,
     pub log_error: Option<String>,
+    /// The log came at least once.
+    pub log_seen: bool,
+    /// The settings and the port as the server has them.
+    pub saved: Option<(MailSettings, String)>,
+}
+
+impl Draft for MailForm {
+    type Snap = (MailSettings, String);
+    fn snap(&self) -> (MailSettings, String) {
+        (self.settings.clone(), self.port.clone())
+    }
+    fn put(&mut self, s: (MailSettings, String)) {
+        (self.settings, self.port) = s;
+    }
+    fn saved(&self) -> Option<&(MailSettings, String)> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: (MailSettings, String)) {
+        self.saved = Some(s);
+    }
+    fn secret(&self) -> &str {
+        &self.password
+    }
+    fn clear_secret(&mut self) {
+        self.password.clear();
+    }
 }
 
 impl MailForm {
-    pub fn load(&mut self, v: &MailView) {
-        self.settings = v.settings.clone();
-        self.port = if v.settings.port == 0 { String::new() } else { v.settings.port.to_string() };
+    pub fn load_view(&mut self, v: &MailView) {
+        let port = if v.settings.port == 0 { String::new() } else { v.settings.port.to_string() };
+        self.load((v.settings.clone(), port));
+    }
+    /// The last save was refused.
+    pub fn failed(&self) -> bool {
+        self.dirty() && self.note.as_ref().is_some_and(|n| n.1)
     }
     fn to_send(&self) -> Result<MailSettings, String> {
         let mut s = self.settings.clone();
@@ -136,22 +171,29 @@ impl FileflopApp {
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
             }
-            if !env.all(MAIL) && {
+            if !env.all(MAIL) {
                 ui.add_space(6.0);
-                true
-            } && primary_button(ui, "Save", None, None).clicked() {
-                match f.to_send() {
-                    Err(e) => f.note = Some((e, true)),
-                    Ok(s) => self.admin_op(AdminOp::SaveMail(s), |app, r| match r {
-                        Ok(()) => {
-                            app.forms.mail.password.clear();
-                            app.forms.mail.note = Some(("Saved".into(), false));
-                        }
-                        Err(e) => app.forms.mail.note = Some((e, true)),
-                    }),
+                if ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                    self.save_mail();
                 }
             }
         });
+    }
+
+    fn save_mail(&mut self) {
+        let f = &mut self.forms.mail;
+        let sent = f.snap();
+        let secret_sent = f.password.clone();
+        match f.to_send() {
+            Err(e) => f.note = Some((e, true)),
+            Ok(s) => self.admin_op(AdminOp::SaveMail(s), move |app, r| match r {
+                Ok(()) => {
+                    app.forms.mail.sent(sent, &secret_sent);
+                    app.forms.mail.note = Some(("Saved".into(), false));
+                }
+                Err(e) => app.forms.mail.note = Some((e, true)),
+            }),
+        }
     }
 
     /// "Send a test mail", with the settings typed, saved or not.
@@ -198,20 +240,25 @@ impl FileflopApp {
         });
     }
 
-    fn mail_log_card(&mut self, ui: &mut Ui) {
-        let pal = self.pal;
-        let now = ui.input(|i| i.time);
+    /// Asks for the mail log when it is due (the start page asks too).
+    pub(super) fn mail_log_due(&mut self, now: f64) {
         let due = self.forms.mail.log_at.map(|t| now - t > LOG_AGAIN).unwrap_or(true);
         if due {
             self.forms.mail.log_at = Some(now);
             self.get("/api/mail-log".into(), |app, r: Result<Vec<MailLogEntry>, String>| match r {
                 Ok(v) => {
                     app.forms.mail.log = v;
+                    app.forms.mail.log_seen = true;
                     app.forms.mail.log_error = None;
                 }
                 Err(e) => app.forms.mail.log_error = Some(e),
             });
         }
+    }
+
+    fn mail_log_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        self.mail_log_due(ui.input(|i| i.time));
         let f = &self.forms.mail;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());

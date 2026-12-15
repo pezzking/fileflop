@@ -2,6 +2,7 @@
 //! the form of one person (their details, last day, password, role, ways in, where their files are), and
 //! adding a person. Syncing with the directory and the places of files: users.rs.
 
+use super::draft::Draft;
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::Icon;
 use crate::theme::{font, Pal};
@@ -21,6 +22,7 @@ pub const PAGE: super::Page = super::Page {
     ],
     env: &[("Where new users' files go", &[HOME_TEMPLATE]), ("Accounts from the directory", &[LDAP_SYNC_HOURS])],
     tag: None,
+    unsaved: Some(super::Unsaved { dirty: FileflopApp::people_dirty, failed: FileflopApp::people_failed, save: FileflopApp::save_people, discard: FileflopApp::discard_people }),
 };
 
 /// A column of the table.
@@ -78,6 +80,8 @@ pub struct PeopleForm {
     /// Biggest or latest first.
     pub down: bool,
     pub open: Option<PersonForm>,
+    /// Forms of people left with something typed and not saved: found again when they are opened.
+    pub kept: Vec<PersonForm>,
     /// Syncing with the directory, where people's files are (users.rs).
     pub users: super::users::UsersState,
 }
@@ -92,11 +96,53 @@ pub struct PersonForm {
     pub note: String,
     pub ends_on: String,
     pub error: Option<String>,
+    saved: Option<[String; 5]>,
 }
 
 impl PersonForm {
     pub(super) fn of(u: &UserView) -> PersonForm {
-        PersonForm { id: u.id.clone(), display: u.display.clone(), email: u.email.clone(), company: u.company.clone(), note: u.note.clone(), ends_on: u.ends_on.clone(), error: None }
+        let mut f = PersonForm { id: u.id.clone(), ..Default::default() };
+        f.load(PersonForm::snap_of(u));
+        f
+    }
+    fn snap_of(u: &UserView) -> [String; 5] {
+        [u.display.clone(), u.email.clone(), u.company.clone(), u.note.clone(), u.ends_on.clone()]
+    }
+}
+
+impl Draft for PersonForm {
+    /// Name, address, company, note, last day.
+    type Snap = [String; 5];
+    fn snap(&self) -> [String; 5] {
+        [self.display.clone(), self.email.clone(), self.company.clone(), self.note.clone(), self.ends_on.clone()]
+    }
+    fn put(&mut self, s: [String; 5]) {
+        [self.display, self.email, self.company, self.note, self.ends_on] = s;
+    }
+    fn saved(&self) -> Option<&[String; 5]> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: [String; 5]) {
+        self.saved = Some(s);
+    }
+}
+
+impl PeopleForm {
+    /// Opens a person's form: the one kept with what was typed for them, else a new one.
+    pub fn open_form(&mut self, u: &UserView) {
+        self.leave();
+        let f = match self.kept.iter().position(|f| f.id == u.id) {
+            Some(i) => self.kept.remove(i),
+            None => PersonForm::of(u),
+        };
+        self.open = Some(f);
+    }
+
+    /// Closes the form shown, keeping it when something typed isn't saved.
+    pub fn leave(&mut self) {
+        if let Some(f) = self.open.take().filter(|f| f.dirty()) {
+            self.kept.push(f);
+        }
     }
 }
 
@@ -174,7 +220,12 @@ impl FileflopApp {
         // The form of one person, in place of the table, while it is open and they are still there.
         if let Some(id) = self.forms.people.open.as_ref().map(|f| f.id.clone()) {
             match self.admin.users.iter().find(|u| u.id == id).cloned() {
-                Some(u) => return self.person_page(ui, &u),
+                Some(u) => {
+                    if let Some(f) = self.forms.people.open.as_mut() {
+                        f.load(PersonForm::snap_of(&u));
+                    }
+                    return self.person_page(ui, &u);
+                }
                 None if !self.admin.users.is_empty() => self.forms.people.open = None,
                 None => {}
             }
@@ -312,7 +363,7 @@ impl FileflopApp {
                 x += c.width();
             }
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                self.forms.people.open = Some(PersonForm::of(&u));
+                self.forms.people.open_form(&u);
                 self.forms.reset = None;
                 self.forms.directory.ways = None;
             }
@@ -367,7 +418,7 @@ impl FileflopApp {
         let me = self.user.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         let mut ops: Vec<AdminOp> = Vec::new();
         if soft_button(ui, "All users", Some(Icon::Left), &pal, false).clicked() {
-            self.forms.people.open = None;
+            self.forms.people.leave();
             self.forms.people.users.chooser = None;
             return;
         }
@@ -464,25 +515,76 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if primary_button(ui, "Save", None, None).clicked() {
-                let op = AdminOp::SetDetails { id: f.id.clone(), display: f.display.clone(), email: f.email.clone(), company: f.company.clone(), note: f.note.clone(), ends_on: f.ends_on.clone() };
-                self.admin_op(op, |app, r| {
-                    let f = app.forms.people.open.as_mut();
-                    match r {
-                        Ok(()) => {
-                            if let Some(f) = f {
-                                f.error = None;
-                            }
-                            app.toast("Saved");
-                        }
-                        Err(e) => match f {
-                            Some(f) => f.error = Some(e),
-                            None => app.oops(e),
-                        },
-                    }
-                });
+            if ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                let id = f.id.clone();
+                self.save_details(&id);
             }
         });
+    }
+
+    /// Sends the details typed for a person (the form shown, or one kept).
+    fn save_details(&mut self, id: &str) {
+        let p = &self.forms.people;
+        let Some(f) = p.open.iter().chain(p.kept.iter()).find(|f| f.id == id) else { return };
+        let sent = f.snap();
+        let op = AdminOp::SetDetails { id: f.id.clone(), display: f.display.clone(), email: f.email.clone(), company: f.company.clone(), note: f.note.clone(), ends_on: f.ends_on.clone() };
+        let key = id.to_string();
+        self.admin_op(op, move |app, r| {
+            let p = &mut app.forms.people;
+            let f = p.open.iter_mut().chain(p.kept.iter_mut()).find(|f| f.id == key);
+            match (r, f) {
+                (Ok(()), Some(f)) => {
+                    f.error = None;
+                    f.sent(sent, "");
+                    app.forms.people.kept.retain(|f| f.dirty());
+                    app.toast("Saved");
+                }
+                (Ok(()), None) => app.toast("Saved"),
+                (Err(e), Some(f)) => f.error = Some(e),
+                (Err(e), None) => app.oops(e),
+            }
+        });
+    }
+
+    /// Something typed for a person isn't saved: details or rights.
+    fn people_dirty(&self) -> bool {
+        let p = &self.forms.people;
+        let users: Vec<&str> = self.admin.users.iter().map(|u| u.id.as_str()).collect();
+        p.open.iter().chain(p.kept.iter()).any(|f| f.dirty() && users.contains(&f.id.as_str())) || self.forms.groups.rights.iter().any(|d| users.contains(&d.id.as_str()) && d.dirty())
+    }
+
+    fn people_failed(&self) -> bool {
+        let p = &self.forms.people;
+        let users: Vec<&str> = self.admin.users.iter().map(|u| u.id.as_str()).collect();
+        p.open.iter().chain(p.kept.iter()).any(|f| f.dirty() && f.error.is_some() && users.contains(&f.id.as_str())) || self.forms.groups.rights.iter().any(|d| users.contains(&d.id.as_str()) && d.dirty() && d.error.is_some())
+    }
+
+    /// Saves what is typed for people: the details, then the rights, of each one changed.
+    fn save_people(&mut self) {
+        let p = &self.forms.people;
+        let ids: Vec<String> = p.open.iter().chain(p.kept.iter()).filter(|f| f.dirty()).map(|f| f.id.clone()).collect();
+        for id in ids {
+            self.save_details(&id);
+        }
+        for u in self.admin.users.clone() {
+            if self.forms.groups.rights_dirty(&u.id) {
+                self.save_rights(&u.id, false);
+            }
+        }
+    }
+
+    fn discard_people(&mut self) {
+        let p = &mut self.forms.people;
+        for f in p.open.iter_mut() {
+            f.discard();
+            f.error = None;
+        }
+        p.kept.clear();
+        let users: Vec<String> = self.admin.users.iter().map(|u| u.id.clone()).collect();
+        for d in self.forms.groups.rights.iter_mut().filter(|d| users.contains(&d.id)) {
+            d.discard();
+            d.error = None;
+        }
     }
 
     /// A person's account: a password, the role, disabled or not, their linked sign-in, and deleting it.

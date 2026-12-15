@@ -16,6 +16,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["New field set", "Field set"])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 /// The page's own state.

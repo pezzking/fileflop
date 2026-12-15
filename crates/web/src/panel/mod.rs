@@ -25,8 +25,12 @@ mod member_homes;
 mod editors;
 // "Find a setting".
 mod finding;
+// Plan 034: nothing typed is lost; the start page.
+mod draft;
+mod overview;
 
-pub use sign_in::DirectoryForm;
+pub use draft::Draft;
+pub use sign_in::{DirectoryForm, ProviderForm, ProviderSnap};
 pub use people::PeopleForm;
 pub use groups::GroupsForm;
 pub use mail::MailForm;
@@ -90,6 +94,21 @@ pub struct Page {
     /// The environment's variables the page can show, the same way.
     pub env: &'static [(&'static str, &'static [&'static str])],
     pub tag: Option<HeadTag>,
+    /// A page with forms that save: what is typed there and not saved yet, for the save bar.
+    pub unsaved: Option<Unsaved>,
+}
+
+/// What the save bar of a page asks it.
+#[derive(Clone, Copy)]
+pub struct Unsaved {
+    /// Something typed on the page isn't saved.
+    pub dirty: fn(&FileflopApp) -> bool,
+    /// The last save of it was refused (the reason is under the card).
+    pub failed: fn(&FileflopApp) -> bool,
+    /// Sends every changed form of the page.
+    pub save: fn(&mut FileflopApp),
+    /// Back to what is saved.
+    pub discard: fn(&mut FileflopApp),
 }
 
 /// The pages, in groups under their headings, in the order of the list.
@@ -117,16 +136,22 @@ pub struct PanelState {
     pub find: String,
     /// The page found that Enter opens (its place among those found).
     pub lit: usize,
+    /// The start page's own state.
+    pub start: overview::StartState,
 }
 
 impl Default for PanelState {
     fn default() -> Self {
-        Self { page: pages().next().map(|p| p.id).unwrap_or_default(), show_list: true, from: None, find: String::new(), lit: 0 }
+        // (The panel opens at its start page.)
+        Self { page: overview::PAGE.id, show_list: true, from: None, find: String::new(), lit: 0, start: Default::default() }
     }
 }
 
 fn page_of(id: &str) -> &'static Page {
-    pages().find(|p| p.id == id).unwrap_or_else(|| pages().next().expect("a page"))
+    if id == overview::PAGE.id {
+        return &overview::PAGE;
+    }
+    pages().find(|p| p.id == id).unwrap_or(&overview::PAGE)
 }
 
 /// The cards of a page of cards: in two columns with room for them, else one under the other, each at most
@@ -160,7 +185,7 @@ impl FileflopApp {
         if !self.is_admin() {
             return;
         }
-        match page.and_then(|id| pages().find(|p| p.id == id)) {
+        match page.and_then(|id| pages().chain(std::iter::once(&overview::PAGE)).find(|p| p.id == id)) {
             Some(p) => {
                 self.panel.page = p.id;
                 self.panel.show_list = false;
@@ -175,7 +200,7 @@ impl FileflopApp {
     }
 
     /// Opens a page; `caption`: the card brought into view there (a setting found).
-    fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
+    pub(super) fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
         self.panel.page = id;
         seek_caption(caption.filter(|c| !c.is_empty()));
         // (Sign-in shows one way in at a time: the one that holds what was found.)
@@ -224,6 +249,29 @@ impl FileflopApp {
                 // (Pages found by "Find a setting" take a line more each: the list scrolls in a low window.)
                 .show(ui, |ui| ScrollArea::vertical().id_salt("panel-list").auto_shrink([false, false]).show(ui, |ui| self.panel_list(ui)));
         }
+        // Something typed on the page shown isn't saved: the bar at its foot, outside what scrolls, so it is
+        // always seen. Ctrl+S (Cmd+S) saves while it is there.
+        let shown = page_of(self.panel.page);
+        if let Some(u) = shown.unsaved.filter(|u| (u.dirty)(self) && !(small_window && self.panel.show_list)) {
+            let failed = (u.failed)(self);
+            let mut pressed = ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)).then_some(true);
+            egui::Panel::bottom("save-bar")
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(Frame::new().fill(pal.card).inner_margin(Margin::symmetric(18, 10)))
+                .show(ui, |ui| {
+                    let top = ui.max_rect().top() - 10.0;
+                    ui.painter().hline(ui.max_rect().x_range().expand(18.0), top, egui::Stroke::new(1.0, pal.border));
+                    if let Some(p) = save_bar(ui, failed, &pal) {
+                        pressed = Some(p);
+                    }
+                });
+            match pressed {
+                Some(true) => (u.save)(self),
+                Some(false) => (u.discard)(self),
+                None => {}
+            }
+        }
         egui::CentralPanel::default().frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 18, right: 18, top: 12, bottom: 0 })).show(ui, |ui| {
             if small_window && self.panel.show_list {
                 ui.set_max_width(ui.available_width().min(480.0));
@@ -260,8 +308,10 @@ impl FileflopApp {
                         });
                     }
                 });
-                ui.label(RichText::new(page.line).font(font(13.5)).color(pal.subtle));
-                ui.add_space(12.0);
+                if !page.line.is_empty() {
+                    ui.label(RichText::new(page.line).font(font(13.5)).color(pal.subtle));
+                    ui.add_space(12.0);
+                }
                 (page.draw)(self, ui);
                 ui.add_space(18.0);
             });
@@ -278,11 +328,6 @@ impl FileflopApp {
         let name = elided(ui.painter(), &self.site_looks().name, display(20.0), pal.text, rect.width() - 52.0);
         ui.painter().galley(egui::Pos2::new(rect.min.x + 48.0, rect.center().y - name.size().y / 2.0), name, pal.text);
         ui.add_space(10.0);
-        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
-        ui.painter().rect(r, egui::CornerRadius::same(10), pal.raised, egui::Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
-        crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::Pos2::new(r.min.x + 12.0, r.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Sliders, pal.accent);
-        ui.painter().text(egui::Pos2::new(r.min.x + 38.0, r.center().y), egui::Align2::LEFT_CENTER, "Control panel", font(13.5), pal.text);
-        ui.add_space(8.0);
         if nav_row(ui, Icon::Left, "Back to your files", None, false, &pal).clicked() {
             self.back_to_files();
         }
@@ -328,8 +373,14 @@ impl FileflopApp {
         }
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             enter = typed;
+            // (Nothing to open: the next word is typed right away.)
+            if typed && hits.is_empty() {
+                field.request_focus();
+            }
         }
-        if (focused || field.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // (Also after a page was opened with Enter, when no field has the keys.)
+        let free = !self.panel.find.is_empty() && self.dialog.is_none() && !ui.ctx().text_edit_focused();
+        if (focused || field.lost_focus() || free) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.panel.find.clear();
             field.surrender_focus();
         }
@@ -340,10 +391,21 @@ impl FileflopApp {
 
         let mut open = None;
         let list_only = self.tiny && self.panel.show_list;
+        // The start page first, named as the area; at its end how many things need the admin.
+        if !typed {
+            let count = self.start_count(ui);
+            let active = !list_only && self.panel.page == overview::PAGE.id;
+            let row = nav_row(ui, Icon::Sliders, overview::PAGE.title, None, active, &pal);
+            if let Some((n, bad)) = count {
+                ui.painter().text(egui::Pos2::new(row.rect.max.x - 12.0, row.rect.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), font(12.5), if bad { pal.danger } else { pal.subtle });
+            }
+            if row.clicked() {
+                open = Some((overview::PAGE.id, None));
+            }
+        }
         if typed && hits.is_empty() {
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                ui.label(RichText::new("Nothing found.").font(font(13.5)).color(pal.subtle));
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 0)).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new("Nothing found. Try another word, like mail or key.").font(font(13.5)).color(pal.subtle)).wrap());
             });
         }
         let mut n = 0;
@@ -363,7 +425,12 @@ impl FileflopApp {
                 let page = hit.page;
                 let active = !list_only && self.panel.page == page.id;
                 let lit = typed && n == self.panel.lit;
-                if nav_row_lit(ui, egui::Sense::click(), page.icon, page.title, None, active, lit, &pal).clicked() || (enter && lit) {
+                let row = nav_row_lit(ui, egui::Sense::click(), page.icon, page.title, None, active, lit, &pal);
+                // A page with something typed and not saved: a dot at its end, so the work is found again.
+                if page.unsaved.is_some_and(|u| (u.dirty)(self)) {
+                    ui.painter().circle_filled(egui::Pos2::new(row.rect.max.x - 15.0, row.rect.center().y), 3.0, pal.accent);
+                }
+                if row.clicked() || (enter && lit) {
                     open = Some((page.id, Some(hit.caption)));
                 }
                 if let Some(w) = &hit.word {
@@ -409,7 +476,8 @@ mod tests {
             assert!(ids.contains(&id), "{id}");
         }
         assert_eq!(ids.len(), 16);
-        assert_eq!(PanelState::default().page, "people");
+        assert_eq!(PanelState::default().page, "start");
+        assert_eq!(page_of("start").title, "Control panel");
     }
 
     /// The words "Find a setting" finds are labels really drawn on their page: written in its code.

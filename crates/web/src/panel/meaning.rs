@@ -1,6 +1,7 @@
 //! The control panel's card about search by meaning (on the "Search" page): the embedding server,
 //! "Test", and how far it is.
 
+use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::theme::font;
 use crate::widgets::*;
@@ -20,11 +21,47 @@ pub struct MeaningForm {
     trying: bool,
     /// "Save" was pressed for a change that makes everything anew, or removes it: it waits for a yes.
     sure: bool,
+    /// Save was pressed on the save bar: the card does it, asking first where it asks.
+    pub(super) press: bool,
+    saved: Option<MeaningSettings>,
+}
+
+impl Draft for MeaningForm {
+    type Snap = MeaningSettings;
+    fn snap(&self) -> MeaningSettings {
+        self.settings.clone()
+    }
+    fn put(&mut self, s: MeaningSettings) {
+        self.settings = s;
+    }
+    fn saved(&self) -> Option<&MeaningSettings> {
+        self.saved.as_ref()
+    }
+    fn set_saved(&mut self, s: MeaningSettings) {
+        self.saved = Some(s);
+    }
+    fn secret(&self) -> &str {
+        &self.key
+    }
+    fn clear_secret(&mut self) {
+        self.key.clear();
+    }
 }
 
 impl MeaningForm {
-    pub fn load(&mut self, v: &MeaningView) {
-        self.settings = v.settings.clone();
+    pub fn load_view(&mut self, v: &MeaningView) {
+        self.load(v.settings.clone());
+    }
+    /// The last save was refused.
+    pub fn failed(&self) -> bool {
+        self.dirty() && self.note.as_ref().is_some_and(|n| n.1)
+    }
+    /// Back to what is saved, the question with it.
+    pub fn throw_away(&mut self) {
+        self.discard();
+        self.sure = false;
+        self.press = false;
+        self.note = None;
     }
     fn to_send(&self) -> MeaningSettings {
         MeaningSettings { key: (!self.key.trim().is_empty()).then(|| self.key.trim().to_string()), ..self.settings.clone() }
@@ -146,12 +183,12 @@ impl FileflopApp {
                 if f.sure && ask {
                     save = primary_button(ui, if off { "Switch off" } else { "Make anew" }, None, None).clicked();
                     if soft_button(ui, "Cancel", None, &pal, false).clicked() {
-                        f.sure = false;
-                        f.load(&old);
+                        f.throw_away();
                     }
                     return;
                 }
-                if !env.all(EMBEDDINGS) && primary_button(ui, "Save", None, None).clicked() {
+                let pressed = std::mem::take(&mut f.press);
+                if !env.all(EMBEDDINGS) && (ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() || pressed) {
                     f.note = None;
                     f.sure = ask;
                     save = !ask;
@@ -167,14 +204,14 @@ impl FileflopApp {
             let again = again.clone();
             self.forms.meaning.sure = false;
             let s = self.forms.meaning.to_send();
+            let sent = self.forms.meaning.snap();
+            let key_sent = self.forms.meaning.key.clone();
             self.admin_op(AdminOp::SaveMeaning(s), move |app, r| {
                 again();
-                let saved = app.admin.meaning.clone();
                 let f = &mut app.forms.meaning;
                 f.note = Some(match r {
                     Ok(()) => {
-                        f.key.clear();
-                        f.load(&saved);
+                        f.sent(sent, &key_sent);
                         ("Saved".into(), false)
                     }
                     Err(e) => (e, true),

@@ -54,7 +54,7 @@
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
-//! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;Enter;Escape;type:XX" (the
+//! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;cmd+S;Enter;Escape;type:XX" (the
 //! last types "XX"; "alt+ArrowDown" holds Alt), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
 //! FILEFLOP_SHOT_HOMES=off: "My files" is switched off for members (with FILEFLOP_SHOT_AS=member: riley starts
 //! in a section; with FILEFLOP_SHOT_ENV=1 the environment switches it off, locked on panel:features);
@@ -878,6 +878,7 @@ impl eframe::App for Taker {
             let (modifiers, name) = match press.trim().split_once('+') {
                 Some(("shift", k)) => (egui::Modifiers::SHIFT, k),
                 Some(("alt", k)) => (egui::Modifiers::ALT, k),
+                Some(("cmd", k)) => (egui::Modifiers::COMMAND, k),
                 _ => (egui::Modifiers::NONE, press.trim()),
             };
             if let Some(k) = egui::Key::from_name(name) {

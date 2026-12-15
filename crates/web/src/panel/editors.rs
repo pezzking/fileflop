@@ -14,6 +14,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["Editing in the browser", "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", "Check again"]), ("Custom builds", &[])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 impl FileflopApp {

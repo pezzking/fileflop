@@ -171,7 +171,7 @@ impl FileflopApp {
     /// Opens one person's page.
     pub fn open_person(&mut self, id: &str) {
         if let Some(u) = self.admin.users.iter().find(|u| u.id == id).cloned() {
-            self.forms.people.open = Some(super::people::PersonForm::of(&u));
+            self.forms.people.open_form(&u);
             self.forms.reset = None;
             self.forms.directory.ways = None;
             self.forms.people.users.chooser = None;

@@ -16,6 +16,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("Name", &["Reset to default"]), ("Logo", &["Upload logo…"]), ("Default theme", &[])],
     env: &[],
     tag: None,
+    unsaved: None,
 };
 
 /// The name as typed, for the looks it was typed from.

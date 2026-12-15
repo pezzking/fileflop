@@ -17,6 +17,7 @@ pub const PAGE: super::Page = super::Page {
     ],
     env: &[("For members", &[MY_FILES_FOR_MEMBERS, MEMBERS_ADD_STORAGE])],
     tag: None,
+    unsaved: None,
 };
 
 /// Each switch: its name, what it is, and what happens while it is off.
@@ -28,6 +29,9 @@ const SWITCHES: [(&str, &str, &str); 6] = [
     ("Editing in the browser", "\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop.", "Off: files can't be opened in an editor here. Downloading them still works."),
     ("Update check", "Once a day Fileflop asks the registry its image comes from (ghcr.io) for the newest version. Nothing about this Fileflop is sent. Admins see the answer in My settings.", "Off: nothing is asked, and the newest version is not known."),
 ];
+
+/// The switches' names, in the order of the page (for the start page).
+pub const SWITCH_NAMES: [&str; 6] = [SWITCHES[0].0, SWITCHES[1].0, SWITCHES[2].0, SWITCHES[3].0, SWITCHES[4].0, SWITCHES[5].0];
 
 /// What is said after a switch: which feature, and how it stands now.
 const SAID: [(&str, &str); 6] = [

@@ -15,6 +15,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[("", &["New shared section", "Access…", "Existing server folder", "Allow editing", "Chosen groups"])],
     env: &[("", super::finding::SECTION_ENV)],
     tag: None,
+    unsaved: None,
 };
 pub const MOUNTS: super::Page = super::Page {
     id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted source, an NFS share, an FTP server, an S3 bucket or an SMB share.", icon: Icon::Server, draw: FileflopApp::mounts,
@@ -22,6 +23,7 @@ pub const MOUNTS: super::Page = super::Page {
     words: &[("", &["New external storage", "Mounted source", "NFS share", "FTP server", "S3 bucket", "SMB share", "Disconnect", "Encrypt what Fileflop puts there"])],
     env: &[("", super::finding::MOUNT_ENV)],
     tag: None,
+    unsaved: None,
 };
 
 /// What a row of a section or a mount shows: its name, tags, and which buttons it has.
@@ -149,7 +151,7 @@ impl FileflopApp {
             let env = self.admin.env.clone();
             let from_env = self.admin.sections.iter().filter(|s| env.is_place(&s.id)).count();
             if admin && from_env > 0 {
-                env_band(ui, &places_from_env(from_env, n, "shared section", "shared sections"), &pal);
+                env_band(ui, &places_from_env(from_env, n, "shared section", "shared sections"), from_env == 1, &pal);
             }
             ui.add_space(4.0);
             if self.admin.sections.is_empty() {
@@ -305,7 +307,7 @@ impl FileflopApp {
             let env = self.admin.env.clone();
             let from_env = mounts.iter().filter(|m| env.is_place(&m.id)).count();
             if admin && from_env > 0 {
-                env_band(ui, &places_from_env(from_env, n, "connection", "connections"), &pal);
+                env_band(ui, &places_from_env(from_env, n, "connection", "connections"), from_env == 1, &pal);
             }
             ui.add_space(4.0);
             if mounts.is_empty() {
