@@ -66,21 +66,57 @@ the index) or rebuilds it in the control panel, Full-text search. The field abov
 in your pads.
 
 **Search by meaning.** Off until an admin gives Fileflop an embedding server (control panel, Full-text search, or
-`FILEFLOP_EMBEDDINGS_…`): any that answers `/v1/embeddings` as OpenAI does, such as Text Embeddings Inference, Ollama or
-vLLM. Search then also finds files and pads about the same thing in other words or another language: at most ten, below the
-others and marked "By meaning". The text of files and pads, and what people search for, is sent to that server; Fileflop
-keeps only numbers made from it (at most 256 MB, in `/data/index`). Encrypted places, and pads when the server has an
-encryption key, are left out unless the admin ticks them. It needs full-text search. An example beside Fileflop, from the
-documentation of Text Embeddings Inference (take a current version from its page):
+`FILEFLOP_EMBEDDINGS_…`): any that answers `/v1/embeddings` as OpenAI does, such as Text Embeddings Inference, Ollama
+or vLLM. Search then also finds files and pads about the same thing in other words or another language: at most ten,
+below the others and marked "By meaning". The text of files and pads, and what people search for, is sent to that
+server; Fileflop keeps only numbers made from it (at most 256 MB, in `/data/index`). Encrypted places, and pads when the
+server has an encryption key, are left out unless the admin ticks them. It needs full-text search.
 
-    docker network create fileflop
-    docker run -d --name embeddings --network fileflop -v embeddings:/data \
-      ghcr.io/huggingface/text-embeddings-inference:cpu-<version> --model-id intfloat/multilingual-e5-base
+An embedding server of your own, beside Fileflop (made from the documentation of Text Embeddings Inference, not tried
+by us; take the current version from its page, and the `cpu-arm64-` image on arm64):
 
-and for Fileflop, in the same network: `FILEFLOP_EMBEDDINGS_URL=http://embeddings`,
-`FILEFLOP_EMBEDDINGS_MODEL=intfloat/multilingual-e5-base`, `FILEFLOP_EMBEDDINGS_QUERY_PREFIX=query:`,
-`FILEFLOP_EMBEDDINGS_TEXT_PREFIX=passage:`. In Kubernetes: a Deployment and a Service of that image, and the Service's name
-in the address. Let nothing but Fileflop reach it.
+```sh
+docker network create fileflop      # and --network fileflop for Fileflop's own container
+docker run -d --name embeddings --network fileflop -v embeddings:/data \
+  ghcr.io/huggingface/text-embeddings-inference:cpu-1.10 --model-id intfloat/multilingual-e5-base
+```
+
+In Kubernetes, in Fileflop's namespace (it fetches the model at its first start; let nothing but Fileflop reach it):
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: embeddings }
+spec:
+  selector: { matchLabels: { app: embeddings } }
+  template:
+    metadata: { labels: { app: embeddings } }
+    spec:
+      containers:
+        - name: embeddings
+          image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+          args: ["--model-id", "intfloat/multilingual-e5-base", "--port", "8080"]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /health, port: 8080 } }
+          volumeMounts: [{ name: model, mountPath: /data }]
+      volumes: [{ name: model, emptyDir: {} }]   # a volume claim keeps the model between starts
+---
+apiVersion: v1
+kind: Service
+metadata: { name: embeddings }
+spec:
+  selector: { app: embeddings }
+  ports: [{ port: 80, targetPort: 8080 }]
+```
+
+Fileflop's environment, for both:
+
+```
+FILEFLOP_EMBEDDINGS_URL=http://embeddings
+FILEFLOP_EMBEDDINGS_MODEL=intfloat/multilingual-e5-base
+FILEFLOP_EMBEDDINGS_QUERY_PREFIX=query:
+FILEFLOP_EMBEDDINGS_TEXT_PREFIX=passage:
+```
 
 **Editing office files and PDFs in the browser.** The image comes with four web editors: WordCraft 0.21.0 (`.docx`,
 `.odt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.ods`, `.csv`, …), DeckCraft 0.20.0 (`.pptx`, …) and PdfCraft 0.23.2
@@ -326,7 +362,8 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also sits very faintly behind the files). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 
-Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`, `FILEFLOP_EMBEDDINGS_KEY`,
+Secrets (also as `…_FILE`): `FILEFLOP_OIDC_CLIENT_SECRET`, `FILEFLOP_LDAP_BIND_PASSWORD`, `FILEFLOP_MAIL_PASSWORD`,
+`FILEFLOP_EMBEDDINGS_KEY`,
 `FILEFLOP_MOUNT_<n>_FTP_PASSWORD`, `FILEFLOP_MOUNT_<n>_S3_SECRET_KEY`, `FILEFLOP_MOUNT_<n>_SMB_PASSWORD`, `FILEFLOP_ADMIN_PASSWORD`. While a password comes from the environment, the
 server and name it is sent to can't be changed in the control panel either.
 
