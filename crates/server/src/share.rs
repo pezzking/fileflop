@@ -160,16 +160,17 @@ pub fn attachment(name: &str) -> String {
 
 pub fn send_file(req: Request, path: &Path, name: &str) {
     // (A sealed file is sent as its content.)
+    let mark = crate::parts::mark(path);
     match crate::sealed::open_any(path) {
-        Ok((file, len)) => send_from(req, file, len, name),
+        Ok((file, len)) => send_from(req, file, len, mark, name),
         Err(_) => not_found(req),
     }
 }
 
-/// Sends `len` bytes from anything that can be read, to be saved under `name` (a sealed file being opened).
-pub fn send_from<R: std::io::Read + Send + 'static>(req: Request, from: R, len: u64, name: &str) {
-    let disposition = attachment(name);
-    crate::door::send(req, Response::new(tiny_http::StatusCode(200), Vec::new(), from, Some(len as usize), None).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Content-Disposition", &disposition)).with_header(header("X-Content-Type-Options", "nosniff")));
+/// Sends `len` bytes of an open file, to be saved under `name` (a sealed file being opened). `mark`: parts.rs.
+pub fn send_from<R: std::io::Read + std::io::Seek + Send + 'static>(req: Request, from: R, len: u64, mark: Option<String>, name: &str) {
+    let headers = vec![header("Content-Type", "application/octet-stream"), header("Content-Disposition", &attachment(name)), header("X-Content-Type-Options", "nosniff"), header("Cache-Control", "private, no-cache")];
+    crate::parts::send(req, from, len, mark, headers);
 }
 
 /// Answers `/s/...`. `places`: every folder a link can be made in (homes, sections, mounts).
@@ -222,9 +223,12 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool, works: impl Fn(&P
 
     if target.is_file() {
         if rest == "download" {
-            count(());
+            let again = crate::parts::goes_on(&req, &format!("{token} {}", crate::log::address(&req)), &target);
+            if !again {
+                count(());
+            }
             send_file(req, &target, &name);
-            return Some((home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &target)));
+            return (!again).then(|| (home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &target)));
         }
         if !rest.is_empty() {
             not_found(req);
@@ -241,10 +245,13 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool, works: impl Fn(&P
         let wanted = model::abs(&target, &url_decode(inner));
         return match inside(&target, &wanted) {
             Some(p) if p.is_file() => {
-                count(());
+                let again = crate::parts::goes_on(&req, &format!("{token} {}", crate::log::address(&req)), &p);
+                if !again {
+                    count(());
+                }
                 let n = model::shown_name(&p);
                 send_file(req, &p, &n);
-                Some((home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &p)))
+                (!again).then(|| (home.clone(), model::rel(&home.canonicalize().unwrap_or_else(|_| home.clone()), &p)))
             }
             _ => {
                 not_found(req);

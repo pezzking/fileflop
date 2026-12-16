@@ -324,6 +324,9 @@ of people who haven't chosen one ("Match system" in their My settings then means
 mounts), what it shares, when, when it expires and its downloads, with "Revoke". Only a link's first characters are
 shown. Links have no passwords.
 
+**Downloads** of a file show how far they are, and one that broke off goes on where it was (not a folder or an
+encrypted download: those are made while they are sent).
+
 **Encrypted downloads**: "Download encrypted…" in the menu of a file or folder gives a zip file whose files are
 locked with a password (AES-256). Windows Explorer and the macOS Finder can't open such a zip: use a program such
 as 7-Zip. Each person chooses in My settings, "When I download": never encrypt, ask every time, always encrypt
