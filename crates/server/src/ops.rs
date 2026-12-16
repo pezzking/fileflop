@@ -239,28 +239,29 @@ pub fn move_into(src: &Path, dir: &Path) -> Result<PathBuf, String> {
     if src.is_dir() && dir.starts_with(src) {
         return Err(format!("\"{}\" can't be moved into itself.", model::shown_name(src)));
     }
-    let dest = claim_new(src, dir)?;
-    move_path(src, &dest).inspect_err(|_| unclaim(&dest))?;
+    let (dest, claimed) = claim_new(src, dir)?;
+    move_path(src, &dest).inspect_err(|_| unclaim(&dest, claimed))?;
     Ok(dest)
 }
 
-/// A free name in `dir` for `src` to be moved to, made there at once (see `claim_free`): `move_path` puts it
-/// over that one (a rename replaces an empty folder too).
-fn claim_new(src: &Path, dir: &Path) -> Result<PathBuf, String> {
-    let is_dir = std::fs::symlink_metadata(src).map(|m| m.is_dir()).unwrap_or(false);
-    claim_free(dir, &arriving_name(src, dir)?, is_dir)
+/// A free name in `dir` for `src` to be moved to. For a file, made there at once (see `claim_free`), and
+/// `move_path` puts it over that one: a file that came meanwhile is never replaced. (A folder or a link
+/// isn't: a rename never puts a folder over a folder that holds something, and a moved link that can't be
+/// renamed isn't copied.) The second: whether something was made.
+fn claim_new(src: &Path, dir: &Path) -> Result<(PathBuf, bool), String> {
+    let name = arriving_name(src, dir)?;
+    let is_file = std::fs::symlink_metadata(src).map(|m| m.is_file()).unwrap_or(false);
+    if is_file {
+        claim_free(dir, &name, false).map(|p| (p, true))
+    } else {
+        Ok((free_path(dir, &name), false))
+    }
 }
 
-/// Takes away what `claim_new` made when nothing came of it (only when it is still empty).
-fn unclaim(dest: &Path) {
-    match std::fs::symlink_metadata(dest) {
-        Ok(m) if m.is_dir() => {
-            let _ = std::fs::remove_dir(dest);
-        }
-        Ok(m) if m.is_file() && m.len() == 0 => {
-            let _ = std::fs::remove_file(dest);
-        }
-        _ => {}
+/// Takes away what `claim_new` made when nothing came of it (only while it is still empty).
+fn unclaim(dest: &Path, claimed: bool) {
+    if claimed && std::fs::symlink_metadata(dest).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        let _ = std::fs::remove_file(dest);
     }
 }
 
@@ -497,6 +498,8 @@ fn trash_copy(home: &Path, meta: &mut Meta, path: &Path) -> Result<String, Strin
 pub fn restore_noted(home: &Path, id: &str) -> Result<PathBuf, String> {
     let mut back = None;
     let r = crate::with_meta(home, |meta| {
+        // (Something left aside half way is back in the trash first; the rest waits for the next purge.)
+        settle_going(home, meta);
         let b = restore_to(home, meta, id)?;
         let dest = b.dest.clone();
         back = Some(b);
@@ -543,8 +546,8 @@ fn restore_to(home: &Path, meta: &mut Meta, id: &str) -> Result<Back, String> {
     let dir = was.parent().unwrap_or(home).to_path_buf();
     std::fs::create_dir_all(&dir).map_err(err)?;
     let kept = trash_path(home, &item);
-    let dest = claim_new(&kept, &dir)?;
-    move_path(&kept, &dest).inspect_err(|_| unclaim(&dest))?;
+    let (dest, claimed) = claim_new(&kept, &dir)?;
+    move_path(&kept, &dest).inspect_err(|_| unclaim(&dest, claimed))?;
     let _ = std::fs::remove_dir(trash_dir(home).join(&item.id));
     meta.trash.remove(i);
     let now_rel = model::rel(home, &dest);
@@ -574,7 +577,9 @@ pub struct Going {
 /// back in the trash. What couldn't be done is added to `problems`. `ids`: None empties the trash.
 pub fn purge_all(home: &Path, ids: Option<&[String]>, problems: &mut Vec<String>) -> Result<(), String> {
     let mut going = Vec::new();
+    let mut leftovers = Vec::new();
     let saved = crate::with_meta(home, |meta| {
+        leftovers = settle_going(home, meta);
         let ids: Vec<String> = ids.map(|i| i.to_vec()).unwrap_or_else(|| meta.trash.iter().map(|t| t.id.clone()).collect());
         for id in &ids {
             match purge(home, meta, id) {
@@ -591,6 +596,13 @@ pub fn purge_all(home: &Path, ids: Option<&[String]>, problems: &mut Vec<String>
         }
         return Err(e);
     }
+    for at in leftovers {
+        if let Err(e) = std::fs::remove_dir_all(&at) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("fileflop: {} couldn't be removed: {e}", at.display());
+            }
+        }
+    }
     for g in going {
         crate::comments::removed(home, &crate::comments::parked(&g.id));
         crate::collections::removed(home, &crate::comments::parked(&g.id));
@@ -606,6 +618,26 @@ pub fn purge_all(home: &Path, ids: Option<&[String]>, problems: &mut Vec<String>
         }
     }
     Ok(())
+}
+
+/// What is left aside from an earlier time that stopped half way (the server was stopped, or a removal
+/// failed): back in the trash while it is still listed there; what isn't is given, to be removed after
+/// the notes' lock is let go. Said under that lock.
+fn settle_going(home: &Path, meta: &Meta) -> Vec<PathBuf> {
+    let mut leftovers = Vec::new();
+    for item in std::fs::read_dir(going_dir(home)).into_iter().flatten().flatten() {
+        let id = item.file_name().to_string_lossy().to_string();
+        let back = trash_dir(home).join(&id);
+        if !meta.trash.iter().any(|t| t.id == id) {
+            leftovers.push(item.path());
+        } else if std::fs::symlink_metadata(&back).is_err() {
+            let _ = std::fs::create_dir_all(trash_dir(home));
+            if let Err(e) = std::fs::rename(item.path(), &back) {
+                eprintln!("fileflop: {} couldn't be put back in the trash: {e}", item.path().display());
+            }
+        }
+    }
+    leftovers
 }
 
 /// Takes a trashed item out of the list and sets its files aside (see `purge_all`, which removes them).

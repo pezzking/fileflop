@@ -277,3 +277,35 @@ fn emptying_a_big_trash_holds_up_nobody_else() {
     assert!(crate::store::Meta::load(&home).trash.is_empty());
     assert!(places.iter().all(|p| !p.exists()), "removed for good");
 }
+
+/// Emptying the trash that was stopped half way (the server was stopped): the next time, what is still
+/// listed is back in the trash and can be put back, and what isn't listed any more is removed.
+#[test]
+fn a_purge_stopped_half_way_is_undone_or_finished_later() {
+    let w = world("half-way");
+    let (alice, home) = (&w.alice, &w.alice.home);
+    w.op(alice, Op::Trash { paths: vec!["/a.txt".into(), "/b.txt".into()] }).unwrap();
+    let trash = crate::store::Meta::load(home).trash;
+    let (a, b) = (trash.iter().find(|t| t.name == "a.txt").unwrap().id.clone(), trash.iter().find(|t| t.name == "b.txt").unwrap().id.clone());
+    let own = home.join(crate::model::OWN_DIR);
+    // Stopped before the notes were saved: set aside, still listed.
+    std::fs::create_dir_all(own.join("trash-going")).unwrap();
+    std::fs::rename(own.join("trash").join(&a), own.join("trash-going").join(&a)).unwrap();
+    // Stopped after: set aside, no longer listed.
+    std::fs::create_dir_all(own.join("trash-going/0123abcd")).unwrap();
+    std::fs::write(own.join("trash-going/0123abcd/old.txt"), "OLD").unwrap();
+
+    w.op(alice, Op::Purge { id: b }).unwrap();
+    assert!(!own.join("trash-going/0123abcd").exists(), "removed");
+    assert!(own.join("trash").join(&a).join("a.txt").exists(), "back in the trash");
+    let back = w.op(alice, Op::Restore { id: a.clone() }).unwrap();
+    assert_eq!(back.text, "Put back \"a.txt\"");
+    assert_eq!(std::fs::read_to_string(home.join("a.txt")).unwrap(), "A");
+
+    // Putting back finds what was set aside too.
+    w.op(alice, Op::Trash { paths: vec!["/a.txt".into()] }).unwrap();
+    let a = crate::store::Meta::load(home).trash[0].id.clone();
+    std::fs::rename(own.join("trash").join(&a), own.join("trash-going").join(&a)).unwrap();
+    w.op(alice, Op::Restore { id: a }).unwrap();
+    assert_eq!(std::fs::read_to_string(home.join("a.txt")).unwrap(), "A");
+}
