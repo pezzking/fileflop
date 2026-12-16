@@ -815,3 +815,108 @@ fn a_place_of_the_environment_is_switched_on_the_page_unless_the_environment_say
     assert!(!share.join("top.txt.ffenc").exists() && !share.join("team/old.txt.ffenc").exists());
     end_server(&d);
 }
+
+#[test]
+fn users_have_one_switch_wherever_their_folders_are() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, _alice) = server("users");
+    let share = d.join("share");
+    std::fs::create_dir_all(share.join("bob")).unwrap();
+    let alice_home = {
+        let mut a = app.accounts.lock().unwrap();
+        (a.encrypt_own, a.sealed_own) = (false, false);
+        a.mounts.push(serde_json::from_value(serde_json::json!({ "id": "share", "name": "Share", "folder": share, "kind": "Folder", "writable": true, "everyone": true })).unwrap());
+        a.add_user("bob", "Bob", None, Role::Member, Some(share.join("bob")), &crate::store::homes_dir()).unwrap();
+        a.save().unwrap();
+        a.users[0].home.clone()
+    };
+    let place = |id: &str| crate::convert::info(&app).places.into_iter().find(|p| p.id == id).unwrap();
+    let switch = |id: &str, on: bool| EncOp::Switch { place: id.into(), on };
+    let bob = share.join("bob");
+    std::fs::write(alice_home.join("a.txt"), "alice's").unwrap();
+    std::fs::write(bob.join("b.txt"), "bob's").unwrap();
+    std::fs::write(share.join("loose.txt"), "nobody's").unwrap();
+
+    // It is there on its own, first, with everyone in it, and off.
+    let first = crate::convert::info(&app).places.remove(0);
+    assert_eq!((first.id.as_str(), first.name.as_str(), first.encrypt, first.was, first.by.as_str()), ("users", "Users", false, false, ""));
+    assert_eq!(first.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Alice", "Bob"]);
+
+    // On: everyone's files, in both storages, and nothing else.
+    assert_eq!(ask(&app, switch("users", true)), Ok(()));
+    assert!(is_sealed_on_disk(&alice_home.join("a.txt.ffenc")) && is_sealed_on_disk(&bob.join("b.txt.ffenc")));
+    assert_eq!(std::fs::read_to_string(share.join("loose.txt")).unwrap(), "nobody's");
+    assert_eq!((model::sealing_of(&bob.join("new.txt")), model::sealing_of(&share.join("new.txt"))), (Some(true), None));
+    assert!(place("users").encrypt && !place("m:share").encrypt);
+    let again = Accounts::load_checked().unwrap();
+    assert!(again.encrypt_users && again.sealed_users);
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    assert_eq!((place("users").counts.unwrap().encrypted, place("m:share").counts.unwrap().readable), (2, 1));
+
+    // The storage on and off again around them: their own switch holds.
+    assert_eq!(ask(&app, switch("m:share", true)), Ok(()));
+    assert!(is_sealed_on_disk(&share.join("loose.txt.ffenc")));
+    app.accounts.lock().unwrap().encrypt_users = false;
+    let users = place("users");
+    assert_eq!((users.encrypt, users.by.as_str()), (false, ""));
+    assert_eq!(users.parts.iter().map(|p| p.by.as_str()).collect::<Vec<_>>(), ["", "Share"], "who is encrypted with the storage is told");
+    app.accounts.lock().unwrap().encrypt_users = true;
+    assert_eq!(ask(&app, switch("m:share", false)), Ok(()));
+    assert!(share.join("loose.txt").is_file() && is_sealed_on_disk(&bob.join("b.txt.ffenc")));
+
+    // Bob is removed, his files stay: they are still known, and made readable with everyone's.
+    let bob_id = app.accounts.lock().unwrap().users[1].id.clone();
+    {
+        let mut a = app.accounts.lock().unwrap();
+        a.remove_user(&bob_id).unwrap();
+        a.save().unwrap();
+    }
+    assert_eq!(model::shown_name(&bob.join("b.txt.ffenc")), "b.txt");
+    assert_eq!(ask(&app, switch("users", false)), Ok(()));
+    assert_eq!(std::fs::read_to_string(alice_home.join("a.txt")).unwrap(), "alice's");
+    assert_eq!(std::fs::read_to_string(bob.join("b.txt")).unwrap(), "bob's");
+    let a = app.accounts.lock().unwrap();
+    assert!(!a.encrypt_users && !a.sealed_users && a.left_homes.is_empty());
+    drop(a);
+    end_server(&d);
+}
+
+#[test]
+fn a_storage_that_is_switched_on_takes_the_users_in_it_along() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, _alice) = server("users-along");
+    let share = d.join("share");
+    std::fs::create_dir_all(share.join("bob")).unwrap();
+    {
+        let mut a = app.accounts.lock().unwrap();
+        (a.encrypt_own, a.sealed_own) = (false, false);
+        a.mounts.push(serde_json::from_value(serde_json::json!({ "id": "share", "name": "Share", "folder": share, "kind": "Folder", "writable": true, "everyone": true })).unwrap());
+        a.users[0].home = share.join("bob");
+        a.save().unwrap();
+    }
+    let place = |id: &str| crate::convert::info(&app).places.into_iter().find(|p| p.id == id).unwrap();
+    let switch = |id: &str, on: bool| EncOp::Switch { place: id.into(), on };
+    let file = share.join("bob/b.txt");
+    let sealed = share.join("bob/b.txt.ffenc");
+    std::fs::write(&file, "bob's").unwrap();
+    assert_eq!(ask(&app, switch("m:share", true)), Ok(()));
+    assert!(is_sealed_on_disk(&sealed) && !file.exists());
+    assert_eq!((place("users").by.as_str(), place("users").encrypt), ("Share", true));
+    assert_eq!(place("users").counts.unwrap().encrypted, 1);
+    assert_eq!(place("m:share").counts.unwrap().encrypted, 0, "counted once, with the users");
+    assert_eq!(ask(&app, switch("users", false)), Err(400), "it goes with the storage");
+    assert_eq!(ask(&app, switch("m:share", false)), Ok(()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "bob's");
+    assert!(!place("users").encrypt && !place("users").was && !place("m:share").was);
+
+    // Users on first, then the storage, then Users off: nothing becomes readable while the storage is on.
+    assert_eq!(ask(&app, switch("users", true)), Ok(()));
+    assert_eq!(ask(&app, switch("m:share", true)), Ok(()));
+    assert_eq!(ask(&app, switch("users", false)), Ok(()));
+    assert!(is_sealed_on_disk(&sealed));
+    // The storage off then: everything is readable, and nothing is marked any more.
+    assert_eq!(ask(&app, switch("m:share", false)), Ok(()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "bob's");
+    assert!(!app.accounts.lock().unwrap().sealed_users);
+    end_server(&d);
+}

@@ -90,7 +90,7 @@ fn state_tag(p: &EncPlace) -> &'static str {
     if p.encrypt {
         "encrypted"
     } else if p.was {
-        "was encrypted"
+        "may hold encrypted files"
     } else {
         "not encrypted"
     }
@@ -316,7 +316,7 @@ impl FileflopApp {
                 ask = pressed.ask;
             }
             ui.add_space(8.0);
-            small(ui, if can { "On: the files in that place are encrypted, the ones there now and every new one. Off: they are made readable again." } else { "Places can be switched on once this server has a key." }, &pal);
+            small(ui, if can { "On: all files there are encrypted, the ones there now and every new one. Off: they are made readable again." } else { "Places can be switched on once this server has a key." }, &pal);
         });
 
         if let Some(s) = new_sure {
@@ -341,7 +341,7 @@ impl FileflopApp {
 /// row's end (`SWITCH_TAIL` wide), with the kind and what a check found as columns when there is room.
 const WIDE_COLS: [TableCol; 3] = [
     TableCol { label: "Kind", width: 110.0, grow: false },
-    TableCol { label: "New files encrypted", width: 150.0, grow: false },
+    TableCol { label: "Encryption", width: 150.0, grow: false },
     TableCol { label: "What a check found", width: 200.0, grow: true },
 ];
 const WIDE_DROP: [usize; 3] = [0, 1, 2];
@@ -410,21 +410,28 @@ fn lay_out(width: f32, name_min: f32) -> Lay {
     Lay { wide: false, fit: fit_table(width, 40.0, SWITCH_TAIL, name_min, &NARROW_COLS, &NARROW_DROP) }
 }
 
-/// What a place's switch covers besides the place itself, in a few words ("Covers the files of 18 people and
-/// 1 section below"); None when nothing is in it.
-fn covers_words(people: usize, sections: usize) -> Option<String> {
-    let mut what = Vec::new();
-    match people {
-        0 => {}
-        1 => what.push("1 person".to_string()),
-        n => what.push(format!("{} people", number(n as u64))),
+/// The id of the place that is every person's own folder (convert.rs).
+const USERS: &str = "users";
+
+/// What a place's switch is for, in a few words: "My files" of all people for Users; for another place the
+/// sections that go with it. None when there is nothing to say.
+fn covers_words(users: bool, n: usize) -> Option<String> {
+    match (users, n) {
+        (_, 0) => None,
+        (true, 1) => Some("\"My files\" of 1 person".into()),
+        (true, n) => Some(format!("\"My files\" of all {} people", number(n as u64))),
+        (false, 1) => Some("With 1 section in it".into()),
+        (false, n) => Some(format!("With {} sections in it", number(n as u64))),
     }
-    match sections {
-        0 => {}
-        1 => what.push("1 section".to_string()),
-        n => what.push(format!("{} sections", number(n as u64))),
+}
+
+/// "A", "A and B", "A, B and C".
+fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
     }
-    (!what.is_empty()).then(|| format!("Covers the files of {} below", what.join(" and ")))
 }
 
 /// Words for a cell when they fit its column, or (the column didn't fit) the row's second line after `before`
@@ -566,6 +573,9 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
     if let Some((_, on)) = x.flip.as_ref().filter(|(id, _)| *id == p.id && x.idle) {
         let on = *on;
         let words = match (on, p.remote) {
+            (true, _) if p.id == USERS => "The files of all users will be encrypted: the ones there now, one by one where they are, and every new one. Users notice nothing and can go on working. Other programs that read these folders won't be able to read the files any more.".to_string(),
+            (false, _) if p.id == USERS => "The files of all users will be made readable again, one by one where they are, and new ones are stored readable. Anyone who can get at the storage can then read them.".to_string(),
+            (true, false) if p.kind == "Storage" => format!("Everything in \"{}\" will be encrypted, the files of users and the sections kept in it too: the files there now, one by one where they are, and every new one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", p.name),
             (true, false) => format!("New files in \"{}\" will be encrypted, and so will the files that are there now, one by one where they are. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", p.name),
             (false, false) => format!("New files in \"{}\" will be stored readable, and the encrypted files there are made readable again, one by one where they are. Anyone who can get at this storage can then read them.", p.name),
             (true, true) => format!("New files in \"{}\" will be encrypted. What is there already stays as it is: FTP, S3 and SMB storage can't be gone through from here.", p.name),
@@ -588,12 +598,12 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
             ui.add_space(6.0);
         });
     }
-    // What its switch covers: each person's files and each section kept there, and the sections inside it that
+    // What its switch covers: everyone's folders, or each section kept there and the sections inside it that
     // follow it. A long list of them is folded.
-    let people = p.parts.iter().filter(|q| q.kind == "My files").count();
+    let users = p.id == USERS;
     let following = x.places.iter().filter(|o| !o.inside.is_empty() && o.inside == p.name && !o.by.is_empty()).count();
-    let sections = p.parts.len() - people + following;
-    if let Some(words) = covers_words(people, sections) {
+    let within = if users { p.parts.iter().filter(|q| q.kind == "My files").count() } else { p.parts.len() + following };
+    if let Some(words) = covers_words(users, within) {
         let open = if p.parts.is_empty() {
             set_in_by(ui, lay.fit.lead, |ui| small(ui, &words, &pal));
             false
@@ -608,7 +618,7 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
                 let (found_cell, found_under) = cell_or_under(ui, &inner, ui.available_width() - INDENT, part.counts.as_ref().map(found_words).unwrap_or_default(), &[kind_under], stuck);
                 let ink = if stuck { pal.danger } else { pal.subtle };
                 let cells: Vec<(String, egui::Color32, bool)> = if inner.wide {
-                    vec![(part.kind.clone(), pal.subtle, false), ("As above".into(), pal.faint, false), (found_cell, ink, false)]
+                    vec![(part.kind.clone(), pal.subtle, false), (if part.by.is_empty() || !p.by.is_empty() { "As above".into() } else { format!("As \"{}\"", part.by) }, pal.faint, false), (found_cell, ink, false)]
                 } else {
                     vec![(part.kind.clone(), pal.subtle, false), (found_cell, ink, false)]
                 };
@@ -638,8 +648,26 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
         }
         if !p.by.is_empty() {
             small(ui, &format!("Encrypted because it is inside \"{}\", which is switched on.", p.by), &pal);
-        } else if !p.inside.is_empty() {
-            small(ui, &format!("A folder inside \"{}\", with a switch of its own.", p.inside), &pal);
+        }
+        // (Off, and yet some people's files are encrypted: with the storage they are in.)
+        if users && p.by.is_empty() {
+            let mut with: Vec<&str> = p.parts.iter().map(|q| q.by.as_str()).filter(|b| !b.is_empty()).collect();
+            let n = with.len();
+            with.sort();
+            with.dedup();
+            if n > 0 {
+                let quoted: Vec<String> = with.iter().map(|w| format!("\"{w}\"")).collect();
+                let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
+                small(ui, &format!("{n} of them {} encrypted already, with {}, where their files are.", if n == 1 { "is" } else { "are" }, listed(&quoted)), &pal);
+            }
+        }
+        // (Said once, at the storage: what in it isn't its switch's to say.)
+        let apart: Vec<&str> = x.places.iter().filter(|o| !o.inside.is_empty() && o.inside == p.name && o.by.is_empty()).map(|o| o.name.as_str()).collect();
+        if p.kind == "Own storage" && !p.encrypt {
+            small(ui, "Sections without a folder of their own. Users have their own switch.", &pal);
+        }
+        if !users && !p.encrypt && p.kind == "Storage" && !p.remote {
+            small(ui, &format!("The rest of this storage. {} have their own switch.", listed(&[&["Users"], apart.as_slice()].concat())), &pal);
         }
         if !p.stuck.is_empty() {
             let more = if c.stuck as usize > p.stuck.len() { format!(" and {} more", number(c.stuck - p.stuck.len() as u64)) } else { String::new() };
@@ -693,11 +721,12 @@ mod tests {
 
     #[test]
     fn a_place_says_whose_files_its_switch_covers() {
-        assert_eq!(covers_words(0, 0), None);
-        assert_eq!(covers_words(1, 0).as_deref(), Some("Covers the files of 1 person below"));
-        assert_eq!(covers_words(18, 1).as_deref(), Some("Covers the files of 18 people and 1 section below"));
-        assert_eq!(covers_words(0, 2).as_deref(), Some("Covers the files of 2 sections below"));
-        assert_eq!(covers_words(1200, 3).as_deref(), Some("Covers the files of 1,200 people and 3 sections below"));
+        assert_eq!(covers_words(true, 0), None);
+        assert_eq!(covers_words(true, 1).as_deref(), Some("\"My files\" of 1 person"));
+        assert_eq!(covers_words(true, 1200).as_deref(), Some("\"My files\" of all 1,200 people"));
+        assert_eq!(covers_words(false, 1).as_deref(), Some("With 1 section in it"));
+        assert_eq!(covers_words(false, 2).as_deref(), Some("With 2 sections in it"));
+        assert_eq!(listed(&["A", "B", "C"]), "A, B and C");
     }
 
     #[test]

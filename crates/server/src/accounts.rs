@@ -449,6 +449,13 @@ pub struct Accounts {
     /// files are encrypted, and with `sealed_own`: encrypted files there are opened. As for a mount.
     pub encrypt_own: bool,
     pub sealed_own: bool,
+    /// Every person's own folder, wherever it is kept: one switch for all of them, as for a mount. When the
+    /// place around a person's folder encrypts, that folder does too, whatever this says.
+    pub encrypt_users: bool,
+    pub sealed_users: bool,
+    /// Folders people had (they were removed, or have another one now) while `sealed_users` held: encrypted files
+    /// may be there, so they go on being opened, encrypted and decrypted with everyone's.
+    pub left_homes: Vec<PathBuf>,
     /// Sections and mounts made by the environment (by id) whose encryption was switched on on the control
     /// panel's Encryption page, the environment not saying it: they are made anew at every start, so it is kept here.
     #[serde(default)]
@@ -467,6 +474,12 @@ pub struct Accounts {
     /// What the last sign-in made one of two accounts, in words for the activity log; taken by who logs it.
     #[serde(skip)]
     pub merged_note: Option<String>,
+}
+
+/// A person's folder as the disk knows it, links followed; one that isn't made yet by the folder it will be in.
+/// None: that can't be reached either.
+pub fn home_on_disk(home: &Path) -> Option<PathBuf> {
+    home.canonicalize().ok().or_else(|| Some(home.parent()?.canonicalize().ok()?.join(home.file_name()?)))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -628,6 +641,10 @@ impl Accounts {
         for m in self.mounts.iter().filter(|m| m.sealed && matches!(m.kind, MountKind::Folder | MountKind::Nfs)) {
             roots.extend(m.folder.canonicalize().ok().map(|d| (d, m.encrypt)));
         }
+        // (Last: where a person's folder is a place's own folder too, what is worked out for the person holds.)
+        if self.sealed_users {
+            roots.extend(self.homes().filter_map(|h| home_on_disk(h).map(|d| (d, self.encrypts_home(h)))));
+        }
         // (One running server, or one test with its own data folder, replaces only what it said itself.)
         crate::model::set_sealed_roots(crate::sealed::owner(), roots);
     }
@@ -640,6 +657,35 @@ impl Accounts {
             return Some(m.name.clone());
         }
         (self.encrypt_own && (inside(&crate::store::homes_dir()) || inside(&crate::store::sections_dir()))).then(|| "Fileflop's own storage".to_string())
+    }
+
+    /// The place whose switch encrypts this person's folder along with it (its name): the storage or the
+    /// section it is in, or that it is.
+    pub fn home_goes_with(&self, home: &Path) -> Option<String> {
+        let real = home_on_disk(home).unwrap_or_else(|| home.to_path_buf());
+        let held = |base: &Path| base.canonicalize().is_ok_and(|b| real.starts_with(b));
+        self.encrypts_around(home)
+            .or_else(|| self.mounts.iter().find(|m| m.encrypt && matches!(m.kind, MountKind::Folder | MountKind::Nfs) && held(&m.folder)).map(|m| m.name.clone()))
+            .or_else(|| self.sections.iter().find(|s| s.encrypt && held(&s.folder)).map(|s| s.name.clone()))
+            .or_else(|| (self.encrypt_own && held(&crate::store::homes_dir())).then(|| "Fileflop's own storage".to_string()))
+    }
+
+    /// Every person's own folder, and those left behind that may hold encrypted files.
+    pub fn homes(&self) -> impl Iterator<Item = &PathBuf> {
+        self.users.iter().map(|u| &u.home).chain(&self.left_homes)
+    }
+
+    /// Said before a person is removed or gets another folder: the one of now may hold encrypted files.
+    pub fn leaves_home(&mut self, id: &str) {
+        let home = self.users.iter().find(|u| u.id == id).map(|u| u.home.clone());
+        if let Some(h) = home.filter(|h| self.sealed_users && !self.left_homes.contains(h)) {
+            self.left_homes.push(h);
+        }
+    }
+
+    /// New files in this person's folder are encrypted.
+    pub fn encrypts_home(&self, home: &Path) -> bool {
+        self.encrypt_users || self.home_goes_with(home).is_some()
     }
 
     /// The mounted folder that holds `folder` inside it, whatever its switch: its id and name.
@@ -683,6 +729,7 @@ impl Accounts {
         let real = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
         let under = |base: &Path| folder.starts_with(base) || base.canonicalize().is_ok_and(|b| real.starts_with(b));
         (self.sealed_own && (under(&crate::store::homes_dir()) || under(&crate::store::sections_dir())))
+            || (self.sealed_users && self.homes().any(|h| under(h)))
             || self.sections.iter().any(|s| s.sealed && under(&s.folder))
             || self.mounts.iter().any(|m| m.sealed && matches!(m.kind, MountKind::Folder | MountKind::Nfs) && under(&m.folder))
     }
@@ -1055,6 +1102,7 @@ impl Accounts {
         }
         self.shares.retain(|s| s.owner != other.id && !s.given_to(&other.id));
         self.keys.retain(|k| k.owner != other.id);
+        self.leaves_home(&other.id);
         self.users.retain(|u| u.id != other.id);
         self.merged_note = Some(format!("The account \"{}\" was the same person and was made one with this one{moved}", other.name));
         self.users.iter().position(|u| u.id == kept.id).ok_or_else(|| "That user is gone.".to_string())
@@ -1178,6 +1226,7 @@ impl Accounts {
 
     pub fn remove_user(&mut self, id: &str) -> Result<(), String> {
         self.keeps_an_admin(id)?;
+        self.leaves_home(id);
         self.users.retain(|u| u.id != id);
         self.mounts.retain(|m| m.everyone || m.owner != id);
         // What they gave and what they were given ends with them.

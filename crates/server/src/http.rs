@@ -206,6 +206,9 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         for s in accounts.sections.iter().filter(|s| s.encrypt) {
             eprintln!("fileflop: \"{}\" is set to encrypt what is put there, and can't: nothing can be added to it. {why}", s.name);
         }
+        if accounts.encrypt_users {
+            eprintln!("fileflop: Users are set to be encrypted, and files can't be: nothing can be added to people's own files. {why}");
+        }
         if accounts.encrypt_own {
             eprintln!("fileflop: {} is set, and files can't be encrypted: nothing can be added to people's own files or to Fileflop's sections. {why}", crate::env::ENCRYPT_FILES);
         }

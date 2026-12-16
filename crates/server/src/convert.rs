@@ -4,7 +4,7 @@
 //! file: the new file is written beside the old one and put in its place, then the old one goes. It can be
 //! stopped, and asked again: what is done is skipped.
 
-use crate::accounts::{Accounts, MountKind};
+use crate::accounts::{home_on_disk, Accounts, MountKind};
 use crate::http::{json, problem, respond, Answer, App};
 use crate::model::{self, OWN_DIR, SAVING_PREFIX};
 use crate::sealed::{self, Keys, Standing};
@@ -75,6 +75,23 @@ fn part_of<'a>(parts: &'a [(String, &'static str, PathBuf)], path: &Path) -> Opt
     parts.iter().map(|(_, _, folder)| folder).filter(|f| path.starts_with(f)).max_by_key(|f| f.components().count())
 }
 
+/// The id of the place that is every person's own folder.
+const USERS: &str = "users";
+
+/// Whether this person's folder can be looked at now (one that isn't made yet, where its storage is there, can).
+fn home_reached(a: &Accounts, home: &Path) -> bool {
+    let gone = a.mounts.iter().any(|m| m.kind == MountKind::Nfs && !m.nfs_source.is_empty() && home.starts_with(&m.folder) && !crate::nfs::is_connected(&m.folder));
+    !gone && (home.is_dir() || home.parent().is_some_and(|p| p.is_dir()))
+}
+
+/// The people's folders inside `spot` that its work goes through too: those that now stand as `seal` says.
+fn homes_along(a: &Accounts, spot: &Spot, seal: bool) -> Vec<PathBuf> {
+    if spot.id == USERS {
+        return Vec::new();
+    }
+    a.homes().filter(|h| a.encrypts_home(h) == seal).filter_map(|h| home_on_disk(h)).filter(|h| spot.roots.iter().any(|r| h.starts_with(r))).collect()
+}
+
 fn spots(a: &Accounts) -> Vec<Spot> {
     let own = [store::homes_dir(), store::sections_dir()];
     let in_own = |folder: &Path| own.iter().any(|o| real(folder).starts_with(real(o)));
@@ -89,16 +106,34 @@ fn spots(a: &Accounts) -> Vec<Spot> {
         let away = !m.folder.is_dir() || (m.kind == MountKind::Nfs && !m.nfs_source.is_empty() && !crate::nfs::is_connected(&m.folder));
         v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: vec![real(&m.folder)], encrypt: m.encrypt, sealed: m.sealed, away, parts: Vec::new(), locked: locked(&m.id), remote: false, inside: None, by: String::new() });
     }
+    // People's own folders, wherever they are: one place with one switch. (Not those of a person in another's.)
+    let homes: Vec<PathBuf> = a.homes().filter_map(|h| home_on_disk(h)).collect();
+    let mut roots: Vec<PathBuf> = homes.iter().filter(|h| h.is_dir() && !homes.iter().any(|o| *h != o && h.starts_with(o))).cloned().collect();
+    roots.sort();
+    roots.dedup();
+    let with: Vec<Option<String>> = a.users.iter().map(|u| a.home_goes_with(&u.home)).collect();
+    let all_go = !with.is_empty() && with.iter().all(|w| w.is_some());
+    let by = if all_go && !a.encrypt_users { with.into_iter().flatten().next().unwrap_or_default() } else { String::new() };
+    let away = !a.users.is_empty() && a.users.iter().all(|u| !home_reached(a, &u.home));
+    v.insert(0, Spot { id: USERS.into(), name: "Users".into(), kind: "Everyone", roots, encrypt: a.encrypt_users || all_go, sealed: a.sealed_users, away, parts: Vec::new(), locked: String::new(), remote: false, inside: None, by });
     // (Storage a member added themselves is never opened with the server's key: not here.)
     for m in a.mounts.iter().filter(|m| !matches!(m.kind, MountKind::Folder | MountKind::Nfs) && m.owner.is_empty()) {
         v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: Vec::new(), encrypt: m.encrypt, sealed: m.sealed, away: false, parts: Vec::new(), locked: locked(&m.id), remote: true, inside: None, by: String::new() });
     }
-    // Whose files and which sections are inside which place (the deepest place they are in).
-    let mut inside: Vec<(String, &'static str, PathBuf)> = a.users.iter().map(|u| (if u.display.is_empty() { u.name.clone() } else { u.display.clone() }, "My files", real(&u.home))).collect();
+    // Whose files, and which sections are inside which place (the deepest place they are in).
+    let mut people: Vec<(String, &'static str, PathBuf)> = a.users.iter().map(|u| (if u.display.is_empty() { u.name.clone() } else { u.display.clone() }, "My files", home_on_disk(&u.home).unwrap_or_else(|| u.home.clone()))).collect();
+    people.sort_by_key(|x| x.0.to_lowercase());
+    for folder in a.left_homes.iter().filter_map(|h| home_on_disk(h)).filter(|h| h.is_dir()) {
+        if !people.iter().any(|p| p.2 == folder) {
+            people.push((folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), "Former folder", folder));
+        }
+    }
+    v[0].parts = people;
+    let mut inside: Vec<(String, &'static str, PathBuf)> = Vec::new();
     inside.extend(a.sections.iter().filter(|s| !s.sealed && in_own(&s.folder)).map(|s| (s.name.clone(), "Section", real(&s.folder))));
     inside.sort_by(|x, y| (x.1, x.0.to_lowercase()).cmp(&(y.1, y.0.to_lowercase())));
     for part in inside {
-        let at = v.iter().enumerate().filter(|(_, s)| s.roots.iter().any(|r| part.2.starts_with(r) && part.2 != *r)).max_by_key(|(_, s)| s.roots.iter().map(|r| r.components().count()).max().unwrap_or(0)).map(|(i, _)| i);
+        let at = v.iter().enumerate().filter(|(_, s)| s.id != USERS && s.roots.iter().any(|r| part.2.starts_with(r) && part.2 != *r)).max_by_key(|(_, s)| s.roots.iter().map(|r| r.components().count()).max().unwrap_or(0)).map(|(i, _)| i);
         if let Some(i) = at {
             v[i].parts.push(part);
         }
@@ -542,15 +577,35 @@ fn check_one(c: &Convert, spot: &Spot, others: &[PathBuf]) -> Option<EncCounts> 
     whole.then_some(counts)
 }
 
-fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, Halt> {
+/// Checks the people's folders again after work in the storage they are in; when nothing encrypted is left there
+/// and nothing encrypts them any more, they are ordinary folders again.
+fn check_users(app: &App, c: &Convert) {
     let all = spots(&app.accounts.lock().unwrap());
-    let Some(spot) = all.iter().find(|s| s.id == place).cloned() else { return Err(Halt::Place("That place isn't there any more.".into())) };
+    let Some(users) = all.iter().find(|s| s.id == USERS) else { return };
+    let others: Vec<PathBuf> = all.iter().filter(|s| s.id != USERS).flat_map(|s| s.roots.clone()).collect();
+    let none_left = check_one(c, users, &others).is_some_and(|l| l.encrypted + l.earlier + l.stuck == 0);
+    let mut a = app.accounts.lock().unwrap();
+    if none_left && a.sealed_users && !a.homes().any(|h| a.encrypts_home(h) || !home_reached(&a, h)) {
+        a.sealed_users = false;
+        a.left_homes.clear();
+        let _ = a.save();
+    }
+}
+
+fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, Halt> {
+    let (all, spot, homes) = {
+        let a = app.accounts.lock().unwrap();
+        let all = spots(&a);
+        let Some(spot) = all.iter().find(|s| s.id == place).cloned() else { return Err(Halt::Place("That place isn't there any more.".into())) };
+        let homes = homes_along(&a, &spot, seal);
+        (all, spot, homes)
+    };
     if spot.away || spot.remote {
         return Err(Halt::Place(format!("\"{}\" can't be reached now.", spot.name)));
     }
-    // The sections inside a storage go along with it, unless their own switch says otherwise.
+    // The sections and the people's folders inside a storage go along with it, unless their own switch says otherwise.
     let along = |s: &Spot| s.inside.as_ref().is_some_and(|(id, _)| format!("m:{id}") == spot.id) && s.encrypt == seal;
-    let others: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id && !along(s)).flat_map(|s| s.roots.clone()).collect();
+    let others: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id && !along(s)).flat_map(|s| s.roots.clone()).filter(|r| !homes.contains(r)).collect();
     let with: Vec<String> = all.iter().filter(|s| along(s)).filter_map(|s| s.id.strip_prefix("s:").map(str::to_string)).collect();
     let keys = sealed::server_keys();
     c.at(if seal { EncWork::Encrypt } else { EncWork::Decrypt }, &spot.name);
@@ -581,13 +636,19 @@ fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, 
     // Nothing encrypted is left where nothing is encrypted any more: the place is an ordinary one again.
     if !seal && ended.is_ok() && left.is_some_and(|l| l.encrypted + l.earlier + l.stuck == 0) {
         let mut a = app.accounts.lock().unwrap();
+        // (People's folders that can't be reached now may still hold some.)
+        let every_home = a.homes().all(|h| home_reached(&a, h));
         let cleared = match spot.id.split_once(':') {
+            None if spot.id == USERS => !a.encrypt_users && every_home && std::mem::take(&mut a.sealed_users),
             None if !a.encrypt_own => std::mem::take(&mut a.sealed_own),
             Some(("s", id)) => a.sections.iter_mut().find(|s| s.id == id && !s.encrypt).map(|s| std::mem::take(&mut s.sealed)).unwrap_or(false),
             Some(("m", id)) => a.mounts.iter_mut().find(|m| m.id == id && !m.encrypt).map(|m| std::mem::take(&mut m.sealed)).unwrap_or(false),
             _ => false,
         };
         if cleared {
+            if spot.id == USERS {
+                a.left_homes.clear();
+            }
             let id = spot.id.split_once(':').map(|(_, id)| id.to_string()).unwrap_or_default();
             // (And the sections inside that were decrypted with it.)
             for s in a.sections.iter_mut().filter(|s| with.contains(&s.id) && !s.encrypt) {
@@ -596,6 +657,12 @@ fn turn_spot(app: &App, c: &Convert, place: &str, seal: bool) -> Result<String, 
             a.sealed_places.retain(|p| *p != id && !with.contains(p));
             let _ = a.save();
         }
+    }
+    // What was counted along with this place is counted for itself again.
+    if !homes.is_empty() {
+        check_users(app, c);
+        let apart: Vec<PathBuf> = all.iter().filter(|s| s.id != spot.id).flat_map(|s| s.roots.clone()).collect();
+        check_one(c, &spot, &apart);
     }
     app.search.jobs.everything();
     let what = if seal { "encrypted" } else { "decrypted" };
@@ -631,7 +698,8 @@ fn new_key(app: &App, c: &Convert) -> Result<String, Halt> {
         Ok(())
     };
     let mut ended = own.iter().try_for_each(|f| one(f));
-    let roots: Vec<PathBuf> = spots.iter().flat_map(|s| s.roots.clone()).collect();
+    // (A place that isn't marked itself but is inside one that is, is gone through with that one.)
+    let roots: Vec<PathBuf> = spots.iter().filter(|s| s.sealed).flat_map(|s| s.roots.clone()).collect();
     for spot in spots.iter().filter(|s| !s.away && !s.remote && s.sealed) {
         if ended.is_err() {
             break;
@@ -724,7 +792,7 @@ pub fn info(app: &App) -> EncryptionInfo {
             .map(|p| {
                 let (counts, stuck) = s.found.get(&p.id).cloned().map(|(c, n)| (Some(c), n)).unwrap_or_default();
                 let checked = counts.is_some() && !p.away;
-                let parts = p.parts.iter().map(|(name, kind, folder)| EncPart { name: name.clone(), kind: (*kind).into(), counts: s.parts.get(folder).copied().filter(|_| checked) }).collect();
+                let parts = p.parts.iter().map(|(name, kind, folder)| EncPart { name: name.clone(), kind: (*kind).into(), by: if p.id == USERS && !a.encrypt_users { a.home_goes_with(folder).unwrap_or_default() } else { String::new() }, counts: s.parts.get(folder).copied().filter(|_| checked) }).collect();
                 EncPlace { id: p.id, name: p.name, kind: p.kind.into(), encrypt: p.encrypt, was: p.sealed && !p.encrypt, away: p.away, locked: p.locked, remote: p.remote, inside: p.inside.map(|(_, name)| name).unwrap_or_default(), by: p.by, counts: counts.filter(|_| !p.away && !p.remote), stuck, parts }
             })
             .collect(),
@@ -777,6 +845,11 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
         let mut a = app.accounts.lock().unwrap();
         // (Once on, the place is known to hold encrypted files, also when it is switched off again.)
         let done = match id.split_once(':') {
+            None if id == USERS => {
+                a.encrypt_users = *on;
+                a.sealed_users |= *on;
+                true
+            }
             None => {
                 a.encrypt_own = *on;
                 a.sealed_own |= *on;
@@ -800,7 +873,8 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
         drop(a);
         // On: what is there now is encrypted too. Off: it is made readable again. (Not where the files can't
         // be gone through from here.)
-        if p.remote || p.away {
+        // (Nor where the place around it still encrypts it.)
+        if p.remote || p.away || (!*on && place(id)?.encrypt) {
             return Ok(());
         }
         return admin(app, &if *on { EncOp::Encrypt { place: id.clone() } } else { EncOp::Decrypt { place: id.clone() } });
@@ -830,6 +904,13 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
         EncOp::NewKey if !sealed::own_can_seal() => return Err(no("This server has no key to encrypt with.")),
         _ => {}
     }
+    let with_homes = match op {
+        EncOp::Encrypt { place: id } | EncOp::Decrypt { place: id } => {
+            let p = place(id)?;
+            !homes_along(&app.accounts.lock().unwrap(), &p, matches!(op, EncOp::Encrypt { .. })).is_empty()
+        }
+        _ => false,
+    };
     let mut s = c.state.lock().unwrap();
     if s.job.is_some() || s.order.is_some() {
         return Err(problem(409, "Other work on encryption is going on. Wait for it, or stop it."));
@@ -840,7 +921,8 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
         EncOp::NewKey => EncWork::NewKey,
         _ => EncWork::Check,
     };
-    let of = |id: &str| s.found.get(id).map(|(c, _)| c);
+    // (With people's folders gone through as well, how many files there are in all isn't worked out.)
+    let of = |id: &str| s.found.get(id).map(|(c, _)| c).filter(|_| !with_homes);
     let total = match op {
         EncOp::Encrypt { place } => of(place).map(|c| c.readable),
         EncOp::Decrypt { place } => of(place).map(|c| c.encrypted + c.earlier),

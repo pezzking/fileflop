@@ -60,8 +60,10 @@ pub struct EncPlace {
 #[serde(default)]
 pub struct EncPart {
     pub name: String,
-    /// "My files" or "Section".
+    /// "My files", "Former folder" or "Section".
     pub kind: String,
+    /// A person's files that are encrypted because the storage they are in is (its name), not by Users' switch.
+    pub by: String,
     pub counts: Option<EncCounts>,
 }
 

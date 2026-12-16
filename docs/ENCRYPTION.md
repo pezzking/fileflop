@@ -93,7 +93,9 @@ with an encrypted one.
   readable copy in the system's temporary folder, of files up to 300 MB, removed when they are done. Run the
   image with `/tmp` in memory (`--tmpfs /tmp`, or an `emptyDir` with `medium: Memory`) so that copy never
   reaches a disk.
-- People's own files kept somewhere else than `/data/homes` follow the switch of the place they are in.
+- "Users" on the Encryption page is one switch for everyone's own files, in `/data/homes` and in any other storage.
+  Where the storage or section they are in is encrypted, they are too, whatever that switch says. The folder of
+  someone who was removed, or was given another one, stays with it as long as it may hold encrypted files.
 - Files that already end in `.ffenc` in a folder when it is switched on are taken for encrypted files of this
   server. The Encryption page lists the ones that aren't ("can't be opened"). Look for such files first when
   other people could put files in that folder before.

@@ -371,6 +371,9 @@ pub fn set(a: &mut Accounts, id: &str, to: Option<HomeIn>) -> Result<String, Str
     }
     let before = shown(a, a.users[i].home_in.as_ref());
     let moved = crate::accounts::real(&a.users[i].home) != crate::accounts::real(&path);
+    if moved {
+        a.leaves_home(id);
+    }
     a.users[i].home = path;
     a.users[i].home_in = to;
     let after = shown(a, a.users[i].home_in.as_ref());
