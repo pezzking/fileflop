@@ -2033,6 +2033,17 @@ fn the_server_lets_in_only_who_signed_in() {
 
     slow_clients_hold_no_worker(port, home_id, &session);
 
+    // Signing in through an organisation is off here: starting or coming back keeps nothing for anyone.
+    let (status, head, _) = ask(port, "GET", "/oidc/start", &[], b"");
+    assert_eq!(status, 303);
+    assert!(!head.to_ascii_lowercase().contains("set-cookie"), "{head}");
+    let waiting = format!("ff_signin={}", crate::share::new_token());
+    let (status, head, _) = ask(port, "GET", "/oidc/callback?code=x&state=y", &[("Cookie", waiting.as_str())], b"");
+    assert_eq!(status, 303);
+    assert!(!head.to_ascii_lowercase().contains("set-cookie"), "{head}");
+    let state: fileflop_shared::api::State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[("Cookie", waiting.as_str())], b"").2).unwrap();
+    assert_eq!(state.sign_in_error, None, "nothing was kept under that key");
+
     // Signed out, the cookie is worth nothing.
     assert_eq!(ask(port, "POST", "/api/sign-out", &me_change, b"").0, 200);
     assert!(hear_until(&mut news, &mut heard, "Closed"), "the news ends with the sign-in: {heard}");
@@ -2460,13 +2471,27 @@ fn members_add_storage_is_a_switch(port: u16, session: &str, member: &str) {
     assert_eq!(status, 200, "{}", text(&body));
     let id_of = |name: &str| remotes_of(member).into_iter().find(|(n, _)| n == name).map(|(_, id)| id);
     let (first, second) = (id_of("Riley's FTP").unwrap(), id_of("Riley's second FTP").unwrap());
+    {
+        // A server that is there: still never reached through what a member added.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let there = ftp("Riley's near FTP").replace(r#""ftp_port":"1""#, &format!(r#""ftp_port":"{}""#, listener.local_addr().unwrap().port()));
+        assert_eq!(ask(port, "POST", "/api/admin", &riley, there.as_bytes()).0, 200);
+        let near = id_of("Riley's near FTP").unwrap();
+        assert_eq!(get_as(member, &format!("/api/remote/list?mount={near}&path=/")).0, 502);
+        assert!(listener.accept().is_err(), "nothing knocked");
+        assert_eq!(remove(&riley, &near), 200);
+    }
 
     // Off again: what riley added stays theirs, listed and asked as before, and removable; nothing new.
     assert_eq!(switch(&admin, false), 200);
     assert!(!view_of(member).members_add_storage);
     assert!(id_of("Riley's FTP").is_some() && id_of("Riley's second FTP").is_some());
     assert!(view_of(member).mounts.iter().any(|m| m.id == first), "listed on their External storage page");
-    assert_eq!(get_as(member, &format!("/api/remote/list?mount={first}&path=/")).0, 502, "still asked; nothing answers there");
+    // Asked, but never connected to: 127.0.0.1 is inside this network, and riley isn't an admin.
+    let (status, _, body) = get_as(member, &format!("/api/remote/list?mount={first}&path=/"));
+    assert_eq!(status, 502);
+    assert!(text(&body).contains(crate::remote::INSIDE_ONLY), "{}", text(&body));
     let (status, _, body) = ask(port, "POST", "/api/admin", &riley, ftp("Riley's third FTP").as_bytes());
     assert!(status == 403 && text(&body).contains("Only admins add external storage here"), "{status} {}", text(&body));
     assert_eq!(remove(&riley, &first), 200, "riley removes their own");

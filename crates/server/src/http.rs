@@ -468,10 +468,14 @@ fn provider_back(req: Request, app: &App) {
     let from = crate::log::address(&req);
     let query = req.url().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
     let started = app.pending.lock().unwrap().remove(&key).filter(|p| p.expires > now() && !p.started.state.is_empty());
-    let (config, join_claim) = {
+    let (on, config, join_claim) = {
         let a = app.accounts.lock().unwrap();
-        (a.provider.config.clone(), a.join_claim())
+        (a.provider.enabled, a.provider.config.clone(), a.join_claim())
     };
+    // Switched off: nobody signs in this way, and nothing is kept.
+    if !on {
+        return respond(req, redirect("/"));
+    }
     let result = match started {
         None => Err("The sign-in took too long or was started elsewhere. Please try again.".to_string()),
         Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started, &join_claim).and_then(|identity| {
