@@ -105,6 +105,73 @@ window.fileflopDecode = async (bytes, type) => {
   }
 };
 
+// The editors ("Edit in …") are big programs, up to 25 MB on the line: they are fetched into the browser's cache
+// once Fileflop's own page is up, one at a time, so opening a file later starts its editor at once. Their names
+// change with their contents, so what is in the cache already isn't asked of the server again. Called by the page
+// (net.rs, fetch_editors) with the editors' folders. Opening an editor comes first: any other download stops for
+// a while (net.rs, editor_opened). Nothing is fetched ahead where the person asked their browser to save data.
+{
+  const PAUSE = 60000;
+  let folders = null;
+  let now = null;
+  let resting = 0;
+  const last = () => { try { return localStorage.getItem("fileflop-last-editor") || ""; } catch (_) { return ""; } };
+
+  const fetchOne = async (address, signal) => {
+    const asked = { credentials: "same-origin", mode: "same-origin", signal };
+    try {
+      const kept = await fetch(address, { ...asked, cache: "only-if-cached" });
+      if (kept.ok) {
+        await kept.body.cancel();
+        return;
+      }
+    } catch (_) {
+      if (signal.aborted) return;
+    }
+    const r = await fetch(address, { ...asked, priority: "low" });
+    if (!r.ok) throw new Error(String(r.status));
+    // (Read to the end, which puts it in the cache, and kept nowhere else.)
+    const reader = r.body.getReader();
+    while (!(await reader.read()).done);
+  };
+
+  const run = async () => {
+    if (now || !folders) return;
+    // (The one opened last first, then those for letters and PDFs, which are opened most.)
+    const rank = (f) => [last(), "wordcraft", "pdfcraft", f].indexOf(f);
+    for (const folder of [...folders].sort((a, b) => rank(a) - rank(b))) {
+      if (Date.now() < resting) break;
+      now = { folder, stop: new AbortController() };
+      const signal = now.stop.signal;
+      try {
+        const base = new URL("/editors/" + folder + "/", location.origin);
+        const page = await fetch(base, { credentials: "same-origin", signal });
+        if (!page.ok) continue;
+        const links = new DOMParser().parseFromString(await page.text(), "text/html").querySelectorAll('link[rel="preload"], link[rel="modulepreload"]');
+        for (const link of links) {
+          const address = new URL(link.getAttribute("href"), base);
+          if (address.href.startsWith(base.href)) await fetchOne(address, signal);
+        }
+      } catch (_) { /* (Stopped, or not reached: the editor fetches it when it is opened.) */ }
+    }
+    now = null;
+  };
+
+  window.fileflopFetchEditors = (list) => {
+    if (folders || (navigator.connection && navigator.connection.saveData)) return;
+    folders = list;
+    setTimeout(run, 2000);
+  };
+
+  window.fileflopEditorOpened = (folder) => {
+    try { localStorage.setItem("fileflop-last-editor", folder); } catch (_) { /* (only the order) */ }
+    if (now && now.folder === folder) return;
+    resting = Date.now() + PAUSE;
+    if (now) now.stop.abort();
+    setTimeout(run, PAUSE + 100);
+  };
+}
+
 // While an upload is on its way (the page sets the flag), leaving or reloading the page asks first.
 window.addEventListener("beforeunload", (e) => {
   if (window.fileflopUploading) { e.preventDefault(); e.returnValue = ""; }

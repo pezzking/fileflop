@@ -1016,6 +1016,11 @@ impl FileflopApp {
         }
         self.state = Some(s);
         self.follow_looks();
+        // The editors are fetched ahead, so the first file opened in one doesn't wait for its download.
+        if self.user.is_some() && self.features().editing {
+            let folders: Vec<String> = self.state.iter().flat_map(|s| &s.editors).filter(|e| e.found).map(|e| e.folder.clone()).collect();
+            net::fetch_editors(&folders);
+        }
         if entering {
             self.sign_in = SignIn::default();
             self.show_start();

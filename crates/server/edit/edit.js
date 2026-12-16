@@ -30,6 +30,8 @@
   let toastTimer = 0;
   let peekTimer = 0;
   let lastState = '';
+  /** The file, being read while the editor starts (null: not, or used). */
+  let ahead = null;
 
   // ───────── showing ─────────
 
@@ -242,11 +244,19 @@
     if (w) w.postMessage(message, ORIGIN, transfer || []);
   }
 
+  /** The file as it is now: its stamp, asked first (a change meanwhile makes the later save ask), and its bytes. */
+  async function readFile() {
+    const stamp = (await getInfo(current.root, current.path)).stamp;
+    return { stamp, bytes: await getBytes() };
+  }
+
   async function sendFile() {
     try {
-      const fresh = await getInfo(current.root, current.path);
-      current.stamp = fresh.stamp;
-      const bytes = await getBytes();
+      // (The first time it was read already while the editor started; an editor that starts anew gets it fresh.)
+      const early = ahead;
+      ahead = null;
+      const { stamp, bytes } = (early && await early) || await readFile();
+      current.stamp = stamp;
       toEditor({ type: info.prefix + ':open', name: current.name, bytes }, [bytes]);
       opened = true;
       $('loading').hidden = true;
@@ -390,6 +400,7 @@
     switch (m.type.slice(info.prefix.length + 1)) {
       case 'ready':
         clearTimeout(startTimer);
+        clearTimeout(slowTimer);
         sendFile();
         break;
       case 'save':
@@ -405,6 +416,7 @@
         break;
       case 'failed':
         clearTimeout(startTimer);
+        clearTimeout(slowTimer);
         message(info.editor_name + ' couldn\'t start', (typeof m.error === 'string' && m.error ? m.error + ' ' : '') + 'Your browser may lack what it needs (WebGPU or WebGL2). Try another browser.', [linkButton('Back to Fileflop', '/', true)]);
         break;
       default:
@@ -413,6 +425,7 @@
   }
 
   let startTimer = 0;
+  let slowTimer = 0;
 
   async function start() {
     setState();
@@ -458,12 +471,17 @@
     const asked = { host: 'parent', author: info.author, embedded: '1' };
     if (viewing) asked.mode = 'view';
     f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams(asked);
+    ahead = getBytes().then((bytes) => ({ stamp: info.stamp, bytes }), () => null);
+    // (An editor not in the browser's cache yet is up to 25 MB: on a slow line that takes minutes.)
+    slowTimer = setTimeout(() => {
+      $('loading-text').textContent = 'Downloading ' + info.editor_name + '. Only the first time takes this long';
+    }, 4000);
     startTimer = setTimeout(() => {
-      message(info.editor_name + ' didn\'t start', 'It didn\'t answer within a minute. Reload to try again; if it stays like this, an admin can check its files in the control panel, under Editors.', [
+      message(info.editor_name + ' didn\'t start', 'It didn\'t answer within five minutes. Reload to try again; if it stays like this, an admin can check its files in the control panel, under Editors.', [
         button('Reload', true, () => location.reload()),
         linkButton('Back to Fileflop', '/'),
       ]);
-    }, 60000);
+    }, 300000);
   }
 
   window.addEventListener('beforeunload', (e) => {

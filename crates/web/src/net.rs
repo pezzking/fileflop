@@ -245,6 +245,26 @@ mod browser {
         }
     }
 
+    /// Calls a function of static/start.js by its name, when it is there.
+    fn call_page(name: &str, with: &JsValue) {
+        let Some(w) = window() else { return };
+        let found = js_sys::Reflect::get(&w, &JsValue::from_str(name)).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        if let Some(f) = found {
+            let _ = f.call1(&JsValue::NULL, with);
+        }
+    }
+
+    /// Has the browser fetch these editors (their folders) into its cache in the background, once per page.
+    pub fn fetch_editors(folders: &[String]) {
+        let list: js_sys::Array = folders.iter().map(|f| JsValue::from_str(f)).collect();
+        call_page("fileflopFetchEditors", &list);
+    }
+
+    /// An editor is being opened: its download goes before those in the background.
+    pub fn editor_opened(folder: &str) {
+        call_page("fileflopEditorOpened", &JsValue::from_str(folder));
+    }
+
     /// Leaves the page for another address (the sign-in provider).
     pub fn go_to(address: &str) {
         if let Some(w) = window() {
@@ -568,6 +588,8 @@ mod local {
     pub fn download(_address: &str) {}
     pub fn download_text(_name: &str, _text: &str) {}
     pub fn open_tab(_address: &str) {}
+    pub fn fetch_editors(_folders: &[String]) {}
+    pub fn editor_opened(_folder: &str) {}
     pub fn go_to(_address: &str) {}
     pub fn fragment() -> String {
         String::new()

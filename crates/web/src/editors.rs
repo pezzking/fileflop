@@ -22,6 +22,9 @@ impl FileflopApp {
     /// Opens the file in its editor, in a new tab: named by its own place and path (a thing of a collection
     /// too), never by the collection.
     pub fn open_in_editor(&self, e: &Entry) {
+        if let Some(editor) = self.editor_for(e) {
+            net::editor_opened(&editor.folder);
+        }
         let (root, path) = self.real_place_of(&e.path).unwrap_or_else(|| (self.place_root_id(), e.path.to_string_lossy().to_string()));
         net::open_tab(&net::url("/edit", &[("root", &root), ("path", &path)]));
     }
@@ -30,9 +33,11 @@ impl FileflopApp {
     /// until the person chooses "Edit" there). False when no editor takes the file: the built-in viewer then.
     pub fn look_in_editor(&self, e: &Entry) -> bool {
         // (Tables of plain text are quicker to look at as they are.)
-        if matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv") || self.editor_for(e).is_none() {
+        if matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv") {
             return false;
         }
+        let Some(editor) = self.editor_for(e) else { return false };
+        net::editor_opened(&editor.folder);
         let (root, path) = self.real_place_of(&e.path).unwrap_or_else(|| (self.place_root_id(), e.path.to_string_lossy().to_string()));
         net::open_tab(&net::url("/edit", &[("root", &root), ("path", &path), ("view", "1")]));
         true
