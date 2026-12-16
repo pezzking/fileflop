@@ -340,7 +340,7 @@ impl FileflopApp {
                     );
                 }
                 more_about(ui, "ldap-existing", &pal, |ui| {
-                    small(ui, "Matching by username: with it, someone of the directory gets into the Fileflop account of the same name. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
+                    small(ui, "Matching by username: with it, someone of the directory gets into the Fileflop account of the same name, unless that account has a Fileflop password of its own. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
                     small(ui, "Linking: people who sign in both ways share the account of the directory entry whose attribute holds their claim. Accounts with a Fileflop password are never joined. Active Directory: userPrincipalName.", &pal);
                 });
             }

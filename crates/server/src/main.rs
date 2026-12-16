@@ -21,6 +21,7 @@ mod comments;
 mod control;
 mod convert;
 mod demo;
+mod door;
 mod download;
 mod env;
 mod editor_names;

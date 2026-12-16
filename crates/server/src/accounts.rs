@@ -517,7 +517,18 @@ pub fn hash_password(password: &str) -> Result<String, String> {
     Argon2::default().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|_| "The password couldn't be stored.".to_string())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many passwords were checked on this thread (the tests count the work per sign-in).
+    pub static CHECKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A made-up hash with the same work as a real one: checked instead, so every sign-in costs the same.
+const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8";
+
 pub fn password_matches(hash: &str, password: &str) -> bool {
+    #[cfg(test)]
+    CHECKED.set(CHECKED.get() + 1);
     match PasswordHash::new(hash) {
         Ok(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
         Err(_) => false,
@@ -741,15 +752,24 @@ impl Accounts {
     pub fn check_password(&self, name: &str, password: &str) -> Result<User, String> {
         let wrong = WRONG.to_string();
         let name = name.trim().to_lowercase();
+        // Exactly one password check whatever the name, so names can't be told apart by timing: an unknown name,
+        // or one without a Fileflop password (only through the directory or the sign-in provider), is checked
+        // against a made-up hash.
         let Some(u) = self.users.iter().find(|u| u.name == name) else {
-            // Spend the same time as for a real user, so names can't be told apart by timing.
-            let _ = password_matches("$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8", password);
+            let _ = password_matches(DUMMY_HASH, password);
             return Err(wrong);
         };
-        match &u.password {
-            Some(hash) if password_matches(hash, password) => u.may_come_in().map(|()| u.clone()),
-            // No password set: no way in with a password (only through the sign-in provider).
-            _ => Err(wrong),
+        let right = match &u.password {
+            Some(hash) => password_matches(hash, password),
+            None => {
+                let _ = password_matches(DUMMY_HASH, password);
+                false
+            }
+        };
+        if right {
+            u.may_come_in().map(|()| u.clone())
+        } else {
+            Err(wrong)
         }
     }
 
@@ -1040,12 +1060,14 @@ impl Accounts {
         self.users.iter().position(|u| u.id == kept.id).ok_or_else(|| "That user is gone.".to_string())
     }
 
-    /// Joining by the same sign-in name, when the admin switched it on: an account without a directory link yet.
+    /// Joining by the same sign-in name, when the admin switched it on: an account without a directory link yet
+    /// and without a Fileflop password (one with a password of its own, an admin's above all, is never handed
+    /// to a directory entry by its name; it can be linked by hand).
     fn join_by_name(&mut self, typed: &str, person: &crate::ldap::Person) -> Result<Option<usize>, String> {
         if !self.ldap.join_by_name {
             return Ok(None);
         }
-        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap());
+        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap() && u.password.is_none());
         if let Some(i) = i {
             self.users[i].may_come_in()?;
             self.users[i].links.push(Linked::Ldap { id: person.id.clone() });
@@ -1538,7 +1560,12 @@ impl Accounts {
             .filter(|m| m.kind.is_remote())
             .filter_map(|m| {
                 let writable = self.mount_for(m, user)?;
-                Some(Mount { writable, ..m.clone() })
+                let mut m = Mount { writable, ..m.clone() };
+                // Storage a member added connects only outside this network (remote.rs); an admin's, or the
+                // environment's, anywhere. (By the owner's role now: made an admin, it is an admin's.)
+                let outside_only = !m.owner.is_empty() && !self.user(&m.owner).is_some_and(|u| u.is_admin());
+                (m.ftp.outside_only, m.s3.outside_only, m.smb.outside_only) = (outside_only, outside_only, outside_only);
+                Some(m)
             })
             .collect()
     }

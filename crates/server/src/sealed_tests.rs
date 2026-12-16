@@ -9,7 +9,6 @@ use crate::sealed::{self, Key, Keys};
 use fileflop_shared::api::{Op, OpRequest, OpResult};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 type Answer = tiny_http::Response<std::io::Cursor<Vec<u8>>>;
 
@@ -60,10 +59,10 @@ fn world(tag: &str, keys: Keys) -> World {
     model::set_sealed_roots(owner, vec![(homes.clone(), true), (d.join("was"), false)]);
     sealed::set_keys_of(owner, keys);
     let app = App {
-        accounts: Mutex::new(a),
-        settings: Mutex::new(Default::default()),
-        sessions: Mutex::new(Default::default()),
-        pending: Mutex::new(Default::default()),
+        accounts: crate::http::Lock::new(a),
+        settings: crate::http::Lock::new(Default::default()),
+        sessions: crate::http::Lock::new(Default::default()),
+        pending: crate::http::Lock::new(Default::default()),
         found: Default::default(),
         hub: Default::default(),
         pads: Default::default(),
@@ -371,7 +370,7 @@ fn a_sealed_picture_is_drawn_and_no_picture_of_it_is_kept() {
     assert_eq!(crate::thumbs::dimensions(&stored), Some((40, 20)));
     let cache = w.d.join("cache");
     let helpers = crate::thumbs::Helpers::default();
-    let made = crate::thumbs::png(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).expect("a picture");
+    let made = crate::thumbs::png(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).ok().expect("a picture");
     assert_eq!(image::load_from_memory(&made).unwrap().width(), 16);
     // (This server opens the file, but has no key of its own to seal what it keeps: no picture is kept.)
     assert!(std::fs::read_dir(&cache).map(|d| d.count()).unwrap_or(0) == 0, "kept readable");
@@ -504,10 +503,10 @@ fn server(tag: &str) -> (PathBuf, App, User) {
     (a.encrypt_own, a.sealed_own) = (true, true);
     a.save().unwrap();
     let app = App {
-        accounts: Mutex::new(a),
-        settings: Mutex::new(Default::default()),
-        sessions: Mutex::new(Default::default()),
-        pending: Mutex::new(Default::default()),
+        accounts: crate::http::Lock::new(a),
+        settings: crate::http::Lock::new(Default::default()),
+        sessions: crate::http::Lock::new(Default::default()),
+        pending: crate::http::Lock::new(Default::default()),
         found: Default::default(),
         hub: Default::default(),
         pads: Default::default(),

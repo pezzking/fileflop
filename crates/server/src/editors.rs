@@ -291,13 +291,13 @@ pub fn serve(req: Request, app: &App) {
             .with_header(header("Content-Type", "text/html; charset=utf-8"))
             .with_header(header("Cache-Control", "no-cache"))
             .with_header(header("Cross-Origin-Opener-Policy", "same-origin"));
-        let _ = req.respond(editor_answer(r, &policy));
+        crate::door::send(req, editor_answer(r, &policy));
         return;
     }
     let policy = editor_policy(app, &req, editor, &[]);
     if asked("If-None-Match").split(',').any(|t| t.trim() == tag) {
         let r = Response::from_data(Vec::new()).with_status_code(304).with_header(header("ETag", &tag)).with_header(header("Cache-Control", cache));
-        let _ = req.respond(editor_answer(r, &policy));
+        crate::door::send(req, editor_answer(r, &policy));
         return;
     }
     // A packed copy, when the browser takes it: one the admin put beside the file (`.br`, `.gz`), or else
@@ -316,14 +316,14 @@ pub fn serve(req: Request, app: &App) {
             for (k, v) in headers.into_iter().chain([("Content-Encoding", "br")]) {
                 r = r.with_header(header(k, v));
             }
-            let _ = req.respond(editor_answer(r, &policy));
+            crate::door::send(req, editor_answer(r, &policy));
         } else {
             // Unpacked while it is sent, never read whole (a program is some hundred megabytes).
             let mut r = Response::new(200.into(), Vec::new(), brotli::Decompressor::new(file, 1 << 16), None, None);
             for (k, v) in headers {
                 r = r.with_header(header(k, v));
             }
-            let _ = req.respond(editor_answer(r, &policy));
+            crate::door::send(req, editor_answer(r, &policy));
         }
         return;
     }
@@ -343,7 +343,7 @@ pub fn serve(req: Request, app: &App) {
     if let Some(enc) = encoding {
         r = r.with_header(header("Content-Encoding", enc));
     }
-    let _ = req.respond(editor_answer(r, &policy));
+    crate::door::send(req, editor_answer(r, &policy));
 }
 
 // ───────────────────────── packed copies ─────────────────────────

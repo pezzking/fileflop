@@ -47,9 +47,16 @@ pub fn data_dir() -> PathBuf {
 
 /// The room on the disk the data folder is on; None when it can't be told (or the storage doesn't say).
 pub fn disk() -> Option<fileflop_shared::api::Disk> {
+    disk_of(&data_dir())
+}
+
+/// The room on the disk a folder is on (a section or mount may be on another disk than the data folder).
+pub fn disk_of(folder: &Path) -> Option<fileflop_shared::api::Disk> {
+    #[cfg(not(unix))]
+    let _ = folder;
     #[cfg(unix)]
     {
-        let s = rustix::fs::statvfs(&data_dir()).ok()?;
+        let s = rustix::fs::statvfs(folder).ok()?;
         Some(fileflop_shared::api::Disk { free: s.f_bavail * s.f_frsize, total: s.f_blocks * s.f_frsize }).filter(|d| d.total > 0)
     }
     #[cfg(not(unix))]

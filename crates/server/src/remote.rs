@@ -31,6 +31,49 @@ pub struct RemoteEntry {
 
 const NOT_REMOTE: &str = "That isn't external storage the server connects to.";
 
+pub const INSIDE_ONLY: &str = "That server is inside this network. Storage you add yourself can only be outside it. Ask an admin to add it.";
+
+/// `FILEFLOP_MEMBERS_STORAGE_PRIVATE=1`: storage members add may be inside this network too.
+pub static MEMBERS_PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether an address is out on the internet: not this machine, nor a private, link-local, unique-local,
+/// shared (CGNAT), unspecified, broadcast or multicast one. An IPv4 address inside IPv6 counts as itself.
+pub fn is_outside(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    let v4 = |a: Ipv4Addr| {
+        let [x, y, ..] = a.octets();
+        !(a.is_loopback() || a.is_private() || a.is_link_local() || a.is_broadcast() || a.is_multicast() || a.is_documentation() || x == 0 || x >= 240 || (x == 100 && (64..128).contains(&y)) || (x == 192 && y == 0 && a.octets()[2] == 0) || (x == 198 && (18..20).contains(&y)))
+    };
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            if let Some(inner) = a.to_ipv4_mapped() {
+                return v4(inner);
+            }
+            let s = a.segments();
+            // (NAT64: an IPv4 address in its last part.)
+            if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+                return v4(Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8));
+            }
+            let first = s[0];
+            !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || (first & 0xffc0) == 0xfec0 || s[..6] == [0, 0, 0, 0, 0, 0] || (first == 0x2001 && s[1] == 0x0db8))
+        }
+    }
+}
+
+/// The addresses to connect to: for storage a member added (`outside_only`), only those outside this network
+/// (unless `FILEFLOP_MEMBERS_STORAGE_PRIVATE=1`); none left is refused.
+pub fn reachable(addresses: Vec<std::net::SocketAddr>, outside_only: bool) -> Result<Vec<std::net::SocketAddr>, String> {
+    if !outside_only || MEMBERS_PRIVATE.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(addresses);
+    }
+    let kept: Vec<_> = addresses.into_iter().filter(|a| is_outside(a.ip())).collect();
+    if kept.is_empty() {
+        return Err(INSIDE_ONLY.to_string());
+    }
+    Ok(kept)
+}
+
 /// The folders and files in a folder. Names that `clean_name` refuses are left out.
 pub fn list(m: &Mount, path: &str) -> Result<Vec<RemoteEntry>, String> {
     let stored = list_stored(m, path)?;

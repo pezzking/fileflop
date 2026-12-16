@@ -229,14 +229,13 @@ mod tests {
     use crate::ldap::{Everyone, Failure, Person};
     use crate::store;
     use std::path::PathBuf;
-    use std::sync::Mutex;
 
     fn app_with(a: Accounts) -> App {
         App {
-            accounts: Mutex::new(a),
-            settings: Mutex::new(Default::default()),
-            sessions: Mutex::new(Default::default()),
-            pending: Mutex::new(Default::default()),
+            accounts: crate::http::Lock::new(a),
+            settings: crate::http::Lock::new(Default::default()),
+            sessions: crate::http::Lock::new(Default::default()),
+            pending: crate::http::Lock::new(Default::default()),
             found: Default::default(),
             hub: Default::default(),
             pads: Default::default(),

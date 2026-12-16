@@ -30,11 +30,32 @@ pub struct Pending {
     pub error: Option<String>,
 }
 
+/// A lock that a request which failed halfway (a panic) doesn't spoil for everyone after it: the next one takes
+/// it as it was left. (`lock()` never fails; it returns a `Result` so it reads like a `Mutex`.)
+#[derive(Default)]
+pub struct Lock<T>(Mutex<T>);
+
+impl<T> Lock<T> {
+    pub const fn new(value: T) -> Lock<T> {
+        Lock(Mutex::new(value))
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    #[allow(dead_code, clippy::unnecessary_wraps)]
+    pub fn into_inner(self) -> Result<T, std::convert::Infallible> {
+        Ok(self.0.into_inner().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    pub fn lock(&self) -> Result<std::sync::MutexGuard<'_, T>, std::convert::Infallible> {
+        Ok(self.0.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+}
+
 pub struct App {
-    pub accounts: Mutex<Accounts>,
-    pub settings: Mutex<ServerSettings>,
-    pub sessions: Mutex<Sessions>,
-    pub pending: Mutex<HashMap<String, Pending>>,
+    pub accounts: Lock<Accounts>,
+    pub settings: Lock<ServerSettings>,
+    pub sessions: Lock<Sessions>,
+    pub pending: Lock<HashMap<String, Pending>>,
     pub found: Helpers,
     /// The open pages, and what they are told by themselves.
     pub hub: crate::live::Hub,
@@ -83,6 +104,11 @@ pub fn healthy() -> bool {
 }
 
 pub fn serve() -> Result<(), String> {
+    // A failure inside the server says only where it was: its message could hold what a request carried.
+    std::panic::set_hook(Box::new(|info| {
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        eprintln!("fileflop: something went wrong inside the server ({at})");
+    }));
     serve_with(crate::env::Env::of_process())
 }
 
@@ -142,6 +168,8 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     }
     // Sign-in, e-mail, sections and mounts from the environment: it wins at every start.
     let applied = crate::env::apply(&mut accounts, env);
+    // Storage members add: only outside this network, unless the environment allows inside too (remote.rs).
+    crate::remote::MEMBERS_PRIVATE.store(crate::env::members_storage_private(env), std::sync::atomic::Ordering::Relaxed);
     // People's files in mounted sources, where the environment's mounts are now (homes.rs).
     crate::homes::settle(&mut accounts);
     for line in &applied.lines {
@@ -189,10 +217,10 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         std::env::var("FILEFLOP_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()).unwrap_or_else(|_| "http://localhost:8080".into())
     };
     let app = Arc::new(App {
-        accounts: Mutex::new(accounts),
-        settings: Mutex::new(store::load_settings()),
-        sessions: Mutex::new(Sessions::open(store::config_dir().join("sessions.json"), now())),
-        pending: Mutex::new(HashMap::new()),
+        accounts: Lock::new(accounts),
+        settings: Lock::new(store::load_settings()),
+        sessions: Lock::new(Sessions::open(store::config_dir().join("sessions.json"), now())),
+        pending: Lock::new(HashMap::new()),
         found: Helpers::detect(),
         hub: Default::default(),
         pads: Default::default(),
@@ -225,16 +253,32 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         crate::mail::watch(app.clone());
         crate::newer::watch(app.clone());
     }
+    // One thread takes every request (door.rs): the health check is answered there; a request whose body is
+    // in goes to the workers; one whose body is still coming gets a thread of its own.
+    let (to_workers, queue) = std::sync::mpsc::channel::<Request>();
+    let queue = Arc::new(Mutex::new(queue));
     let mut workers = Vec::new();
     for _ in 0..WORKERS {
-        let (server, app) = (server.clone(), app.clone());
-        workers.push(std::thread::spawn(move || {
-            while let Ok(req) = server.recv() {
-                handle(req, &app);
-            }
+        let (queue, app) = (queue.clone(), app.clone());
+        workers.push(std::thread::spawn(move || loop {
+            let next = queue.lock().unwrap_or_else(|p| p.into_inner()).recv();
+            let Ok(req) = next else { return };
+            guarded(|| handle(req, &app));
         }));
     }
+    {
+        let app = app.clone();
+        workers.push(std::thread::spawn(move || crate::door::door(&server, &app, &to_workers)));
+    }
     Ok((port, workers))
+}
+
+/// Runs one request's work. A panic in it ends only that request (a request dropped unanswered is answered
+/// 500), never the thread, and the locks it held stay usable (`Lock`).
+pub(crate) fn guarded(work: impl FnOnce()) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_err() {
+        eprintln!("fileflop: a request failed inside the server and was answered with an error");
+    }
 }
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -308,8 +352,7 @@ pub fn problem(status: u16, text: &str) -> Answer {
 }
 
 pub fn read_json<T: serde::de::DeserializeOwned>(req: &mut Request) -> Result<T, Answer> {
-    let mut body = Vec::new();
-    req.as_reader().take(MOST_JSON + 1).read_to_end(&mut body).map_err(|_| problem(400, "The request couldn't be read."))?;
+    let body = crate::door::read_body(req, MOST_JSON)?;
     if body.len() as u64 > MOST_JSON {
         return Err(problem(413, "The request is too big."));
     }
@@ -436,28 +479,41 @@ fn provider_start(req: Request, app: &App) {
         let a = app.accounts.lock().unwrap();
         a.provider.enabled.then(|| (a.provider.config.clone(), a.groups_scope()))
     };
+    // Switched off: nothing is started, and nothing kept.
+    let Some((c, groups)) = config else {
+        return respond(req, redirect("/"));
+    };
     let key = crate::share::new_token();
     let t = now();
     let secure = if app.secure() { "; Secure" } else { "" };
     // (SameSite=Lax: the provider sends the browser back here from its own site.)
     let cookie = header("Set-Cookie", &format!("{PROVIDER_COOKIE}={key}; Path=/; HttpOnly; SameSite=Lax; Max-Age={PROVIDER_SECONDS}{secure}"));
-    let started = match config {
-        None => Err("Signing in through the organisation is switched off.".to_string()),
-        Some((c, groups)) => crate::oidc::start(&c, &redirect_address(app), groups),
+    let started = crate::oidc::start(&c, &redirect_address(app), groups);
+    let p = match started {
+        Ok(s) => Pending { started: s, expires: t + PROVIDER_SECONDS, error: None },
+        Err(e) => Pending { started: crate::oidc::Started::default(), expires: t + PROVIDER_SECONDS, error: Some(e) },
     };
-    let mut pending = app.pending.lock().unwrap();
-    pending.retain(|_, p| p.expires > t);
-    match started {
-        Ok(s) => {
-            let to = s.address.clone();
-            pending.insert(key, Pending { started: s, expires: t + PROVIDER_SECONDS, error: None });
-            respond(req, redirect(&to).with_header(cookie));
-        }
-        Err(e) => {
-            pending.insert(key, Pending { started: crate::oidc::Started::default(), expires: t + PROVIDER_SECONDS, error: Some(e) });
-            respond(req, redirect("/").with_header(cookie));
-        }
+    let to = if p.error.is_none() { p.started.address.clone() } else { "/".to_string() };
+    if !remember(&mut app.pending.lock().unwrap(), &key, p, t) {
+        return respond(req, problem(503, TOO_MANY_WAITING));
     }
+    respond(req, redirect(&to).with_header(cookie));
+}
+
+/// Sign-ins at the provider waiting for the browser to come back, at most.
+const MOST_PENDING: usize = 10_000;
+const TOO_MANY_WAITING: &str = "Too many sign-ins are waiting right now. Please try again in a minute.";
+
+/// Keeps a sign-in that waits for the browser to come back, under a key Fileflop made (`share::new_token`),
+/// unless too many wait already. Those whose time is up go first.
+fn remember(pending: &mut HashMap<String, Pending>, key: &str, p: Pending, now: u64) -> bool {
+    pending.retain(|_, p| p.expires > now);
+    let made_here = key.len() == crate::share::TOKEN_LENGTH && key.chars().all(|c| c.is_ascii_alphanumeric());
+    if !made_here || pending.len() >= MOST_PENDING {
+        return false;
+    }
+    pending.insert(key.to_string(), p);
+    true
 }
 
 fn provider_back(req: Request, app: &App) {
@@ -465,10 +521,14 @@ fn provider_back(req: Request, app: &App) {
     let from = crate::log::address(&req);
     let query = req.url().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
     let started = app.pending.lock().unwrap().remove(&key).filter(|p| p.expires > now() && !p.started.state.is_empty());
-    let (config, join_claim) = {
+    let (on, config, join_claim) = {
         let a = app.accounts.lock().unwrap();
-        (a.provider.config.clone(), a.join_claim())
+        (a.provider.enabled, a.provider.config.clone(), a.join_claim())
     };
+    // Switched off: nobody signs in this way, and nothing is kept.
+    if !on {
+        return respond(req, redirect("/"));
+    }
     let result = match started {
         None => Err("The sign-in took too long or was started elsewhere. Please try again.".to_string()),
         Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started, &join_claim).and_then(|identity| {
@@ -483,7 +543,8 @@ fn provider_back(req: Request, app: &App) {
         }
         Err(e) => {
             crate::log::refused(&Accounts::default(), "", &from, &crate::log::refusal_detail(&e, "at the organisation"));
-            app.pending.lock().unwrap().insert(key, Pending { started: crate::oidc::Started::default(), expires: now() + PROVIDER_SECONDS, error: Some(e) });
+            // (Kept for the sign-in screen only under a key of this server's, and only while there is room.)
+            remember(&mut app.pending.lock().unwrap(), &key, Pending { started: crate::oidc::Started::default(), expires: now() + PROVIDER_SECONDS, error: Some(e) }, now());
             respond(req, redirect("/"));
         }
     }
@@ -506,7 +567,7 @@ pub fn page_of(req: &Request) -> String {
     crate::live::page_name(&named.or_else(|| query(req, "me")).unwrap_or_default())
 }
 
-fn handle(req: Request, app: &Arc<App>) {
+pub(crate) fn handle(req: Request, app: &Arc<App>) {
     TAKES_GZIP.set(takes(&req, "gzip"));
     let path = req.url().split('?').next().unwrap_or("").to_string();
     let method = req.method().clone();
@@ -518,7 +579,8 @@ fn handle(req: Request, app: &Arc<App>) {
         let places: Vec<PathBuf> = crate::control::link_places_in_use(&app.accounts.lock().unwrap());
         let sharing = app.settings.lock().unwrap().sharing;
         let from = crate::log::address(&req);
-        if let Some((folder, file)) = crate::share::handle(req, &places, sharing) {
+        let works = |folder: &std::path::Path, link: &crate::store::Link| crate::control::link_works(&app.accounts.lock().unwrap(), folder, link);
+        if let Some((folder, file)) = crate::share::handle(req, &places, sharing, works) {
             crate::log::link_used(app, &folder, &file, &from);
         }
         return;
@@ -588,9 +650,10 @@ fn handle(req: Request, app: &Arc<App>) {
 }
 
 /// Sends an answer with the usual protective headers.
-pub fn respond<R: Read>(req: Request, r: Response<R>) {
+/// A long answer is sent on a thread of its own (door.rs).
+pub fn respond<R: Read + Send + 'static>(req: Request, r: Response<R>) {
     said_no(&req, r.status_code().0);
-    let _ = req.respond(hardened(r));
+    crate::door::send(req, hardened(r));
 }
 
 /// A request that failed or was refused is said on the server's output: what was asked (never the part after
@@ -625,6 +688,37 @@ fn path_for_the_log(url: &str) -> String {
 #[cfg(test)]
 mod said_tests {
     use super::path_for_the_log;
+
+    #[test]
+    fn waiting_sign_ins_are_few_and_only_under_keys_made_here() {
+        let waiting = |expires: u64| super::Pending { started: Default::default(), expires, error: None };
+        let mut pending = std::collections::HashMap::new();
+        assert!(!super::remember(&mut pending, "chosen-by-someone", waiting(100), 0));
+        assert!(!super::remember(&mut pending, "", waiting(100), 0));
+        for _ in 0..super::MOST_PENDING {
+            assert!(super::remember(&mut pending, &crate::share::new_token(), waiting(100), 0));
+        }
+        assert!(!super::remember(&mut pending, &crate::share::new_token(), waiting(100), 0), "full");
+        assert_eq!(pending.len(), super::MOST_PENDING);
+        // Once their time is up, there is room again.
+        assert!(super::remember(&mut pending, &crate::share::new_token(), waiting(200), 100));
+        assert_eq!(pending.len(), 1);
+    }
+
+    #[test]
+    fn a_panic_in_a_request_ends_neither_the_thread_nor_a_lock() {
+        let lock = std::sync::Arc::new(super::Lock::new(1));
+        let held = lock.clone();
+        super::guarded(move || {
+            let mut n = held.lock().unwrap();
+            *n = 2;
+            panic!("a request went wrong");
+        });
+        // Still here, and the lock that was held while it failed still works.
+        assert_eq!(*lock.lock().unwrap(), 2);
+        *lock.lock().unwrap() = 3;
+        assert_eq!(*lock.lock().unwrap(), 3);
+    }
 
     #[test]
     fn the_output_never_shows_a_token_or_what_follows_the_question_mark() {

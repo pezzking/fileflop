@@ -406,11 +406,16 @@ impl FileflopApp {
                     let own = me.has_password || !(me.directory || me.linked);
                     if own {
                         let w = ui.available_width().min(260.0);
+                        // (Changing a password asks for the one there is now.)
+                        if me.has_password {
+                            ui.add(egui::TextEdit::singleline(&mut self.forms.my_current).password(true).hint_text("Current password").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                        }
                         ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                     }
                     if own && soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
                         let pw = std::mem::take(&mut self.forms.my_password);
-                        self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw }, |app, r| {
+                        let current = std::mem::take(&mut self.forms.my_current);
+                        self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw, current }, |app, r| {
                             app.forms.my_note = Some(match r {
                                 Ok(()) => ("Your password is set.".into(), false),
                                 Err(e) => (e, true),

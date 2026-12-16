@@ -293,6 +293,8 @@ pub struct Forms {
     /// The user whose password is being set again, and the new one.
     pub reset: Option<(String, String)>,
     pub my_password: String,
+    /// The password there is now, to change it.
+    pub my_current: String,
     pub my_note: Option<(String, bool)>,
     /// A new default password for encrypted downloads being typed (shown as typed or as dots), and
     /// whether the field is open (it is closed while one is set, until "Change").
@@ -350,6 +352,7 @@ impl Default for Forms {
             user_error: None,
             reset: None,
             my_password: String::new(),
+            my_current: String::new(),
             my_note: None,
             zip_password: String::new(),
             zip_password_shown: false,
@@ -561,7 +564,7 @@ impl Thumbs {
             let url = net::url("/api/thumb", &[("root", &root), ("path", &path)]);
             let (arrived, ctx, generation) = (self.arrived.clone(), ctx.clone(), self.generation);
             net::spawn(async move {
-                let bytes = match net::fetch("GET", &url, Body::Empty).await {
+                let bytes = match net::fetch_picture(&url).await {
                     Ok((200, b)) => Some(b),
                     _ => None,
                 };
@@ -814,7 +817,9 @@ impl FileflopApp {
     fn send_raw(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<Vec<u8>, String>) + 'static) {
         let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
         net::spawn(async move {
-            let (signed_out, result) = answer_of(net::fetch(method, &url, body).await);
+            // (A big picture the server is busy making for others is asked for again after a pause.)
+            let answer = if method == "GET" && url.starts_with("/api/preview") { net::fetch_picture(&url).await } else { net::fetch(method, &url, body).await };
+            let (signed_out, result) = answer_of(answer);
             inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
                 if signed_out && app.user.is_some() {
                     app.signed_out();

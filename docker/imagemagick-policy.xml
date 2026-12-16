@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fileflop's ImageMagick policy (copied over the system's one in the Dockerfile). ImageMagick only draws
+  thumbnails of pictures here (HEIC, AVIF, PSD, SVG, camera raw, JPEG 2000, EXR, PDF). Refused: the formats that
+  read other files or draw text from them (MVG, MSVG, MSL, TEXT, LABEL, CAPTION, ...), the ones that open windows
+  or other programs, PostScript (PDF is drawn by Ghostscript in safe mode), and anything fetched from the network.
+-->
+<policymap>
+  <policy domain="resource" name="memory" value="512MiB"/>
+  <policy domain="resource" name="map" value="1GiB"/>
+  <policy domain="resource" name="disk" value="2GiB"/>
+  <policy domain="resource" name="width" value="32KP"/>
+  <policy domain="resource" name="height" value="32KP"/>
+  <policy domain="resource" name="area" value="256MP"/>
+  <policy domain="resource" name="time" value="60"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="{MVG,MSVG,TEXT,TXT,LABEL,CAPTION,PANGO,MSL,EPHEMERAL,SHOW,WIN,X,PLT,PS,PS2,PS3,EPS,EPI,EPSI,EPSF,XPS,URL,HTTP,HTTPS,FTP}"/>
+  <policy domain="delegate" rights="none" pattern="{HTTP,HTTPS,FTP}"/>
+</policymap>

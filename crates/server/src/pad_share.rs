@@ -63,6 +63,12 @@ fn may_use(a: &Accounts, user: &str) -> bool {
     a.user(user).map(|u| u.works()).unwrap_or(false) && a.rights_of(user).pad
 }
 
+/// Whether the pads of `owner` reach the people they are shared with now: the owner's account works, and they
+/// may use the Scratchpad and share. (When that is so again, the shares are back.)
+fn owner_shares(a: &Accounts, owner: &str) -> bool {
+    may_use(a, owner) && a.rights_of(owner).share
+}
+
 /// Everyone who may have the pad open now: its owner and those its shares reach.
 fn audience(a: &Accounts, owner: &str, pad: &str) -> Vec<String> {
     let mut v = vec![owner.to_string()];
@@ -91,7 +97,8 @@ pub fn access(app: &App, user: &User, pad: &str) -> Result<Access, No> {
         let given: Vec<&PadShare> = a.pad_shares.iter().filter(|s| s.pad == pad && s.owner != user.id && reaches(&a, s, &user.id)).collect();
         let owner = given.first().map(|s| s.owner.clone()).ok_or(No::Gone)?;
         let writable = given.iter().filter(|s| s.owner == owner).any(|s| s.writable);
-        if !a.user(&owner).map(|u| u.works()).unwrap_or(false) || !app.pads.exists(&owner, pad) {
+        // (Shared only while its owner may use the Scratchpad and share: it is back when they may again.)
+        if !owner_shares(&a, &owner) || !app.pads.exists(&owner, pad) {
             return Err(No::Gone);
         }
         (owner, if writable { Role::Edit } else { Role::Read })
@@ -162,7 +169,7 @@ pub fn list(app: &App, user: &User) -> Vec<PadInfo> {
         let grants = pads.iter().map(|p| grants_of(&a, &user.id, &p.id)).collect();
         let mut given: Vec<(String, String, bool, String)> = Vec::new();
         for s in a.pad_shares.iter().filter(|s| s.owner != user.id && reaches(&a, s, &user.id)) {
-            if !a.user(&s.owner).map(|u| u.works()).unwrap_or(false) {
+            if !owner_shares(&a, &s.owner) {
                 continue;
             }
             match given.iter_mut().find(|(o, p, ..)| *o == s.owner && *p == s.pad) {
@@ -522,6 +529,21 @@ pub(crate) mod tests {
         assert_eq!(post(&admin_h, "/api/pad/bring-back", &format!(r#"{{"pad":"{}"}}"#, gone.id)).0, 200);
         assert!(list(session).iter().find(|p| p.title == "Plans").unwrap().shared_with.is_empty());
         assert!(!list(&pat).iter().any(|p| p.title == "Plans"));
+
+        // A member's own pad shared with kim: it stays shared only while pat may share and use the Scratchpad.
+        let (status, body) = post(&pat_h, "/api/pad/new", r#"{"title":"Pat's","text":"pat's own"}"#);
+        assert_eq!(status, 200);
+        let pats: PadInfo = serde_json::from_str(&body).unwrap();
+        assert_eq!(post(&pat_h, "/api/pad/share", &format!(r#"{{"pad":"{}","grants":[{{"person":"kim","writable":false}}]}}"#, pats.id)).0, 200);
+        let kim_sees = || get(&kim, &format!("/api/pad?pad={}", pats.id)).0;
+        assert_eq!(kim_sees(), 200);
+        for taken in [r#""share":false"#, r#""pad":false"#] {
+            admin_op(&off.replace(r#""pad":false"#, r#""pad":true"#).replace(&taken.replace("false", "true"), taken));
+            assert_eq!(kim_sees(), 404, "{taken}");
+            assert!(!list(&kim).iter().any(|p| p.id == pats.id), "{taken}");
+            admin_op(&off.replace(r#""pad":false"#, r#""pad":true"#));
+            assert_eq!(kim_sees(), 200, "back with {taken}");
+        }
 
         // The log names whom, never the text.
         let day = std::fs::read_dir(root.join("data/log")).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<String>();

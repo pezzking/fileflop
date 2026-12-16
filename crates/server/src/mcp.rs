@@ -77,10 +77,10 @@ pub fn handle(mut req: Request, app: &App) {
         }
     };
     let _noted = crate::log::with_key(&user.id, &key.name);
-    let mut body = Vec::new();
-    if req.as_reader().take(http::MOST_JSON + 1).read_to_end(&mut body).is_err() {
-        return http::respond(req, problem(400, "The request couldn't be read."));
-    }
+    let body = match crate::door::read_body(&mut req, http::MOST_JSON) {
+        Ok(b) => b,
+        Err(a) => return http::respond(req, a),
+    };
     if body.len() as u64 > http::MOST_JSON {
         return http::respond(req, problem(413, "The request is too big."));
     }

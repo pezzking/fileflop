@@ -939,14 +939,21 @@ fn zipped_text(path: &Path) -> Option<String> {
     if names.is_empty() {
         return None;
     }
+    // (A file made to hold a great many parts, each unpacking to a lot, is read only so far: its parts in
+    // all at most 16 times the text that is kept.)
+    let mut read = 0u64;
     let mut out = String::new();
     for n in names {
+        if read > 16 * TEXT_MOST as u64 {
+            break;
+        }
         let Ok(part) = zip.by_name(&n) else { continue };
         let mut xml = Vec::new();
         // (A part that unpacks to more than this is cut: a zip file can be made to unpack to a lot.)
         if part.take(4 * TEXT_MOST as u64).read_to_end(&mut xml).is_err() {
             continue;
         }
+        read += xml.len() as u64;
         xml_words(&String::from_utf8_lossy(&xml), &mut out);
         out.push('\n');
         if out.len() > TEXT_MOST {
@@ -1277,7 +1284,6 @@ mod tests {
     use super::*;
     use crate::accounts::{Accounts, Role, Section};
     use fileflop_shared::api::{AdminOp, Op, OpRequest};
-    use std::sync::Mutex;
 
     struct Scratch(PathBuf);
     impl Drop for Scratch {
@@ -1288,10 +1294,10 @@ mod tests {
 
     fn app_with(a: Accounts, data: &Path) -> App {
         App {
-            accounts: Mutex::new(a),
-            settings: Mutex::new(Default::default()),
-            sessions: Mutex::new(Default::default()),
-            pending: Mutex::new(Default::default()),
+            accounts: crate::http::Lock::new(a),
+            settings: crate::http::Lock::new(Default::default()),
+            sessions: crate::http::Lock::new(Default::default()),
+            pending: crate::http::Lock::new(Default::default()),
             found: Default::default(),
             hub: Default::default(),
             pads: Default::default(),

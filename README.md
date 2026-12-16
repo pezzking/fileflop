@@ -9,7 +9,7 @@ A short tour with pictures and tips: [pezzking.github.io/fileflop](https://pezzk
 A file manager you run as a Docker image and open in the browser: folders shown as a list, tiles or columns, with
 thumbnails (pictures, 3D models, and with the helper programs in the image also videos, PDFs and office
 documents), previews, search by name, tag and the words inside files, stars, tags and notes, a rating of one to five, fields of your own, a trash, zip and
-unzip, uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
+unzip (a zip unpacks to at most 200 times its size, or 64 MB for a small one, and 100,000 files, never filling the disk), uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
 
 **Sharing a folder with people.** Right-click a folder in My files (or use the details panel) and choose "Share with
 people…": pick who (people, or groups, listed first), and whether they can view or also edit. They find it in their sidebar under
@@ -168,7 +168,7 @@ instead (Photos its tiles), and the choice is kept for the next folder.
 Also: people with their own home folders (passwords, or sign-in through an OpenID Connect provider or an LDAP
 directory), groups, shared sections for everyone or for chosen groups, external storage (a mounted folder: a volume mounted into the container; an NFS share; an FTP server; an S3 bucket on AWS or another S3 store; a Windows or Samba share over SMB 2 or 3. Fileflop speaks FTP, S3 and SMB itself, so nothing is mounted into the container. When an admin allows it, a member may add an FTP server, bucket or share of their own), and 15 themes besides
 Fileflop's own two. Admins set up users, sign-in, shared sections, external storage and previews in the control panel, at the foot
-of the sidebar; everyone's own password and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
+of the sidebar; everyone's own password (changed by typing the current one too) and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
 **My files for members.** An admin can switch off "My files" for everyone who is not an admin (control panel,
 Features, or `FILEFLOP_MY_FILES_FOR_MEMBERS=0`): members then work only in the shared sections and external storage
@@ -177,9 +177,11 @@ refuses every way into them, and their sharing links and the folders they shared
 everything is back. Admins always keep their own files.
 
 **External storage of members' own.** Only admins add external storage, unless an admin lets members add an FTP
-server, S3 bucket or SMB share of their own too (control panel, Features, or `FILEFLOP_MEMBERS_ADD_STORAGE=1`). Allow
-it only if you trust your members: the server then connects to any address they type, also inside your network.
-Switched off, what a member added before keeps working for them (so the server still connects there) and they can
+server, S3 bucket or SMB share of their own too (control panel, Features, or `FILEFLOP_MEMBERS_ADD_STORAGE=1`). The
+server then connects to the addresses they type, but only outside your network: never to this machine, a private,
+link-local, unique-local or shared (CGNAT) address, checked on the address it really connects to. To let members reach
+storage inside your network too, set `FILEFLOP_MEMBERS_STORAGE_PRIVATE=1` (only if you trust them). What admins add,
+and what the environment sets, can be anywhere. Switched off, what a member added before keeps working for them (so the server still connects there) and they can
 still remove it; they can't add another. An admin can remove it on External storage.
 
 **Encrypted files.** Fileflop can encrypt the files it keeps, with one key for the whole server: whoever reads the
@@ -230,8 +232,8 @@ account that may look people up, where people are (`ou=people,dc=example,dc=com`
 in (their DNs, separated by `;`; being in one is enough), and one whose members are admins. A CA certificate of your own goes as a file into `/data`. "Try it" checks a
 name (and password) before you switch it on. People then sign in with their directory name and password on the
 usual screen; a Fileflop password is tried first, so an admin with one can always get in. Someone new gets an
-account only when you allow it, and joins an existing account of the same name only when you switch that on (or
-link them by hand under "Linked sign-in" on the Users page).
+account only when you allow it, and joins an existing account of the same name only when you switch that on, and
+never one that has a Fileflop password of its own (link those by hand under "Linked sign-in" on the Users page).
 
 **One account for both ways in.** Someone who signs in through the OpenID Connect provider and also with their
 directory name gets two accounts, unless you switch on "One account for the directory and your organisation's sign-in"
@@ -295,8 +297,9 @@ write there. Give the mounted source to admins only, or every member who sees it
 at every sign-in when the directory or the OpenID Connect provider (its `groups` claim) names a group of the same
 name. A shared section, and external storage an admin adds, is for everyone or only for chosen groups, each to view or to
 edit (Shared sections and External storage, "Access…"); a folder can be shared with a group. On a person's form and a group's form, permissions can be switched off:
-uploading (and new folders, and saving pads as files), downloading (looking stays), making sharing links (which
-needs downloading too), sharing with people, the Scratchpad, and emptying the trash (which also covers deleting for good at once); and a space limit in MB for
+uploading (and new folders, saving pads as files, and copying, duplicating, zipping, unzipping or sending files to another
+place), downloading (looking stays), making sharing links (which needs downloading too; a link works only while the
+person who made it may still make links, download and reach that place, and works again when they may), sharing with people, the Scratchpad, and emptying the trash (which also covers deleting for good at once); and a space limit in MB for
 the person's own files, the trash included. The strictest setting wins: a permission is off when it is off for the person or for any group they are
 in; the smallest limit counts. Admins always have every permission. The server checks every request; the page only hides
 what is off. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
@@ -367,6 +370,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_HOME_TEMPLATE` | Where new users' "My files" are made: `<mounted source's name>/users/{name}` (`{name}`: the sign-in name before the "@"; `{login}`: all of it); not set: Fileflop's own storage |
 | `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `1`: people who are not admins may add an FTP server, S3 bucket or SMB share of their own; `0` or not set: only admins add external storage |
+| `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | `1`: what members add may also be inside your network (this machine, private and link-local addresses); not set: only outside it |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`, `s3`, `smb`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |

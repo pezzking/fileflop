@@ -137,6 +137,29 @@ fn first_png(dir: &Path) -> Option<image::DynamicImage> {
     image::open(found.first()?).ok()
 }
 
+/// What ffmpeg may do with a video: read the file itself and nothing else (no web address, no other file a
+/// playlist names), and only as one of the containers of the videos Fileflop shows. A file that holds a
+/// playlist or anything else is refused, whatever its name.
+const VIDEO_INPUT: [&str; 4] = ["-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegvideo,mpegts,m4v"];
+
+/// What ImageMagick is told to read: the first page or frame of the file, in the format its ending names
+/// ("psd:/…/x.psd[0]"), so it never goes by what the file holds instead (a file named .psd that holds drawing
+/// commands is read as a PSD, and fails). An ending that names no single format (.raw) is left to ImageMagick.
+fn magick_input(path: &Path) -> std::ffi::OsString {
+    let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let format = match ending.as_str() {
+        "heic" | "heif" | "avif" | "svg" | "psd" | "cr2" | "nef" | "arw" | "dng" | "jp2" | "exr" | "pdf" => Some(ending.as_str()),
+        _ => None,
+    };
+    let mut input = std::ffi::OsString::new();
+    if let Some(f) = format {
+        input.push(format!("{f}:"));
+    }
+    input.push(path.as_os_str());
+    input.push("[0]");
+    input
+}
+
 /// A picture of a file made by a helper program, or nothing when no helper can.
 fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<image::DynamicImage> {
     let dir = scratch_dir();
@@ -151,7 +174,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
                 // A frame one second in; a very short film gives its first frame.
                 for at in ["1", "0"] {
                     let scale = format!("scale={edge}:{edge}:force_original_aspect_ratio=decrease");
-                    if run(Command::new(ffmpeg).args(["-y", "-loglevel", "error", "-ss", at, "-i"]).arg(path).args(["-frames:v", "1", "-vf", &scale]).arg(&out)) {
+                    if run(Command::new(ffmpeg).args(["-y", "-loglevel", "error"]).args(VIDEO_INPUT).args(["-ss", at, "-i"]).arg(path).args(["-frames:v", "1", "-vf", &scale]).arg(&out)) {
                         result = image::open(&out).ok();
                     }
                     if done(&result) {
@@ -170,9 +193,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
             }
             if !done(&result) {
                 if let Some(magick) = &h.magick {
-                    let mut first = path.as_os_str().to_os_string();
-                    first.push("[0]");
-                    if run(Command::new(magick).arg(first).args(["-background", "white", "-flatten", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
+                    if run(Command::new(magick).arg(magick_input(path)).args(["-background", "white", "-flatten", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
                         result = image::open(&out).ok();
                     }
                 }
@@ -194,9 +215,7 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
             }
             if !done(&result) {
                 if let Some(magick) = &h.magick {
-                    let mut first = path.as_os_str().to_os_string();
-                    first.push("[0]");
-                    if run(Command::new(magick).arg(first).args(["-auto-orient", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
+                    if run(Command::new(magick).arg(magick_input(path)).args(["-auto-orient", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
                         result = image::open(&out).ok();
                     }
                 }
@@ -304,27 +323,72 @@ pub fn can_thumbnail(kind: Kind, h: &Helpers) -> bool {
 /// At most this many pictures are made at once (helpers like LibreOffice are heavy).
 const AT_ONCE: usize = 3;
 
-static RUNNING: Mutex<usize> = Mutex::new(0);
-static FREE: Condvar = Condvar::new();
+/// The turns to make pictures: how many are taken, and the signal when one is given back.
+struct Turns {
+    running: Mutex<usize>,
+    free: Condvar,
+}
 
-/// Waits for a turn to make a picture; the turn ends when the returned value is dropped.
-struct Turn;
+static TURNS: Turns = Turns { running: Mutex::new(0), free: Condvar::new() };
+
+/// A turn to make a picture; it ends when the returned value is dropped.
+struct Turn(&'static Turns);
+
+/// How long a request waits for a turn before it is told to ask again later (it never holds a worker long).
+const TURN_WAIT: Duration = Duration::from_secs(2);
 
 impl Turn {
-    fn take() -> Turn {
-        let mut n = RUNNING.lock().unwrap();
+    fn within(turns: &'static Turns, wait: Duration) -> Option<Turn> {
+        let until = Instant::now() + wait;
+        let mut n = turns.running.lock().unwrap_or_else(|p| p.into_inner());
         while *n >= AT_ONCE {
-            n = FREE.wait(n).unwrap();
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            n = turns.free.wait_timeout(n, left).unwrap_or_else(|p| p.into_inner()).0;
         }
         *n += 1;
-        Turn
+        Some(Turn(turns))
     }
+}
+
+/// Why there is no picture.
+#[derive(Debug, PartialEq)]
+pub enum NoPicture {
+    /// None can be made of this file (or the last try failed, a short while ago).
+    Cannot,
+    /// The helpers are busy with other pictures: ask again in a moment.
+    Busy,
+}
+
+/// A picture that couldn't be made is not tried again for this long (the file unchanged).
+const FAILED_FOR: Duration = Duration::from_secs(600);
+/// Failed pictures remembered at most.
+const FAILED_MOST: usize = 10_000;
+static FAILED: Mutex<Option<std::collections::HashMap<PathBuf, Instant>>> = Mutex::new(None);
+
+fn failed_lately(key: &Path) -> bool {
+    let mut f = FAILED.lock().unwrap_or_else(|p| p.into_inner());
+    f.get_or_insert_with(Default::default).get(key).is_some_and(|at| at.elapsed() < FAILED_FOR)
+}
+
+fn remember_failed(key: PathBuf) {
+    let mut f = FAILED.lock().unwrap_or_else(|p| p.into_inner());
+    let m = f.get_or_insert_with(Default::default);
+    if m.len() >= FAILED_MOST {
+        m.retain(|_, at| at.elapsed() < FAILED_FOR);
+        if m.len() >= FAILED_MOST {
+            m.clear();
+        }
+    }
+    m.insert(key, Instant::now());
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        *RUNNING.lock().unwrap() -= 1;
-        FREE.notify_one();
+        *self.0.running.lock().unwrap_or_else(|p| p.into_inner()) -= 1;
+        self.0.free.notify_one();
     }
 }
 
@@ -339,20 +403,36 @@ fn fnv(text: &str) -> u64 {
 
 /// A picture of a file as PNG, at most `edge` pixels on its longest side. Kept in `cache` (when given),
 /// under a name made from the file's place, time and size, so a changed file gets a new picture.
-pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Option<Vec<u8>> {
-    let md = std::fs::metadata(path).ok()?;
+/// None can be made: the helpers were busy for a moment (`NoPicture::Busy`), or it can't be (and that is
+/// remembered a while, so a file that fails isn't tried again and again).
+pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
+    png_with(&TURNS, path, kind, edge, helpers, cache)
+}
+
+fn png_with(turns: &'static Turns, path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
+    let md = std::fs::metadata(path).map_err(|_| NoPicture::Cannot)?;
     // (The kept pictures are sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
     // No picture of a sealed file is kept by a server that can't seal it.
     let cached = cache.filter(|_| !fileflop_shared::model::is_sealed_name(path) || crate::sealed::own_can_seal()).map(|d| cache_file(d, path, &md, edge));
     if let Some(bytes) = cached.as_ref().and_then(|p| crate::sealed::own_read(p).ok()) {
-        return Some(bytes);
+        return Ok(bytes);
+    }
+    let tried = cache_file(Path::new(""), path, &md, edge);
+    if failed_lately(&tried) {
+        return Err(NoPicture::Cannot);
     }
     let img = {
-        let _turn = Turn::take();
-        picture(path, kind, edge, helpers)?
+        let _turn = Turn::within(turns, TURN_WAIT).ok_or(NoPicture::Busy)?;
+        match picture(path, kind, edge, helpers) {
+            Some(img) => img,
+            None => {
+                remember_failed(tried);
+                return Err(NoPicture::Cannot);
+            }
+        }
     };
     let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    img.write_to(&mut out, image::ImageFormat::Png).map_err(|_| NoPicture::Cannot)?;
     let bytes = out.into_inner();
     if let Some(p) = &cached {
         if let Some(dir) = p.parent() {
@@ -363,7 +443,7 @@ pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<
             let _ = std::fs::write(p, kept);
         }
     }
-    Some(bytes)
+    Ok(bytes)
 }
 
 /// Where the picture of a file is kept: a name made from its place, time and size.
@@ -420,4 +500,101 @@ pub fn photo_details(path: &Path) -> Vec<(String, String)> {
     add("ISO", exif::Tag::PhotographicSensitivity);
     add("Focal length", exif::Tag::FocalLength);
     out
+}
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+
+    /// A short film in each kind Fileflop shows, made with ffmpeg (when this computer has it).
+    #[test]
+    fn videos_of_every_kind_get_a_picture_and_nothing_else_is_read() {
+        let Some(ffmpeg) = Helpers::detect().ffmpeg else { return };
+        let h = Helpers { ffmpeg: Some(ffmpeg.clone()), ..Default::default() };
+        let dir = scratch_dir();
+        let make = |name: &str, extra: &[&str]| {
+            let out = dir.join(name);
+            let ok = Command::new(&ffmpeg).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5", "-t", "2"]).args(extra).arg(&out).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+            ok.then_some(out)
+        };
+        let yuv = ["-pix_fmt", "yuv420p"];
+        for (name, extra) in [
+            ("a.mp4", &yuv[..]),
+            ("a.mov", &yuv[..]),
+            ("a.mkv", &yuv[..]),
+            ("a.avi", &[][..]),
+            ("a.webm", &["-c:v", "libvpx"][..]),
+            ("a.m4v", &yuv[..]),
+            ("a.wmv", &[][..]),
+            ("a.flv", &[][..]),
+            ("a.mpg", &["-c:v", "mpeg1video", "-r", "25"][..]),
+            ("a.mpeg", &["-c:v", "mpeg2video", "-r", "25"][..]),
+            ("a.3gp", &["-c:v", "mpeg4"][..]),
+        ] {
+            let Some(film) = make(name, extra) else {
+                eprintln!("(this ffmpeg can't make {name}: not tried)");
+                continue;
+            };
+            assert!(helper_picture(&film, Kind::Video, 64, &h).is_some(), "{name}");
+        }
+        // A picture of another kind under a video's name: ffmpeg would read it, and may not.
+        let gif = make("not-a-film.gif", &[]).expect("a gif");
+        let named = dir.join("not-a-film.mp4");
+        std::fs::rename(&gif, &named).unwrap();
+        assert!(helper_picture(&named, Kind::Video, 64, &h).is_none(), "only the containers of videos");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_waits_only_a_moment_for_its_turn_and_a_failed_one_is_not_made_again_soon() {
+        let dir = scratch_dir();
+        // All turns taken: the request is told to come back, and that is not remembered as a failure.
+        static MINE: Turns = Turns { running: Mutex::new(0), free: Condvar::new() };
+        let busy: Vec<Turn> = (0..AT_ONCE).map(|_| Turn::within(&MINE, Duration::ZERO).unwrap()).collect();
+        let photo = dir.join("photo.png");
+        image::RgbaImage::new(8, 8).save(&photo).unwrap();
+        let started = Instant::now();
+        assert_eq!(png_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Busy));
+        assert!(started.elapsed() < TURN_WAIT + Duration::from_secs(1));
+        drop(busy);
+        assert!(png_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None).is_ok(), "made once there is a turn");
+        // A broken picture fails once, and is then not tried again for a while.
+        let broken = dir.join("broken.png");
+        std::fs::write(&broken, b"not a picture").unwrap();
+        assert_eq!(png(&broken, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Cannot));
+        let md = std::fs::metadata(&broken).unwrap();
+        assert!(failed_lately(&cache_file(Path::new(""), &broken, &md, 8)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imagemagick_is_told_the_format_by_the_ending() {
+        let at = |p: &str| magick_input(Path::new(p)).to_string_lossy().to_string();
+        assert_eq!(at("/data/homes/u1/look.psd"), "psd:/data/homes/u1/look.psd[0]");
+        assert_eq!(at("/data/homes/u1/Look.SVG"), "svg:/data/homes/u1/Look.SVG[0]");
+        assert_eq!(at("/data/x/scan.pdf"), "pdf:/data/x/scan.pdf[0]");
+        assert_eq!(at("/data/x/photo.heic"), "heic:/data/x/photo.heic[0]");
+        // (".raw" names no one format in ImageMagick: its RAW is something else.)
+        assert_eq!(at("/data/x/shot.raw"), "/data/x/shot.raw[0]");
+    }
+
+    #[test]
+    fn the_imagemagick_policy_refuses_what_reads_other_files_or_the_network() {
+        let policy = include_str!("../../../docker/imagemagick-policy.xml");
+        let refused = |domain: &str| -> Vec<String> {
+            let line = policy.lines().find(|l| l.contains(&format!(r#"domain="{domain}" rights="none""#))).unwrap_or_default();
+            line.split("pattern=\"{").nth(1).and_then(|p| p.split("}\"").next()).unwrap_or_default().split(',').map(|c| c.trim().to_uppercase()).collect()
+        };
+        let coders = refused("coder");
+        for c in ["MVG", "MSVG", "TEXT", "LABEL", "CAPTION", "MSL", "EPHEMERAL", "SHOW", "WIN", "PLT", "URL", "HTTP", "HTTPS", "FTP"] {
+            assert!(coders.iter().any(|x| x == c), "{c}");
+        }
+        for kept in ["SVG", "PSD", "HEIC", "HEIF", "AVIF", "PDF", "DNG", "CR2", "NEF", "ARW", "JP2", "EXR", "PNG"] {
+            assert!(!coders.iter().any(|x| x == kept), "{kept} keeps working");
+        }
+        for d in ["HTTP", "HTTPS", "FTP"] {
+            assert!(refused("delegate").iter().any(|x| x == d), "{d}");
+        }
+        assert!(policy.contains(r#"domain="path" rights="none" pattern="@*""#));
+    }
 }

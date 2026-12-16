@@ -740,8 +740,15 @@ fn a_restart_signs_nobody_out() {
     assert_eq!(s.as_page(&left, "GET", "/api/admin", &Value::Null).0, 401, "signed out stays signed out");
     let (_, mine) = s.as_page(&riley, "GET", "/api/admin", &Value::Null);
     assert!(mine["disk"].is_null(), "not a member's business");
+    // One's own password is changed only with the current one: without it, or with a wrong one, nothing changes.
+    let (status, said) = s.as_page(&riley, "POST", "/api/admin", &json!({ "SetPassword": { "id": riley_id, "password": "taken over by someone" } }));
+    assert_eq!(status, 403, "{said}");
+    let (status, said) = s.as_page(&riley, "POST", "/api/admin", &json!({ "SetPassword": { "id": riley_id, "password": "taken over by someone", "current": "a wrong guess" } }));
+    assert_eq!(status, 403, "{said}");
+    assert!(!said.to_string().contains("a wrong guess"), "the password is never said back");
+    assert_eq!(s.as_page(&phone, "GET", "/api/admin", &Value::Null).0, 200, "nothing changed");
     // A new password ends the person's other sign-ins, and nobody else's.
-    assert_eq!(s.as_page(&riley, "POST", "/api/admin", &json!({ "SetPassword": { "id": riley_id, "password": "riley's next long password" } })).0, 200);
+    assert_eq!(s.as_page(&riley, "POST", "/api/admin", &json!({ "SetPassword": { "id": riley_id, "password": "riley's next long password", "current": RILEY_PASSWORD } })).0, 200);
     assert_eq!(s.as_page(&phone, "GET", "/api/admin", &Value::Null).0, 401);
     s.stop();
     let s = Server::start_with(&dir, &env);

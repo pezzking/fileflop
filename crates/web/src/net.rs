@@ -58,6 +58,19 @@ pub use browser::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use local::*;
 
+/// A picture the server is still busy making for others (503): asked again after a pause, a few times.
+pub async fn fetch_picture(url: &str) -> Result<(u16, Vec<u8>), String> {
+    let mut answer = fetch("GET", url, Body::Empty).await;
+    for wait in [1500, 3000, 6000, 10000] {
+        if !matches!(answer, Ok((503, _))) {
+            break;
+        }
+        pause(wait).await;
+        answer = fetch("GET", url, Body::Empty).await;
+    }
+    answer
+}
+
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use super::{Body, UNREACHABLE};
@@ -73,6 +86,16 @@ mod browser {
     /// Lets something that waits for the server run beside the drawing.
     pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
         wasm_bindgen_futures::spawn_local(work);
+    }
+
+    /// Waits this many milliseconds, letting the page go on.
+    pub async fn pause(ms: i32) {
+        let promise = js_sys::Promise::new(&mut |resolve, _| {
+            if let Some(w) = window() {
+                let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+            }
+        });
+        let _ = JsFuture::from(promise).await;
     }
 
     /// Sends a request to the server; the answer's status and body.
@@ -431,6 +454,10 @@ mod local {
 
     pub async fn fetch(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
         fetch_now(method, url, body)
+    }
+
+    pub async fn pause(ms: i32) {
+        std::thread::sleep(std::time::Duration::from_millis(ms.max(0) as u64));
     }
 
     /// Sends a request and waits for the answer: its status and body.

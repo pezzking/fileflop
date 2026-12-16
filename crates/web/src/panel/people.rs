@@ -639,7 +639,7 @@ impl FileflopApp {
                     }
                     if soft_button(ui, "Save", None, &pal, false).clicked() {
                         let pw = self.forms.reset.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
-                        ops.push(AdminOp::SetPassword { id: u.id.clone(), password: pw });
+                        ops.push(AdminOp::SetPassword { id: u.id.clone(), password: pw, current: String::new() });
                         done = true;
                     }
                     if soft_button(ui, "Cancel", None, &pal, false).clicked() {

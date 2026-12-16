@@ -79,6 +79,7 @@ What the server reads from its environment:
 | `FILEFLOP_ADMIN_PASSWORD` | not set | Only on a first start with no accounts: makes an admin called `admin` with this password |
 | `FILEFLOP_LOG_DAYS` | `90` | Days the activity log (`<data>/log/<day>.jsonl`) is kept |
 | `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
+| `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | not set | `1`: FTP, S3 and SMB storage that members add may be inside the network too (else only addresses outside it are connected to: `remote::reachable`) |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `0` | `1`: people who are not admins may add FTP, S3 or SMB storage of their own (`Accounts::members_add_storage`, checked at `AdminOp::AddMount`) |
 | `FILEFLOP_OIDC_…`, `FILEFLOP_LDAP_…`, `FILEFLOP_MAIL_…`, `FILEFLOP_EMBEDDINGS_…`, `FILEFLOP_SECTION_<n>_…`, `FILEFLOP_MOUNT_<n>_…` | not set | Sign-in, e-mail, search by meaning, sections and mounts (the README has the table). Read by `env.rs` at every start; the names are in `crates/shared/src/env.rs` |
@@ -166,6 +167,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 |---|---|
 | `crates/server/src/main.rs` | Starts the server, `--version`, `--health`, `--screenshot` |
 | `crates/server/src/http.rs` | The web server: who a request comes from, the page's files, sign-in through a provider, handing on requests |
+| `crates/server/src/door.rs` | Keeping the 16 workers free: one thread takes every request and answers the health check; a request whose body is still coming, and a long answer (a file, a zip, a preview), get threads of their own, limited in all and per person or address. A panic in a request ends only that request (`http::guarded`, `http::Lock`) |
 | `crates/server/src/sessions.rs` | Who is signed in, kept across restarts |
 | `crates/server/src/api.rs` | Everything under `/api`: listing, files, changes, uploads, settings, people and places |
 | `crates/server/src/download.rs` | Downloads got ready first (`/api/download`, `/api/ticket/...`): encrypted zips, one-time tickets; zips sent while they are made |

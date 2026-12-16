@@ -236,6 +236,46 @@ fn unzip_never_writes_outside() {
 }
 
 #[test]
+fn a_zip_unpacks_only_so_much_and_never_fileflops_own_names() {
+    let home = scratch("bomb");
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    // 70 MB of zeros, packed small: far more than 200 times the zip's size.
+    let bomb = home.join("bomb.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&bomb).unwrap());
+    zw.start_file("zeros.bin", opts).unwrap();
+    let mb = vec![0u8; 1 << 20];
+    for _ in 0..70 {
+        zw.write_all(&mb).unwrap();
+    }
+    zw.finish().unwrap();
+    assert_eq!(ops::unzip(&bomb).unwrap_err(), ops::UNPACKS_TOO_MUCH);
+    assert!(!home.join("bomb").exists(), "what was half unpacked is gone");
+    // A space limit counts what comes out, not what the zip says.
+    assert_eq!(ops::unzip_within(&bomb, Some(1000)).unwrap_err(), ops::TOO_BIG);
+    // Too many things in it: refused before anything is written.
+    let many = home.join("many.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&many).unwrap());
+    for i in 0..=ops::MOST_ENTRIES {
+        zw.add_directory(format!("d{i}/"), opts).unwrap();
+    }
+    zw.finish().unwrap();
+    assert_eq!(ops::unzip(&many).unwrap_err(), ops::TOO_MANY_ENTRIES);
+    assert!(!home.join("many").exists());
+    // Fileflop's own folder and files are left out: they could carry its notes and links.
+    let own = home.join("own.zip");
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(&own).unwrap());
+    for name in ["x/.fileflop/meta.json", ".fileflop/meta.json", &format!("x/{}abc", model::SAVING_PREFIX), "x/fine.txt"] {
+        zw.start_file(name, opts).unwrap();
+        zw.write_all(b"{}").unwrap();
+    }
+    zw.finish().unwrap();
+    let out = ops::unzip(&own).unwrap();
+    assert!(out.join("x/fine.txt").is_file());
+    assert!(!out.join("x/.fileflop").exists() && !out.join(".fileflop").exists());
+    assert_eq!(std::fs::read_dir(out.join("x")).unwrap().count(), 1, "only fine.txt");
+}
+
+#[test]
 fn models_read_and_draw() {
     let tri = [[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 5.0]], [[0.0, 0.0, 0.0], [0.0, 10.0, 5.0], [0.0, 0.0, 8.0]]];
     let binary = stl::write_binary(&tri, "test");
@@ -342,6 +382,133 @@ fn passwords_are_kept_as_hashes() {
     assert!(!password_matches(&hash, "correct horsf"));
     assert!(!password_matches("not a hash", "anything"));
     assert_ne!(hash, hash_password("correct horse").unwrap(), "the same password is stored differently each time");
+}
+
+#[test]
+fn a_sharing_link_works_only_while_its_maker_may_hand_it_out() {
+    use crate::accounts::{Accounts, Role, Section};
+    use fileflop_shared::api::SectionGroup;
+    use crate::control::link_works;
+    let d = scratch("link-maker");
+    let mut a = Accounts::default();
+    a.add_user("boss", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+    let alice = a.add_user("alice", "", Some("a long password"), Role::Member, None, &d.join("homes")).unwrap();
+    let g = a.add_group("Design").unwrap();
+    a.groups.iter_mut().find(|x| x.id == g.id).unwrap().members.push(alice.id.clone());
+    std::fs::create_dir_all(d.join("design")).unwrap();
+    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: true }] });
+    let link = |by: &str| Link { token: token('a'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: by.into() };
+    let (home, section) = (alice.home.clone(), d.join("design"));
+    assert!(link_works(&a, &home, &link(&alice.id)) && link_works(&a, &home, &link("")), "in her home, also a link of before");
+    assert!(link_works(&a, &section, &link(&alice.id)));
+    // Switched off: none of hers works; switched on again: they do.
+    a.set_disabled(&alice.id, true).unwrap();
+    assert!(!link_works(&a, &home, &link(&alice.id)) && !link_works(&a, &home, &link("")) && !link_works(&a, &section, &link(&alice.id)));
+    a.set_disabled(&alice.id, false).unwrap();
+    assert!(link_works(&a, &home, &link(&alice.id)));
+    // Without the right to make links (or to download).
+    a.users.iter_mut().find(|u| u.id == alice.id).unwrap().rights.links = false;
+    assert!(!link_works(&a, &home, &link(&alice.id)) && !link_works(&a, &section, &link(&alice.id)));
+    a.users.iter_mut().find(|u| u.id == alice.id).unwrap().rights.links = true;
+    // Out of the section's group: her links there stop, those in her home don't.
+    a.groups.iter_mut().find(|x| x.id == g.id).unwrap().members.clear();
+    assert!(!link_works(&a, &section, &link(&alice.id)));
+    assert!(link_works(&a, &home, &link(&alice.id)));
+    // Someone who is gone, and a folder that is no place of links.
+    assert!(!link_works(&a, &home, &link("nobody")));
+    assert!(!link_works(&a, &d.join("elsewhere"), &link(&alice.id)));
+}
+
+#[test]
+#[cfg(unix)]
+fn an_unknown_link_token_reads_no_notes_that_did_not_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("token-hint");
+    let place = d.join("place");
+    let meta = Meta { links: vec![Link { token: token('k'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() }], ..Default::default() };
+    meta.save(&place);
+    let file = place.join(model::OWN_DIR).join("meta.json");
+    assert!(share::may_hold(&place, &token('k')));
+    // The notes can't be read now, but they didn't change: nothing is read, what was seen is used.
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(!share::may_hold(&place, &token('z')));
+    assert!(share::may_hold(&place, &token('k')), "not read again");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    // Changed notes are read again.
+    let meta = Meta { links: vec![Link { token: token('z'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() }], ..Default::default() };
+    meta.save(&place);
+    assert!(share::may_hold(&place, &token('z')) && !share::may_hold(&place, &token('k')));
+}
+
+#[test]
+fn storage_a_member_added_connects_only_outside_this_network() {
+    use crate::accounts::{Accounts, Mount, MountKind, Role};
+    use crate::remote::{is_outside, INSIDE_ONLY};
+    for inside in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "255.255.255.255", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "64:ff9b::a9fe:a9fe"] {
+        assert!(!is_outside(inside.parse().unwrap()), "{inside}");
+    }
+    for outside in ["11.22.33.44", "2003:db9::1", "::ffff:11.22.33.44"] {
+        assert!(is_outside(outside.parse().unwrap()), "{outside}");
+    }
+    // A server on this machine: storage a member added never connects to it, by address or by name.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let knocked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    {
+        let knocked = knocked.clone();
+        std::thread::spawn(move || {
+            for c in listener.incoming() {
+                knocked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(c);
+            }
+        });
+    }
+    for host in ["127.0.0.1", "localhost"] {
+        let ftp = crate::ftp::Target { host: host.into(), port, outside_only: true, ..Default::default() };
+        assert_eq!(crate::ftp::list(&ftp, ""), Err(INSIDE_ONLY.to_string()), "{host}");
+        let smb = crate::smb::Target { server: host.into(), port, share: "files".into(), user: "u".into(), password: "p".into(), outside_only: true, ..Default::default() };
+        assert_eq!(crate::smb::list(&smb, "").unwrap_err(), INSIDE_ONLY, "{host}");
+        let s3 = crate::s3::Target { endpoint: format!("http://{host}:{port}"), bucket: "files".into(), access_key: "AKIAEXAMPLE".into(), secret_key: "made-up".into(), path_style: true, outside_only: true, ..Default::default() };
+        assert!(crate::s3::list(&s3, "").is_err(), "{host}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(knocked.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing reached the server");
+    // The same S3 address for an admin's storage is connected to.
+    let s3 = crate::s3::Target { endpoint: format!("http://127.0.0.1:{port}"), bucket: "files".into(), access_key: "AKIAEXAMPLE".into(), secret_key: "made-up".into(), path_style: true, ..Default::default() };
+    let _ = crate::s3::list(&s3, "");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(knocked.load(std::sync::atomic::Ordering::SeqCst) > 0);
+
+    // Which mounts are a member's: by the owner's role now.
+    let d = scratch("outside-only");
+    let mut a = Accounts::default();
+    let boss = a.add_user("boss", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+    let riley = a.add_user("riley", "", Some("a long password"), Role::Member, None, &d.join("homes")).unwrap();
+    let mount = |id: &str, owner: &str, everyone: bool| Mount { id: id.into(), name: id.into(), kind: MountKind::S3, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone, owner: owner.into(), groups: Vec::new() };
+    a.mounts.push(mount("mine", &riley.id, false));
+    a.mounts.push(mount("boss's", &boss.id, false));
+    a.mounts.push(mount("everyone's", "", true));
+    let flags = |a: &Accounts, u: &crate::accounts::User| a.remote_mounts_for(u).into_iter().map(|m| (m.id, m.s3.outside_only && m.ftp.outside_only && m.smb.outside_only)).collect::<Vec<_>>();
+    assert_eq!(flags(&a, &riley), [("mine".to_string(), true), ("everyone's".to_string(), false)]);
+    assert_eq!(flags(&a, &boss), [("boss's".to_string(), false), ("everyone's".to_string(), false)]);
+    a.set_role(&riley.id, Role::Admin).unwrap();
+    let riley = a.user(&riley.id).unwrap().clone();
+    assert_eq!(flags(&a, &riley)[0], ("mine".to_string(), false), "an admin's now");
+}
+
+#[test]
+fn every_sign_in_checks_exactly_one_password() {
+    use crate::accounts::{Accounts, Role, CHECKED};
+    let d = scratch("same-work");
+    let mut a = Accounts::default();
+    a.add_user("alice", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+    // Someone who signs in only through the directory or the organisation: no Fileflop password.
+    a.add_user("dana", "", None, Role::Member, None, &d.join("homes")).unwrap();
+    for (name, password) in [("alice", "a long password"), ("alice", "a wrong guess"), ("dana", "a wrong guess"), ("nobody", "a wrong guess")] {
+        CHECKED.set(0);
+        let _ = a.check_password(name, password);
+        assert_eq!(CHECKED.get(), 1, "{name} {password}");
+    }
 }
 
 #[test]
@@ -815,15 +982,26 @@ fn directory_people_find_their_account() {
     assert_eq!(a.user_for_ldap("alice", &alice, &d).unwrap().id, dir_alice.id, "found again by the link");
     assert!(a.user(&alice_local.id).unwrap().links.is_empty());
 
-    // Joining by name, when switched on: only an account without a directory link yet.
+    // Joining by name, when switched on: only an account without a directory link yet, and without a Fileflop
+    // password of its own.
     let mut b = Accounts::default();
-    b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
-    let bob_local = b.add_user("bob", "", Some("long enough"), Role::Member, None, &d).unwrap();
+    let sam_admin = b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
+    let bob_local = b.add_user("bob", "", None, Role::Member, None, &d).unwrap();
     let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
     b.ldap.join_by_name = true;
     let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
     assert_eq!(joined.id, bob_local.id);
-    assert!(b.check_password("bob", "long enough").is_ok(), "the Fileflop password still works too");
+    // An account with a password, an admin's here, is never joined by its name: no way in, and no second
+    // account of that name.
+    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), admin: Some(false), groups: None, join_value: String::new() };
+    assert!(b.user_for_ldap("sam", &sam_entry, &d).is_err());
+    b.ldap.create_accounts = true;
+    let other = b.user_for_ldap("sam", &sam_entry, &d).unwrap();
+    assert_ne!(other.id, sam_admin.id);
+    assert_ne!(other.name, "sam", "a free name of its own");
+    assert!(!other.is_admin() && b.user(&sam_admin.id).unwrap().links.is_empty() && b.user(&sam_admin.id).unwrap().is_admin());
+    assert_eq!(b.users.iter().filter(|u| u.name == "sam").count(), 1);
+    b.ldap.create_accounts = false;
     let other_bob = Person { id: "entryuuid:3333".into(), ..bob.clone() };
     assert!(b.user_for_ldap("bob", &other_bob, &d).is_err(), "a second directory person doesn't join the same account");
 
@@ -879,7 +1057,6 @@ mod join {
     use crate::oidc::Identity;
     use std::cell::RefCell;
     use std::path::Path;
-    use std::sync::Mutex;
 
     const ISSUER: &str = "https://login.example.org";
 
@@ -905,7 +1082,7 @@ mod join {
 
     /// A sign-in through the provider as the server makes it: the directory is asked (through `look`)
     /// without holding the accounts, then the account is found, joined or made.
-    fn provider_sign_in(m: &Mutex<Accounts>, who: &Identity, look: JoinLookup, homes: &Path) -> Result<(User, bool), String> {
+    fn provider_sign_in(m: &crate::http::Lock<Accounts>, who: &Identity, look: JoinLookup, homes: &Path) -> Result<(User, bool), String> {
         let entry = crate::ldap::entry_for_provider(m, who, look);
         m.lock().unwrap().user_for_identity_joined(who, entry.as_ref(), homes)
     }
@@ -985,7 +1162,7 @@ mod join {
         a.provider.groups = "staff".into();
         let alice = entry("entryuuid:1", "alice");
         let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let asked = RefCell::new(0);
         let look = |_: &crate::ldap::Settings, _: &str| {
             *asked.borrow_mut() += 1;
@@ -1023,7 +1200,7 @@ mod join {
         let alice = entry("entryuuid:1", "alice");
         let (dir, joined) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
         assert!(!joined && dir.password.is_none());
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let asked = RefCell::new(Vec::<String>::new());
         let look = |s: &crate::ldap::Settings, v: &str| {
             asked.borrow_mut().push(crate::ldap::join_filter(&s.join_attribute, v));
@@ -1046,7 +1223,7 @@ mod join {
         let d = scratch("join-provider-first");
         let mut a = joining();
         a.provider.create_accounts = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         // The directory is away at the provider sign-in: no join, the sign-in goes on, the value is remembered.
         let away = |_: &crate::ldap::Settings, _: &str| Err(Failure::Unreachable);
         let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("Alice")), &away, &d).unwrap();
@@ -1065,7 +1242,7 @@ mod join {
         // With the directory there, the first sign-in through the provider makes one account with both links.
         let mut b = joining();
         b.provider.create_accounts = true;
-        let m = Mutex::new(b);
+        let m = crate::http::Lock::new(b);
         let bob = Person { id: "entryuuid:2".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), ..entry("", "bob") };
         let found = |_: &crate::ldap::Settings, _: &str| Ok(Found::One(bob.clone()));
         let (u, joined) = provider_sign_in(&m, &Identity { name: "Bob".into(), ..who("sub-2", Some("bob")) }, &found, &d).unwrap();
@@ -1091,7 +1268,7 @@ mod join {
                 "ended" => a.users.iter_mut().find(|u| u.id == dir.id).unwrap().ends_on = "2000-01-01".into(),
                 _ => a.users.iter_mut().find(|u| u.id == dir.id).unwrap().links.push(Linked::Oidc { issuer: ISSUER.into(), subject: "other".into(), join: None }),
             }
-            let m = Mutex::new(a);
+            let m = crate::http::Lock::new(a);
             let r = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d);
             assert!(r.is_err(), "{case}: no join, and the provider may not make accounts");
             {
@@ -1170,7 +1347,7 @@ mod join {
             std::fs::create_dir_all(&l.home).unwrap();
             std::fs::write(l.home.join("note.txt"), "kept").unwrap();
             a.ldap.join_provider = true;
-            let m = Mutex::new(a);
+            let m = crate::http::Lock::new(a);
             let (u, joined) = if way == "provider" {
                 provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap()
             } else {
@@ -1198,7 +1375,7 @@ mod join {
         a.provider.create_accounts = true;
         let (p, _) = a.user_for_identity_joined(&who("sub-1", Some("alice")), None, &d).unwrap();
         a.ldap.join_provider = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap();
         assert!(joined && u.id == p.id && links(&u) == (1, 1));
         // An account with a Fileflop password is never made one with another.
@@ -1211,7 +1388,7 @@ mod join {
         let (l, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
         a.set_password(&l.id, "a long password").unwrap();
         a.ldap.join_provider = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let (u, joined) = provider_sign_in(&m, &who("sub-1", Some("alice")), &found, &d).unwrap();
         assert!(!joined && u.id == p.id && m.lock().unwrap().users.len() == 3);
     }
@@ -1228,7 +1405,7 @@ mod join {
         // A first sign-in through the provider: the account has the directory's name at once.
         let mut a = joining();
         a.provider.create_accounts = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let (u, _) = provider_sign_in(&m, &upn, &found, &d).unwrap();
         assert_eq!((u.display.as_str(), links(&u)), ("Alice Example", (1, 1)));
         // Without the directory the address is no full name: the account has none, not the address.
@@ -1242,10 +1419,10 @@ mod join {
         for way in ["provider", "directory"] {
             let mut a = joining();
             a.provider.create_accounts = true;
-            let m = Mutex::new(a);
+            let m = crate::http::Lock::new(a);
             let (u, _) = provider_sign_in(&m, &upn, &found, &d).unwrap();
             m.lock().unwrap().users.iter_mut().find(|x| x.id == u.id).unwrap().display = "alice@example.com".into();
-            let sign_in = |m: &Mutex<Accounts>| if way == "provider" { provider_sign_in(m, &upn, &found, &d).unwrap().0 } else { m.lock().unwrap().user_for_ldap_joined("alice", &alice, &d).unwrap().0 };
+            let sign_in = |m: &crate::http::Lock<Accounts>| if way == "provider" { provider_sign_in(m, &upn, &found, &d).unwrap().0 } else { m.lock().unwrap().user_for_ldap_joined("alice", &alice, &d).unwrap().0 };
             assert_eq!(sign_in(&m).display, "Alice Example", "{way}");
             m.lock().unwrap().users.iter_mut().find(|x| x.id == u.id).unwrap().display = "Alice E.".into();
             assert_eq!(sign_in(&m).display, "Alice E.", "{way}: what an admin typed stays");
@@ -1261,7 +1438,7 @@ mod join {
             a.ldap.create_accounts = true;
             a.provider.create_accounts = true;
             let (dir, _) = a.user_for_ldap_joined("alice", &alice, &d).unwrap();
-            (Mutex::new(a), dir)
+            (crate::http::Lock::new(a), dir)
         };
         let answers: [(&str, &dyn Fn(&crate::ldap::Settings, &str) -> Result<Found, Failure>); 5] = [
             ("two entries", &|_, _| Ok(Found::Many)),
@@ -1319,7 +1496,7 @@ mod join {
         let mut a = joining();
         a.ldap.create_accounts = true;
         a.provider.create_accounts = true;
-        let m = Mutex::new(a);
+        let m = crate::http::Lock::new(a);
         let notes = |words: &str| crate::log::read(&crate::log::Filter::default(), None, 100).events.iter().filter(|e| e.detail == words).count();
         // Directory first, then the provider.
         let alice = entry("entryuuid:1", "alice");
@@ -1451,7 +1628,7 @@ fn share_server(places: Vec<PathBuf>, sharing: bool) -> u16 {
     let port = server.server_addr().to_ip().unwrap().port();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
-            share::handle(req, &places, sharing);
+            share::handle(req, &places, sharing, |_, _| true);
         }
     });
     port
@@ -1879,10 +2056,73 @@ fn the_server_lets_in_only_who_signed_in() {
     assert_eq!(ask(port, "POST", "/api/admin", &admin_json, end_me.as_bytes()).0, 400);
     assert_eq!(ask(port, "GET", "/api/admin", &me, b"").0, 200, "still in");
 
+    slow_clients_hold_no_worker(port, home_id, &session);
+
+    // Signing in through an organisation is off here: starting or coming back keeps nothing for anyone.
+    let (status, head, _) = ask(port, "GET", "/oidc/start", &[], b"");
+    assert_eq!(status, 303);
+    assert!(!head.to_ascii_lowercase().contains("set-cookie"), "{head}");
+    let waiting = format!("ff_signin={}", crate::share::new_token());
+    let (status, head, _) = ask(port, "GET", "/oidc/callback?code=x&state=y", &[("Cookie", waiting.as_str())], b"");
+    assert_eq!(status, 303);
+    assert!(!head.to_ascii_lowercase().contains("set-cookie"), "{head}");
+    let state: fileflop_shared::api::State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[("Cookie", waiting.as_str())], b"").2).unwrap();
+    assert_eq!(state.sign_in_error, None, "nothing was kept under that key");
+
     // Signed out, the cookie is worth nothing.
     assert_eq!(ask(port, "POST", "/api/sign-out", &me_change, b"").0, 200);
     assert!(hear_until(&mut news, &mut heard, "Closed"), "the news ends with the sign-in: {heard}");
     assert_eq!(ask(port, "GET", &format!("/api/list?root={home_id}&path=/"), &me, b"").0, 401);
+}
+
+/// The status of a request sent as it is, when an answer comes within a few seconds.
+fn answered_soon(port: u16, request: &str) -> Option<u16> {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
+    s.write_all(request.as_bytes()).ok()?;
+    let mut buf = [0u8; 64];
+    let n = s.read(&mut buf).ok()?;
+    String::from_utf8_lossy(&buf[..n]).split_whitespace().nth(1)?.parse().ok()
+}
+
+/// More slow clients than the server has workers, of every kind: downloads read slowly, request bodies that
+/// come slowly or never (signed in or not, with or without the change header, in pieces), and a health check
+/// with a body that never comes. The health check, a folder's list and signing in are still answered at once.
+fn slow_clients_hold_no_worker(port: u16, home_id: &str, session: &str) {
+    use std::net::TcpStream;
+    let change = [("Cookie", session), (CHANGE_HEADER, "1")];
+    // Big enough that its download can't wait in the connection's buffers.
+    let big = vec![b'x'; 48 * 1024 * 1024];
+    assert_eq!(ask(port, "POST", &format!("/api/upload?root={home_id}&dir=/&name=big.bin"), &change, &big).0, 200);
+    let open = |text: String| {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(text.as_bytes()).unwrap();
+        s
+    };
+    let mut slow = Vec::new();
+    for _ in 0..20 {
+        // A download nobody reads.
+        slow.push(open(format!("GET /api/file?root={home_id}&path=/big.bin&mode=download HTTP/1.1\r\nHost: localhost\r\nCookie: {session}\r\n\r\n")));
+        // A sign-in whose body stops coming.
+        slow.push(open(format!("POST /api/sign-in HTTP/1.1\r\nHost: localhost\r\n{CHANGE_HEADER}: 1\r\nContent-Length: 100000\r\n\r\n{{\"name\":")));
+        // A change without the header, refused, whose body never comes.
+        slow.push(open("POST /api/op HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100000\r\n\r\n".to_string()));
+        // A health check with a body that never comes.
+        slow.push(open("GET /healthz HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5000\r\n\r\n".to_string()));
+        // A body in pieces that never ends.
+        slow.push(open(format!("POST /api/sign-in HTTP/1.1\r\nHost: localhost\r\n{CHANGE_HEADER}: 1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n")));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    for _ in 0..3 {
+        assert_eq!(answered_soon(port, "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"), Some(200), "the health check");
+        assert_eq!(answered_soon(port, &format!("GET /api/list?root={home_id}&path=/ HTTP/1.1\r\nHost: localhost\r\nCookie: {session}\r\nConnection: close\r\n\r\n")), Some(200), "a folder's list");
+        let good = r#"{"name":"admin","password":"a long test password"}"#;
+        let sign_in = format!("POST /api/sign-in HTTP/1.1\r\nHost: localhost\r\n{CHANGE_HEADER}: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{good}", good.len());
+        assert_eq!(answered_soon(port, &sign_in), Some(200), "signing in");
+    }
+    drop(slow);
+    let gone = ask(port, "POST", "/api/op", &[("Cookie", session), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")], format!(r#"{{"root":"{home_id}","op":{{"Delete":{{"paths":["/big.bin"]}}}}}}"#).as_bytes());
+    assert_eq!(gone.0, 200);
 }
 
 const ENV_MAIL_SECRET: &str = "env-mail-secret-Kx72";
@@ -2256,13 +2496,27 @@ fn members_add_storage_is_a_switch(port: u16, session: &str, member: &str) {
     assert_eq!(status, 200, "{}", text(&body));
     let id_of = |name: &str| remotes_of(member).into_iter().find(|(n, _)| n == name).map(|(_, id)| id);
     let (first, second) = (id_of("Riley's FTP").unwrap(), id_of("Riley's second FTP").unwrap());
+    {
+        // A server that is there: still never reached through what a member added.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let there = ftp("Riley's near FTP").replace(r#""ftp_port":"1""#, &format!(r#""ftp_port":"{}""#, listener.local_addr().unwrap().port()));
+        assert_eq!(ask(port, "POST", "/api/admin", &riley, there.as_bytes()).0, 200);
+        let near = id_of("Riley's near FTP").unwrap();
+        assert_eq!(get_as(member, &format!("/api/remote/list?mount={near}&path=/")).0, 502);
+        assert!(listener.accept().is_err(), "nothing knocked");
+        assert_eq!(remove(&riley, &near), 200);
+    }
 
     // Off again: what riley added stays theirs, listed and asked as before, and removable; nothing new.
     assert_eq!(switch(&admin, false), 200);
     assert!(!view_of(member).members_add_storage);
     assert!(id_of("Riley's FTP").is_some() && id_of("Riley's second FTP").is_some());
     assert!(view_of(member).mounts.iter().any(|m| m.id == first), "listed on their External storage page");
-    assert_eq!(get_as(member, &format!("/api/remote/list?mount={first}&path=/")).0, 502, "still asked; nothing answers there");
+    // Asked, but never connected to: 127.0.0.1 is inside this network, and riley isn't an admin.
+    let (status, _, body) = get_as(member, &format!("/api/remote/list?mount={first}&path=/"));
+    assert_eq!(status, 502);
+    assert!(text(&body).contains(crate::remote::INSIDE_ONLY), "{}", text(&body));
     let (status, _, body) = ask(port, "POST", "/api/admin", &riley, ftp("Riley's third FTP").as_bytes());
     assert!(status == 403 && text(&body).contains("Only admins add external storage here"), "{status} {}", text(&body));
     assert_eq!(remove(&riley, &first), 200, "riley removes their own");
@@ -3264,6 +3518,17 @@ fn groups_and_rights_hold(port: u16, root: &std::path::Path, home: &str, session
     refused("new folder", op_as(&riley, &riley_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#), "may not upload");
     works("new folder", op_as(&casey, &casey_home, r#"{"NewFolder":{"dir":"/","name":"New"}}"#));
     refused("new note", op_as(&riley, &riley_home, r#"{"NewNote":{"dir":"/","name":"n"}}"#), "may not upload");
+    // Nor anything else that adds files: copies, zips, unzipping, sending to another place.
+    for (what, op) in [
+        ("copy", r#"{"Copy":{"paths":["/mine.txt"],"target":"/Inside"}}"#),
+        ("duplicate", r#"{"Duplicate":{"paths":["/mine.txt"]}}"#),
+        ("zip", r#"{"Zip":{"paths":["/mine.txt"],"name":"z"}}"#),
+        ("unzip", r#"{"Unzip":{"path":"/mine.txt"}}"#),
+    ] {
+        refused(what, op_as(&riley, &riley_home, op), "may not upload");
+    }
+    refused("send to", op_as(&riley, &riley_home, &format!(r#"{{"SendTo":{{"paths":["/mine.txt"],"to":"{riley_home}"}}}}"#)), "may not upload");
+    assert_eq!(std::fs::read_dir(root.join("data/homes").join(&riley_id)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("mine")).count(), 1, "nothing was added");
     // Riley still has what came before; download refused, looking stays.
     assert!(std::fs::metadata(root.join("data/homes").join(&riley_id).join("mine.txt")).is_ok());
     refused("download", ask(port, "GET", &format!("/api/file?root={riley_home}&path=/mine.txt&mode=download"), &[("Cookie", member)], b""), "may not download");

@@ -32,6 +32,12 @@ spec:
             # The helpers (LibreOffice above all) write their own scratch files under HOME.
             - name: HOME
               value: /tmp
+            # The address a request came from is the one the ingress controller puts last in X-Forwarded-For
+            # (wrong passwords are counted per address). Safe here: the NetworkPolicy lets only the ingress
+            # controller reach Fileflop, so nobody can send that header around it. Without this, every visitor
+            # looks like the controller, and a few wrong passwords would make everyone wait.
+            - name: FILEFLOP_TRUST_PROXY
+              value: "1"
             - name: FILEFLOP_ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef:

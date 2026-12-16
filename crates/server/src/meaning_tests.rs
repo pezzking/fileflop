@@ -104,10 +104,10 @@ fn world(tag: &str) -> World {
     a.sections.push(Section { id: "vault".into(), name: "Vault".into(), folder: root.join("vault"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
     a.meaning = Settings { enabled: true, url: e.url.clone(), model: "made-up".into(), key: SECRET.into(), query_prefix: "query:".into(), text_prefix: "passage:".into(), encrypted: false };
     let app = App {
-        accounts: Mutex::new(a),
-        settings: Mutex::new(Default::default()),
-        sessions: Mutex::new(Default::default()),
-        pending: Mutex::new(Default::default()),
+        accounts: crate::http::Lock::new(a),
+        settings: crate::http::Lock::new(Default::default()),
+        sessions: crate::http::Lock::new(Default::default()),
+        pending: crate::http::Lock::new(Default::default()),
         found: Default::default(),
         hub: Default::default(),
         pads: Default::default(),
