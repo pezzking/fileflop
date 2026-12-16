@@ -1124,6 +1124,7 @@ impl FileflopApp {
 
     /// Asks the server again for what is shown (it comes by itself too; this is for when someone wants to be sure).
     fn read_again(&mut self) {
+        self.index_again_now();
         self.reload();
         self.toast("Read again");
     }

@@ -10,7 +10,7 @@ use fileflop_shared::api::*;
 use fileflop_shared::meta::{EncryptDownloads, Meta, Prefs, ServerSettings};
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -575,6 +575,22 @@ impl Thumbs {
 
 // ───────────────────────── the page ─────────────────────────
 
+/// The index of the whole place: what it is of (the place's id, hidden files shown), when it was asked for (while it
+/// is on its way), when it came, and since when it may be behind.
+#[derive(Default)]
+struct IndexState {
+    of: Option<(String, bool)>,
+    asked: Option<Instant>,
+    came: Option<Instant>,
+    behind: Option<Instant>,
+}
+
+/// When something changed, the index is asked for again this much later (gathering a burst of changes), and at
+/// most this often, unless a page built from it is shown; and at least this often while it is needed.
+const INDEX_GATHER: Duration = Duration::from_secs(5);
+const INDEX_EVERY: Duration = Duration::from_secs(30);
+const INDEX_AT_MOST_OLD: Duration = Duration::from_secs(300);
+
 /// One row of the folder tree at the side.
 pub struct TreeRow {
     pub path: PathBuf,
@@ -650,6 +666,7 @@ pub struct FileflopApp {
     anchor: Option<PathBuf>,
     pub index: Tracked<Vec<Entry>>,
     pub index_ready: bool,
+    index_state: IndexState,
     pub tree_open: Tracked<BTreeSet<PathBuf>>,
     tree_cache: Tracked<HashMap<PathBuf, Vec<(PathBuf, String)>>>,
     /// The rows of the tree as last worked out, and from what (`tree_rows`).
@@ -772,6 +789,7 @@ impl FileflopApp {
             anchor: None,
             index: Tracked::default(),
             index_ready: false,
+            index_state: IndexState::default(),
             tree_open: Tracked::default(),
             tree_cache: Tracked::default(),
             tree_rows: Default::default(),
@@ -1147,6 +1165,7 @@ impl FileflopApp {
         self.items_dir = None;
         self.index.clear();
         self.index_ready = false;
+        self.index_state = IndexState::default();
         self.tree_cache.clear();
         self.selection.clear();
         *self.meta = Meta::default();
@@ -1713,13 +1732,18 @@ impl FileflopApp {
     /// The same, for a change that happened elsewhere: what the person has selected, typed or opened
     /// stays as it is.
     pub fn reload_quietly(&mut self) {
+        self.index_behind();
+        self.ask_again(true);
+    }
+
+    /// Asks again for the folder shown (or works out again what the place shows) and what goes with it: the
+    /// collections, the stars of every place, the comments and, with `meta`, the notes of the place. Not the
+    /// index of the whole place: that is asked for when something on screen needs it (`keep_index`).
+    fn ask_again(&mut self, meta: bool) {
         if self.user.is_none() || self.roots.is_empty() {
             return;
         }
         self.columns.stale();
-        let generation = self.generation;
-        let root = self.place_root_id();
-        let hidden = if self.settings.show_hidden { "1" } else { "0" };
         if let Place::Files(d) = self.place.clone() {
             self.list_folder(d);
         } else {
@@ -1731,23 +1755,132 @@ impl FileflopApp {
         }
         self.starred_load();
         self.comments_reload();
-        self.get(net::url("/api/meta", &[("root", &root)]), move |app, r: Result<Meta, String>| {
+        if meta {
+            self.meta_again();
+        }
+    }
+
+    /// Asks again for the notes of the place (stars, tags, ratings, links, the trash).
+    fn meta_again(&mut self) {
+        let generation = self.generation;
+        self.get(net::url("/api/meta", &[("root", &self.place_root_id())]), move |app, r: Result<Meta, String>| {
             if app.generation == generation {
                 if let Ok(m) = r {
                     *app.meta = m;
-                    if app.place == Place::Starred || app.place == Place::Search || app.min_rating > 0 || app.settings.sort_key == model::SortKey::Rating {
-                        app.refresh_items();
-                    }
+                    app.notes_changed();
                 }
             }
         });
-        self.get(net::url("/api/index", &[("root", &root), ("hidden", hidden)]), move |app, r: Result<Vec<Entry>, String>| {
-            if app.generation != generation {
+    }
+
+    /// The notes changed: what is shown by them is worked out again.
+    fn notes_changed(&mut self) {
+        if self.place == Place::Starred || self.place == Place::Search || self.settings.sort_key == model::SortKey::Rating {
+            self.refresh_items();
+        } else if self.min_rating > 0 {
+            // (A folder's list was cut down by the ratings it had: read again.)
+            if matches!(self.place, Place::Files(_)) {
+                self.items_dir = None;
+            }
+            self.refresh_items();
+        }
+    }
+
+    // ───────────────────────── the index of the whole place ─────────────────────────
+
+    /// The index is needed by what is on screen: Photos, Recent, Search, Starred and the sharing links (their
+    /// pages are built from it), the side list (the folder tree and the numbers at its foot) and "Move to…".
+    fn index_wanted(&self) -> bool {
+        if self.user.is_none() || self.no_places() || self.place == Place::Remote {
+            return false;
+        }
+        let side = self.viewer.is_none() && self.text_editor.is_none() && self.compare.is_none() && self.place != Place::Panel && if self.tiny { self.side_open } else { self.settings.side };
+        self.index_page() || side || matches!(self.dialog, Some(Dialog::Target { .. }))
+    }
+
+    /// A page built from the index: while it is shown, a change elsewhere asks for the index again at once.
+    fn index_page(&self) -> bool {
+        matches!(self.place, Place::Photos | Place::Recent | Place::Search | Place::Starred | Place::Shared)
+    }
+
+    /// Something may have changed that the index doesn't know yet.
+    pub(crate) fn index_behind(&mut self) {
+        self.index_state.behind.get_or_insert(Instant::now());
+    }
+
+    /// The person asked to read everything again: the index too, as soon as something needs it.
+    pub(crate) fn index_again_now(&mut self) {
+        self.index_state.came = None;
+    }
+
+    /// Asks for the index of the place when something on screen needs it and it isn't there, or is behind:
+    /// at once on a page built from it (a moment later, gathering a burst of changes), otherwise a few seconds after
+    /// the change and at most every `INDEX_EVERY`. Every `INDEX_AT_MOST_OLD` it is asked again anyway while it
+    /// is needed and the tab is in front, for changes nothing told the page about (made outside Fileflop in
+    /// folders nobody had open).
+    fn keep_index(&mut self, ctx: &egui::Context) {
+        if self.user.is_none() || self.roots.is_empty() {
+            return;
+        }
+        let of = (self.place_root_id(), self.settings.show_hidden);
+        if self.index_state.of.as_ref() != Some(&of) {
+            // Another place, or hidden files shown or not: what was there is of something else.
+            if self.index_state.of.is_some() {
+                self.index.clear();
+                self.index_ready = false;
+            }
+            self.index_state = IndexState { of: Some(of), ..Default::default() };
+        }
+        if self.index_state.asked.is_some() || !self.index_wanted() {
+            return;
+        }
+        let now = Instant::now();
+        let due = match self.index_state.came {
+            None => now,
+            Some(came) => {
+                let again = if ctx.input(|i| i.focused) { Some(came + INDEX_AT_MOST_OLD) } else { None };
+                let behind = self.index_state.behind.map(|b| if self.index_page() { b + Duration::from_millis(300) } else { (b + INDEX_GATHER).max(came + INDEX_EVERY) });
+                match (behind, again) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (Some(a), None) | (None, Some(a)) => a,
+                    (None, None) => return,
+                }
+            }
+        };
+        if due > now {
+            ctx.request_repaint_after(due - now);
+        } else if self.busy > 0 {
+            // (Something is being done: it says when it is finished.)
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else {
+            self.ask_index();
+        }
+    }
+
+    fn ask_index(&mut self) {
+        let Some((root, hidden)) = self.index_state.of.clone() else { return };
+        let asked = Instant::now();
+        self.index_state.asked = Some(asked);
+        let url = net::url("/api/index", &[("root", &root), ("hidden", if hidden { "1" } else { "0" })]);
+        self.get(url, move |app, r: Result<Vec<Entry>, String>| {
+            // (Late, for a place or a way of showing that isn't the one now: dropped.)
+            if app.index_state.asked != Some(asked) || app.index_state.of != Some((root, hidden)) {
                 return;
             }
+            app.index_state.asked = None;
             match r {
-                Ok(index) => app.take_index(index),
-                Err(e) => app.oops(e),
+                Ok(index) => {
+                    app.index_state.came = Some(Instant::now());
+                    // (A change heard while it was on its way may not be in it.)
+                    if app.index_state.behind.is_some_and(|b| b < asked) {
+                        app.index_state.behind = None;
+                    }
+                    app.take_index(index);
+                }
+                Err(e) => {
+                    app.index_state.came = Some(Instant::now());
+                    app.oops(e);
+                }
             }
         });
     }
@@ -1760,9 +1893,8 @@ impl FileflopApp {
         self.inside_again();
         self.build_tree();
         if !matches!(self.place, Place::Files(_)) {
-            let keep = self.selection.clone();
+            // (What is selected and still there stays selected.)
             self.refresh_items();
-            *self.selection = keep.into_iter().filter(|p| self.items.iter().any(|e| &e.path == p)).collect();
         }
     }
 
@@ -2055,6 +2187,10 @@ impl FileflopApp {
     }
 
     fn arrived(&mut self) {
+        // A page built from the index asks for it again when it is a while old.
+        if self.index_page() && self.index_state.came.is_some_and(|c| c.elapsed() > INDEX_EVERY) {
+            self.index_behind();
+        }
         self.folder_size = None;
         self.selection.clear();
         self.anchor = None;
@@ -2331,9 +2467,19 @@ impl FileflopApp {
     // ───────────────────────── doing things ─────────────────────────
 
     /// Asks the server to do something in the folder being shown; then shows what changed.
+    ///
+    /// Afterwards only what the change can have changed is asked again. Stars, tags, ratings, fields and links
+    /// are notes: the answer brings the notes, and the files are as they were. Anything else changes files:
+    /// the folder is read again (the notes came with the answer), and the index of the whole place is behind.
+    /// What goes to the trash leaves the list at once; when the server refuses, it is read again.
     pub fn op(&mut self, op: Op, then: impl FnOnce(&mut FileflopApp, &OpResult) + 'static) {
         self.busy += 1;
         let generation = self.generation;
+        let notes = matches!(op, Op::Notes { .. } | Op::Unstar { .. } | Op::Fields { .. } | Op::Link { .. } | Op::StopLink { .. } | Op::Purge { .. } | Op::EmptyTrash);
+        if let (Op::Trash { paths } | Op::Delete { paths }, Place::Files(_)) = (&op, &self.place) {
+            let going: HashSet<&PathBuf> = paths.iter().collect();
+            self.items.retain(|e| !going.contains(&e.path));
+        }
         let body = OpRequest { root: self.root_id(), op };
         self.post("/api/op", &body, move |app, r: Result<OpResult, String>| {
             app.busy = app.busy.saturating_sub(1);
@@ -2349,30 +2495,37 @@ impl FileflopApp {
                     }
                     let select = done.select.clone();
                     then(app, &done);
-                    app.reload_keeping(select);
+                    if notes {
+                        app.notes_changed();
+                    } else {
+                        app.detail = None;
+                        app.folder_size = None;
+                        app.index_behind();
+                        app.ask_again(false);
+                    }
+                    if !select.is_empty() {
+                        // (When the list is read again, it isn't here yet: the selection waits for it.)
+                        *app.selection = select.into_iter().collect();
+                    }
                 }
                 Err(e) => {
                     app.oops(e);
-                    app.reload();
+                    if notes {
+                        // What was shown at once (a star, a rating) is put back as the server has it.
+                        app.meta_again();
+                    } else {
+                        app.reload();
+                    }
                 }
             }
         });
-    }
-
-    /// Reads again, then selects `select` (when it is in the list).
-    fn reload_keeping(&mut self, select: Vec<PathBuf>) {
-        self.reload();
-        if !select.is_empty() {
-            // The new list isn't here yet: the selection waits for it.
-            *self.selection = select.into_iter().collect();
-        }
     }
 
     pub fn save_meta(&mut self) {
         if let Err(e) = self.check_writable() {
             // Stars, tags and notes live inside the folder itself: no changing them where the person may only look.
             self.oops(e);
-            self.reload();
+            self.meta_again();
             return;
         }
         let meta = self.meta.clone();
@@ -3034,7 +3187,7 @@ impl FileflopApp {
             && net::waiting() == 0
             && self.inbox.borrow().is_empty()
             && self.thumbs.settled()
-            && (self.user.is_none() || self.index_ready)
+            && (self.user.is_none() || self.index_state.asked.is_none() && (self.index_ready || !self.index_wanted()))
             && !looking
             && !self.inside_waiting()
     }
@@ -3257,7 +3410,14 @@ impl FileflopApp {
             if self.place == Place::Remote {
                 self.remote_list();
             } else {
-                self.reload();
+                // (The index of the whole place only when it is a while old: what changed in the folders shown
+                // was told by the server's news, and is read again here.)
+                if self.index_state.came.is_some_and(|c| c.elapsed() > INDEX_EVERY) {
+                    self.index_behind();
+                }
+                self.detail = None;
+                self.folder_size = None;
+                self.ask_again(true);
             }
         }
         self.was_focused = focused;
@@ -3278,6 +3438,7 @@ impl FileflopApp {
         self.draw(ui);
         self.drag_frame(&ctx);
         self.apply_actions();
+        self.keep_index(&ctx);
     }
 }
 
@@ -3290,6 +3451,30 @@ mod tests {
     fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
         Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    #[test]
+    fn the_index_is_wanted_only_while_something_shown_needs_it() {
+        use fileflop_shared::api::{Me, RootInfo, RootKind};
+        let mut app = FileflopApp::new(&egui::Context::default());
+        assert!(!app.index_wanted(), "nobody is signed in");
+        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: String::new(), admin: false, has_password: true, linked: false, directory: false });
+        app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
+        app.place = super::Place::Files(PathBuf::from("/Notes"));
+        app.settings.side = false;
+        assert!(!app.index_wanted(), "a folder without the side list");
+        app.settings.side = true;
+        assert!(app.index_wanted(), "the side list's tree and numbers");
+        app.settings.side = false;
+        for place in [super::Place::Photos, super::Place::Recent, super::Place::Search, super::Place::Starred, super::Place::Shared] {
+            app.place = place;
+            assert!(app.index_wanted() && app.index_page());
+        }
+        app.place = super::Place::Pads;
+        assert!(!app.index_wanted());
+        app.place = super::Place::Remote;
+        app.settings.side = true;
+        assert!(!app.index_wanted(), "external storage has no index");
     }
 
     #[test]

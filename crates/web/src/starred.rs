@@ -123,9 +123,8 @@ impl FileflopApp {
         self.thumbs.elsewhere = self.starred.rows.iter().map(|(p, i)| (p.clone(), (i.root.clone(), i.path.clone()))).collect();
         self.starred.got = Some(s);
         if self.place == Place::Starred {
-            let keep = self.selection.clone();
+            // (What is selected and still there stays selected.)
             self.refresh_items();
-            *self.selection = keep.into_iter().filter(|p| self.items.iter().any(|e| &e.path == p)).collect();
         }
     }
 
