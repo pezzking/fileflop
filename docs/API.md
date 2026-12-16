@@ -6,11 +6,11 @@ last day, your keys stop working too.
 
 ## Making a key
 
-In Fileflop, open My settings, find "API keys" and press "New key…". Give it a name (the program it is
-for), choose "A script", "Read" or "Read and write", and if you like a last day. (A key for "An agent" sees only
-what you let it into and works only at `/mcp`: see [Agents](#agents-mcp).) The key is shown once, right after it
-is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is ended
-("End it") and replaced by a new one. A person can have up to 20 keys; an admin sees everyone's keys (never the
+In Fileflop, open My settings, find "API keys" and press "New API key". Give it a name (the program it is
+for), choose "Read" or "Read and write", and if you like a last day. (An agent gets its key with "Connect an agent":
+it sees only what you let it into and works only at `/mcp`, see [Agents](#agents-mcp).) The key is shown once, right after it
+is made: copy it then. Fileflop keeps only a scrambled form of it and can't show it again. A lost key is revoked
+("Revoke") and replaced by a new one. A person can have up to 20 keys, agents' and scripts' together; an admin sees everyone's keys (never the
 keys themselves) on the Keys page of the control panel and can end any of them.
 
 ## Sending it
@@ -121,11 +121,11 @@ Other operations go to `/api/op` the same way: `Rename {path, name}`, `Copy {pat
 ## Agents (MCP)
 
 An agent connects to `https://files.example.com/mcp` (Model Context Protocol, Streamable HTTP) with a key in the same
-header. In My settings make a key for "An agent" and choose for the Scratchpad and each place: no access, read, or read
+header. In My settings press "Connect an agent" and choose for the Scratchpad and each place: no access, read, or read
 and write. "Folder…" adds a folder of a place with its own access. For Claude Code:
 
 ```sh
-claude mcp add --transport http fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
+claude mcp add --transport http --scope user fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
 ```
 
 | | Tools |

@@ -502,14 +502,14 @@ the server; nothing about your Fileflop is sent. Switch it off on the Features p
 check"); on a server without a way out the newest version is simply "not known".
 
 **Agents (MCP).** An agent such as Claude Code can read and write your pads and text files: Fileflop speaks the
-Model Context Protocol at `/mcp`. "Connect your agent" in My settings copies a prompt to paste in any agent, which then
-sets itself up. The key isn't in the prompt: you make it with "Make a key for it", where the Scratchpad,
-each place and any folder you add has its own access (no access, read, or read and write), and put it in yourself. Or by hand, in Claude
-Code:
+Model Context Protocol at `/mcp`. "Connect an agent" in My settings asks what it may see: the Scratchpad,
+each place and any folder you add has its own access (no access, read, or read and write). Then it gives you a command
+to run in your own terminal for Claude Code, or a setup to paste in another agent:
 
-    claude mcp add --transport http fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
+    claude mcp add --transport http --scope user fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
 
-An agent's key works at `/mcp` only. It can't delete, move or share. What an agent reads goes to the company whose model
+The command holds your key: don't paste it into a chat with an agent, or the key stays in the chat history. The setup for
+another agent has the key in it too, so it does stay in that chat. An agent's key works at `/mcp` only. It can't delete, move or share. What an agent reads goes to the company whose model
 it uses, also from encrypted places. The tools and the fine print: [docs/API.md](docs/API.md#agents-mcp).
 
 **API keys.** A script can use Fileflop as you with a key, made in My settings ("API keys": a name, read only or read and write, an optional expiry date). The key is shown once and kept only

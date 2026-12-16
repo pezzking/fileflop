@@ -331,7 +331,7 @@ impl FileflopApp {
         ui.add_space(10.0);
         self.account_card(ui);
         ui.add_space(10.0);
-        self.agent_card(ui);
+        self.agents_card(ui);
         ui.add_space(10.0);
         self.my_keys_card(ui);
         ui.add_space(10.0);
