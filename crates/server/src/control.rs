@@ -182,8 +182,7 @@ fn end_link(app: &App, id: &str) -> Result<(), Answer> {
         find_link(&a, id)
     }
     .ok_or_else(|| problem(404, "That link isn't there any more."))?;
-    crate::with_meta(&place.folder, |meta| meta.links.retain(|l| link_id(&l.token) != id));
-    Ok(())
+    crate::with_meta(&place.folder, |meta| meta.links.retain(|l| link_id(&l.token) != id)).map_err(|e| problem(500, &e))
 }
 
 // ───────────────────────── name and looks ─────────────────────────
@@ -484,7 +483,7 @@ pub(crate) mod tests {
         }
         let mut m = Meta::load(&team);
         m.links.push(Link { token: "NnNnNnNnNnNnNnNnNnNnNn".into(), path: "new.txt".into(), created: 9, expires: Some(1), downloads: 0, by: alice.id.clone() });
-        m.save(&team);
+        m.save(&team).unwrap();
 
         let all = all_links(&a);
         assert_eq!(all.len(), 3);
@@ -548,9 +547,13 @@ pub(crate) mod tests {
         assert_eq!(admin_op(r#"{"SetLooks":{"name":"<b>Team</b> files","theme":"moss"}}"#).0, 200);
         assert_eq!(admin_op(r#"{"SetLooks":{"name":"x","theme":"not-a-theme"}}"#).0, 400);
         assert_eq!(admin_op(&format!(r#"{{"SetLooks":{{"name":"{}","theme":""}}}}"#, "x".repeat(41))).0, 400);
-        let (status, _, body) = ask(port, "GET", "/api/looks", &[], b"");
-        assert_eq!(status, 200);
-        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        // (In the state, for anyone, also before signing in.)
+        let looks = || -> serde_json::Value {
+            let (status, _, body) = ask(port, "GET", "/api/state", &[], b"");
+            assert_eq!(status, 200);
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["looks"].clone()
+        };
+        let v = looks();
         let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         keys.sort();
         assert_eq!(keys, ["auto_dark", "auto_light", "name", "picture", "sign_in_background", "theme"]);
@@ -571,13 +574,11 @@ pub(crate) mod tests {
         let head = head.to_ascii_lowercase();
         assert!(head.contains("content-type: image/png") && head.contains("x-content-type-options: nosniff"), "{head}");
         assert!(body.starts_with(b"\x89PNG"));
-        let v: serde_json::Value = serde_json::from_slice(&ask(port, "GET", "/api/looks", &[], b"").2).unwrap();
-        assert!(v["picture"].as_u64().unwrap() > 0);
+        assert!(looks()["picture"].as_u64().unwrap() > 0);
         assert_eq!(admin_op(r#""RemovePicture""#).0, 200);
         assert_eq!(ask(port, "GET", "/api/looks/picture", &[], b"").0, 404, "back to Fileflop's own");
         assert_eq!(admin_op(r#"{"SetLooks":{"name":"","theme":""}}"#).0, 200);
-        let v: serde_json::Value = serde_json::from_slice(&ask(port, "GET", "/api/looks", &[], b"").2).unwrap();
-        assert_eq!(v["name"].as_str(), Some("Fileflop"));
+        assert_eq!(looks()["name"].as_str(), Some("Fileflop"));
 
         // A file and a sharing link to it.
         let up = |name: &str, sub: &str, who: &[(&str, &str)]| ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name={name}&sub={sub}"), who, b"SHARED BYTES");

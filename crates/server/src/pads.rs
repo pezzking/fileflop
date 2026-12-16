@@ -7,7 +7,8 @@
 //!
 //! While a pad is open it is held in memory (a "session"): every edit is fitted over the edits that came
 //! in since the revision it was made on (the method rustpad uses, see THIRD-PARTY.md), then told to all
-//! who have it open in order. The text is written a moment after typing stops.
+//! who have it open in order. The text is written a moment after typing stops, and when the server is
+//! stopped (stop.rs).
 
 use crate::store;
 use fileflop_shared::pad::{diff, sort_pads, OperationSeq, PadEdit, PadInfo, PadOpen, PadSend, PadSince, PadVersion, MOST_TEXT, MOST_TITLE};
@@ -223,11 +224,19 @@ fn keep_version(dir: &Path, text: &str, now: u64) -> Result<(), String> {
 // ───────────────────────── the pads ─────────────────────────
 
 impl Session {
-    fn load(dir: &Path) -> Option<Session> {
-        let kept = read_kept(dir)?;
-        let text = crate::sealed::own_text(&dir.join("text.txt")).unwrap_or_default();
+    /// A text that is there and can't be read is never taken as empty: the pad isn't opened, so nothing
+    /// typed or renamed in it writes over what it holds.
+    fn load(dir: &Path) -> Result<Session, No> {
+        let kept = read_kept(dir).ok_or(No::Gone)?;
+        let file = dir.join("text.txt");
+        let text = crate::sealed::own_text_checked(&file)
+            .map_err(|e| {
+                eprintln!("fileflop: {} {e}; it is left as it is and nothing is written over it", file.display());
+                refused("This pad can't be read now, so it isn't opened and nothing in it was changed. The server's log says more.")
+            })?
+            .unwrap_or_default();
         let now = Instant::now();
-        Some(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, pinned: kept.pinned, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
+        Ok(Session { dir: dir.to_path_buf(), title: kept.title, created: kept.created, changed: kept.changed, pinned: kept.pinned, text, revision: 0, epoch: crate::accounts::new_id("e"), edits: VecDeque::new(), seen: HashMap::new(), unsaved_since: None, unversioned_since: None, last_edit: now, used: now })
     }
 
     fn kept(&self) -> Kept {
@@ -283,7 +292,7 @@ impl Pads {
             // (Read without holding the others up; when two read at once, the first in stays.)
             let loaded = {
                 let _disk = self.disk.lock().unwrap();
-                Session::load(&dir).ok_or(No::Gone)?
+                Session::load(&dir)?
             };
             open = self.open.lock().unwrap();
             open.entry(key.clone()).or_insert(loaded);
@@ -509,10 +518,10 @@ impl Pads {
     /// Now and then: writes what was typed, keeps versions, and forgets pads nobody has open.
     pub fn tick(&self) {
         let now = Instant::now();
-        let mut to_save: Vec<(PathBuf, Kept, String, bool)> = Vec::new();
+        let mut to_save: Vec<((String, String), PathBuf, Kept, String, bool)> = Vec::new();
         {
             let mut open = self.open.lock().unwrap();
-            for s in open.values_mut() {
+            for (key, s) in open.iter_mut() {
                 let quiet = now.duration_since(s.last_edit);
                 let save = s.unsaved_since.map(|t| quiet >= SAVE_AFTER || now.duration_since(t) >= SAVE_AT_LEAST).unwrap_or(false);
                 let version = s.unversioned_since.map(|t| quiet >= VERSION_AFTER || now.duration_since(t) >= VERSION_AT_LEAST).unwrap_or(false);
@@ -521,23 +530,26 @@ impl Pads {
                     if version {
                         s.unversioned_since = None;
                     }
-                    to_save.push((s.dir.clone(), s.kept(), s.text.clone(), version));
+                    to_save.push((key.clone(), s.dir.clone(), s.kept(), s.text.clone(), version));
                 }
             }
-            // (Only what is written and has its version leaves the memory.)
-            open.retain(|_, s| s.unsaved_since.is_some() || s.unversioned_since.is_some() || now.duration_since(s.used) < FORGET_AFTER);
+            // (Only what is written and has its version leaves the memory: not what is being written now, which
+            // may fail and be tried again.)
+            open.retain(|k, s| s.unsaved_since.is_some() || s.unversioned_since.is_some() || now.duration_since(s.used) < FORGET_AFTER || to_save.iter().any(|(key, ..)| key == k));
         }
         if to_save.is_empty() {
             return;
         }
-        let _disk = self.disk.lock().unwrap();
-        for (dir, kept, text, version) in to_save {
+        let mut failed = Vec::new();
+        let disk = self.disk.lock().unwrap();
+        for (key, dir, kept, text, version) in to_save {
             // (A pad that was removed meanwhile has no folder any more: nothing is written.)
             if !dir.join("pad.json").is_file() {
                 continue;
             }
             if let Err(e) = write_pad(&dir, &kept, &text) {
-                eprintln!("fileflop: a pad couldn't be written: {e}");
+                eprintln!("fileflop: a pad couldn't be written, it is tried again: {e}");
+                failed.push(key);
             }
             if version {
                 if let Err(e) = keep_version(&dir, &text, crate::model::now()) {
@@ -545,27 +557,53 @@ impl Pads {
                 }
             }
         }
+        drop(disk);
+        // (What couldn't be written is tried again at the next tick, and stays in memory until then.)
+        if !failed.is_empty() {
+            let mut open = self.open.lock().unwrap();
+            for key in failed {
+                if let Some(s) = open.get_mut(&key) {
+                    s.unsaved_since.get_or_insert(now);
+                }
+            }
+        }
     }
 
-    /// Writes everything that is held in memory, with a version of each (when the server stops, in tests).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Writes everything that is held in memory and not written yet, with a version of each.
+    #[cfg(test)]
     pub fn write_all(&self) {
-        let all: Vec<(PathBuf, Kept, String)> = {
-            let mut open = self.open.lock().unwrap();
-            open.values_mut()
-                .filter(|s| s.unsaved_since.is_some() || s.unversioned_since.is_some())
-                .map(|s| {
+        self.write_all_then(|_, _| {});
+    }
+
+    /// Writes everything that is held in memory and not written yet, with a version of each, then calls
+    /// `then` (how many were written, how many couldn't be) while still holding the pads: no edit is taken
+    /// after what was written (the server stops in `then`, see stop.rs).
+    pub fn write_all_then(&self, then: impl FnOnce(usize, usize)) {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let _disk = self.disk.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut written, mut failed) = (0, 0);
+        for s in open.values_mut().filter(|s| s.unsaved_since.is_some() || s.unversioned_since.is_some()) {
+            // (A pad that was removed meanwhile has no folder any more: nothing is written.)
+            if !s.dir.join("pad.json").is_file() {
+                continue;
+            }
+            match write_pad(&s.dir, &s.kept(), &s.text) {
+                Ok(()) => {
                     s.unsaved_since = None;
-                    s.unversioned_since = None;
-                    (s.dir.clone(), s.kept(), s.text.clone())
-                })
-                .collect()
-        };
-        let _disk = self.disk.lock().unwrap();
-        for (dir, kept, text) in all {
-            let _ = write_pad(&dir, &kept, &text);
-            let _ = keep_version(&dir, &text, crate::model::now());
+                    written += 1;
+                }
+                Err(e) => {
+                    eprintln!("fileflop: the pad in {} couldn't be written: {e}", s.dir.display());
+                    failed += 1;
+                    continue;
+                }
+            }
+            match keep_version(&s.dir, &s.text, crate::model::now()) {
+                Ok(()) => s.unversioned_since = None,
+                Err(e) => eprintln!("fileflop: a version of the pad in {} couldn't be kept: {e}", s.dir.display()),
+            }
         }
+        then(written, failed);
     }
 }
 
@@ -605,7 +643,9 @@ fn forget_removed() {
 }
 
 /// Starts the thread that writes pads a moment after they were typed in.
+/// (And the one that writes them when the server is stopped, see stop.rs.)
 pub fn watch(app: std::sync::Arc<crate::http::App>) {
+    crate::stop::watch(app.clone());
     std::thread::spawn(move || {
         let mut ticks = 0u64;
         loop {

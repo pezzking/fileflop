@@ -132,27 +132,128 @@ pub fn index_dir() -> PathBuf {
     data_dir().join("index")
 }
 
-fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    // (Kept sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
-    crate::sealed::own_text(path).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+// ───────────────────────── Fileflop's own small files ─────────────────────────
+//
+// The notes of a place, its comments, a person's collections, the settings and choices: each one JSON file,
+// loaded, changed and written whole. A file that is there and can't be read (the disk, a hand edit, an
+// encryption key that isn't given) is never written over: the change is refused and the log says which file.
+// Kept sealed when the server has a key (sealed.rs, "what Fileflop keeps itself").
+
+/// What a JSON file of Fileflop's own holds. No file: the empty value. An error when it is there and can't
+/// be read or doesn't hold what is written there.
+pub fn own_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    match crate::sealed::own_text_checked(path)? {
+        None => Ok(T::default()),
+        Some(t) => serde_json::from_str(&t).map_err(|e| format!("it doesn't hold what Fileflop writes there ({e})")),
+    }
 }
 
-fn write<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
+/// Writes a JSON file of Fileflop's own whole: beside it first, then in its place.
+pub fn write_own_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    let bytes = crate::sealed::own_bytes(path, text.as_bytes())?;
-    let tmp = path.with_extension("json.new");
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    crate::sealed::own_write(path, text.as_bytes())
+}
+
+/// What a person is told when a file of Fileflop's own can't be read, so a change is refused.
+pub fn unreadable(what: &str) -> String {
+    format!("{what} can't be read now, so nothing was changed. They were left as they are; the server's log says which file it is.")
+}
+
+/// Loads a JSON file of Fileflop's own, lets `change` change it, and writes it when `change` says it changed
+/// something: one change to the file at a time. Refused, without calling `change`, when the file is there
+/// and can't be read. `what`: the words for what is in it ("The comments here").
+pub fn change_own_json<T, R>(path: &Path, what: &str, change: impl FnOnce(&mut T) -> (bool, R)) -> Result<R, String>
+where
+    T: serde::de::DeserializeOwned + serde::Serialize + Default,
+{
+    let _one = lock_file(path);
+    let mut value: T = own_json(path).map_err(|e| {
+        eprintln!("fileflop: {} {e}; it is left as it is and nothing is written over it", path.display());
+        unreadable(what)
+    })?;
+    let (changed, out) = change(&mut value);
+    if changed {
+        write_own_json(path, &value).map_err(|e| {
+            eprintln!("fileflop: {} couldn't be written: {e}", path.display());
+            format!("{what} couldn't be saved: {e}")
+        })?;
+    }
+    Ok(out)
+}
+
+/// Is `key` the item `rel` or something inside it? ("Old" holds "Old/a.txt", not "Older".)
+pub fn within(key: &str, rel: &str) -> bool {
+    key == rel || (!rel.is_empty() && key.strip_prefix(rel).is_some_and(|r| r.starts_with('/')))
+}
+
+/// The files being changed now, by their real path, and the bell rung when one is free again.
+static BUSY: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+static FREED: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Held while one of Fileflop's own files is being changed: changes to the same file wait for each other,
+/// changes to other files (another person's notes) don't. When two are needed (the notes and then the
+/// comments of a place), they are always taken in the same order, so two requests never wait on each other.
+pub struct FileLock(PathBuf);
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        busy.retain(|p| *p != self.0);
+        FREED.notify_all();
+    }
+}
+
+/// Waits until nobody else changes the file at `path` (by its real path), and holds it.
+pub fn lock_file(path: &Path) -> FileLock {
+    let key = crate::accounts::real(path);
+    let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+    while busy.contains(&key) {
+        busy = FREED.wait(busy).unwrap_or_else(|e| e.into_inner());
+    }
+    busy.push(key.clone());
+    FileLock(key)
+}
+
+/// The settings couldn't be read when the server started: until it starts again, they aren't written (that
+/// would put what is in memory, the defaults, over them).
+/// (By the file's path: each test has a data folder of its own.)
+static SETTINGS_UNREAD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
+    own_json(path).unwrap_or_else(|e| {
+        eprintln!("fileflop: {} {e}; it is left as it is", path.display());
+        T::default()
+    })
+}
+
+/// Written only when what is there now can be read (or nothing is there): never over a file that can't be.
+fn write<T: serde::Serialize + serde::de::DeserializeOwned + Default>(path: &Path, value: &T) -> Result<(), String> {
+    let _one = lock_file(path);
+    if let Err(e) = own_json::<T>(path) {
+        eprintln!("fileflop: {} {e}; it is left as it is and nothing is written over it", path.display());
+        return Err(format!("What is kept in {} can't be read now, so it wasn't written over. The server's log says more.", path.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    write_own_json(path, value)
 }
 
 pub fn load_settings() -> ServerSettings {
-    read(&settings_path())
+    match own_json(&settings_path()) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("fileflop: the settings in {} {e}. The server goes on with the defaults and doesn't write over the file; mend or remove it and start the server again.", settings_path().display());
+            SETTINGS_UNREAD.lock().unwrap_or_else(|e| e.into_inner()).push(settings_path());
+            ServerSettings::default()
+        }
+    }
 }
 
 pub fn save_settings(s: &ServerSettings) -> Result<(), String> {
+    if SETTINGS_UNREAD.lock().unwrap_or_else(|e| e.into_inner()).contains(&settings_path()) {
+        return Err("The server's settings file couldn't be read when it started, so it isn't written over. The server's log says which file it is; start the server again once it is mended or removed.".into());
+    }
     write(&settings_path(), s)
 }
 

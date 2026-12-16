@@ -219,7 +219,8 @@ mod tests {
             for k in keys {
                 m.stars.insert(k.to_string());
             }
-        });
+        })
+        .unwrap();
     }
 
     /// What is starred for this person: (place id, path, where in words).
@@ -400,7 +401,8 @@ mod tests {
             m.stars.insert("Builds/app-1.0.zip".into());
             m.tags.insert("Builds/app-1.0.zip".into(), vec!["release".into()]);
             m.notes.insert("Builds".into(), "kept".into());
-        });
+        })
+        .unwrap();
         let op = |u: &User, root: &str, paths: &[&str]| crate::api::do_op(app, u, OpRequest { root: root.into(), op: Op::Unstar { paths: paths.iter().map(PathBuf::from).collect() } }, &mut Default::default()).map(|_| ()).map_err(|a| a.status_code().0);
         op(riley, "s1", &["/Builds/app-1.0.zip"]).unwrap();
         let m = crate::store::Meta::load(&team);

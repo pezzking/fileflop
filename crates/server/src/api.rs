@@ -412,7 +412,9 @@ fn first_run(mut req: Request, app: &App) {
         let mut meta = crate::demo::seed(&user.home);
         // Nothing is shared until the person asks for it.
         meta.links.clear();
-        meta.save(&user.home);
+        if let Err(e) = meta.save(&user.home) {
+            eprintln!("fileflop: the notes of the sample files couldn't be written: {e}");
+        }
         // They are written like any files, and sealed where files are encrypted.
         if let Err(e) = sealed::seal_tree(&home) {
             eprintln!("fileflop: the sample files couldn't be encrypted: {e}");
@@ -776,20 +778,11 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             let paths = find_all(&paths)?;
             // (In a folder shared with this person, it goes to the owner's trash.)
-            let n = crate::with_meta(&p.base, |meta| {
-                let mut n = 0;
-                for path in &paths {
-                    let rel = p.noted(path);
-                    match ops::trash(&p.base, meta, path) {
-                        Ok(()) => {
-                            follow.removed.push(rel);
-                            n += 1
-                        }
-                        Err(e) => problems.push(e),
-                    }
-                }
-                n
-            });
+            let n = ops::trash_all(&p.base, &paths, |path, r| match r {
+                Ok(()) => follow.removed.push(p.noted(path)),
+                Err(e) => problems.push(e),
+            })
+            .map_err(|e| problem(500, &format!("Nothing was moved to the trash. {e}")))?;
             if n > 0 {
                 format!("Moved {} to the trash", count_words(n))
             } else {
@@ -802,9 +795,13 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             if path == p.folder {
                 return Err(refused());
             }
+            // (Its stars, tags and links follow it: asked first whether they can.)
+            crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
             let new = ops::rename(&path, &name).map_err(bad)?;
             let (from, to) = (p.noted(&path), p.noted(&new));
-            crate::with_meta(&p.base, |meta| meta.moved(&from, &to));
+            if let Err(e) = crate::with_meta(&p.base, |meta| meta.moved(&from, &to)) {
+                problems.push(format!("It was renamed, but its stars, tags and links didn't follow. {e}"));
+            }
             crate::comments::moved(&p.base, &from, &to);
             crate::collections::moved(&p.base, &from, &to);
             follow.moved.push((from, to));
@@ -818,27 +815,34 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             if !target.is_dir() {
                 return Err(gone());
             }
-            let n = crate::with_meta(&p.base, |meta| {
-                let mut n = 0;
-                for path in &paths {
-                    match ops::move_into(path, &target) {
-                        Ok(new) => {
-                            let (from, to) = (p.noted(path), p.noted(&new));
-                            if from != to {
-                                meta.moved(&from, &to);
-                                crate::comments::moved(&p.base, &from, &to);
-                                crate::collections::moved(&p.base, &from, &to);
-                                follow.moved.push((from, to));
-                                n += 1;
-                            }
-                            // Where each thing is now, in the order asked for (the page can take the move back).
-                            select.push(p.virt(&new));
+            // (Their stars, tags and links follow them: asked first whether they can. A move may copy, which
+            // takes long: the notes aren't held meanwhile, only to note it afterwards.)
+            crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
+            let mut moved = Vec::new();
+            for path in &paths {
+                match ops::move_into(path, &target) {
+                    Ok(new) => {
+                        let (from, to) = (p.noted(path), p.noted(&new));
+                        if from != to {
+                            moved.push((from, to));
                         }
-                        Err(e) => problems.push(e),
+                        // Where each thing is now, in the order asked for (the page can take the move back).
+                        select.push(p.virt(&new));
                     }
+                    Err(e) => problems.push(e),
                 }
-                n
-            });
+            }
+            if !moved.is_empty() {
+                if let Err(e) = crate::with_meta(&p.base, |meta| moved.iter().for_each(|(from, to)| meta.moved(from, to))) {
+                    problems.push(format!("It was moved, but its stars, tags and links didn't follow. {e}"));
+                }
+            }
+            for (from, to) in &moved {
+                crate::comments::moved(&p.base, from, to);
+                crate::collections::moved(&p.base, from, to);
+            }
+            let n = moved.len();
+            follow.moved.extend(moved);
             if n > 0 {
                 format!("Moved {} to \"{}\"", count_words(n), if target == p.folder { p.root.name.clone() } else { file_name(&target) })
             } else {
@@ -886,7 +890,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             fits(app, &p, size_of(&paths)?)?;
             let dir = paths.first().and_then(|x| x.parent()).ok_or_else(|| bad("Nothing to zip."))?.to_path_buf();
             let name = if name.to_lowercase().ends_with(".zip") { name.trim().to_string() } else { format!("{}.zip", name.trim()) };
-            let dest = sealed::target(&ops::free_path(&dir, &name)).map_err(bad)?;
+            let dest = ops::claim_target(&dir, &name).map_err(bad)?;
             ops::zip_paths(&paths, &dest, &p.folder).map_err(|e| problem(500, &e))?;
             select.push(p.virt(&dest));
             format!("Made \"{}\"", file_name(&dest))
@@ -930,7 +934,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
         Op::Restore { id } => {
             p.writable()?;
             p.owners_only()?;
-            let back = crate::with_meta(&p.base, |meta| ops::restore(&p.base, meta, &id)).map_err(bad)?;
+            let back = ops::restore_noted(&p.base, &id).map_err(bad)?;
             select.push(p.virt(&back));
             format!("Put back \"{}\"", file_name(&back))
         }
@@ -938,21 +942,17 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
-            crate::with_meta(&p.base, |meta| ops::purge(&p.base, meta, &id)).map_err(bad)?;
+            ops::purge_all(&p.base, Some(&[id]), &mut problems).map_err(|e| problem(500, &e))?;
+            if !problems.is_empty() {
+                return Err(bad(problems.join(" ")));
+            }
             "Deleted for good".into()
         }
         Op::EmptyTrash => {
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
-            crate::with_meta(&p.base, |meta| {
-                let ids: Vec<String> = meta.trash.iter().map(|t| t.id.clone()).collect();
-                for id in ids {
-                    if let Err(e) = ops::purge(&p.base, meta, &id) {
-                        problems.push(e);
-                    }
-                }
-            });
+            ops::purge_all(&p.base, None, &mut problems).map_err(|e| problem(500, &e))?;
             "The trash is empty".into()
         }
         Op::Delete { paths } => {
@@ -964,23 +964,27 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             }
             need(may.empty_trash, NO_PURGE)?;
             let paths = find_all(&paths)?;
-            let n = crate::with_meta(&p.base, |meta| {
-                let mut n = 0;
-                for path in &paths {
-                    let rel = p.noted(path);
-                    match ops::delete(path) {
-                        Ok(()) => {
-                            meta.removed(&rel);
-                            crate::comments::removed(&p.base, &rel);
-                            crate::collections::removed(&p.base, &rel);
-                            follow.removed.push(rel);
-                            n += 1;
-                        }
-                        Err(e) => problems.push(e),
-                    }
+            crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
+            // (Deleting can take long: the notes aren't held meanwhile, only to note it afterwards.)
+            let mut gone = Vec::new();
+            for path in &paths {
+                let rel = p.noted(path);
+                match ops::delete(path) {
+                    Ok(()) => gone.push(rel),
+                    Err(e) => problems.push(e),
                 }
-                n
-            });
+            }
+            if !gone.is_empty() {
+                if let Err(e) = crate::with_meta(&p.base, |meta| gone.iter().for_each(|rel| meta.removed(rel))) {
+                    problems.push(format!("What was noted about it (stars, tags, links) couldn't be taken away. {e}"));
+                }
+            }
+            for rel in &gone {
+                crate::comments::removed(&p.base, rel);
+                crate::collections::removed(&p.base, rel);
+            }
+            let n = gone.len();
+            follow.removed.extend(gone);
             if n > 0 {
                 format!("Deleted {} for good", count_words(n))
             } else {
@@ -1023,13 +1027,14 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 } else {
                     meta.links.push(Link { token: crate::share::new_token(), path: rel.clone(), created: now, expires, downloads: 0, by: user.id.clone() });
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             "The link is ready".into()
         }
         Op::StopLink { token } => {
             p.writable()?;
             p.owners_only()?;
-            crate::with_meta(&p.folder, |meta| meta.links.retain(|l| l.token != token));
+            crate::with_meta(&p.folder, |meta| meta.links.retain(|l| l.token != token)).map_err(|e| problem(500, &e))?;
             "The link no longer works".into()
         }
         Op::Notes { meta: theirs } => {
@@ -1046,7 +1051,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     meta.notes = theirs.notes;
                     meta.ratings = theirs.ratings.into_iter().filter(|(_, n)| (1..=fileflop_shared::meta::MAX_RATING).contains(n)).collect();
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             String::new()
         }
         Op::Unstar { paths } => {
@@ -1057,7 +1063,8 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 for k in &keys {
                     meta.stars.remove(k);
                 }
-            });
+            })
+            .map_err(|e| problem(500, &e))?;
             String::new()
         }
         Op::Fields { path, set, values, remove } => {
@@ -2089,8 +2096,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
             return respond(req, json(&s));
         }
         ("first", true) => return first_run(req, app),
-        // This Fileflop's name, picture and default theme: for anyone, also before signing in.
-        ("looks", false) => return respond(req, json(&crate::control::looks(app))),
+        // This Fileflop's picture: for anyone, also before signing in (its name and theme are in the state).
         ("looks/picture", false) => return crate::control::picture(req, app),
         ("sign-in", true) => return sign_in(req, app),
         ("sign-out", true) => {

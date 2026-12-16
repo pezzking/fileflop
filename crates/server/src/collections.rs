@@ -20,13 +20,7 @@ use fileflop_shared::collections::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tiny_http::Request;
-
-/// One change to a person's collections at a time. Taken after the notes' lock when both are needed (a
-/// rename changes the notes, then the collections), never the other way round; and never while waiting
-/// for the accounts.
-static LOCK: Mutex<()> = Mutex::new(());
 
 /// The place of things in the person's own home (no place id has this form).
 const HOME: &str = "~home";
@@ -69,42 +63,26 @@ fn file(home: &Path) -> PathBuf {
     home.join(OWN_DIR).join("collections.json")
 }
 
+/// Only to show them: a file that can't be read gives none here (and is never written over, see `with`).
 fn load(home: &Path) -> Book {
-    crate::sealed::own_text(&file(home)).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    crate::store::own_json(&file(home)).unwrap_or_default()
 }
 
-/// Written whole to a file beside it first, then put in its place, so a reader never finds half of it.
+#[cfg(test)]
 fn save(home: &Path, book: &Book) -> Result<(), String> {
-    let path = file(home);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let text = serde_json::to_string_pretty(book).map_err(|e| e.to_string())?;
-    let text = crate::sealed::own_bytes(&path, text.as_bytes())?;
-    let tmp = path.with_extension(format!("json.{}", accounts::new_id("t")));
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
+    crate::store::write_own_json(&file(home), book)
+}
+
+/// Loads them, lets `change` change them, and keeps them when it says it changed something (see
+/// `store::change_own_json`: refused when the file is there and can't be read).
+fn with<R>(home: &Path, change: impl FnOnce(&mut Book) -> (bool, R)) -> Result<R, String> {
+    crate::store::change_own_json(&file(home), "Your collections", |book: &mut Book| {
+        let (changed, out) = change(book);
+        (changed, out)
     })
 }
 
-/// Loads a person's collections, lets `change` change them, and keeps them when it says it changed
-/// something. Nothing is written (and no file made) when there is no file and nothing changed.
-fn with<R>(home: &Path, change: impl FnOnce(&mut Book) -> (bool, R)) -> Result<R, String> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut book = load(home);
-    let (changed, out) = change(&mut book);
-    if changed {
-        save(home, &book)?;
-    }
-    Ok(out)
-}
-
-/// Is `key` the item `rel` or something inside it? ("Old" holds "Old/a.txt", not "Older".)
-fn within(key: &str, rel: &str) -> bool {
-    key == rel || (!rel.is_empty() && key.strip_prefix(rel).is_some_and(|r| r.starts_with('/')))
-}
+use crate::store::within;
 
 // ───────────────────────── following the file ─────────────────────────
 

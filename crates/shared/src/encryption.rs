@@ -102,8 +102,6 @@ pub struct EncryptionInfo {
     pub places: Vec<EncPlace>,
     /// Fileflop's own files (accounts, settings, notes, pads, small pictures, words for searching).
     pub own: Option<EncCounts>,
-    /// Encrypted storage a check doesn't look into (FTP, S3, SMB), by name.
-    pub unchecked: Vec<String>,
     pub job: Option<EncJob>,
     /// How the last work ended.
     pub said: String,

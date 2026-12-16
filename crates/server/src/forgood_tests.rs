@@ -103,7 +103,8 @@ fn deleting_for_good_removes_the_files_and_what_was_noted_about_them() {
         m.notes.insert("Old/a.txt".into(), "a note".into());
         m.set_rating("Old", 4);
         m.links.push(fileflop_shared::meta::Link { token: "t1".into(), path: "Old/a.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() });
-    });
+    })
+    .unwrap();
     for path in ["/Old", "/Old/a.txt", "/keep.txt"] {
         crate::comments::write(app, alice, CommentRequest { root: w.home.clone(), path: path.into(), op: CommentOp::Add { text: "a comment".into() } }, "").map_err(status).unwrap();
     }
@@ -196,7 +197,8 @@ fn only_who_may_empty_the_trash_deletes_for_good_and_never_in_someone_elses_fold
     assert!(w.d.join("view/notes.txt").exists());
     crate::with_meta(&w.d.join("team"), |m| {
         m.stars.insert("notes.txt".into());
-    });
+    })
+    .unwrap();
     delete(app, riley, "s1", &["/notes.txt"]).map_err(status).unwrap();
     assert!(!w.d.join("team/notes.txt").exists());
     assert!(crate::store::Meta::load(&w.d.join("team")).stars.is_empty());

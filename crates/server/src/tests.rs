@@ -426,7 +426,7 @@ fn an_unknown_link_token_reads_no_notes_that_did_not_change() {
     let d = scratch("token-hint");
     let place = d.join("place");
     let meta = Meta { links: vec![Link { token: token('k'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() }], ..Default::default() };
-    meta.save(&place);
+    meta.save(&place).unwrap();
     let file = place.join(model::OWN_DIR).join("meta.json");
     assert!(share::may_hold(&place, &token('k')));
     // The notes can't be read now, but they didn't change: nothing is read, what was seen is used.
@@ -436,7 +436,7 @@ fn an_unknown_link_token_reads_no_notes_that_did_not_change() {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     // Changed notes are read again.
     let meta = Meta { links: vec![Link { token: token('z'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: String::new() }], ..Default::default() };
-    meta.save(&place);
+    meta.save(&place).unwrap();
     assert!(share::may_hold(&place, &token('z')) && !share::may_hold(&place, &token('k')));
 }
 
@@ -1654,7 +1654,7 @@ fn sharing_links_serve_only_what_is_shared() {
         Link { token: old_t.clone(), path: "photo.jpg".into(), created: 0, expires: Some(now - 10), downloads: 0, by: String::new() },
         Link { token: own_t.clone(), path: model::OWN_DIR.into(), created: now, expires: None, downloads: 0, by: String::new() },
     ], ..Meta::default() };
-    meta.save(&home);
+    meta.save(&home).unwrap();
     let p = share_server(vec![home.to_path_buf()], true);
 
     let (status, body) = get(p, &format!("/s/{file_t}"));
@@ -1707,7 +1707,7 @@ fn links_from_a_second_folder_stay_inside_it() {
     std::fs::write(team.join("other.txt"), b"OTHER").unwrap();
     let t = token('t');
     let meta = Meta { links: vec![Link { token: t.clone(), path: "Docs".into(), created: model::now(), expires: None, downloads: 0, by: String::new() }], ..Meta::default() };
-    meta.save(&team);
+    meta.save(&team).unwrap();
     let p = share_server(vec![home.clone(), team.clone()], true);
     assert_eq!(get(p, &format!("/s/{t}/f/plan.txt")), (200, b"PLAN".to_vec()));
     assert_eq!(Meta::load(&team).links[0].downloads, 1);

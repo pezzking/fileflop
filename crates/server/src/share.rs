@@ -213,7 +213,7 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool, works: impl Fn(&P
     };
     let name = Some(model::shown_name(&target)).filter(|n| !n.is_empty()).unwrap_or_else(|| "file".into());
     let count = |_: ()| {
-        crate::with_meta(&home, |meta| {
+        let _ = crate::with_meta(&home, |meta| {
             if let Some(l) = meta.links.iter_mut().find(|l| l.token == token) {
                 l.downloads += 1;
             }

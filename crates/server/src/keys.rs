@@ -165,7 +165,7 @@ fn find<'a>(a: &'a Accounts, secret: &str, today: chrono::NaiveDate) -> (Option<
 }
 
 fn info(a: &Accounts, k: &Key) -> KeyInfo {
-    KeyInfo { id: k.id.clone(), name: k.name.clone(), change: k.change, made: k.made, last_used: k.last_used, last_day: k.last_day.clone(), start: k.start.clone(), owner: a.user(&k.owner).map(|u| u.name.clone()).unwrap_or_default(), owner_id: k.owner.clone(), limit: k.limit.clone() }
+    KeyInfo { id: k.id.clone(), name: k.name.clone(), change: k.change, made: k.made, last_used: k.last_used, last_day: k.last_day.clone(), start: k.start.clone(), owner: a.user(&k.owner).map(|u| u.name.clone()).unwrap_or_default(), limit: k.limit.clone() }
 }
 
 fn of(a: &Accounts, owner: &str) -> Vec<KeyInfo> {

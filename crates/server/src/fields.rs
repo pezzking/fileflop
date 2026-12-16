@@ -87,7 +87,8 @@ pub fn forget(folders: &[PathBuf], set: &str) {
     for f in folders {
         let has = store::Meta::load(f).fields.values().any(|v| v.contains_key(set));
         if has {
-            crate::with_meta(f, |meta| {
+            // (Notes that can't be read keep the values: the log says which.)
+            let _ = crate::with_meta(f, |meta| {
                 for v in meta.fields.values_mut() {
                     v.remove(set);
                 }
@@ -111,7 +112,8 @@ pub fn give(app: &App, base: &std::path::Path, rel: &str, is_dir: bool, set: &st
                     meta.fields.remove(rel);
                 }
             }
-        });
+        })
+        .map_err(|e| problem(500, &e))?;
         return Ok("Details taken away".into());
     }
     let sets = app.settings.lock().unwrap().field_sets.clone();
@@ -130,7 +132,8 @@ pub fn give(app: &App, base: &std::path::Path, rel: &str, is_dir: bool, set: &st
                 kept.insert(id, v);
             }
         }
-    });
+    })
+    .map_err(|e| problem(500, &e))?;
     Ok("Details saved".into())
 }
 

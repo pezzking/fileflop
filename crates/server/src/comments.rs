@@ -19,12 +19,7 @@ use fileflop_shared::comments::{clean_text, CommentOp, CommentRequest, CommentVi
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tiny_http::Request;
-
-/// One change to a place's comments at a time. Taken after the notes' lock when both are needed (a rename
-/// changes the notes, then the comments), never the other way round.
-static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Comment {
@@ -46,42 +41,24 @@ fn file(base: &Path) -> PathBuf {
     base.join(OWN_DIR).join("comments.json")
 }
 
+/// Only to show them: a file that can't be read gives none here (and is never written over, see `with`).
 fn load(base: &Path) -> Book {
-    crate::sealed::own_text(&file(base)).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    crate::store::own_json(&file(base)).unwrap_or_default()
 }
 
-/// Written whole to a file beside it first, then put in its place, so a reader never finds half of it.
-fn save(base: &Path, book: &Book) -> Result<(), String> {
-    let path = file(base);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let text = serde_json::to_string_pretty(book).map_err(|e| e.to_string())?;
-    let text = crate::sealed::own_bytes(&path, text.as_bytes())?;
-    let tmp = path.with_extension(format!("json.{}", accounts::new_id("t")));
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
+/// Loads them, lets `change` change them, and keeps them when it says it changed something (see
+/// `store::change_own_json`: refused when the file is there and can't be read).
+fn with<R>(base: &Path, change: impl FnOnce(&mut Book) -> (bool, R)) -> Result<R, String> {
+    crate::store::change_own_json(&file(base), "The comments here", |book: &mut Book| {
+        let (changed, out) = change(book);
+        if changed {
+            book.retain(|_, v| !v.is_empty());
+        }
+        (changed, out)
     })
 }
 
-/// Loads a place's comments, lets `change` change them, and keeps them when it says it changed something.
-fn with<R>(base: &Path, change: impl FnOnce(&mut Book) -> (bool, R)) -> Result<R, String> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut book = load(base);
-    let (changed, out) = change(&mut book);
-    if changed {
-        book.retain(|_, v| !v.is_empty());
-        save(base, &book)?;
-    }
-    Ok(out)
-}
-
-/// Is `key` the item `rel` or something inside it? ("Old" holds "Old/a.txt", not "Older".)
-fn within(key: &str, rel: &str) -> bool {
-    key == rel || (!rel.is_empty() && key.strip_prefix(rel).is_some_and(|r| r.starts_with('/')))
-}
+use crate::store::within;
 
 // ───────────────────────── following the file ─────────────────────────
 

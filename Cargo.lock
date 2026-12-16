@@ -1380,6 +1380,7 @@ dependencies = [
  "kamadak-exif",
  "ldap3",
  "lettre",
+ "libc",
  "roxmltree",
  "rustix 1.1.6",
  "rustls",

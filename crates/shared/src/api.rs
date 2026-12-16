@@ -1254,9 +1254,8 @@ pub struct KeyInfo {
     pub last_day: String,
     /// Its first characters ("ffk_3fa9"), to tell keys apart.
     pub start: String,
-    /// Whose it is: the sign-in name, and the id.
+    /// Whose it is: the sign-in name.
     pub owner: String,
-    pub owner_id: String,
     /// What it sees; None: everything its person sees.
     #[serde(default)]
     pub limit: Option<KeyLimit>,
