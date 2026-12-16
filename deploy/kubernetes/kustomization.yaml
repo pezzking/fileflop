@@ -41,4 +41,4 @@ labels:
 
 images:
   - name: ghcr.io/pezzking/fileflop
-    newTag: "0.4.0"
+    newTag: "0.4.1"
