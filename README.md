@@ -232,8 +232,8 @@ account that may look people up, where people are (`ou=people,dc=example,dc=com`
 in (their DNs, separated by `;`; being in one is enough), and one whose members are admins. A CA certificate of your own goes as a file into `/data`. "Try it" checks a
 name (and password) before you switch it on. People then sign in with their directory name and password on the
 usual screen; a Fileflop password is tried first, so an admin with one can always get in. Someone new gets an
-account only when you allow it, and joins an existing account of the same name only when you switch that on (or
-link them by hand under "Linked sign-in" on the Users page).
+account only when you allow it, and joins an existing account of the same name only when you switch that on, and
+never one that has a Fileflop password of its own (link those by hand under "Linked sign-in" on the Users page).
 
 **One account for both ways in.** Someone who signs in through the OpenID Connect provider and also with their
 directory name gets two accounts, unless you switch on "One account for the directory and your organisation's sign-in"

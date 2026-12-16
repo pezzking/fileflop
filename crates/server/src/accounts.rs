@@ -1060,12 +1060,14 @@ impl Accounts {
         self.users.iter().position(|u| u.id == kept.id).ok_or_else(|| "That user is gone.".to_string())
     }
 
-    /// Joining by the same sign-in name, when the admin switched it on: an account without a directory link yet.
+    /// Joining by the same sign-in name, when the admin switched it on: an account without a directory link yet
+    /// and without a Fileflop password (one with a password of its own, an admin's above all, is never handed
+    /// to a directory entry by its name; it can be linked by hand).
     fn join_by_name(&mut self, typed: &str, person: &crate::ldap::Person) -> Result<Option<usize>, String> {
         if !self.ldap.join_by_name {
             return Ok(None);
         }
-        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap());
+        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap() && u.password.is_none());
         if let Some(i) = i {
             self.users[i].may_come_in()?;
             self.users[i].links.push(Linked::Ldap { id: person.id.clone() });

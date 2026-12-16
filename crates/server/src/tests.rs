@@ -982,15 +982,26 @@ fn directory_people_find_their_account() {
     assert_eq!(a.user_for_ldap("alice", &alice, &d).unwrap().id, dir_alice.id, "found again by the link");
     assert!(a.user(&alice_local.id).unwrap().links.is_empty());
 
-    // Joining by name, when switched on: only an account without a directory link yet.
+    // Joining by name, when switched on: only an account without a directory link yet, and without a Fileflop
+    // password of its own.
     let mut b = Accounts::default();
-    b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
-    let bob_local = b.add_user("bob", "", Some("long enough"), Role::Member, None, &d).unwrap();
+    let sam_admin = b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
+    let bob_local = b.add_user("bob", "", None, Role::Member, None, &d).unwrap();
     let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
     b.ldap.join_by_name = true;
     let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
     assert_eq!(joined.id, bob_local.id);
-    assert!(b.check_password("bob", "long enough").is_ok(), "the Fileflop password still works too");
+    // An account with a password, an admin's here, is never joined by its name: no way in, and no second
+    // account of that name.
+    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), admin: Some(false), groups: None, join_value: String::new() };
+    assert!(b.user_for_ldap("sam", &sam_entry, &d).is_err());
+    b.ldap.create_accounts = true;
+    let other = b.user_for_ldap("sam", &sam_entry, &d).unwrap();
+    assert_ne!(other.id, sam_admin.id);
+    assert_ne!(other.name, "sam", "a free name of its own");
+    assert!(!other.is_admin() && b.user(&sam_admin.id).unwrap().links.is_empty() && b.user(&sam_admin.id).unwrap().is_admin());
+    assert_eq!(b.users.iter().filter(|u| u.name == "sam").count(), 1);
+    b.ldap.create_accounts = false;
     let other_bob = Person { id: "entryuuid:3333".into(), ..bob.clone() };
     assert!(b.user_for_ldap("bob", &other_bob, &d).is_err(), "a second directory person doesn't join the same account");
 
