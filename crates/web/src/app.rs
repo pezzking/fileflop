@@ -707,6 +707,8 @@ pub struct FileflopApp {
     /// The trash's order and the links' files, and the versions they are of.
     trash_order: RefCell<(Option<u64>, Rc<Vec<usize>>)>,
     #[allow(clippy::type_complexity)]
+    target_folders: RefCell<(Option<(u64, bool, Vec<PathBuf>)>, Rc<Vec<PathBuf>>)>,
+    #[allow(clippy::type_complexity)]
     link_entries: RefCell<(Option<(u64, u64, u64)>, Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>>)>,
     pub thumbs: Thumbs,
     pub logo: egui::TextureHandle,
@@ -825,6 +827,7 @@ impl FileflopApp {
             tree_rows: Default::default(),
             index_numbers: Default::default(),
             trash_order: Default::default(),
+            target_folders: Default::default(),
             link_entries: Default::default(),
             thumbs: Thumbs::new(),
             logo,
@@ -2209,6 +2212,24 @@ impl FileflopApp {
             let by_path: HashMap<&Path, &Entry> = self.index.iter().chain(self.items.iter()).map(|e| (e.path.as_path(), e)).collect();
             let links = self.meta.links.iter().map(|l| (l.clone(), by_path.get(model::abs(&self.home, &l.path).as_path()).map(|e| (*e).clone()))).collect();
             *kept = (Some(at), Rc::new(links));
+        }
+        kept.1.clone()
+    }
+
+    /// The folders "Copy to…" and "Move to…" offer: the top, then every folder of the index by name (for a move,
+    /// none inside what is moved). Worked out again only when the index or what is moved changed.
+    pub fn target_folders(&self, paths: &[PathBuf], copy: bool) -> Rc<Vec<PathBuf>> {
+        let mut kept = self.target_folders.borrow_mut();
+        let at = (self.index.version(), copy, paths.to_vec());
+        if kept.0.as_ref() != Some(&at) {
+            let mut folders: Vec<PathBuf> = self.index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
+            // Something can't be moved into itself.
+            if !copy {
+                folders.retain(|f| !paths.iter().any(|p| f.starts_with(p)));
+            }
+            folders.sort_by_cached_key(|f| model::NaturalKey::new(&model::rel(&self.home, f)));
+            folders.insert(0, self.home.clone());
+            *kept = (Some(at), Rc::new(folders));
         }
         kept.1.clone()
     }

@@ -9,7 +9,6 @@ use crate::theme::{self, font, mono};
 use crate::views::paint_texture;
 use crate::widgets::*;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
-use std::path::PathBuf;
 
 /// A new sharing link ends after this many days unless the person chooses otherwise.
 pub const DEFAULT_LINK_DAYS: u64 = 7;
@@ -1300,13 +1299,7 @@ impl FileflopApp {
                     title(ui, if *copy { "Copy to…" } else { "Move to…" });
                     body(ui, &format!("Choose the folder for {}.", crate::app::count_words(paths.len())));
                     ui.add_space(2.0);
-                    let mut folders: Vec<PathBuf> = self.index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
-                    // Something can't be moved into itself.
-                    if !*copy {
-                        folders.retain(|f| !paths.iter().any(|p| f.starts_with(p)));
-                    }
-                    folders.sort_by_cached_key(|f| model::NaturalKey::new(&model::rel(&self.home, f)));
-                    folders.insert(0, self.home.clone());
+                    let folders = self.target_folders(paths, *copy);
                     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show_rows(ui, 30.0, folders.len(), |ui, range| {
