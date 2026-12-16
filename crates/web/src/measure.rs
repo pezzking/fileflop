@@ -201,6 +201,15 @@ fn measure_requests() {
     let (asked, took) = until_settled(&ctx, &mut app);
     report("Moving a file to the trash", &asked, took);
 
+    // What is asked a while later, while the side list is shown: the index, once, for what changed.
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(40) {
+        net::run_waiting();
+        let _ = step(&ctx, &mut app, true);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    report("The next 40 seconds", &net::asked(), t.elapsed());
+
     app.go(Place::Photos);
     let (asked, took) = until_settled(&ctx, &mut app);
     report("Opening Photos", &asked, took);
