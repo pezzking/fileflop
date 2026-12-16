@@ -707,9 +707,9 @@ pub struct FileflopApp {
     /// The trash's order and the links' files, and the versions they are of.
     trash_order: RefCell<(Option<u64>, Rc<Vec<usize>>)>,
     #[allow(clippy::type_complexity)]
-    target_folders: RefCell<(Option<(u64, bool, Vec<PathBuf>)>, Rc<Vec<PathBuf>>)>,
+    target_folders: RefCell<(Option<(u64, PathBuf, bool, Vec<PathBuf>)>, Rc<Vec<PathBuf>>)>,
     #[allow(clippy::type_complexity)]
-    link_entries: RefCell<(Option<(u64, u64, u64)>, Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>>)>,
+    link_entries: RefCell<(Option<(u64, u64, u64, PathBuf)>, Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>>)>,
     pub thumbs: Thumbs,
     pub logo: egui::TextureHandle,
     /// Which of this Fileflop's pictures `logo` shows (`Looks::picture`; 0: Fileflop's own).
@@ -2206,9 +2206,9 @@ impl FileflopApp {
     /// Every sharing link with what it leads to, when the page knows it (`known`); worked out again only when the
     /// notes, the list or the index changed.
     pub fn link_entries(&self) -> Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>> {
-        let at = (self.meta.version(), self.items.version(), self.index.version());
+        let at = (self.meta.version(), self.items.version(), self.index.version(), self.home.clone());
         let mut kept = self.link_entries.borrow_mut();
-        if kept.0 != Some(at) {
+        if kept.0.as_ref() != Some(&at) {
             let by_path: HashMap<&Path, &Entry> = self.index.iter().chain(self.items.iter()).map(|e| (e.path.as_path(), e)).collect();
             let links = self.meta.links.iter().map(|l| (l.clone(), by_path.get(model::abs(&self.home, &l.path).as_path()).map(|e| (*e).clone()))).collect();
             *kept = (Some(at), Rc::new(links));
@@ -2217,10 +2217,10 @@ impl FileflopApp {
     }
 
     /// The folders "Copy to…" and "Move to…" offer: the top, then every folder of the index by name (for a move,
-    /// none inside what is moved). Worked out again only when the index or what is moved changed.
+    /// none inside what is moved). Worked out again only when the index, the place or what is moved changed.
     pub fn target_folders(&self, paths: &[PathBuf], copy: bool) -> Rc<Vec<PathBuf>> {
         let mut kept = self.target_folders.borrow_mut();
-        let at = (self.index.version(), copy, paths.to_vec());
+        let at = (self.index.version(), self.home.clone(), copy, paths.to_vec());
         if kept.0.as_ref() != Some(&at) {
             let mut folders: Vec<PathBuf> = self.index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
             // Something can't be moved into itself.
@@ -3625,6 +3625,29 @@ mod tests {
         assert_eq!(*app.trash_newest_first(), vec![1, 0]);
         app.meta.trash.push(gone("newest", 20));
         assert_eq!(*app.trash_newest_first(), vec![2, 1, 0]);
+
+        // The folders offered to move to follow the index, what is moved and the place.
+        app.home = PathBuf::from("/");
+        *app.index = vec![entry("/b", true, 0), entry("/a", true, 0), entry("/a/in", true, 0), entry("/x.txt", false, 1)];
+        let p = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(*app.target_folders(&p(&["/a"]), false), p(&["/", "/b"]));
+        assert_eq!(*app.target_folders(&p(&["/a"]), true), p(&["/", "/a", "/a/in", "/b"]));
+        assert_eq!(*app.target_folders(&p(&["/b"]), false), p(&["/", "/a", "/a/in"]));
+        app.index.push(entry("/c", true, 0));
+        assert_eq!(*app.target_folders(&p(&["/b"]), false), p(&["/", "/a", "/a/in", "/c"]));
+        app.home = PathBuf::from("/c");
+        assert_eq!(app.target_folders(&p(&["/b"]), false)[0], PathBuf::from("/c"));
+
+        // The links find their files in the list or the index, and follow both and the notes.
+        app.home = PathBuf::from("/");
+        let link = |token: &str, path: &str| fileflop_shared::meta::Link { token: token.into(), path: path.into(), created: 0, expires: None, downloads: 0, by: String::new() };
+        app.meta.links = vec![link("t1", "x.txt"), link("t2", "new.txt")];
+        let found = |app: &FileflopApp| app.link_entries().iter().map(|(l, e)| (l.token.clone(), e.as_ref().map(|e| e.size))).collect::<Vec<_>>();
+        assert_eq!(found(&app), vec![("t1".into(), Some(1)), ("t2".into(), None)]);
+        app.items.push(entry("/new.txt", false, 7));
+        assert_eq!(found(&app), vec![("t1".into(), Some(1)), ("t2".into(), Some(7))]);
+        app.meta.links.remove(0);
+        assert_eq!(found(&app), vec![("t2".into(), Some(7))]);
     }
 
     #[test]
