@@ -20,6 +20,7 @@ Then open http://localhost:8080. `scripts/web.sh dev` builds the page faster, un
 ```sh
 cargo test                # the tests; they use scratch folders only, and start their own servers on free ports
 cargo run -p fileflop-server -- --version
+cargo test --release -p fileflop-web --features picture -- --ignored --nocapture measure_frames   # how long a frame of the list takes (crates/web/src/measure.rs)
 ```
 
 A picture of the page without a browser, for checking how a change looks:
@@ -209,11 +210,14 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/tests.rs` | Tests of what touches files, and of the whole server |
 | `crates/server/src/forgood_tests.rs` | Tests of deleting for good at once, without the trash |
 | `crates/shared/src/api.rs` | The messages between page and server |
-| `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting, wording; notes about files, choices, settings |
+| `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting (by name with `NaturalKey`, worked out once per name; tested against the comparison `natural_cmp`), wording; notes about files, choices, settings |
 | `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; Fileflop's own gradient |
 | `assets/brand/`, `crates/web/src/brand.rs` | The logo: a tile for each theme, and the icons for a browser tab |
 | `crates/web/src/lib.rs` | Starts the page in the browser |
-| `crates/web/src/app.rs` | The page's state and what happens on a click |
+| `crates/web/src/app.rs` | The page's state and what happens on a click. What is asked again after what: a change the server tells of (`/api/events`), the tab coming to the front, or a change made here reads the folder shown again (`ask_again`); a star, tag, rating, field or link only brings the notes, which come with the answer (`op`). The index of the whole place (`/api/index`) is asked for only while something shown needs it (`index_wanted`: Photos, Recent, Search, Starred, Shared by me, "Move to…", and the side list's folder tree and numbers), and then again only when it is behind: at once on a page built from it, otherwise a few seconds after a change and at most every half minute; and every five minutes while it is needed, for changes nobody told of (`keep_index`). Thumbnails (`Thumbs`): only rows drawn in the last frame wish for one, the newest wishes first, at most four on their way |
+| `crates/web/src/tracked.rs` | A value that counts its changes (the list, the selection, the index, the notes, the folder tree): what is worked out from it (`selected`, `index_numbers`, `tree_rows`, the trash's order, the links' files) is worked out again only when it changed, so no frame grows with the number of files |
+| `crates/web/src/pixels.rs` | Thumbnails and previews read into pixels by their content type (PNG, or JPEG): in the browser by its own decoder (`fileflopDecode` in `start.js`, `createImageBitmap`), else here |
+| `crates/web/src/measure.rs` | Measuring the page natively (ignored tests, run by hand in release mode): how long a frame takes with 10,000 and 20,000 files, and which requests and bytes opening a folder, starring a file and coming back to the tab cost against a running Fileflop |
 | `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |
 | `crates/web/src/uploads.rs` | Uploads, a few files at a time with an XMLHttpRequest (`fileflopSend` in `start.js`) for their progress, and the card that shows it |
 | `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
@@ -226,7 +230,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/panel/mod.rs` | The control panel for admins: its frame, the pages in their groups (`GROUPS`), "Find a setting", and which page is shown |
 | `crates/web/src/panel/*.rs` | One page each: `people.rs` (Users; with `users.rs`: the sync, where people's files are), `groups.rs` (groups, and the rights of people and groups), `sign_in.rs` (OpenID Connect and LDAP), `sections.rs` (shared sections and mounts, each list with a page of its own and a "New …" form; who sees a place is kept as typed in `groups.rs`'s `AccessDraft`; a member's mounts in Settings too), `files.rs` (Previews and editors: thumbnails, with the editors' cards of `editors.rs`), `field_sets.rs` (fields on files), `mail.rs` (e-mail), `log.rs` (the audit log, searched on the server with `q`; a person's own sign-ins in Settings) |
 | `crates/web/src/widgets.rs`, `theme.rs`, `themes.rs`, `icons.rs` | Drawing: controls, colours and sizes, the 15 extra themes, icons. The control panel's tables: `fit_table` (which columns fit, the rest go under the name), `table_head`, `list_row`, `row_action` and `revoke_step`; a view of one thing: `view_head` (back link, title, pencil, line) and `view_end` (its Remove) |
-| `crates/web/static/` | `index.html` and `start.js`, which load the page (and send uploads, and ask before leaving during one) |
+| `crates/web/static/` | `index.html` and `start.js`, which load the page (and send uploads, ask before leaving during one, and read pictures with the browser's decoder) |
 | `Dockerfile`, `scripts/release.sh`, `scripts/web.sh` | The image, its release, the page for local runs |
 | `deploy/` | Examples: Docker Compose and Kubernetes |
 
