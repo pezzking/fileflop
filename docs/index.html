@@ -325,6 +325,11 @@ namespace: fileflop
 resources:
   - https://github.com/pezzking/fileflop//deploy/kubernetes?ref=v0.4.1
 
+# The version to run
+images:
+  - name: ghcr.io/pezzking/fileflop
+    newTag: "0.4.1"
+
 # Plain settings: every name is in the README
 configMapGenerator:
   - name: fileflop-settings
