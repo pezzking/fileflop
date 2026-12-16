@@ -501,12 +501,16 @@ are, and admins see in My settings whether a newer one is out, with a link to wh
 the server; nothing about your Fileflop is sent. Switch it off on the Features page of the control panel ("Update
 check"); on a server without a way out the newest version is simply "not known".
 
-**Agents (MCP).** An agent such as Claude Code can read and write your pads and text files: Fileflop speaks the
+**Agents (MCP).** An agent such as Claude Code or Codex can read and write your pads and text files: Fileflop speaks the
 Model Context Protocol at `/mcp`. "Connect an agent" in My settings asks what it may see: the Scratchpad,
 each place and any folder you add has its own access (no access, read, or read and write). Then it gives you a command
-to run in your own terminal for Claude Code, or a setup to paste in another agent:
+to run in your own terminal, for Claude Code or Codex, or a setup to paste in another agent. For Claude Code:
 
     claude mcp add --transport http --scope user fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
+
+For Codex (macOS and Linux), which keeps it in its own settings:
+
+    codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl = "https://files.example.com/mcp"\nhttp_headers = { Authorization = "Bearer ffk_…" }\n' >> "${CODEX_HOME:-$HOME/.codex}/config.toml" && codex mcp list
 
 The command holds your key: don't paste it into a chat with an agent, or the key stays in the chat history. The setup for
 another agent has the key in it too, so it does stay in that chat. An agent's key works at `/mcp` only. It can't delete, move or share. What an agent reads goes to the company whose model

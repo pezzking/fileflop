@@ -128,6 +128,12 @@ and write. "Folder…" adds a folder of a place with its own access. For Claude 
 claude mcp add --transport http --scope user fileflop https://files.example.com/mcp --header "Authorization: Bearer ffk_…"
 ```
 
+For Codex, whose own command takes no key, the server is written in its settings (macOS and Linux):
+
+```sh
+codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl = "https://files.example.com/mcp"\nhttp_headers = { Authorization = "Bearer ffk_…" }\n' >> "${CODEX_HOME:-$HOME/.codex}/config.toml" && codex mcp list
+```
+
 | | Tools |
 |---|---|
 | Pads | `list_pads`, `read_pad`, `search_pads`, `create_pad`, `append_to_pad`, `edit_pad` |

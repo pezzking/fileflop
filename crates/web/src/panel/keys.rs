@@ -31,6 +31,49 @@ const COME: u8 = 3;
 /// Beside a command with the real key in it.
 const IN_YOUR_TERMINAL: &str = "Run this in your own terminal. Don't paste it into a chat with an agent: the key then stays in the chat history.";
 
+/// Which agent is being connected: each has its own way to be told of a server.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum Agent {
+    #[default]
+    ClaudeCode,
+    Codex,
+    Other,
+}
+
+impl Agent {
+    const ALL: [(&'static str, &'static str); 3] = [("claude", "Claude Code"), ("codex", "Codex"), ("other", "Another agent")];
+
+    fn id(self) -> &'static str {
+        Self::ALL[self as usize].0
+    }
+
+    fn from_id(id: &str) -> Agent {
+        match id {
+            "claude" => Agent::ClaudeCode,
+            "codex" => Agent::Codex,
+            _ => Agent::Other,
+        }
+    }
+
+    /// What its key is called, unless the person says otherwise.
+    fn key_name(self) -> &'static str {
+        match self {
+            Agent::ClaudeCode => "Claude Code",
+            Agent::Codex => "Codex",
+            Agent::Other => "My agent",
+        }
+    }
+
+    /// The command that connects it, for a terminal; None: it has none that is known here.
+    fn command(self, base: &str, key: &str) -> Option<String> {
+        match self {
+            Agent::ClaudeCode => Some(connect(base, key)),
+            Agent::Codex => Some(connect_codex(base, key)),
+            Agent::Other => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct KeysView {
     /// Whose they are: the person signed in when they were asked. Another person starts afresh.
@@ -48,6 +91,8 @@ struct KeysView {
     /// The card was turned to its form or its new key: its top is brought into sight, for this many frames more
     /// (the first one still has the page's old length, too short to scroll to a card near its end).
     come: u8,
+    /// The agent being connected.
+    agent: Agent,
     /// What an agent's key sees.
     limit: KeyLimit,
     /// Choosing a folder in a ticked place.
@@ -92,7 +137,16 @@ fn connect(base: &str, key: &str) -> String {
     format!("claude mcp add --transport http --scope user fileflop {base}/mcp --header \"Authorization: Bearer {key}\"")
 }
 
-/// What a person pastes in an agent other than Claude Code, so that it connects itself to this Fileflop. The key is
+/// The same for Codex, whose own command takes no key: the server is written in its settings. One that was there goes
+/// first, as Codex doesn't start with the same server twice in them. (For a shell as on macOS and Linux.)
+fn connect_codex(base: &str, key: &str) -> String {
+    let base = base.replace('%', "%%");
+    format!(
+        r#"codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl = "{base}/mcp"\nhttp_headers = {{ Authorization = "Bearer {key}" }}\n' >> "${{CODEX_HOME:-$HOME/.codex}}/config.toml" && codex mcp list"#
+    )
+}
+
+/// What a person pastes in an agent that has no command here, so that it connects itself to this Fileflop. The key is
 /// in it, so it is in that chat from then on: the page says so beside the button.
 fn setup_text(base: &str, key: &str) -> String {
     format!(
@@ -122,10 +176,10 @@ From then on:
     )
 }
 
-/// The name a new agent's key starts with: "Claude Code", or "Claude Code 2" when that is taken.
-fn free_name(keys: &[KeyInfo]) -> String {
+/// The name a new agent's key starts with: "Codex", or "Codex 2" when that is taken.
+fn free_name(agent: Agent, keys: &[KeyInfo]) -> String {
     let taken = |n: &str| keys.iter().any(|k| k.name.eq_ignore_ascii_case(n));
-    let first = "Claude Code".to_string();
+    let first = agent.key_name().to_string();
     if !taken(&first) {
         return first;
     }
@@ -449,7 +503,7 @@ impl KeysView {
     fn begin(&mut self, script: bool, may_pad: bool) {
         self.making = true;
         self.come = COME;
-        self.name = if script { String::new() } else { free_name(&self.keys) };
+        self.name = if script { String::new() } else { free_name(self.agent, &self.keys) };
         self.last_day.clear();
         self.change = false;
         self.script = script;
@@ -461,14 +515,26 @@ impl KeysView {
 
 /// The form of a new key: an agent's (what it may see, each thing with its own access) or a script's.
 fn key_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look: &mut Option<(String, String)>, ops: &mut Vec<KeyOp>, pal: &Pal) {
-    ui.label(RichText::new(if v.script { "New API key" } else { "What may this agent see?" }).font(font(16.0)).color(pal.text));
+    ui.label(RichText::new(if v.script { "New API key" } else { "Connect an agent" }).font(font(16.0)).color(pal.text));
     small(ui, if v.script { "For a script or program. For an AI agent, use \"Connect an agent\" instead." } else { "It can't delete, move or share anything. Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses." }, pal);
     ui.add_space(8.0);
     if let Some(e) = &v.error {
         note(ui, e, true, pal);
         ui.add_space(4.0);
     }
-    field(ui, "Name", &mut v.name, false, if v.script { "Backup script" } else { "Claude Code" }, pal);
+    if !v.script {
+        ui.label(RichText::new("Which agent").font(font(12.5)).color(pal.subtle));
+        if let Some(pick) = segmented(ui, &Agent::ALL, v.agent.id(), pal) {
+            // (A name the person typed stays.)
+            let untouched = v.name.trim().is_empty() || v.name == free_name(v.agent, &v.keys);
+            v.agent = Agent::from_id(&pick);
+            if untouched {
+                v.name = free_name(v.agent, &v.keys);
+            }
+        }
+        ui.add_space(6.0);
+    }
+    field(ui, "Name", &mut v.name, false, if v.script { "Backup script" } else { v.agent.key_name() }, pal);
     ui.add_space(6.0);
     ui.label(RichText::new(if v.script { "What it may do" } else { "What it may see and do" }).font(font(12.5)).color(pal.subtle));
     if v.script {
@@ -658,7 +724,7 @@ impl FileflopApp {
                 if script {
                     "For your own scripts and programs. A key works as you, without your password. It can't change your password, make keys or open the control panel."
                 } else {
-                    "Let an AI agent, such as Claude Code, read your pads and text files, or write them too. You choose what it sees."
+                    "Let an AI agent, such as Claude Code or Codex, read your pads and text files, or write them too. You choose what it sees."
                 },
                 &pal,
             );
@@ -732,7 +798,7 @@ impl FileflopApp {
         }
     }
 
-    /// An agent's new key: the command for Claude Code first, then the text for another agent, then the key alone.
+    /// An agent's new key: the command for that agent, or the text for one without a command here, then the key alone.
     fn new_agent_key(&mut self, ui: &mut Ui, v: &mut KeysView, base: &str, key: &str) {
         let pal = self.pal;
         let info = v.keys.iter().find(|k| key.starts_with(&k.start)).cloned();
@@ -741,47 +807,53 @@ impl FileflopApp {
         ui.add(egui::Label::new(RichText::new(if come { format!("{name} is connected") } else { format!("Connect {name}") }).font(font(16.0)).color(pal.text)).wrap());
         small(ui, if come { "It has used its key. You can close this." } else { "Its key is made. It is shown only now, so copy what you need before you close this." }, &pal);
         ui.add_space(10.0);
-        let part = |ui: &mut Ui, title: &str| {
-            ui.label(RichText::new(title).font(font(14.0)).color(pal.text));
-        };
-
+        if let Some(pick) = segmented(ui, &Agent::ALL, v.agent.id(), &pal) {
+            v.agent = Agent::from_id(&pick);
+        }
+        ui.add_space(6.0);
         Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.accent)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            part(ui, "Claude Code");
-            ui.add_space(4.0);
-            code_lines(ui, &[connect(base, key)], &pal);
-            ui.add_space(6.0);
-            small(ui, IN_YOUR_TERMINAL, &pal);
-            ui.add_space(6.0);
-            if primary_button(ui, "Copy the command", Some(Icon::Copy), None).clicked() {
-                ui.ctx().copy_text(connect(base, key));
-                self.toast("Command copied. Run it in your own terminal.");
+            if let Some(command) = v.agent.command(base, key) {
+                code_lines(ui, std::slice::from_ref(&command), &pal);
+                ui.add_space(6.0);
+                small(ui, IN_YOUR_TERMINAL, &pal);
+                ui.add_space(6.0);
+                if primary_button(ui, "Copy the command", Some(Icon::Copy), None).clicked() {
+                    ui.ctx().copy_text(command);
+                    self.toast("Command copied. Run it in your own terminal.");
+                }
+                ui.add_space(6.0);
+                small(
+                    ui,
+                    if v.agent == Agent::Codex {
+                        "Then start Codex, again if it is open, and ask: \"list my Fileflop pads\". The command is for macOS and Linux; on Windows choose \"Another agent\"."
+                    } else {
+                        "Then start Claude Code and ask: \"list my Fileflop pads\". If it is already open, use /mcp in it, or start it again."
+                    },
+                    &pal,
+                );
+                return;
             }
+            small(ui, "Paste this setup in your agent's chat: it connects itself. The key is in it and stays in that chat, also with the company whose model the agent uses.", &pal);
             ui.add_space(6.0);
-            small(ui, "Then start Claude Code and ask: \"list my Fileflop pads\". If it is already open, use /mcp in it, or start it again.", &pal);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                if primary_button(ui, "Copy the setup with the key", Some(Icon::Copy), None).clicked() {
+                    ui.ctx().copy_text(setup_text(base, key));
+                    self.toast("Setup copied, with the key in it. Paste it in your agent.");
+                }
+                if soft_button(ui, if v.setup { "Hide the setup" } else { "Read it first" }, if v.setup { None } else { Some(Icon::Down) }, &pal, false).clicked() {
+                    v.setup = !v.setup;
+                }
+            });
+            if v.setup {
+                ui.add_space(6.0);
+                code_lines(ui, &[setup_text(base, key).trim_end().to_string()], &pal);
+            }
         });
         ui.add_space(12.0);
 
-        part(ui, "Another agent");
-        small(ui, "Paste this setup in its chat: it connects itself. The key is in it and stays in that chat, also with the company whose model the agent uses.", &pal);
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            if soft_button(ui, "Copy the setup with the key", Some(Icon::Copy), &pal, false).clicked() {
-                ui.ctx().copy_text(setup_text(base, key));
-                self.toast("Setup copied, with the key in it. Paste it in your agent.");
-            }
-            if soft_button(ui, if v.setup { "Hide the setup" } else { "Read it first" }, if v.setup { None } else { Some(Icon::Down) }, &pal, false).clicked() {
-                v.setup = !v.setup;
-            }
-        });
-        if v.setup {
-            ui.add_space(6.0);
-            code_lines(ui, &[setup_text(base, key).trim_end().to_string()], &pal);
-        }
-        ui.add_space(12.0);
-
-        part(ui, "By hand");
+        ui.label(RichText::new("By hand").font(font(14.0)).color(pal.text));
         small(ui, &format!("The address is {base}/mcp. The key goes in the header \"Authorization: Bearer …\"."), &pal);
         ui.add_space(6.0);
         if soft_button(ui, "Copy the API key", Some(Icon::Copy), &pal, false).clicked() {
@@ -911,7 +983,7 @@ impl FileflopApp {
 }
 
 /// For pictures: the box of a new key, with a made-up key that works nowhere (FILEFLOP_SHOT_KEYS=shown an agent's,
-/// =setup also what its setup says, =script-shown a script's), and the forms (=agent, =script).
+/// =codex for that one, =setup what the setup for another says, =script-shown a script's), and the forms (=agent, =script).
 #[cfg(not(target_arch = "wasm32"))]
 fn sample_shown(view: &Arc<Mutex<KeysView>>, home: String) {
     let mut v = view.lock().unwrap();
@@ -920,7 +992,12 @@ fn sample_shown(view: &Arc<Mutex<KeysView>>, home: String) {
         return;
     }
     v.setup = how == "setup";
-    if v.setup || how == "shown" || how == "script-shown" {
+    v.agent = match how.as_str() {
+        "setup" => Agent::Other,
+        "codex" => Agent::Codex,
+        _ => Agent::ClaudeCode,
+    };
+    if v.setup || how == "codex" || how == "shown" || how == "script-shown" {
         v.shown[(how == "script-shown") as usize] = Some(format!("ffk_{}", "0123456789abcdef".repeat(4)));
         v.come = COME;
     }
@@ -983,6 +1060,8 @@ mod tests {
         for doc in [include_str!("../../../../README.md"), include_str!("../../../../docs/API.md")] {
             let shown: Vec<&str> = doc.lines().map(str::trim).filter(|l| l.contains("claude mcp add")).collect();
             assert_eq!(shown, [connect(base, "ffk_…")]);
+            let shown: Vec<&str> = doc.lines().map(str::trim).filter(|l| l.contains("codex mcp")).collect();
+            assert_eq!(shown, [connect_codex(base, "ffk_…")]);
         }
     }
 
@@ -999,8 +1078,13 @@ mod tests {
     #[test]
     fn a_new_agent_has_a_name_that_is_free() {
         let key = |name: &str| KeyInfo { id: String::new(), name: name.into(), change: false, made: 1, last_used: 0, last_day: String::new(), start: "ffk_0123".into(), owner: String::new(), limit: None };
-        assert_eq!(free_name(&[]), "Claude Code");
-        assert_eq!(free_name(&[key("claude code"), key("Claude Code 2")]), "Claude Code 3");
+        assert_eq!(free_name(Agent::Codex, &[key("Claude Code")]), "Codex");
+        assert_eq!(free_name(Agent::ClaudeCode, &[key("claude code"), key("Claude Code 2")]), "Claude Code 3");
+        // Each choice is the agent it says.
+        for a in [Agent::ClaudeCode, Agent::Codex, Agent::Other] {
+            assert_eq!(Agent::from_id(a.id()), a);
+            assert_eq!(a.command("https://files.example.com", "ffk_0123").is_none(), a == Agent::Other);
+        }
         // The box of an agent's new key waits for its first use.
         let mut v = KeysView { keys: vec![key("Claude Code")], shown: [Some("ffk_0123456".into()), None], ..KeysView::default() };
         assert!(v.waits());
