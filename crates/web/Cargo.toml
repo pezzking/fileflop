@@ -36,6 +36,8 @@ web-sys = { version = "0.3", features = [
 # own `picture` feature turns on; the page for the browser is built without it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "2", default-features = false, optional = true }
+# (The browser reads JPEG thumbnails itself; outside it, for pictures, they are read here.)
+image = { workspace = true, default-features = false, features = ["png", "jpeg"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30", optional = true }

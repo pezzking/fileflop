@@ -401,15 +401,15 @@ fn fnv(text: &str) -> u64 {
     h
 }
 
-/// A picture of a file as PNG, at most `edge` pixels on its longest side. Kept in `cache` (when given),
+/// A picture of a file (PNG or JPEG: see `packed`), at most `edge` pixels on its longest side. Kept in `cache` (when given),
 /// under a name made from the file's place, time and size, so a changed file gets a new picture.
 /// None can be made: the helpers were busy for a moment (`NoPicture::Busy`), or it can't be (and that is
 /// remembered a while, so a file that fails isn't tried again and again).
-pub fn png(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
-    png_with(&TURNS, path, kind, edge, helpers, cache)
+pub fn small_picture(path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
+    small_picture_with(&TURNS, path, kind, edge, helpers, cache)
 }
 
-fn png_with(turns: &'static Turns, path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
+fn small_picture_with(turns: &'static Turns, path: &Path, kind: Kind, edge: u32, helpers: &Helpers, cache: Option<&Path>) -> Result<Vec<u8>, NoPicture> {
     let md = std::fs::metadata(path).map_err(|_| NoPicture::Cannot)?;
     // (The kept pictures are sealed when the server has a key: sealed.rs, "what Fileflop keeps itself".)
     // No picture of a sealed file is kept by a server that can't seal it.
@@ -431,9 +431,7 @@ fn png_with(turns: &'static Turns, path: &Path, kind: Kind, edge: u32, helpers: 
             }
         }
     };
-    let mut out = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut out, image::ImageFormat::Png).map_err(|_| NoPicture::Cannot)?;
-    let bytes = out.into_inner();
+    let bytes = packed(img, kind, &fileflop_shared::model::ext_of(&fileflop_shared::model::shown_name(path))).ok_or(NoPicture::Cannot)?;
     if let Some(p) = &cached {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -446,10 +444,44 @@ fn png_with(turns: &'static Turns, path: &Path, kind: Kind, edge: u32, helpers: 
     Ok(bytes)
 }
 
+/// How good a JPEG is made: no difference to be seen at these sizes.
+const JPEG_QUALITY: u8 = 85;
+
+/// A picture as it goes over the line: a JPEG for photos and videos, ten to thirty times smaller than a PNG.
+/// Anything see-through stays a PNG; so does what is smaller that way, as screens, drawings and pages are.
+fn packed(img: image::RgbaImage, kind: Kind, ext: &str) -> Option<Vec<u8>> {
+    let see_through = img.pixels().any(|p| p.0[3] != 255);
+    if see_through {
+        let mut out = std::io::Cursor::new(Vec::new());
+        return img.write_to(&mut out, image::ImageFormat::Png).ok().map(|()| out.into_inner());
+    }
+    let img = image::DynamicImage::ImageRgba8(img).into_rgb8();
+    let mut jpeg = Vec::new();
+    let made = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode_image(&img).is_ok();
+    let photo = kind == Kind::Video || matches!(ext, "jpg" | "jpeg" | "heic" | "heif" | "raw" | "cr2" | "nef" | "arw" | "dng");
+    if made && photo {
+        return Some(jpeg);
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    match img.write_to(&mut out, image::ImageFormat::Png).ok().map(|()| out.into_inner()) {
+        Some(p) if !made || p.len() <= jpeg.len() => Some(p),
+        _ => made.then_some(jpeg),
+    }
+}
+
+/// What kind of picture `packed` made, for the browser.
+pub fn picture_type(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0xff, 0xd8]) {
+        "image/jpeg"
+    } else {
+        "image/png"
+    }
+}
+
 /// Where the picture of a file is kept: a name made from its place, time and size.
 pub(crate) fn cache_file(cache: &Path, path: &Path, md: &std::fs::Metadata, edge: u32) -> std::path::PathBuf {
     let modified = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-    cache.join(format!("{:016x}.png", fnv(&format!("v3|{}|{}|{}|{edge}", path.display(), modified, md.len()))))
+    cache.join(format!("{:016x}.png", fnv(&format!("v4|{}|{}|{}|{edge}", path.display(), modified, md.len()))))
 }
 
 /// The pictures kept of a file, or of the files in a folder (links not followed, at most `FORGET_MOST`
@@ -554,14 +586,24 @@ mod helper_tests {
         let photo = dir.join("photo.png");
         image::RgbaImage::new(8, 8).save(&photo).unwrap();
         let started = Instant::now();
-        assert_eq!(png_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Busy));
+        assert_eq!(small_picture_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Busy));
         assert!(started.elapsed() < TURN_WAIT + Duration::from_secs(1));
         drop(busy);
-        assert!(png_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None).is_ok(), "made once there is a turn");
+        assert!(small_picture_with(&MINE, &photo, Kind::Image, 8, &Helpers::default(), None).is_ok(), "made once there is a turn");
         // A broken picture fails once, and is then not tried again for a while.
+        // A photo goes as a JPEG, a see-through picture and a plain one as PNG.
+        let noisy = image::RgbImage::from_fn(300, 200, |x, y| image::Rgb([(x * 7 + y * 13) as u8, (x * y) as u8, (x + y * 5) as u8]));
+        noisy.save(dir.join("noisy.jpg")).unwrap();
+        image::RgbaImage::from_pixel(300, 200, image::Rgba([9, 9, 9, 90])).save(dir.join("clear.png")).unwrap();
+        image::RgbImage::from_pixel(300, 200, image::Rgb([9, 9, 9])).save(dir.join("plain.png")).unwrap();
+        for (name, kind) in [("noisy.jpg", "image/jpeg"), ("clear.png", "image/png"), ("plain.png", "image/png")] {
+            let made = small_picture(&dir.join(name), Kind::Image, 100, &Helpers::default(), None).unwrap();
+            assert_eq!(picture_type(&made), kind, "{name}");
+            assert_eq!(image::load_from_memory(&made).unwrap().width(), 100, "{name}");
+        }
         let broken = dir.join("broken.png");
         std::fs::write(&broken, b"not a picture").unwrap();
-        assert_eq!(png(&broken, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Cannot));
+        assert_eq!(small_picture(&broken, Kind::Image, 8, &Helpers::default(), None), Err(NoPicture::Cannot));
         let md = std::fs::metadata(&broken).unwrap();
         assert!(failed_lately(&cache_file(Path::new(""), &broken, &md, 8)));
         let _ = std::fs::remove_dir_all(&dir);

@@ -2,6 +2,7 @@
 //! every change is a request, and the answer says what to show.
 
 use crate::model::{self, Entry, Kind, OWN_DIR};
+use crate::tracked::Tracked;
 use crate::net::{self, Body};
 use crate::theme::{self, Pal};
 use eframe::egui;
@@ -9,7 +10,7 @@ use fileflop_shared::api::*;
 use fileflop_shared::meta::{EncryptDownloads, Meta, Prefs, ServerSettings};
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,7 +23,7 @@ pub const SEARCH_CAP: usize = 500;
 /// How long a message stays at the bottom of the page.
 pub const TOAST_SECONDS: f32 = 4.0;
 /// Thumbnails asked for at the same time.
-const THUMBS_AT_ONCE: usize = 6;
+const THUMBS_AT_ONCE: usize = 4;
 /// A 3D model bigger than this isn't turned around in the page.
 const MODEL_MOST_BYTES: u64 = 150_000_000;
 
@@ -397,38 +398,47 @@ type Job = Box<dyn FnOnce(&mut FileflopApp)>;
 // ───────────────────────── thumbnails ─────────────────────────
 
 enum Slot {
-    Wanted,
+    /// Wished for by a row drawn in that frame (`Thumbs::frame`).
+    Wanted(u64),
     Asked,
     Ready(egui::TextureHandle),
     Failed,
 }
 
-/// A picture that came back: which round asked, for which file (path, size, time), and the bytes.
-type Arrived = (u64, (PathBuf, u64, u64), Option<Vec<u8>>);
+/// Which file a picture or first lines are of: path, size, time.
+type Key = (PathBuf, u64, u64);
+
+/// A picture that came back: which round asked, for which file, and its pixels.
+type Arrived = (u64, Key, Option<crate::pixels::Pixels>);
 
 /// The first lines of a text file, as they came back (none when the server had none).
-type HeadArrived = (u64, (PathBuf, u64, u64), Option<Vec<String>>);
+type HeadArrived = (u64, Key, Option<Vec<String>>);
 
-/// Where the first lines of a text file are: wished for, asked, here (empty: nothing to show).
+/// Where the first lines of a text file are: wished for (in that frame), asked, here (empty: nothing to show).
 enum HeadSlot {
-    Wanted,
+    Wanted(u64),
     Asked,
     Ready(Rc<Vec<String>>),
 }
 
 /// Thumbnails, asked of the server a few at a time and kept as long as the folder is shown. Text files
-/// get their first lines instead, which the page draws itself.
+/// get their first lines instead, which the page draws itself. Only what rows drawn in the last frame wish for
+/// is asked, the newest wishes first: a wish whose row was scrolled away, or whose folder was left, is
+/// forgotten before it is asked. At most `THUMBS_AT_ONCE` are on their way, which leaves the browser
+/// connections for the folder's list and the rest.
 pub struct Thumbs {
-    slots: HashMap<(PathBuf, u64, u64), Slot>,
-    queue: Vec<(PathBuf, u64, u64)>,
+    slots: HashMap<Key, Slot>,
+    queue: Vec<Key>,
     asked: usize,
     arrived: Rc<RefCell<Vec<Arrived>>>,
-    heads: HashMap<(PathBuf, u64, u64), HeadSlot>,
-    head_queue: Vec<(PathBuf, u64, u64)>,
+    heads: HashMap<Key, HeadSlot>,
+    head_queue: Vec<Key>,
     heads_arrived: Rc<RefCell<Vec<HeadArrived>>>,
     pub kinds: Vec<Kind>,
     root: String,
     generation: u64,
+    /// Counts the frames, so a wish knows when its row was last drawn.
+    frame: u64,
     /// Rows of the Starred page from another place: their own place and path (`starred.rs`).
     pub elsewhere: HashMap<PathBuf, (String, String)>,
 }
@@ -439,8 +449,8 @@ impl Thumbs {
         self.asked == 0
             && self.arrived.borrow().is_empty()
             && self.heads_arrived.borrow().is_empty()
-            && !self.slots.values().any(|s| matches!(s, Slot::Wanted | Slot::Asked))
-            && !self.heads.values().any(|s| matches!(s, HeadSlot::Wanted | HeadSlot::Asked))
+            && !self.slots.values().any(|s| matches!(s, Slot::Wanted(_) | Slot::Asked))
+            && !self.heads.values().any(|s| matches!(s, HeadSlot::Wanted(_) | HeadSlot::Asked))
     }
 
     fn new() -> Thumbs {
@@ -455,11 +465,13 @@ impl Thumbs {
             kinds: Vec::new(),
             root: String::new(),
             generation: 0,
+            frame: 0,
             elsewhere: HashMap::new(),
         }
     }
 
-    /// Forgets everything: another folder is shown.
+    /// Forgets everything: another place is shown. (What is on its way still counts until it comes, so no more
+    /// than `THUMBS_AT_ONCE` are ever on their way.)
     fn clear(&mut self, root: &str) {
         self.slots.clear();
         self.queue.clear();
@@ -467,7 +479,14 @@ impl Thumbs {
         self.head_queue.clear();
         self.root = root.to_string();
         self.generation += 1;
-        self.asked = 0;
+    }
+
+    /// Another folder is shown: what was wished for and not asked yet is forgotten.
+    fn forget_wishes(&mut self) {
+        self.slots.retain(|_, s| !matches!(s, Slot::Wanted(_)));
+        self.heads.retain(|_, s| !matches!(s, HeadSlot::Wanted(_)));
+        self.queue.clear();
+        self.head_queue.clear();
     }
 
     pub fn get(&mut self, e: &Entry) -> Option<egui::TextureHandle> {
@@ -475,11 +494,15 @@ impl Thumbs {
             return None;
         }
         let key = (e.path.clone(), e.modified, e.size);
-        match self.slots.get(&key) {
+        match self.slots.get_mut(&key) {
             Some(Slot::Ready(t)) => Some(t.clone()),
+            Some(Slot::Wanted(seen)) => {
+                *seen = self.frame;
+                None
+            }
             Some(_) => None,
             None => {
-                self.slots.insert(key.clone(), Slot::Wanted);
+                self.slots.insert(key.clone(), Slot::Wanted(self.frame));
                 self.queue.push(key);
                 None
             }
@@ -492,31 +515,46 @@ impl Thumbs {
             return None;
         }
         let key = (e.path.clone(), e.modified, e.size);
-        match self.heads.get(&key) {
+        match self.heads.get_mut(&key) {
             Some(HeadSlot::Ready(lines)) if !lines.is_empty() => Some(lines.clone()),
+            Some(HeadSlot::Wanted(seen)) => {
+                *seen = self.frame;
+                None
+            }
             Some(_) => None,
             None => {
-                self.heads.insert(key.clone(), HeadSlot::Wanted);
+                self.heads.insert(key.clone(), HeadSlot::Wanted(self.frame));
                 self.head_queue.push(key);
                 None
             }
         }
     }
 
+    /// Was a wish made in the last frame drawn (or the one before)?
+    fn fresh(&self, seen: u64) -> bool {
+        seen + 1 >= self.frame
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
-        let heads: Vec<_> = self.heads_arrived.borrow_mut().drain(..).collect();
-        for (generation, key, lines) in heads {
-            if generation != self.generation {
-                continue;
-            }
+        // Wishes of rows no longer drawn are forgotten; drawn again, they wish again.
+        let frame = self.frame;
+        let fresh = |seen: u64| seen + 1 >= frame;
+        self.slots.retain(|_, s| !matches!(s, Slot::Wanted(seen) if !fresh(*seen)));
+        self.heads.retain(|_, s| !matches!(s, HeadSlot::Wanted(seen) if !fresh(*seen)));
+        let (slots, heads) = (&self.slots, &self.heads);
+        self.queue.retain(|k| matches!(slots.get(k), Some(Slot::Wanted(_))));
+        self.head_queue.retain(|k| matches!(heads.get(k), Some(HeadSlot::Wanted(_))));
+
+        let came: Vec<_> = self.heads_arrived.borrow_mut().drain(..).collect();
+        for (generation, key, lines) in came {
             self.asked = self.asked.saturating_sub(1);
-            if self.heads.contains_key(&key) {
+            if generation == self.generation && self.heads.contains_key(&key) {
                 self.heads.insert(key, HeadSlot::Ready(Rc::new(lines.unwrap_or_default())));
             }
         }
         while self.asked < THUMBS_AT_ONCE {
             let Some(key) = self.head_queue.pop() else { break };
-            if !matches!(self.heads.get(&key), Some(HeadSlot::Wanted)) {
+            if !matches!(self.heads.get(&key), Some(HeadSlot::Wanted(seen)) if self.fresh(*seen)) {
                 continue;
             }
             self.heads.insert(key.clone(), HeadSlot::Asked);
@@ -533,21 +571,15 @@ impl Thumbs {
                 ctx.request_repaint();
             });
         }
-        let arrived: Vec<_> = self.arrived.borrow_mut().drain(..).collect();
-        for (generation, key, bytes) in arrived {
-            if generation != self.generation {
-                continue;
-            }
+        let came: Vec<_> = self.arrived.borrow_mut().drain(..).collect();
+        for (generation, key, pixels) in came {
+            // (One of an earlier round still came over a connection: it counts, but isn't kept.)
             self.asked = self.asked.saturating_sub(1);
-            if !self.slots.contains_key(&key) {
+            if generation != self.generation || !self.slots.contains_key(&key) {
                 continue;
             }
-            let img = bytes.and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
-            let slot = match img {
-                Some(img) => {
-                    let size = [img.width() as usize, img.height() as usize];
-                    Slot::Ready(ctx.load_texture(format!("thumb:{}", key.0.display()), egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-                }
+            let slot = match pixels {
+                Some(p) => Slot::Ready(p.texture(ctx, format!("thumb:{}", key.0.display()))),
                 None => Slot::Failed,
             };
             self.slots.insert(key, slot);
@@ -555,7 +587,7 @@ impl Thumbs {
         // The newest wishes first: they are what is on screen now.
         while self.asked < THUMBS_AT_ONCE {
             let Some(key) = self.queue.pop() else { break };
-            if !matches!(self.slots.get(&key), Some(Slot::Wanted)) {
+            if !matches!(self.slots.get(&key), Some(Slot::Wanted(seen)) if self.fresh(*seen)) {
                 continue;
             }
             self.slots.insert(key.clone(), Slot::Asked);
@@ -564,18 +596,53 @@ impl Thumbs {
             let url = net::url("/api/thumb", &[("root", &root), ("path", &path)]);
             let (arrived, ctx, generation) = (self.arrived.clone(), ctx.clone(), self.generation);
             net::spawn(async move {
-                let bytes = match net::fetch_picture(&url).await {
-                    Ok((200, b)) => Some(b),
-                    _ => None,
-                };
-                arrived.borrow_mut().push((generation, key, bytes));
+                // (Read into pixels on the way, by the browser where it can: the frame only makes the texture.)
+                let pixels = crate::pixels::fetch(&url).await.ok().flatten();
+                arrived.borrow_mut().push((generation, key, pixels));
                 ctx.request_repaint();
             });
         }
+        self.frame += 1;
     }
 }
 
 // ───────────────────────── the page ─────────────────────────
+
+/// The index of the whole place: what it is of (the place's id, hidden files shown), when it was asked for (while it
+/// is on its way), when it came, and since when it may be behind.
+#[derive(Default)]
+struct IndexState {
+    of: Option<(String, bool)>,
+    asked: Option<Instant>,
+    came: Option<Instant>,
+    behind: Option<Instant>,
+}
+
+/// When something changed, the index is asked for again this much later (gathering a burst of changes), and at
+/// most this often, unless a page built from it is shown; and at least this often while it is needed.
+const INDEX_GATHER: Duration = Duration::from_secs(5);
+const INDEX_EVERY: Duration = Duration::from_secs(30);
+const INDEX_AT_MOST_OLD: Duration = Duration::from_secs(300);
+
+/// One row of the folder tree at the side.
+pub struct TreeRow {
+    pub path: PathBuf,
+    pub name: String,
+    pub depth: usize,
+    pub has_children: bool,
+}
+
+/// What the list and the selection give, worked out once per change of either (`FileflopApp::selected`).
+#[derive(Default)]
+struct Picked {
+    /// The versions of the list and the selection this was worked out from.
+    at: Option<(u64, u64)>,
+    paths: Rc<Vec<PathBuf>>,
+    size: u64,
+    /// Where the one selected thing is in the list, when exactly one is.
+    single: Option<usize>,
+    folders: usize,
+}
 
 pub struct FileflopApp {
     pub(crate) ctx: egui::Context,
@@ -619,20 +686,33 @@ pub struct FileflopApp {
     pub home: PathBuf,
     /// A place and folder a link from a mail asked for, opened once the person is in.
     pub wanted: Option<(String, String)>,
-    pub meta: Meta,
+    pub meta: Tracked<Meta>,
     pub place: Place,
     back: Vec<Place>,
     forward: Vec<Place>,
-    pub items: Vec<Entry>,
+    pub items: Tracked<Vec<Entry>>,
     /// The folder `items` came from, and whether it is being asked for now.
     items_dir: Option<PathBuf>,
     pub listing: bool,
-    pub selection: BTreeSet<PathBuf>,
+    pub selection: Tracked<BTreeSet<PathBuf>>,
+    picked: RefCell<Picked>,
     anchor: Option<PathBuf>,
-    pub index: Vec<Entry>,
+    pub index: Tracked<Vec<Entry>>,
     pub index_ready: bool,
-    pub tree_open: BTreeSet<PathBuf>,
-    tree_cache: HashMap<PathBuf, Vec<(PathBuf, String)>>,
+    index_state: IndexState,
+    pub tree_open: Tracked<BTreeSet<PathBuf>>,
+    tree_cache: Tracked<HashMap<PathBuf, Vec<(PathBuf, String)>>>,
+    /// The rows of the tree as last worked out, and from what (`tree_rows`).
+    #[allow(clippy::type_complexity)]
+    tree_rows: RefCell<(Option<(u64, u64, PathBuf, usize)>, Rc<Vec<TreeRow>>)>,
+    /// The side list's numbers, and the version of the index they are of (`index_numbers`).
+    index_numbers: RefCell<(Option<u64>, (usize, u64, u64))>,
+    /// The trash's order and the links' files, and the versions they are of.
+    trash_order: RefCell<(Option<u64>, Rc<Vec<usize>>)>,
+    #[allow(clippy::type_complexity)]
+    target_folders: RefCell<(Option<(u64, PathBuf, bool, Vec<PathBuf>)>, Rc<Vec<PathBuf>>)>,
+    #[allow(clippy::type_complexity)]
+    link_entries: RefCell<(Option<(u64, u64, u64, PathBuf)>, Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>>)>,
     pub thumbs: Thumbs,
     pub logo: egui::TextureHandle,
     /// Which of this Fileflop's pictures `logo` shows (`Looks::picture`; 0: Fileflop's own).
@@ -732,19 +812,26 @@ impl FileflopApp {
             load_error: None,
             user: None,
             home: PathBuf::from("/"),
-            meta: Meta::default(),
+            meta: Tracked::default(),
             place: Place::Files(PathBuf::from("/")),
             back: Vec::new(),
             forward: Vec::new(),
-            items: Vec::new(),
+            items: Tracked::default(),
             items_dir: None,
             listing: false,
-            selection: BTreeSet::new(),
+            selection: Tracked::default(),
+            picked: Default::default(),
             anchor: None,
-            index: Vec::new(),
+            index: Tracked::default(),
             index_ready: false,
-            tree_open: BTreeSet::new(),
-            tree_cache: HashMap::new(),
+            index_state: IndexState::default(),
+            tree_open: Tracked::default(),
+            tree_cache: Tracked::default(),
+            tree_rows: Default::default(),
+            index_numbers: Default::default(),
+            trash_order: Default::default(),
+            target_folders: Default::default(),
+            link_entries: Default::default(),
             thumbs: Thumbs::new(),
             logo,
             logo_for: 0,
@@ -817,8 +904,7 @@ impl FileflopApp {
     fn send_raw(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<Vec<u8>, String>) + 'static) {
         let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
         net::spawn(async move {
-            // (A big picture the server is busy making for others is asked for again after a pause.)
-            let answer = if method == "GET" && url.starts_with("/api/preview") { net::fetch_picture(&url).await } else { net::fetch(method, &url, body).await };
+            let answer = net::fetch(method, &url, body).await;
             let (signed_out, result) = answer_of(answer);
             inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
                 if signed_out && app.user.is_some() {
@@ -827,6 +913,28 @@ impl FileflopApp {
                     return;
                 }
                 done(app, result)
+            }));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks for a picture the server draws (a preview), read into pixels on the way (`pixels.rs`); None when the
+    /// server has none or it can't be read.
+    fn get_picture(&self, url: String, done: impl FnOnce(&mut FileflopApp, Option<crate::pixels::Pixels>) + 'static) {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        net::spawn(async move {
+            let (signed_out, pixels) = match crate::pixels::fetch(&url).await {
+                Ok(p) => (false, p),
+                Err((0, _)) => (false, None),
+                Err((status, bytes)) => (answer_of(Ok((status, bytes))).0, None),
+            };
+            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
+                if signed_out && app.user.is_some() {
+                    app.signed_out();
+                    app.sign_in.error = Some("You were signed out. Please sign in again.".into());
+                    return;
+                }
+                done(app, pixels)
             }));
             ctx.request_repaint();
         });
@@ -1116,9 +1224,10 @@ impl FileflopApp {
         self.items_dir = None;
         self.index.clear();
         self.index_ready = false;
+        self.index_state = IndexState::default();
         self.tree_cache.clear();
         self.selection.clear();
-        self.meta = Meta::default();
+        *self.meta = Meta::default();
         self.place = Place::Files(self.home.clone());
         self.back.clear();
         self.forward.clear();
@@ -1455,7 +1564,7 @@ impl FileflopApp {
         }
         self.generation += 1;
         self.thumbs.clear(&root.id);
-        self.meta = Meta::default();
+        *self.meta = Meta::default();
         self.back.clear();
         self.forward.clear();
         self.tree_open.clear();
@@ -1682,13 +1791,18 @@ impl FileflopApp {
     /// The same, for a change that happened elsewhere: what the person has selected, typed or opened
     /// stays as it is.
     pub fn reload_quietly(&mut self) {
+        self.index_behind();
+        self.ask_again(true);
+    }
+
+    /// Asks again for the folder shown (or works out again what the place shows) and what goes with it: the
+    /// collections, the stars of every place, the comments and, with `meta`, the notes of the place. Not the
+    /// index of the whole place: that is asked for when something on screen needs it (`keep_index`).
+    fn ask_again(&mut self, meta: bool) {
         if self.user.is_none() || self.roots.is_empty() {
             return;
         }
         self.columns.stale();
-        let generation = self.generation;
-        let root = self.place_root_id();
-        let hidden = if self.settings.show_hidden { "1" } else { "0" };
         if let Place::Files(d) = self.place.clone() {
             self.list_folder(d);
         } else {
@@ -1700,36 +1814,147 @@ impl FileflopApp {
         }
         self.starred_load();
         self.comments_reload();
-        self.get(net::url("/api/meta", &[("root", &root)]), move |app, r: Result<Meta, String>| {
+        if meta {
+            self.meta_again();
+        }
+    }
+
+    /// Asks again for the notes of the place (stars, tags, ratings, links, the trash).
+    fn meta_again(&mut self) {
+        let generation = self.generation;
+        self.get(net::url("/api/meta", &[("root", &self.place_root_id())]), move |app, r: Result<Meta, String>| {
             if app.generation == generation {
                 if let Ok(m) = r {
-                    app.meta = m;
-                    if app.place == Place::Starred || app.place == Place::Search || app.min_rating > 0 || app.settings.sort_key == model::SortKey::Rating {
-                        app.refresh_items();
-                    }
+                    *app.meta = m;
+                    app.notes_changed();
                 }
             }
         });
-        self.get(net::url("/api/index", &[("root", &root), ("hidden", hidden)]), move |app, r: Result<Vec<Entry>, String>| {
-            if app.generation != generation {
+    }
+
+    /// The notes changed: what is shown by them is worked out again.
+    fn notes_changed(&mut self) {
+        if self.place == Place::Starred || self.place == Place::Search || self.settings.sort_key == model::SortKey::Rating {
+            self.refresh_items();
+        } else if self.min_rating > 0 {
+            // (A folder's list was cut down by the ratings it had: read again.)
+            if matches!(self.place, Place::Files(_)) {
+                self.items_dir = None;
+            }
+            self.refresh_items();
+        }
+    }
+
+    // ───────────────────────── the index of the whole place ─────────────────────────
+
+    /// The index is needed by what is on screen: Photos, Recent, Search, Starred and the sharing links (their
+    /// pages are built from it), the side list (the folder tree and the numbers at its foot) and "Move to…".
+    fn index_wanted(&self) -> bool {
+        if self.user.is_none() || self.no_places() || self.place == Place::Remote {
+            return false;
+        }
+        let side = self.viewer.is_none() && self.text_editor.is_none() && self.compare.is_none() && self.place != Place::Panel && if self.tiny { self.side_open } else { self.settings.side };
+        self.index_page() || side || matches!(self.dialog, Some(Dialog::Target { .. }))
+    }
+
+    /// A page built from the index: while it is shown, a change elsewhere asks for the index again at once.
+    fn index_page(&self) -> bool {
+        matches!(self.place, Place::Photos | Place::Recent | Place::Search | Place::Starred | Place::Shared)
+    }
+
+    /// Something may have changed that the index doesn't know yet.
+    pub(crate) fn index_behind(&mut self) {
+        self.index_state.behind.get_or_insert(Instant::now());
+    }
+
+    /// The person asked to read everything again: the index too, as soon as something needs it.
+    pub(crate) fn index_again_now(&mut self) {
+        self.index_state.came = None;
+    }
+
+    /// Asks for the index of the place when something on screen needs it and it isn't there, or is behind:
+    /// at once on a page built from it (a moment later, gathering a burst of changes), otherwise a few seconds after
+    /// the change and at most every `INDEX_EVERY`. Every `INDEX_AT_MOST_OLD` it is asked again anyway while it
+    /// is needed and the tab is in front, for changes nothing told the page about (made outside Fileflop in
+    /// folders nobody had open).
+    fn keep_index(&mut self, ctx: &egui::Context) {
+        if self.user.is_none() || self.roots.is_empty() {
+            return;
+        }
+        let of = (self.place_root_id(), self.settings.show_hidden);
+        if self.index_state.of.as_ref() != Some(&of) {
+            // Another place, or hidden files shown or not: what was there is of something else.
+            if self.index_state.of.is_some() {
+                self.index.clear();
+                self.index_ready = false;
+            }
+            self.index_state = IndexState { of: Some(of), ..Default::default() };
+        }
+        if self.index_state.asked.is_some() || !self.index_wanted() {
+            return;
+        }
+        let now = Instant::now();
+        let due = match self.index_state.came {
+            None => now,
+            Some(came) => {
+                let again = if ctx.input(|i| i.focused) { Some(came + INDEX_AT_MOST_OLD) } else { None };
+                let behind = self.index_state.behind.map(|b| if self.index_page() { b + Duration::from_millis(300) } else { (b + INDEX_GATHER).max(came + INDEX_EVERY) });
+                match (behind, again) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (Some(a), None) | (None, Some(a)) => a,
+                    (None, None) => return,
+                }
+            }
+        };
+        if due > now {
+            ctx.request_repaint_after(due - now);
+        } else if self.busy > 0 {
+            // (Something is being done: it says when it is finished.)
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else {
+            self.ask_index();
+        }
+    }
+
+    fn ask_index(&mut self) {
+        let Some((root, hidden)) = self.index_state.of.clone() else { return };
+        let asked = Instant::now();
+        self.index_state.asked = Some(asked);
+        let url = net::url("/api/index", &[("root", &root), ("hidden", if hidden { "1" } else { "0" })]);
+        self.get(url, move |app, r: Result<Vec<Entry>, String>| {
+            // (Late, for a place or a way of showing that isn't the one now: dropped.)
+            if app.index_state.asked != Some(asked) || app.index_state.of != Some((root, hidden)) {
                 return;
             }
+            app.index_state.asked = None;
             match r {
                 Ok(index) => {
-                    app.index = index;
-                    app.index_ready = true;
-                    // (What was found inside files is asked again too: something may have moved or gone.)
-                    app.inside_again();
-                    app.build_tree();
-                    if !matches!(app.place, Place::Files(_)) {
-                        let keep = app.selection.clone();
-                        app.refresh_items();
-                        app.selection = keep.into_iter().filter(|p| app.items.iter().any(|e| &e.path == p)).collect();
+                    app.index_state.came = Some(Instant::now());
+                    // (A change heard while it was on its way may not be in it.)
+                    if app.index_state.behind.is_some_and(|b| b < asked) {
+                        app.index_state.behind = None;
                     }
+                    app.take_index(index);
                 }
-                Err(e) => app.oops(e),
+                Err(e) => {
+                    app.index_state.came = Some(Instant::now());
+                    app.oops(e);
+                }
             }
         });
+    }
+
+    /// The index of the place arrived.
+    fn take_index(&mut self, index: Vec<Entry>) {
+        *self.index = index;
+        self.index_ready = true;
+        // (What was found inside files is asked again too: something may have moved or gone.)
+        self.inside_again();
+        self.build_tree();
+        if !matches!(self.place, Place::Files(_)) {
+            // (What is selected and still there stays selected.)
+            self.refresh_items();
+        }
     }
 
     /// Asks for what's in one folder.
@@ -1747,19 +1972,7 @@ impl FileflopApp {
             }
             app.listing = false;
             match r {
-                Ok(mut items) => {
-                    app.sort_items(&mut items);
-                    app.columns_heard(&dir, &items);
-                    let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
-                    folders.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
-                    app.tree_cache.insert(dir.clone(), folders);
-                    // (The tree at the side keeps every folder; the rating filter is for the list only.)
-                    app.keep_rated(&mut items);
-                    app.items = items;
-                    app.items_dir = Some(dir);
-                    let present: BTreeSet<&PathBuf> = app.items.iter().map(|e| &e.path).collect();
-                    app.selection.retain(|p| present.contains(p));
-                }
+                Ok(items) => app.take_list(dir, items),
                 Err(e) => {
                     app.oops(e);
                     if dir != app.home {
@@ -1771,6 +1984,59 @@ impl FileflopApp {
         });
     }
 
+    /// What is in the folder shown arrived.
+    fn take_list(&mut self, dir: PathBuf, mut items: Vec<Entry>) {
+        self.sort_items(&mut items);
+        self.columns_heard(&dir, &items);
+        let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
+        folders.sort_by_cached_key(|f| model::NaturalKey::new(&f.1));
+        self.tree_cache.insert(dir.clone(), folders);
+        // (The tree at the side keeps every folder; the rating filter is for the list only.)
+        self.keep_rated(&mut items);
+        *self.items = items;
+        self.items_dir = Some(dir);
+        let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();
+        self.selection.retain(|p| present.contains(p));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_take_index(&mut self, index: Vec<Entry>) {
+        self.take_index(index);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_take_list(&mut self, dir: PathBuf, items: Vec<Entry>) {
+        self.place = Place::Files(dir.clone());
+        self.take_list(dir, items);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_select_all(&mut self) {
+        *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_select_none(&mut self) {
+        self.selection.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_news(&mut self, text: &str) {
+        self.signals.borrow_mut().push(net::Signal::News(text.to_string()));
+    }
+
+    /// Nothing is waiting to be asked again.
+    #[cfg(test)]
+    pub(crate) fn measure_quiet(&self) -> bool {
+        self.refresh_at.is_none()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measure_act(&mut self, action: Action) {
+        self.actions.push(action);
+        self.apply_actions();
+    }
+
     /// The tree at the side, from everything the index found.
     fn build_tree(&mut self) {
         let mut tree: HashMap<PathBuf, Vec<(PathBuf, String)>> = HashMap::new();
@@ -1780,9 +2046,9 @@ impl FileflopApp {
             }
         }
         for v in tree.values_mut() {
-            v.sort_by(|a, b| model::natural_cmp(&a.1, &b.1));
+            v.sort_by_cached_key(|f| model::NaturalKey::new(&f.1));
         }
-        self.tree_cache = tree;
+        *self.tree_cache = tree;
     }
 
     /// Works out what the current place shows.
@@ -1850,7 +2116,7 @@ impl FileflopApp {
                 items.extend(self.near_entries(&have, fileflop_shared::meta::search_words(&typed).1));
             }
         }
-        self.items = items;
+        *self.items = items;
         let present: BTreeSet<&PathBuf> = self.items.iter().map(|e| &e.path).collect();
         self.selection.retain(|p| present.contains(p));
         self.detail = None;
@@ -1901,17 +2167,88 @@ impl FileflopApp {
         self.folder_size.as_ref().filter(|a| a.generation == self.generation && a.path == path)
     }
 
-    /// The folders inside a folder, for the tree at the side.
-    pub fn subfolders(&mut self, dir: &Path) -> Vec<(PathBuf, String)> {
-        self.tree_cache.get(dir).cloned().unwrap_or_default()
+    /// The rows of the tree at the side, below `dir` (whose own folders are at `depth`): its folders, and inside
+    /// each open one its folders, and so on; and how many folders `dir` has. Worked out again only when the
+    /// folders known or the ones open changed.
+    pub fn tree_rows(&self, dir: &Path, depth: usize) -> (Rc<Vec<TreeRow>>, usize) {
+        let at = (self.tree_cache.version(), self.tree_open.version(), dir.to_path_buf(), depth);
+        let mut kept = self.tree_rows.borrow_mut();
+        if kept.0.as_ref() != Some(&at) {
+            let mut rows = Vec::new();
+            self.tree_rows_into(&mut rows, dir, depth);
+            *kept = (Some(at), Rc::new(rows));
+        }
+        (kept.1.clone(), self.tree_cache.get(dir).map(|v| v.len()).unwrap_or(0))
     }
 
-    pub fn total_size(&self) -> u64 {
-        self.index.iter().map(|e| e.size).sum()
+    fn tree_rows_into(&self, rows: &mut Vec<TreeRow>, dir: &Path, depth: usize) {
+        // (As deep as 14 folders below the top: deeper ones aren't shown.)
+        if depth > 14 {
+            return;
+        }
+        for (path, name) in self.tree_cache.get(dir).map(|v| v.as_slice()).unwrap_or_default() {
+            let has_children = self.tree_cache.get(path).is_some_and(|v| !v.is_empty());
+            rows.push(TreeRow { path: path.clone(), name: name.clone(), depth, has_children });
+            if has_children && self.tree_open.contains(path) {
+                self.tree_rows_into(rows, path, depth + 1);
+            }
+        }
     }
 
-    pub fn file_count(&self) -> usize {
-        self.index.iter().filter(|e| !e.is_dir).count()
+    /// The things in the trash, newest first (as places in `meta.trash`); worked out again only when the notes
+    /// changed.
+    pub fn trash_newest_first(&self) -> Rc<Vec<usize>> {
+        let mut kept = self.trash_order.borrow_mut();
+        if kept.0 != Some(self.meta.version()) {
+            let mut order: Vec<usize> = (0..self.meta.trash.len()).collect();
+            order.sort_by_key(|&k| std::cmp::Reverse(self.meta.trash[k].deleted));
+            *kept = (Some(self.meta.version()), Rc::new(order));
+        }
+        kept.1.clone()
+    }
+
+    /// Every sharing link with what it leads to, when the page knows it (`known`); worked out again only when the
+    /// notes, the list or the index changed.
+    pub fn link_entries(&self) -> Rc<Vec<(fileflop_shared::meta::Link, Option<Entry>)>> {
+        let at = (self.meta.version(), self.items.version(), self.index.version(), self.home.clone());
+        let mut kept = self.link_entries.borrow_mut();
+        if kept.0.as_ref() != Some(&at) {
+            let by_path: HashMap<&Path, &Entry> = self.index.iter().chain(self.items.iter()).map(|e| (e.path.as_path(), e)).collect();
+            let links = self.meta.links.iter().map(|l| (l.clone(), by_path.get(model::abs(&self.home, &l.path).as_path()).map(|e| (*e).clone()))).collect();
+            *kept = (Some(at), Rc::new(links));
+        }
+        kept.1.clone()
+    }
+
+    /// The folders "Copy to…" and "Move to…" offer: the top, then every folder of the index by name (for a move,
+    /// none inside what is moved). Worked out again only when the index, the place or what is moved changed.
+    pub fn target_folders(&self, paths: &[PathBuf], copy: bool) -> Rc<Vec<PathBuf>> {
+        let mut kept = self.target_folders.borrow_mut();
+        let at = (self.index.version(), self.home.clone(), copy, paths.to_vec());
+        if kept.0.as_ref() != Some(&at) {
+            let mut folders: Vec<PathBuf> = self.index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
+            // Something can't be moved into itself.
+            if !copy {
+                folders.retain(|f| !paths.iter().any(|p| f.starts_with(p)));
+            }
+            folders.sort_by_cached_key(|f| model::NaturalKey::new(&model::rel(&self.home, f)));
+            folders.insert(0, self.home.clone());
+            *kept = (Some(at), Rc::new(folders));
+        }
+        kept.1.clone()
+    }
+
+    /// How many files the index found, what they hold together, and how much of that is pictures; worked out
+    /// again only when the index changed.
+    pub fn index_numbers(&self) -> (usize, u64, u64) {
+        let mut kept = self.index_numbers.borrow_mut();
+        if kept.0 != Some(self.index.version()) {
+            let files = self.index.iter().filter(|e| !e.is_dir).count();
+            let bytes = self.index.iter().map(|e| e.size).sum();
+            let pictures = self.index.iter().filter(|e| e.kind.is_picture()).map(|e| e.size).sum();
+            *kept = (Some(self.index.version()), (files, bytes, pictures));
+        }
+        kept.1
     }
 
     // ───────────────────────── going places ─────────────────────────
@@ -1938,6 +2275,10 @@ impl FileflopApp {
     }
 
     fn arrived(&mut self) {
+        // A page built from the index asks for it again when it is a while old.
+        if self.index_page() && self.index_state.came.is_some_and(|c| c.elapsed() > INDEX_EVERY) {
+            self.index_behind();
+        }
         self.folder_size = None;
         self.selection.clear();
         self.anchor = None;
@@ -1956,6 +2297,8 @@ impl FileflopApp {
         let root = self.root_id();
         if self.thumbs.root != root {
             self.thumbs.clear(&root);
+        } else {
+            self.thumbs.forget_wishes();
         }
         if let Place::Collection(id) = self.place.clone() {
             self.collection_load(&id);
@@ -2035,7 +2378,7 @@ impl FileflopApp {
         if !self.items.is_empty() && self.items.iter().all(|e| self.selection.contains(&e.path)) {
             self.selection.clear();
         } else {
-            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+            *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
         }
         self.detail = None;
     }
@@ -2050,17 +2393,47 @@ impl FileflopApp {
         }
     }
 
-    pub fn selected(&self) -> Vec<PathBuf> {
-        self.items.iter().filter(|e| self.selection.contains(&e.path)).map(|e| e.path.clone()).collect()
+    /// What is selected, in the list's order. Worked out again only when the list or the selection changed:
+    /// it is asked for several times in every frame.
+    pub fn selected(&self) -> Rc<Vec<PathBuf>> {
+        self.picked().paths.clone()
+    }
+
+    /// How much the selected things hold together (a folder counts as nothing).
+    pub fn selected_size(&self) -> u64 {
+        self.picked().size
+    }
+
+    /// How many folders the list shows.
+    pub fn folder_count(&self) -> usize {
+        self.picked().folders
+    }
+
+    fn picked(&self) -> std::cell::Ref<'_, Picked> {
+        let at = (self.items.version(), self.selection.version());
+        if self.picked.borrow().at != Some(at) {
+            let mut p = Picked { at: Some(at), folders: self.items.iter().filter(|e| e.is_dir).count(), ..Default::default() };
+            if !self.selection.is_empty() {
+                let mut paths = Vec::with_capacity(self.selection.len());
+                for (i, e) in self.items.iter().enumerate() {
+                    if self.selection.contains(&e.path) {
+                        paths.push(e.path.clone());
+                        p.size += e.size;
+                        p.single = Some(i);
+                    }
+                }
+                if paths.len() != 1 || self.selection.len() != 1 {
+                    p.single = None;
+                }
+                p.paths = Rc::new(paths);
+            }
+            *self.picked.borrow_mut() = p;
+        }
+        self.picked.borrow()
     }
 
     pub fn single(&self) -> Option<&Entry> {
-        if self.selection.len() == 1 {
-            let p = self.selection.iter().next()?;
-            self.items.iter().find(|e| &e.path == p)
-        } else {
-            None
-        }
+        self.picked().single.and_then(|i| self.items.get(i))
     }
 
     /// What the details panel needs to know about the one selected thing.
@@ -2184,9 +2557,19 @@ impl FileflopApp {
     // ───────────────────────── doing things ─────────────────────────
 
     /// Asks the server to do something in the folder being shown; then shows what changed.
+    ///
+    /// Afterwards only what the change can have changed is asked again. Stars, tags, ratings, fields and links
+    /// are notes: the answer brings the notes, and the files are as they were. Anything else changes files:
+    /// the folder is read again (the notes came with the answer), and the index of the whole place is behind.
+    /// What goes to the trash leaves the list at once; when the server refuses, it is read again.
     pub fn op(&mut self, op: Op, then: impl FnOnce(&mut FileflopApp, &OpResult) + 'static) {
         self.busy += 1;
         let generation = self.generation;
+        let notes = matches!(op, Op::Notes { .. } | Op::Unstar { .. } | Op::Fields { .. } | Op::Link { .. } | Op::StopLink { .. } | Op::Purge { .. } | Op::EmptyTrash);
+        if let (Op::Trash { paths } | Op::Delete { paths }, Place::Files(_)) = (&op, &self.place) {
+            let going: HashSet<&PathBuf> = paths.iter().collect();
+            self.items.retain(|e| !going.contains(&e.path));
+        }
         let body = OpRequest { root: self.root_id(), op };
         self.post("/api/op", &body, move |app, r: Result<OpResult, String>| {
             app.busy = app.busy.saturating_sub(1);
@@ -2195,37 +2578,44 @@ impl FileflopApp {
             }
             match r {
                 Ok(done) => {
-                    app.meta = done.meta.clone();
+                    *app.meta = done.meta.clone();
                     app.toast(done.text.clone());
                     for p in &done.problems {
                         app.oops(p.clone());
                     }
                     let select = done.select.clone();
                     then(app, &done);
-                    app.reload_keeping(select);
+                    if notes {
+                        app.notes_changed();
+                    } else {
+                        app.detail = None;
+                        app.folder_size = None;
+                        app.index_behind();
+                        app.ask_again(false);
+                    }
+                    if !select.is_empty() {
+                        // (When the list is read again, it isn't here yet: the selection waits for it.)
+                        *app.selection = select.into_iter().collect();
+                    }
                 }
                 Err(e) => {
                     app.oops(e);
-                    app.reload();
+                    if notes {
+                        // What was shown at once (a star, a rating) is put back as the server has it.
+                        app.meta_again();
+                    } else {
+                        app.reload();
+                    }
                 }
             }
         });
-    }
-
-    /// Reads again, then selects `select` (when it is in the list).
-    fn reload_keeping(&mut self, select: Vec<PathBuf>) {
-        self.reload();
-        if !select.is_empty() {
-            // The new list isn't here yet: the selection waits for it.
-            self.selection = select.into_iter().collect();
-        }
     }
 
     pub fn save_meta(&mut self) {
         if let Err(e) = self.check_writable() {
             // Stars, tags and notes live inside the folder itself: no changing them where the person may only look.
             self.oops(e);
-            self.reload();
+            self.meta_again();
             return;
         }
         let meta = self.meta.clone();
@@ -2568,7 +2958,7 @@ impl FileflopApp {
             self.anchor = Some(e.path.clone());
         }
         let paths = self.selected();
-        let paths = if paths.is_empty() { vec![e.path.clone()] } else { paths };
+        let paths = if paths.is_empty() { vec![e.path.clone()] } else { paths.to_vec() };
         let label = if paths.len() == 1 { e.name.clone() } else { count_words(paths.len()) };
         self.drag = Some(Drag { paths, label, is_dir: e.is_dir });
     }
@@ -2809,13 +3199,9 @@ impl FileflopApp {
             }
             kind if self.thumbs.kinds.contains(&kind) => {
                 let ctx = self.ctx.clone();
-                self.send_raw("GET", net::url("/api/preview", &[("root", &root), ("path", &p)]), Body::Empty, move |app, r| {
-                    let img = r.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
-                    let c = match img {
-                        Some(img) => {
-                            let size = [img.width() as usize, img.height() as usize];
-                            ViewContent::Picture(ctx.load_texture("preview", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-                        }
+                self.get_picture(net::url("/api/preview", &[("root", &root), ("path", &p)]), move |app, pixels| {
+                    let c = match pixels {
+                        Some(p) => ViewContent::Picture(p.texture(&ctx, "preview")),
                         None => ViewContent::Nothing("This file couldn't be shown.".into()),
                     };
                     shown(app, c)
@@ -2847,13 +3233,9 @@ impl FileflopApp {
         }
         self.md_pictures.insert(key.clone(), MdPicture::Asked);
         let ctx = self.ctx.clone();
-        self.send_raw("GET", net::url("/api/preview", &[("root", &key.0), ("path", &path)]), Body::Empty, move |app, r| {
-            let img = r.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
-            let got = match img {
-                Some(img) => {
-                    let size = [img.width() as usize, img.height() as usize];
-                    MdPicture::Ready(ctx.load_texture(format!("md:{}", key.1), egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-                }
+        self.get_picture(net::url("/api/preview", &[("root", &key.0), ("path", &path)]), move |app, pixels| {
+            let got = match pixels {
+                Some(p) => MdPicture::Ready(p.texture(&ctx, format!("md:{}", key.1))),
                 None => MdPicture::No,
             };
             app.md_pictures.insert(key, got);
@@ -2887,7 +3269,7 @@ impl FileflopApp {
             && net::waiting() == 0
             && self.inbox.borrow().is_empty()
             && self.thumbs.settled()
-            && (self.user.is_none() || self.index_ready)
+            && (self.user.is_none() || self.index_state.asked.is_none() && (self.index_ready || !self.index_wanted()))
             && !looking
             && !self.inside_waiting()
     }
@@ -2991,7 +3373,7 @@ impl FileflopApp {
             return;
         }
         if cmd && pressed(Key::A) {
-            self.selection = self.items.iter().map(|e| e.path.clone()).collect();
+            *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
             self.detail = None;
         }
         if cmd && shift && pressed(Key::N) && self.may().upload {
@@ -3000,9 +3382,9 @@ impl FileflopApp {
         let selected = self.selected();
         // Delete asks to move to the trash; Shift+Delete asks to delete for good at once.
         if shift && pressed(Key::Delete) && !selected.is_empty() {
-            self.actions.push(Action::AskDeleteForGood(selected.clone()));
+            self.actions.push(Action::AskDeleteForGood(selected.to_vec()));
         } else if (pressed(Key::Delete) || cmd && pressed(Key::Backspace)) && !selected.is_empty() {
-            self.actions.push(Action::AskDelete(selected.clone()));
+            self.actions.push(Action::AskDelete(selected.to_vec()));
         }
         if let Some(e) = self.single().cloned() {
             if pressed(Key::Enter) {
@@ -3094,6 +3476,13 @@ impl eframe::App for FileflopApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
+    }
+}
+
+impl FileflopApp {
+    /// One frame: what arrived, the keys, and the drawing.
+    pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
         self.follow_key_zoom(&ctx);
@@ -3103,7 +3492,14 @@ impl eframe::App for FileflopApp {
             if self.place == Place::Remote {
                 self.remote_list();
             } else {
-                self.reload();
+                // (The index of the whole place only when it is a while old: what changed in the folders shown
+                // was told by the server's news, and is read again here.)
+                if self.index_state.came.is_some_and(|c| c.elapsed() > INDEX_EVERY) {
+                    self.index_behind();
+                }
+                self.detail = None;
+                self.folder_size = None;
+                self.ask_again(true);
             }
         }
         self.was_focused = focused;
@@ -3124,13 +3520,139 @@ impl eframe::App for FileflopApp {
         self.draw(ui);
         self.drag_frame(&ctx);
         self.apply_actions();
+        self.keep_index(&ctx);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::picture_path;
-    use std::path::Path;
+    use super::{picture_path, FileflopApp};
+    use crate::model::{kind_of, Entry};
+    use std::path::{Path, PathBuf};
+
+    fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
+        let name = path.rsplit('/').next().unwrap_or_default().to_string();
+        Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    #[test]
+    fn small_pictures_are_asked_a_few_at_a_time_and_only_while_their_rows_are_drawn() {
+        use super::{Slot, Thumbs, THUMBS_AT_ONCE};
+        let ctx = egui::Context::default();
+        let mut t = Thumbs::new();
+        t.kinds = vec![crate::model::Kind::Image];
+        let rows: Vec<Entry> = (0..10).map(|i| entry(&format!("/p{i}.jpg"), false, 1)).collect();
+        // A frame draws all ten rows; the next asks for the last ones drawn first, a few at a time.
+        rows.iter().for_each(|e| assert!(t.get(e).is_none()));
+        t.poll(&ctx);
+        assert_eq!(t.asked, THUMBS_AT_ONCE);
+        let asked = |t: &Thumbs| t.slots.iter().filter(|(_, s)| matches!(s, Slot::Asked)).map(|(k, _)| k.0.clone()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(asked(&t), (6..10).map(|i| PathBuf::from(format!("/p{i}.jpg"))).collect());
+        // Scrolled: only the first two rows are drawn now. The others' wishes are forgotten after a frame.
+        rows[..2].iter().for_each(|e| assert!(t.get(e).is_none()));
+        t.poll(&ctx);
+        rows[..2].iter().for_each(|e| assert!(t.get(e).is_none()));
+        t.poll(&ctx);
+        assert_eq!(t.slots.len(), 6, "four on their way, two still wished for");
+        assert_eq!(t.queue.len(), 2);
+        // Another folder: what is wished for goes; what is on its way still counts.
+        t.forget_wishes();
+        assert!(t.queue.is_empty() && t.slots.len() == 4 && t.asked == THUMBS_AT_ONCE);
+        t.clear("elsewhere");
+        assert_eq!(t.asked, THUMBS_AT_ONCE, "their connections are still taken");
+    }
+
+    #[test]
+    fn the_index_is_wanted_only_while_something_shown_needs_it() {
+        use fileflop_shared::api::{Me, RootInfo, RootKind};
+        let mut app = FileflopApp::new(&egui::Context::default());
+        assert!(!app.index_wanted(), "nobody is signed in");
+        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: String::new(), admin: false, has_password: true, linked: false, directory: false });
+        app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
+        app.place = super::Place::Files(PathBuf::from("/Notes"));
+        app.settings.side = false;
+        assert!(!app.index_wanted(), "a folder without the side list");
+        app.settings.side = true;
+        assert!(app.index_wanted(), "the side list's tree and numbers");
+        app.settings.side = false;
+        for place in [super::Place::Photos, super::Place::Recent, super::Place::Search, super::Place::Starred, super::Place::Shared] {
+            app.place = place;
+            assert!(app.index_wanted() && app.index_page());
+        }
+        app.place = super::Place::Pads;
+        assert!(!app.index_wanted());
+        app.place = super::Place::Remote;
+        app.settings.side = true;
+        assert!(!app.index_wanted(), "external storage has no index");
+    }
+
+    #[test]
+    fn what_is_worked_out_once_is_worked_out_again_after_a_change() {
+        let mut app = FileflopApp::new(&egui::Context::default());
+        *app.items = vec![entry("/a.txt", false, 1), entry("/b", true, 0), entry("/c.jpg", false, 4)];
+        assert!(app.selected().is_empty() && app.folder_count() == 1);
+        app.selection.insert(PathBuf::from("/c.jpg"));
+        app.selection.insert(PathBuf::from("/a.txt"));
+        // In the list's order, with their size; asking again gives the same, without working it out again.
+        assert_eq!(*app.selected(), vec![PathBuf::from("/a.txt"), PathBuf::from("/c.jpg")]);
+        assert!(std::rc::Rc::ptr_eq(&app.selected(), &app.selected()));
+        assert_eq!(app.selected_size(), 5);
+        assert!(app.single().is_none());
+        // The list changes: what is gone from it is no longer selected.
+        app.items.retain(|e| e.name != "a.txt");
+        assert_eq!(*app.selected(), vec![PathBuf::from("/c.jpg")]);
+        assert_eq!(app.single().map(|e| e.name.as_str()), None, "two are still in the selection");
+        app.selection.remove(Path::new("/a.txt"));
+        assert_eq!(app.single().map(|e| e.name.as_str()), Some("c.jpg"));
+        app.selection.clear();
+        assert!(app.selected().is_empty() && app.selected_size() == 0);
+
+        // The side list's numbers follow the index.
+        *app.index = vec![entry("/a.txt", false, 1), entry("/c.jpg", false, 4)];
+        assert_eq!(app.index_numbers(), (2, 5, 4));
+        app.index.push(entry("/d.png", false, 10));
+        assert_eq!(app.index_numbers(), (3, 15, 14));
+
+        // The tree's rows follow what is open and the folders known.
+        app.tree_cache.insert(PathBuf::from("/"), vec![(PathBuf::from("/b"), "b".into())]);
+        app.tree_cache.insert(PathBuf::from("/b"), vec![(PathBuf::from("/b/in"), "in".into())]);
+        let names = |app: &FileflopApp| app.tree_rows(Path::new("/"), 0).0.iter().map(|r| (r.name.clone(), r.depth, r.has_children)).collect::<Vec<_>>();
+        assert_eq!(names(&app), vec![("b".to_string(), 0, true)]);
+        app.tree_open.insert(PathBuf::from("/b"));
+        assert_eq!(names(&app), vec![("b".to_string(), 0, true), ("in".to_string(), 1, false)]);
+        app.tree_cache.insert(PathBuf::from("/b"), Vec::new());
+        assert_eq!(names(&app), vec![("b".to_string(), 0, false)]);
+
+        // The trash, newest first, follows the notes.
+        let gone = |id: &str, deleted: u64| fileflop_shared::meta::TrashItem { id: id.into(), name: id.into(), from: id.into(), deleted, is_dir: false, size: 1 };
+        app.meta.trash = vec![gone("old", 1), gone("new", 9)];
+        assert_eq!(*app.trash_newest_first(), vec![1, 0]);
+        app.meta.trash.push(gone("newest", 20));
+        assert_eq!(*app.trash_newest_first(), vec![2, 1, 0]);
+
+        // The folders offered to move to follow the index, what is moved and the place.
+        app.home = PathBuf::from("/");
+        *app.index = vec![entry("/b", true, 0), entry("/a", true, 0), entry("/a/in", true, 0), entry("/x.txt", false, 1)];
+        let p = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(*app.target_folders(&p(&["/a"]), false), p(&["/", "/b"]));
+        assert_eq!(*app.target_folders(&p(&["/a"]), true), p(&["/", "/a", "/a/in", "/b"]));
+        assert_eq!(*app.target_folders(&p(&["/b"]), false), p(&["/", "/a", "/a/in"]));
+        app.index.push(entry("/c", true, 0));
+        assert_eq!(*app.target_folders(&p(&["/b"]), false), p(&["/", "/a", "/a/in", "/c"]));
+        app.home = PathBuf::from("/c");
+        assert_eq!(app.target_folders(&p(&["/b"]), false)[0], PathBuf::from("/c"));
+
+        // The links find their files in the list or the index, and follow both and the notes.
+        app.home = PathBuf::from("/");
+        let link = |token: &str, path: &str| fileflop_shared::meta::Link { token: token.into(), path: path.into(), created: 0, expires: None, downloads: 0, by: String::new() };
+        app.meta.links = vec![link("t1", "x.txt"), link("t2", "new.txt")];
+        let found = |app: &FileflopApp| app.link_entries().iter().map(|(l, e)| (l.token.clone(), e.as_ref().map(|e| e.size))).collect::<Vec<_>>();
+        assert_eq!(found(&app), vec![("t1".into(), Some(1)), ("t2".into(), None)]);
+        app.items.push(entry("/new.txt", false, 7));
+        assert_eq!(found(&app), vec![("t1".into(), Some(1)), ("t2".into(), Some(7))]);
+        app.meta.links.remove(0);
+        assert_eq!(found(&app), vec![("t2".into(), Some(7))]);
+    }
 
     #[test]
     fn markdown_pictures_are_only_ones_inside_the_place() {

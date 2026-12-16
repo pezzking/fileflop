@@ -358,23 +358,101 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Folders first, then by the chosen column.
+/// The same order as `natural_cmp`, worked out once per name: sorting many names compares these instead of
+/// lowercasing both names at every comparison. Capitals are ignored (the whole name is lowercased first, as
+/// there); a run of digits is one number, its leading zeros left out, so "007" and "7" are the same number.
+#[derive(Clone, Debug)]
+pub struct NaturalKey(Vec<Part>);
+
+#[derive(Clone, Debug)]
+enum Part {
+    Char(char),
+    /// A run of ASCII digits: its first digit (what it is compared by against a character that isn't a digit) and
+    /// the digits without leading zeros.
+    Number { first: char, digits: Box<str> },
+}
+
+impl NaturalKey {
+    pub fn new(name: &str) -> NaturalKey {
+        let lower = name.to_lowercase();
+        let mut parts = Vec::with_capacity(lower.len());
+        let mut chars = lower.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c.is_ascii_digit() {
+                let mut digits = String::new();
+                digits.push(c);
+                while let Some(d) = chars.next_if(|d| d.is_ascii_digit()) {
+                    digits.push(d);
+                }
+                parts.push(Part::Number { first: c, digits: digits.trim_start_matches('0').into() });
+            } else {
+                parts.push(Part::Char(c));
+            }
+        }
+        NaturalKey(parts)
+    }
+}
+
+impl Ord for NaturalKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering::Equal;
+        let (mut a, mut b) = (self.0.iter(), other.0.iter());
+        loop {
+            let ord = match (a.next(), b.next()) {
+                (None, None) => return Equal,
+                (None, _) => return std::cmp::Ordering::Less,
+                (_, None) => return std::cmp::Ordering::Greater,
+                (Some(Part::Number { digits: x, .. }), Some(Part::Number { digits: y, .. })) => x.len().cmp(&y.len()).then_with(|| x.cmp(y)),
+                // (A digit against something else: compared as characters, as `natural_cmp` does.)
+                (Some(Part::Number { first, .. }), Some(Part::Char(c))) => first.cmp(c),
+                (Some(Part::Char(c)), Some(Part::Number { first, .. })) => c.cmp(first),
+                (Some(Part::Char(x)), Some(Part::Char(y))) => x.cmp(y),
+            };
+            if ord != Equal {
+                return ord;
+            }
+        }
+    }
+}
+
+impl PartialOrd for NaturalKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for NaturalKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == std::cmp::Ordering::Equal
+    }
+}
+
+impl Eq for NaturalKey {}
+
+/// Sorts by name, size, kind or date, folders first.
 pub fn sort(entries: &mut [Entry], key: SortKey, ascending: bool) {
     sort_rated(entries, key, ascending, |_| 0)
 }
 
-/// The same, with each entry's rating (0 to 5) for sorting by rating.
+/// The same, with each entry's rating (0 to 5) for sorting by rating. What is compared is worked out once per
+/// entry (the name's `NaturalKey`, the kind's words, the rating), then the entries are put in that order.
 pub fn sort_rated(entries: &mut [Entry], key: SortKey, ascending: bool, rating: impl Fn(&Entry) -> u8) {
-    entries.sort_by(|a, b| {
+    let names: Vec<NaturalKey> = entries.iter().map(|e| NaturalKey::new(&e.name)).collect();
+    let kinds: Vec<String> = if key == SortKey::Kind { entries.iter().map(|e| e.kind.label(&e.name)).collect() } else { Vec::new() };
+    let ratings: Vec<u8> = if key == SortKey::Rating { entries.iter().map(&rating).collect() } else { Vec::new() };
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    // (A stable sort, as before: entries that compare the same keep their order.)
+    order.sort_by(|&i, &j| {
+        let (a, b) = (&entries[i], &entries[j]);
         b.is_dir.cmp(&a.is_dir).then_with(|| {
             let ord = match key {
-                SortKey::Name => natural_cmp(&a.name, &b.name),
+                SortKey::Name => names[i].cmp(&names[j]),
                 SortKey::Size => a.size.cmp(&b.size),
-                SortKey::Kind => a.kind.label(&a.name).cmp(&b.kind.label(&b.name)),
+                SortKey::Kind => kinds[i].cmp(&kinds[j]),
                 SortKey::Modified => a.modified.cmp(&b.modified),
-                SortKey::Rating => rating(a).cmp(&rating(b)),
+                SortKey::Rating => ratings[i].cmp(&ratings[j]),
             }
-            .then_with(|| natural_cmp(&a.name, &b.name));
+            .then_with(|| names[i].cmp(&names[j]));
             if ascending {
                 ord
             } else {
@@ -382,6 +460,21 @@ pub fn sort_rated(entries: &mut [Entry], key: SortKey, ascending: bool, rating: 
             }
         })
     });
+    put_in_order(entries, order);
+}
+
+/// Moves `items[order[k]]` to place `k`, for every k, by swapping along each cycle.
+fn put_in_order<T>(items: &mut [T], mut order: Vec<usize>) {
+    for start in 0..order.len() {
+        let mut at = start;
+        while order[at] != start {
+            let from = order[at];
+            items.swap(at, from);
+            order[at] = at;
+            at = from;
+        }
+        order[at] = at;
+    }
 }
 
 pub fn human_size(bytes: u64) -> String {
@@ -507,6 +600,105 @@ pub fn head_lines(bytes: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Names made of odd pieces: digits with and without leading zeros, numbers too long for any integer,
+    /// capitals, letters that lowercase to more than one character or depend on their neighbours, digits of other
+    /// scripts, signs that sort before and after the digits, and nothing at all.
+    fn odd_names(count: usize) -> Vec<String> {
+        const PIECES: [&str; 40] = [
+            "", "a", "A", "b", "Z", "z", "0", "00", "007", "7", "10", "9", "1", "01", "99999999999999999999999", "099999999999999999999999", "é", "É", "e\u{301}", "ß", "SS", "İ", "i", "Σ", "ς", "ΣΑΣ", "日本", "٣", "-", " ", "_", ".", "!", "~", "File", "file", "v1.2.10", "Ⅻ", "🙂", "\u{0}",
+        ];
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        (0..count)
+            .map(|_| {
+                let n = (next() % 5) as usize;
+                (0..n).map(|_| PIECES[(next() % PIECES.len() as u64) as usize]).collect::<String>()
+            })
+            .collect()
+    }
+
+    /// How entries were sorted before `NaturalKey`: the comparison worked out at every step.
+    fn sorted_as_before(entries: &mut [Entry], key: SortKey, ascending: bool, rating: impl Fn(&Entry) -> u8) {
+        entries.sort_by(|a, b| {
+            b.is_dir.cmp(&a.is_dir).then_with(|| {
+                let ord = match key {
+                    SortKey::Name => natural_cmp(&a.name, &b.name),
+                    SortKey::Size => a.size.cmp(&b.size),
+                    SortKey::Kind => a.kind.label(&a.name).cmp(&b.kind.label(&b.name)),
+                    SortKey::Modified => a.modified.cmp(&b.modified),
+                    SortKey::Rating => rating(a).cmp(&rating(b)),
+                }
+                .then_with(|| natural_cmp(&a.name, &b.name));
+                if ascending {
+                    ord
+                } else {
+                    ord.reverse()
+                }
+            })
+        });
+    }
+
+    #[test]
+    fn natural_keys_order_as_natural_cmp() {
+        let names = odd_names(1500);
+        let keys: Vec<NaturalKey> = names.iter().map(|n| NaturalKey::new(n)).collect();
+        for (i, a) in names.iter().enumerate() {
+            for (j, b) in names.iter().enumerate() {
+                assert_eq!(keys[i].cmp(&keys[j]), natural_cmp(a, b), "{a:?} against {b:?}");
+            }
+        }
+        for (a, b) in [("File 2", "file 10"), ("007", "7"), ("a1", "a!"), ("a1", "aa"), ("x", "x0"), ("ΣΑΣ", "σας")] {
+            assert_eq!(NaturalKey::new(a).cmp(&NaturalKey::new(b)), natural_cmp(a, b), "{a:?} against {b:?}");
+        }
+    }
+
+    #[test]
+    fn sorting_with_keys_gives_the_order_of_before() {
+        let names = odd_names(3000);
+        let ends = ["txt", "JPG", "pdf", "", "tar.gz", "Md"];
+        let entries: Vec<Entry> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let name = if i % 3 == 0 { n.clone() } else { format!("{n}.{}", ends[i % ends.len()]) };
+                let is_dir = i % 7 == 0;
+                // (Few sizes and dates, so many entries tie and the names decide.)
+                Entry { path: PathBuf::from(format!("/{i}")), kind: kind_of(&name, is_dir), name, is_dir, size: (i % 13) as u64, modified: (i % 5) as u64 }
+            })
+            .collect();
+        let rating = |e: &Entry| (e.size % 6) as u8;
+        for key in [SortKey::Name, SortKey::Size, SortKey::Kind, SortKey::Modified, SortKey::Rating] {
+            for ascending in [true, false] {
+                let (mut now, mut before) = (entries.clone(), entries.clone());
+                sort_rated(&mut now, key, ascending, rating);
+                sorted_as_before(&mut before, key, ascending, rating);
+                let paths = |v: &[Entry]| v.iter().map(|e| e.path.clone()).collect::<Vec<_>>();
+                assert_eq!(paths(&now), paths(&before), "{key:?}, ascending {ascending}");
+            }
+        }
+    }
+
+    #[test]
+    fn putting_in_order_moves_each_to_its_place() {
+        let mut seed: u64 = 99;
+        for n in [0usize, 1, 2, 3, 10, 257] {
+            let mut order: Vec<usize> = (0..n).collect();
+            // A shuffle.
+            for i in (1..n).rev() {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                order.swap(i, (seed >> 33) as usize % (i + 1));
+            }
+            let mut items: Vec<usize> = (0..n).map(|i| i * 10).collect();
+            put_in_order(&mut items, order.clone());
+            assert_eq!(items, order.iter().map(|i| i * 10).collect::<Vec<_>>());
+        }
+    }
 
     #[test]
     fn badges_are_short_endings_in_capitals() {

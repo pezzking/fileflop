@@ -43,6 +43,7 @@ mod oidc;
 mod ops;
 mod pad_share;
 mod pads;
+mod parts;
 mod remote;
 #[cfg(feature = "picture")]
 mod picture;

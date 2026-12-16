@@ -9,7 +9,6 @@ use crate::theme::{self, font, mono};
 use crate::views::paint_texture;
 use crate::widgets::*;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
-use std::path::PathBuf;
 
 /// A new sharing link ends after this many days unless the person chooses otherwise.
 pub const DEFAULT_LINK_DAYS: u64 = 7;
@@ -86,10 +85,11 @@ impl FileflopApp {
             }
 
             let now = model::now();
-            for link in self.meta.links.clone() {
+            let links = self.link_entries();
+            for (link, entry) in links.iter() {
                 let path = model::abs(&self.home, &link.path);
-                let entry = self.known(&path).cloned();
                 let gone = entry.is_none() && self.index_ready;
+                when_seen(ui, egui::Id::unique(("link", &link.token)), |ui| {
                 let address = self.link_address(&link.token);
                 card(ui, &pal, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -139,6 +139,7 @@ impl FileflopApp {
                             }
                         });
                     });
+                });
                 });
                 ui.add_space(8.0);
             }
@@ -227,9 +228,12 @@ impl FileflopApp {
                 });
                 return;
             }
-            let mut items = self.meta.trash.clone();
-            items.sort_by_key(|i| std::cmp::Reverse(i.deleted));
-            for item in items {
+            let items = self.trash_newest_first();
+            for &k in items.iter() {
+                let id = self.meta.trash[k].id.clone();
+                // (Only the ones in sight are drawn: the trash can hold many.)
+                when_seen(ui, egui::Id::unique(("trash", &id)), |ui| {
+                let item = self.meta.trash[k].clone();
                 card(ui, &pal, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -260,6 +264,7 @@ impl FileflopApp {
                             }
                         });
                     });
+                });
                 });
                 ui.add_space(8.0);
             }
@@ -1299,13 +1304,7 @@ impl FileflopApp {
                     title(ui, if *copy { "Copy to…" } else { "Move to…" });
                     body(ui, &format!("Choose the folder for {}.", crate::app::count_words(paths.len())));
                     ui.add_space(2.0);
-                    let mut folders: Vec<PathBuf> = self.index.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect();
-                    // Something can't be moved into itself.
-                    if !*copy {
-                        folders.retain(|f| !paths.iter().any(|p| f.starts_with(p)));
-                    }
-                    folders.sort_by(|a, b| model::natural_cmp(&model::rel(&self.home, a), &model::rel(&self.home, b)));
-                    folders.insert(0, self.home.clone());
+                    let folders = self.target_folders(paths, *copy);
                     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show_rows(ui, 30.0, folders.len(), |ui, range| {

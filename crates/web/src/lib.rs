@@ -18,12 +18,15 @@ mod icons;
 mod inside;
 mod markdown;
 mod mdtools;
+#[cfg(test)]
+mod measure;
 mod net;
 mod pad_paste;
 mod pad_share;
 mod pad_find;
 mod pads;
 mod pages;
+mod pixels;
 mod places;
 mod panel;
 mod scene;
@@ -33,6 +36,7 @@ mod textedit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod picture;
 mod theme;
+mod tracked;
 mod themes;
 mod uploads;
 mod views;

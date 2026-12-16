@@ -79,6 +79,45 @@ pub(crate) fn room_left(app: &App, p: &Place) -> Result<Option<(u64, u64)>, Answ
     Ok(Some((limit.saturating_sub(files.bytes + own.bytes), limit)))
 }
 
+/// How long what a home was counted to hold is used for the next uploads into it.
+const COUNTED: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// What was left in a home when it was counted, less what came in since.
+static LEFT: std::sync::Mutex<Vec<(PathBuf, std::time::Instant, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+
+/// The same for an upload, of which many come one after the other: the home is counted once in a while, not for
+/// every file. Counted anew when something else changed there (`uncounted`), and before saying there is no room.
+fn room_for_upload(app: &App, p: &Place, adding: Option<u64>) -> Result<Option<(u64, u64)>, Answer> {
+    let limit = if p.root.owner.is_empty() { 0 } else { app.accounts.lock().unwrap().rights_of(&p.root.owner).space_mb.saturating_mul(1_000_000) };
+    if limit == 0 {
+        return Ok(None);
+    }
+    let known = LEFT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(home, at, _, of)| *home == p.base && at.elapsed() < COUNTED && *of == limit).map(|k| k.2);
+    // (An upload that doesn't say how big it is may take all there is, so for that one it is counted.)
+    if let Some(left) = known.filter(|left| adding.is_some_and(|n| n <= *left)) {
+        return Ok(Some((left, limit)));
+    }
+    let room = room_left(app, p)?;
+    if let Some((left, of)) = room {
+        let mut all = LEFT.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|(home, at, _, _)| *home != p.base && at.elapsed() < COUNTED);
+        all.push((p.base.clone(), std::time::Instant::now(), left, of));
+    }
+    Ok(room)
+}
+
+/// An upload of `n` bytes came into this home.
+fn came_in(home: &Path, n: u64) {
+    for known in LEFT.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|k| k.0 == home) {
+        known.2 = known.2.saturating_sub(n);
+    }
+}
+
+/// Something other than an upload changed files: every home is counted anew for the next upload.
+pub(crate) fn uncounted() {
+    LEFT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// The words for a place that has no room for `adding` bytes.
 pub(crate) fn no_room(p: &Place, left: u64, limit: u64) -> Answer {
     let whose = if p.shared() { format!("{}'s files", p.root.owner_name) } else { "Your files".to_string() };
@@ -508,14 +547,17 @@ fn picture(req: Request, app: &App, user: &User, edge: u32) {
         let (_, path) = item_of(&req, app, user)?;
         let name = model::shown_name(&path);
         let k = model::kind_of(&name, path.is_dir());
-        thumbs::png(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).map_err(|no| match no {
+        thumbs::small_picture(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).map_err(|no| match no {
             // (The page asks again a little later.)
             thumbs::NoPicture::Busy => problem(503, "Pictures are being made for others right now. Try again in a moment.").with_header(header("Retry-After", "2")),
             thumbs::NoPicture::Cannot => problem(404, "No picture can be made of this."),
         })
     })();
     match r {
-        Ok(png) => respond(req, Response::from_data(png).with_header(header("Content-Type", "image/png")).with_header(header("Cache-Control", "private, max-age=3600"))),
+        Ok(made) => {
+            let kind = thumbs::picture_type(&made);
+            respond(req, Response::from_data(made).with_header(header("Content-Type", kind)).with_header(header("Cache-Control", "private, max-age=3600")))
+        }
         Err(a) => respond(req, a),
     }
 }
@@ -616,21 +658,22 @@ fn shown_type(name: &str) -> &'static str {
 /// Sends a file for the browser to show in a tab of its own. It can't run anything as Fileflop:
 /// the page is sandboxed (PDFs excepted, which the browser's own viewer shows).
 fn send_inline(req: Request, path: &Path, name: &str) {
+    let mark = crate::parts::mark(path);
     match sealed::open_any(path) {
-        Ok((file, len)) => send_inline_from(req, file, len, name),
+        Ok((file, len)) => send_inline_from(req, file, len, mark, name),
         Err(e) => respond(req, unread(e)),
     }
 }
 
 /// The same from anything that can be read, `len` bytes long (a sealed file being opened).
-fn send_inline_from<R: Read + Send + 'static>(req: Request, from: R, len: u64, name: &str) {
+fn send_inline_from<R: Read + std::io::Seek + Send + 'static>(req: Request, from: R, len: u64, mark: Option<String>, name: &str) {
     let kind = shown_type(name);
     let disposition = format!("inline; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"));
-    let mut r = Response::new(tiny_http::StatusCode(200), Vec::new(), from, Some(len as usize), None).with_header(header("Content-Type", kind)).with_header(header("Content-Disposition", &disposition)).with_header(header("Cache-Control", "private, no-cache"));
+    let mut headers = vec![header("Content-Type", kind), header("Content-Disposition", &disposition), header("Cache-Control", "private, no-cache")];
     if kind != "application/pdf" {
-        r = r.with_header(header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"));
+        headers.push(header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"));
     }
-    respond(req, r);
+    crate::parts::send(req, from, len, mark, headers);
 }
 
 fn file(req: Request, app: &App, user: &User) {
@@ -642,7 +685,8 @@ fn file(req: Request, app: &App, user: &User) {
             need(rights(app, user).download, NO_DOWNLOAD)?;
         }
         let name = if path == p.folder { p.root.name.clone() } else { model::shown_name(&path) };
-        if q(&req, "mode") != "raw" {
+        // (A folder goes as a zip, always whole.)
+        if q(&req, "mode") != "raw" && (path.is_dir() || !crate::parts::goes_on(&req, &user.id, &path)) {
             crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(&path).to_string_lossy());
         }
         Ok((path, name, p.folder))
@@ -655,15 +699,16 @@ fn file(req: Request, app: &App, user: &User) {
         // A folder is handed out as a zip file, sent while it is made.
         return crate::download::send_zip(req, &format!("{name}.zip"), &[ops::ZipItem { path, within }], None);
     }
+    let mark = crate::parts::mark(&path);
     match q(&req, "mode").as_str() {
         "inline" => send_inline(req, &path, &name),
         "raw" => match sealed::open_any(&path) {
-            Ok((f, len)) => respond(req, Response::new(tiny_http::StatusCode(200), Vec::new(), f, Some(len as usize), None).with_header(header("Content-Type", "application/octet-stream")).with_header(header("Cache-Control", "private, no-cache"))),
+            Ok((f, len)) => crate::parts::send(req, f, len, mark, vec![header("Content-Type", "application/octet-stream"), header("Cache-Control", "private, no-cache")]),
             Err(e) => respond(req, unread(e)),
         },
         // (Why an encrypted file can't be opened is said in words, not as a page that says it isn't there.)
         _ => match sealed::open_any(&path) {
-            Ok((f, len)) => crate::share::send_from(req, f, len, &name),
+            Ok((f, len)) => crate::share::send_from(req, f, len, mark, &name),
             Err(e) => respond(req, unread(e)),
         },
     }
@@ -708,6 +753,7 @@ pub(crate) fn run_op(app: &App, user: &User, body: OpRequest, page: &str) -> Res
     let noted = crate::log::of_op(app, user, &root, &body.op);
     let mut follow = crate::sharing::Follow::default();
     let r = do_op(app, user, body, &mut follow);
+    uncounted();
     if r.is_ok() {
         tell(app, user, &root, &touched, page);
         crate::log::done_op(noted, r.as_ref().map(|o| o.problems.len()).unwrap_or(0));
@@ -1109,7 +1155,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
         let tmp = scratch.0.join("upload");
         let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
         let mut w = sealed::create(&tmp, &like).map_err(room)?;
-        let left = room_left(app, &p)?;
+        let left = room_for_upload(app, &p, req.body_length().map(|n| n as u64))?;
         if let Some((left, limit)) = left {
             // Said before reading when the browser says how big it is; and never read past what fits.
             if req.body_length().map(|n| n as u64 > left).unwrap_or(false) {
@@ -1123,6 +1169,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
             return Err(no_room(&p, left, limit));
         }
         whole(&req, n)?;
+        came_in(&p.base, n);
         let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
         app.hub.changed(&app.accounts.lock().unwrap(), &[top.clone(), dir.clone()], None, &http::page_of(&req));
         crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(&made).to_string_lossy());
@@ -1357,8 +1404,8 @@ fn remote_file(req: Request, app: &App, user: &User) {
     })();
     let inline = q(&req, "mode") == "inline";
     match got {
-        Ok((_scratch, _, name, Some((reader, len)))) if inline => send_inline_from(req, reader, len, &name),
-        Ok((_scratch, _, name, Some((reader, len)))) => crate::share::send_from(req, reader, len, &name),
+        Ok((_scratch, _, name, Some((reader, len)))) if inline => send_inline_from(req, reader, len, None, &name),
+        Ok((_scratch, _, name, Some((reader, len)))) => crate::share::send_from(req, reader, len, None, &name),
         Ok((_scratch, to, name, None)) if inline => send_inline(req, &to, &name),
         Ok((_scratch, to, name, None)) => send_file(req, &to, &name),
         Err(a) => respond(req, a),
