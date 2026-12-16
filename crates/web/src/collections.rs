@@ -93,9 +93,8 @@ impl FileflopApp {
                         c.count = s.items.len();
                     }
                     app.collections.shown = Some(s);
-                    let keep = app.selection.clone();
+                    // (What is selected and still there stays selected.)
                     app.refresh_items();
-                    app.selection = keep.into_iter().filter(|p| app.items.iter().any(|e| &e.path == p)).collect();
                 }
                 Err(e) => {
                     app.oops(e);

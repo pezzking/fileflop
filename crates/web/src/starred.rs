@@ -123,9 +123,8 @@ impl FileflopApp {
         self.thumbs.elsewhere = self.starred.rows.iter().map(|(p, i)| (p.clone(), (i.root.clone(), i.path.clone()))).collect();
         self.starred.got = Some(s);
         if self.place == Place::Starred {
-            let keep = self.selection.clone();
+            // (What is selected and still there stays selected.)
             self.refresh_items();
-            self.selection = keep.into_iter().filter(|p| self.items.iter().any(|e| &e.path == p)).collect();
         }
     }
 
@@ -241,7 +240,7 @@ impl FileflopApp {
         self.go(Place::Starred);
         let path = if i.root == self.place_root_id() { PathBuf::from(&i.path) } else { row_path(i) };
         let e = Entry { path: path.clone(), ..i.entry.clone() };
-        self.selection = std::iter::once(path).collect();
+        *self.selection = std::iter::once(path).collect();
         self.actions.push(Action::Preview(e));
     }
 
@@ -287,7 +286,7 @@ impl FileflopApp {
             self.post("/api/op", &body, move |app, r: Result<OpResult, String>| {
                 app.busy = app.busy.saturating_sub(1);
                 match r {
-                    Ok(done) if root == app.place_root_id() => app.meta = done.meta,
+                    Ok(done) if root == app.place_root_id() => *app.meta = done.meta,
                     Ok(_) => {}
                     Err(e) => app.oops(e),
                 }

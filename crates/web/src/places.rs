@@ -122,7 +122,7 @@ impl FileflopApp {
             self.index.clear();
             self.index_ready = true;
             self.selection.clear();
-            self.meta = Default::default();
+            *self.meta = Default::default();
             self.remote = None;
             self.viewer = None;
             self.place = Place::Files(self.home.clone());

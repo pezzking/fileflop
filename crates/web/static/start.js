@@ -85,6 +85,26 @@ window.fileflopSend = (url, header, value, body, progress, done) => {
   return x;
 };
 
+// A picture the server drew (a thumbnail or a preview, PNG or JPEG: `type` is its content type), read by the
+// browser's own decoder, which works away from the page's thread, instead of by the page's code. Called by the
+// page (net.rs, browser_decode); gives [width, height, RGBA bytes not premultiplied], or null when the browser
+// can't, and the page reads it itself.
+window.fileflopDecode = async (bytes, type) => {
+  if (typeof createImageBitmap !== "function") return null;
+  try {
+    const bitmap = await createImageBitmap(new Blob([bytes], { type }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    const [w, h] = [bitmap.width, bitmap.height];
+    const canvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h });
+    const g = canvas.getContext("2d", { willReadFrequently: true });
+    g.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const data = g.getImageData(0, 0, w, h).data;
+    return [w, h, new Uint8Array(data.buffer, data.byteOffset, data.byteLength)];
+  } catch (_) {
+    return null;
+  }
+};
+
 // While an upload is on its way (the page sets the flag), leaving or reloading the page asks first.
 window.addEventListener("beforeunload", (e) => {
   if (window.fileflopUploading) { e.preventDefault(); e.returnValue = ""; }
