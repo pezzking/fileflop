@@ -140,7 +140,7 @@ fn until_settled(ctx: &egui::Context, app: &mut FileflopApp) -> (Vec<(String, us
         net::run_waiting();
         let _ = step(ctx, app, true);
         frames += 1;
-        if frames > 3 && app.settled() && net::waiting() == 0 {
+        if frames > 3 && app.settled() && app.measure_quiet() && net::waiting() == 0 {
             break;
         }
     }
@@ -190,6 +190,16 @@ fn measure_requests() {
     net::asked();
     let (asked, took) = until_settled(&ctx, &mut app);
     report("Coming back to the tab", &asked, took);
+
+    // Another program changed something in the folder shown: the server says so.
+    app.measure_news(&serde_json::to_string(&fileflop_shared::api::News::Changed { root: String::new(), dirs: vec!["/Big".into()], all: false }).unwrap());
+    let (asked, took) = until_settled(&ctx, &mut app);
+    report("A change told by the server", &asked, took);
+
+    let last = app.items.iter().rev().find(|e| !e.is_dir).map(|e| e.path.clone()).unwrap();
+    app.op(fileflop_shared::api::Op::Trash { paths: vec![last] }, |_, _| {});
+    let (asked, took) = until_settled(&ctx, &mut app);
+    report("Moving a file to the trash", &asked, took);
 
     app.go(Place::Photos);
     let (asked, took) = until_settled(&ctx, &mut app);

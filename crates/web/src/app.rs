@@ -2014,6 +2014,17 @@ impl FileflopApp {
     }
 
     #[cfg(test)]
+    pub(crate) fn measure_news(&mut self, text: &str) {
+        self.signals.borrow_mut().push(net::Signal::News(text.to_string()));
+    }
+
+    /// Nothing is waiting to be asked again.
+    #[cfg(test)]
+    pub(crate) fn measure_quiet(&self) -> bool {
+        self.refresh_at.is_none()
+    }
+
+    #[cfg(test)]
     pub(crate) fn measure_act(&mut self, action: Action) {
         self.actions.push(action);
         self.apply_actions();
