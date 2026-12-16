@@ -497,6 +497,21 @@ fn storage_a_member_added_connects_only_outside_this_network() {
 }
 
 #[test]
+fn every_sign_in_checks_exactly_one_password() {
+    use crate::accounts::{Accounts, Role, CHECKED};
+    let d = scratch("same-work");
+    let mut a = Accounts::default();
+    a.add_user("alice", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
+    // Someone who signs in only through the directory or the organisation: no Fileflop password.
+    a.add_user("dana", "", None, Role::Member, None, &d.join("homes")).unwrap();
+    for (name, password) in [("alice", "a long password"), ("alice", "a wrong guess"), ("dana", "a wrong guess"), ("nobody", "a wrong guess")] {
+        CHECKED.set(0);
+        let _ = a.check_password(name, password);
+        assert_eq!(CHECKED.get(), 1, "{name} {password}");
+    }
+}
+
+#[test]
 fn people_see_only_their_own_folders() {
     use crate::accounts::{Accounts, Mount, MountKind, Role, RootKind, Section};
     let d = scratch("people");

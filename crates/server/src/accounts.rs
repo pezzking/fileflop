@@ -517,7 +517,18 @@ pub fn hash_password(password: &str) -> Result<String, String> {
     Argon2::default().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|_| "The password couldn't be stored.".to_string())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many passwords were checked on this thread (the tests count the work per sign-in).
+    pub static CHECKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A made-up hash with the same work as a real one: checked instead, so every sign-in costs the same.
+const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8";
+
 pub fn password_matches(hash: &str, password: &str) -> bool {
+    #[cfg(test)]
+    CHECKED.set(CHECKED.get() + 1);
     match PasswordHash::new(hash) {
         Ok(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
         Err(_) => false,
@@ -741,15 +752,24 @@ impl Accounts {
     pub fn check_password(&self, name: &str, password: &str) -> Result<User, String> {
         let wrong = WRONG.to_string();
         let name = name.trim().to_lowercase();
+        // Exactly one password check whatever the name, so names can't be told apart by timing: an unknown name,
+        // or one without a Fileflop password (only through the directory or the sign-in provider), is checked
+        // against a made-up hash.
         let Some(u) = self.users.iter().find(|u| u.name == name) else {
-            // Spend the same time as for a real user, so names can't be told apart by timing.
-            let _ = password_matches("$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8", password);
+            let _ = password_matches(DUMMY_HASH, password);
             return Err(wrong);
         };
-        match &u.password {
-            Some(hash) if password_matches(hash, password) => u.may_come_in().map(|()| u.clone()),
-            // No password set: no way in with a password (only through the sign-in provider).
-            _ => Err(wrong),
+        let right = match &u.password {
+            Some(hash) => password_matches(hash, password),
+            None => {
+                let _ = password_matches(DUMMY_HASH, password);
+                false
+            }
+        };
+        if right {
+            u.may_come_in().map(|()| u.clone())
+        } else {
+            Err(wrong)
         }
     }
 
