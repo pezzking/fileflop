@@ -26,6 +26,7 @@ mod pad_share;
 mod pad_find;
 mod pads;
 mod pages;
+mod pixels;
 mod places;
 mod panel;
 mod scene;

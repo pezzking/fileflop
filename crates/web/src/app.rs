@@ -23,7 +23,7 @@ pub const SEARCH_CAP: usize = 500;
 /// How long a message stays at the bottom of the page.
 pub const TOAST_SECONDS: f32 = 4.0;
 /// Thumbnails asked for at the same time.
-const THUMBS_AT_ONCE: usize = 6;
+const THUMBS_AT_ONCE: usize = 4;
 /// A 3D model bigger than this isn't turned around in the page.
 const MODEL_MOST_BYTES: u64 = 150_000_000;
 
@@ -395,38 +395,47 @@ type Job = Box<dyn FnOnce(&mut FileflopApp)>;
 // ───────────────────────── thumbnails ─────────────────────────
 
 enum Slot {
-    Wanted,
+    /// Wished for by a row drawn in that frame (`Thumbs::frame`).
+    Wanted(u64),
     Asked,
     Ready(egui::TextureHandle),
     Failed,
 }
 
-/// A picture that came back: which round asked, for which file (path, size, time), and the bytes.
-type Arrived = (u64, (PathBuf, u64, u64), Option<Vec<u8>>);
+/// Which file a picture or first lines are of: path, size, time.
+type Key = (PathBuf, u64, u64);
+
+/// A picture that came back: which round asked, for which file, and its pixels.
+type Arrived = (u64, Key, Option<crate::pixels::Pixels>);
 
 /// The first lines of a text file, as they came back (none when the server had none).
-type HeadArrived = (u64, (PathBuf, u64, u64), Option<Vec<String>>);
+type HeadArrived = (u64, Key, Option<Vec<String>>);
 
-/// Where the first lines of a text file are: wished for, asked, here (empty: nothing to show).
+/// Where the first lines of a text file are: wished for (in that frame), asked, here (empty: nothing to show).
 enum HeadSlot {
-    Wanted,
+    Wanted(u64),
     Asked,
     Ready(Rc<Vec<String>>),
 }
 
 /// Thumbnails, asked of the server a few at a time and kept as long as the folder is shown. Text files
-/// get their first lines instead, which the page draws itself.
+/// get their first lines instead, which the page draws itself. Only what rows drawn in the last frame wish for
+/// is asked, the newest wishes first: a wish whose row was scrolled away, or whose folder was left, is
+/// forgotten before it is asked. At most `THUMBS_AT_ONCE` are on their way, which leaves the browser
+/// connections for the folder's list and the rest.
 pub struct Thumbs {
-    slots: HashMap<(PathBuf, u64, u64), Slot>,
-    queue: Vec<(PathBuf, u64, u64)>,
+    slots: HashMap<Key, Slot>,
+    queue: Vec<Key>,
     asked: usize,
     arrived: Rc<RefCell<Vec<Arrived>>>,
-    heads: HashMap<(PathBuf, u64, u64), HeadSlot>,
-    head_queue: Vec<(PathBuf, u64, u64)>,
+    heads: HashMap<Key, HeadSlot>,
+    head_queue: Vec<Key>,
     heads_arrived: Rc<RefCell<Vec<HeadArrived>>>,
     pub kinds: Vec<Kind>,
     root: String,
     generation: u64,
+    /// Counts the frames, so a wish knows when its row was last drawn.
+    frame: u64,
     /// Rows of the Starred page from another place: their own place and path (`starred.rs`).
     pub elsewhere: HashMap<PathBuf, (String, String)>,
 }
@@ -437,8 +446,8 @@ impl Thumbs {
         self.asked == 0
             && self.arrived.borrow().is_empty()
             && self.heads_arrived.borrow().is_empty()
-            && !self.slots.values().any(|s| matches!(s, Slot::Wanted | Slot::Asked))
-            && !self.heads.values().any(|s| matches!(s, HeadSlot::Wanted | HeadSlot::Asked))
+            && !self.slots.values().any(|s| matches!(s, Slot::Wanted(_) | Slot::Asked))
+            && !self.heads.values().any(|s| matches!(s, HeadSlot::Wanted(_) | HeadSlot::Asked))
     }
 
     fn new() -> Thumbs {
@@ -453,11 +462,13 @@ impl Thumbs {
             kinds: Vec::new(),
             root: String::new(),
             generation: 0,
+            frame: 0,
             elsewhere: HashMap::new(),
         }
     }
 
-    /// Forgets everything: another folder is shown.
+    /// Forgets everything: another place is shown. (What is on its way still counts until it comes, so no more
+    /// than `THUMBS_AT_ONCE` are ever on their way.)
     fn clear(&mut self, root: &str) {
         self.slots.clear();
         self.queue.clear();
@@ -465,7 +476,14 @@ impl Thumbs {
         self.head_queue.clear();
         self.root = root.to_string();
         self.generation += 1;
-        self.asked = 0;
+    }
+
+    /// Another folder is shown: what was wished for and not asked yet is forgotten.
+    fn forget_wishes(&mut self) {
+        self.slots.retain(|_, s| !matches!(s, Slot::Wanted(_)));
+        self.heads.retain(|_, s| !matches!(s, HeadSlot::Wanted(_)));
+        self.queue.clear();
+        self.head_queue.clear();
     }
 
     pub fn get(&mut self, e: &Entry) -> Option<egui::TextureHandle> {
@@ -473,11 +491,15 @@ impl Thumbs {
             return None;
         }
         let key = (e.path.clone(), e.modified, e.size);
-        match self.slots.get(&key) {
+        match self.slots.get_mut(&key) {
             Some(Slot::Ready(t)) => Some(t.clone()),
+            Some(Slot::Wanted(seen)) => {
+                *seen = self.frame;
+                None
+            }
             Some(_) => None,
             None => {
-                self.slots.insert(key.clone(), Slot::Wanted);
+                self.slots.insert(key.clone(), Slot::Wanted(self.frame));
                 self.queue.push(key);
                 None
             }
@@ -490,31 +512,46 @@ impl Thumbs {
             return None;
         }
         let key = (e.path.clone(), e.modified, e.size);
-        match self.heads.get(&key) {
+        match self.heads.get_mut(&key) {
             Some(HeadSlot::Ready(lines)) if !lines.is_empty() => Some(lines.clone()),
+            Some(HeadSlot::Wanted(seen)) => {
+                *seen = self.frame;
+                None
+            }
             Some(_) => None,
             None => {
-                self.heads.insert(key.clone(), HeadSlot::Wanted);
+                self.heads.insert(key.clone(), HeadSlot::Wanted(self.frame));
                 self.head_queue.push(key);
                 None
             }
         }
     }
 
+    /// Was a wish made in the last frame drawn (or the one before)?
+    fn fresh(&self, seen: u64) -> bool {
+        seen + 1 >= self.frame
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
-        let heads: Vec<_> = self.heads_arrived.borrow_mut().drain(..).collect();
-        for (generation, key, lines) in heads {
-            if generation != self.generation {
-                continue;
-            }
+        // Wishes of rows no longer drawn are forgotten; drawn again, they wish again.
+        let frame = self.frame;
+        let fresh = |seen: u64| seen + 1 >= frame;
+        self.slots.retain(|_, s| !matches!(s, Slot::Wanted(seen) if !fresh(*seen)));
+        self.heads.retain(|_, s| !matches!(s, HeadSlot::Wanted(seen) if !fresh(*seen)));
+        let (slots, heads) = (&self.slots, &self.heads);
+        self.queue.retain(|k| matches!(slots.get(k), Some(Slot::Wanted(_))));
+        self.head_queue.retain(|k| matches!(heads.get(k), Some(HeadSlot::Wanted(_))));
+
+        let came: Vec<_> = self.heads_arrived.borrow_mut().drain(..).collect();
+        for (generation, key, lines) in came {
             self.asked = self.asked.saturating_sub(1);
-            if self.heads.contains_key(&key) {
+            if generation == self.generation && self.heads.contains_key(&key) {
                 self.heads.insert(key, HeadSlot::Ready(Rc::new(lines.unwrap_or_default())));
             }
         }
         while self.asked < THUMBS_AT_ONCE {
             let Some(key) = self.head_queue.pop() else { break };
-            if !matches!(self.heads.get(&key), Some(HeadSlot::Wanted)) {
+            if !matches!(self.heads.get(&key), Some(HeadSlot::Wanted(seen)) if self.fresh(*seen)) {
                 continue;
             }
             self.heads.insert(key.clone(), HeadSlot::Asked);
@@ -531,21 +568,15 @@ impl Thumbs {
                 ctx.request_repaint();
             });
         }
-        let arrived: Vec<_> = self.arrived.borrow_mut().drain(..).collect();
-        for (generation, key, bytes) in arrived {
-            if generation != self.generation {
-                continue;
-            }
+        let came: Vec<_> = self.arrived.borrow_mut().drain(..).collect();
+        for (generation, key, pixels) in came {
+            // (One of an earlier round still came over a connection: it counts, but isn't kept.)
             self.asked = self.asked.saturating_sub(1);
-            if !self.slots.contains_key(&key) {
+            if generation != self.generation || !self.slots.contains_key(&key) {
                 continue;
             }
-            let img = bytes.and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
-            let slot = match img {
-                Some(img) => {
-                    let size = [img.width() as usize, img.height() as usize];
-                    Slot::Ready(ctx.load_texture(format!("thumb:{}", key.0.display()), egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-                }
+            let slot = match pixels {
+                Some(p) => Slot::Ready(p.texture(ctx, format!("thumb:{}", key.0.display()))),
                 None => Slot::Failed,
             };
             self.slots.insert(key, slot);
@@ -553,7 +584,7 @@ impl Thumbs {
         // The newest wishes first: they are what is on screen now.
         while self.asked < THUMBS_AT_ONCE {
             let Some(key) = self.queue.pop() else { break };
-            if !matches!(self.slots.get(&key), Some(Slot::Wanted)) {
+            if !matches!(self.slots.get(&key), Some(Slot::Wanted(seen)) if self.fresh(*seen)) {
                 continue;
             }
             self.slots.insert(key.clone(), Slot::Asked);
@@ -562,14 +593,13 @@ impl Thumbs {
             let url = net::url("/api/thumb", &[("root", &root), ("path", &path)]);
             let (arrived, ctx, generation) = (self.arrived.clone(), ctx.clone(), self.generation);
             net::spawn(async move {
-                let bytes = match net::fetch("GET", &url, Body::Empty).await {
-                    Ok((200, b)) => Some(b),
-                    _ => None,
-                };
-                arrived.borrow_mut().push((generation, key, bytes));
+                // (Read into pixels on the way, by the browser where it can: the frame only makes the texture.)
+                let pixels = crate::pixels::fetch(&url).await.ok().flatten();
+                arrived.borrow_mut().push((generation, key, pixels));
                 ctx.request_repaint();
             });
         }
+        self.frame += 1;
     }
 }
 
@@ -876,6 +906,28 @@ impl FileflopApp {
                     return;
                 }
                 done(app, result)
+            }));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Asks for a picture the server draws (a preview), read into pixels on the way (`pixels.rs`); None when the
+    /// server has none or it can't be read.
+    fn get_picture(&self, url: String, done: impl FnOnce(&mut FileflopApp, Option<crate::pixels::Pixels>) + 'static) {
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        net::spawn(async move {
+            let (signed_out, pixels) = match crate::pixels::fetch(&url).await {
+                Ok(p) => (false, p),
+                Err((0, _)) => (false, None),
+                Err((status, bytes)) => (answer_of(Ok((status, bytes))).0, None),
+            };
+            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
+                if signed_out && app.user.is_some() {
+                    app.signed_out();
+                    app.sign_in.error = Some("You were signed out. Please sign in again.".into());
+                    return;
+                }
+                done(app, pixels)
             }));
             ctx.request_repaint();
         });
@@ -2209,6 +2261,8 @@ impl FileflopApp {
         let root = self.root_id();
         if self.thumbs.root != root {
             self.thumbs.clear(&root);
+        } else {
+            self.thumbs.forget_wishes();
         }
         if let Place::Collection(id) = self.place.clone() {
             self.collection_load(&id);
@@ -3109,13 +3163,9 @@ impl FileflopApp {
             }
             kind if self.thumbs.kinds.contains(&kind) => {
                 let ctx = self.ctx.clone();
-                self.send_raw("GET", net::url("/api/preview", &[("root", &root), ("path", &p)]), Body::Empty, move |app, r| {
-                    let img = r.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
-                    let c = match img {
-                        Some(img) => {
-                            let size = [img.width() as usize, img.height() as usize];
-                            ViewContent::Picture(ctx.load_texture("preview", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-                        }
+                self.get_picture(net::url("/api/preview", &[("root", &root), ("path", &p)]), move |app, pixels| {
+                    let c = match pixels {
+                        Some(p) => ViewContent::Picture(p.texture(&ctx, "preview")),
                         None => ViewContent::Nothing("This file couldn't be shown.".into()),
                     };
                     shown(app, c)
@@ -3147,13 +3197,9 @@ impl FileflopApp {
         }
         self.md_pictures.insert(key.clone(), MdPicture::Asked);
         let ctx = self.ctx.clone();
-        self.send_raw("GET", net::url("/api/preview", &[("root", &key.0), ("path", &path)]), Body::Empty, move |app, r| {
-            let img = r.ok().and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
-            let got = match img {
-                Some(img) => {
-                    let size = [img.width() as usize, img.height() as usize];
-                    MdPicture::Ready(ctx.load_texture(format!("md:{}", key.1), egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-                }
+        self.get_picture(net::url("/api/preview", &[("root", &key.0), ("path", &path)]), move |app, pixels| {
+            let got = match pixels {
+                Some(p) => MdPicture::Ready(p.texture(&ctx, format!("md:{}", key.1))),
                 None => MdPicture::No,
             };
             app.md_pictures.insert(key, got);
@@ -3451,6 +3497,33 @@ mod tests {
     fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
         Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    #[test]
+    fn small_pictures_are_asked_a_few_at_a_time_and_only_while_their_rows_are_drawn() {
+        use super::{Slot, Thumbs, THUMBS_AT_ONCE};
+        let ctx = egui::Context::default();
+        let mut t = Thumbs::new();
+        t.kinds = vec![crate::model::Kind::Image];
+        let rows: Vec<Entry> = (0..10).map(|i| entry(&format!("/p{i}.jpg"), false, 1)).collect();
+        // A frame draws all ten rows; the next asks for the last ones drawn first, a few at a time.
+        rows.iter().for_each(|e| assert!(t.get(e).is_none()));
+        t.poll(&ctx);
+        assert_eq!(t.asked, THUMBS_AT_ONCE);
+        let asked = |t: &Thumbs| t.slots.iter().filter(|(_, s)| matches!(s, Slot::Asked)).map(|(k, _)| k.0.clone()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(asked(&t), (6..10).map(|i| PathBuf::from(format!("/p{i}.jpg"))).collect());
+        // Scrolled: only the first two rows are drawn now. The others' wishes are forgotten after a frame.
+        rows[..2].iter().for_each(|e| assert!(t.get(e).is_none()));
+        t.poll(&ctx);
+        rows[..2].iter().for_each(|e| assert!(t.get(e).is_none()));
+        t.poll(&ctx);
+        assert_eq!(t.slots.len(), 6, "four on their way, two still wished for");
+        assert_eq!(t.queue.len(), 2);
+        // Another folder: what is wished for goes; what is on its way still counts.
+        t.forget_wishes();
+        assert!(t.queue.is_empty() && t.slots.len() == 4 && t.asked == THUMBS_AT_ONCE);
+        t.clear("elsewhere");
+        assert_eq!(t.asked, THUMBS_AT_ONCE, "their connections are still taken");
     }
 
     #[test]

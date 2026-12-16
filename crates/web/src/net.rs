@@ -77,6 +77,11 @@ mod browser {
 
     /// Sends a request to the server; the answer's status and body.
     pub async fn fetch(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
+        fetch_typed(method, url, body).await.map(|(status, _, bytes)| (status, bytes))
+    }
+
+    /// The same, with what the answer says it is (its content type).
+    pub async fn fetch_typed(method: &str, url: &str, body: Body) -> Result<(u16, String, Vec<u8>), String> {
         let fail = |_: JsValue| UNREACHABLE.to_string();
         let init = web_sys::RequestInit::new();
         init.set_method(method);
@@ -98,8 +103,22 @@ mod browser {
         let w = window().ok_or(UNREACHABLE)?;
         let response: web_sys::Response = JsFuture::from(w.fetch_with_request(&request)).await.map_err(fail)?.dyn_into().map_err(fail)?;
         let status = response.status();
+        let kind = response.headers().get("Content-Type").ok().flatten().unwrap_or_default();
         let buffer = JsFuture::from(response.array_buffer().map_err(fail)?).await.map_err(fail)?;
-        Ok((status, js_sys::Uint8Array::new(&buffer).to_vec()))
+        Ok((status, kind, js_sys::Uint8Array::new(&buffer).to_vec()))
+    }
+
+    /// A picture's pixels (width, height, RGBA, not premultiplied), read by the browser's own decoder
+    /// (`fileflopDecode` in static/start.js: `createImageBitmap`, which decodes away from the page's thread).
+    /// None when the browser can't.
+    pub async fn browser_decode(bytes: &[u8], kind: &str) -> Option<(usize, usize, Vec<u8>)> {
+        let w = window()?;
+        let decode: js_sys::Function = js_sys::Reflect::get(&w, &JsValue::from_str("fileflopDecode")).ok()?.dyn_into().ok()?;
+        let promise: js_sys::Promise = decode.call2(&w, &js_sys::Uint8Array::from(bytes), &JsValue::from_str(kind)).ok()?.dyn_into().ok()?;
+        let got: js_sys::Array = JsFuture::from(promise).await.ok()?.dyn_into().ok()?;
+        let (width, height) = (got.get(0).as_f64()? as usize, got.get(1).as_f64()? as usize);
+        let pixels: js_sys::Uint8Array = got.get(2).dyn_into().ok()?;
+        (pixels.length() as usize == width * height * 4).then(|| (width, height, pixels.to_vec()))
     }
 
     thread_local! {
@@ -446,8 +465,16 @@ mod local {
         fetch_now(method, url, body)
     }
 
+    pub async fn fetch_typed(method: &str, url: &str, body: Body) -> Result<(u16, String, Vec<u8>), String> {
+        fetch_with_type(method, url, body)
+    }
+
     /// Sends a request and waits for the answer: its status and body.
     pub fn fetch_now(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
+        fetch_with_type(method, url, body).map(|(status, _, bytes)| (status, bytes))
+    }
+
+    fn fetch_with_type(method: &str, url: &str, body: Body) -> Result<(u16, String, Vec<u8>), String> {
         let (server, session) = SERVER.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if server.is_empty() {
             return Err(UNREACHABLE.into());
@@ -476,12 +503,13 @@ mod local {
             }
         }
         let status = answer.status();
+        let kind = answer.header("Content-Type").unwrap_or_default().to_string();
         let mut bytes = Vec::new();
         answer.into_reader().take(MOST_BYTES).read_to_end(&mut bytes).map_err(|_| UNREACHABLE.to_string())?;
         if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
             ASKED.lock().unwrap_or_else(|e| e.into_inner()).push((format!("{method} {url}"), bytes.len()));
         }
-        Ok((status, bytes))
+        Ok((status, kind, bytes))
     }
 
     pub fn page_name() -> String {
