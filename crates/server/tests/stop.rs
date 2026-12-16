@@ -1,5 +1,5 @@
-//! Stopping the real server program as Docker and Kubernetes do (SIGTERM): what was just typed in a pad is
-//! written first, and the program ends with 0. Started on a free port with a scratch data folder of its own.
+//! Stopping the real server program as Docker and Kubernetes do (SIGTERM), and with Ctrl+C (SIGINT): what
+//! was just typed in a pad is written first, and the program ends with 0. Started on a free port with a scratch data folder of its own.
 
 #![cfg(unix)]
 
@@ -92,10 +92,11 @@ impl Server {
         serde_json::from_slice(&body).unwrap()
     }
 
-    /// Sends SIGTERM and waits (at most `most`) for the program to end; its exit code (None: killed).
-    fn terminate(&mut self, most: Duration) -> Option<i32> {
+    /// Sends a signal ("TERM", "INT") and waits (at most `most`) for the program to end; its exit code
+    /// (None: ended by the signal).
+    fn signal(&mut self, signal: &str, most: Duration) -> Option<i32> {
         let pid = self.child.id().to_string();
-        assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+        assert!(Command::new("kill").args([&format!("-{signal}"), &pid]).status().unwrap().success());
         let until = Instant::now() + most;
         while Instant::now() < until {
             if let Some(end) = self.child.try_wait().unwrap() {
@@ -103,13 +104,24 @@ impl Server {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        panic!("the server didn't stop within {most:?} of SIGTERM");
+        panic!("the server didn't stop within {most:?} of SIG{signal}");
     }
 }
 
+/// As Docker and Kubernetes stop it.
 #[test]
 fn a_stop_writes_what_was_just_typed_in_a_pad() {
-    let dir = std::env::temp_dir().join(format!("fileflop-test-{}-stop", std::process::id()));
+    stops_well("TERM");
+}
+
+/// As Ctrl+C stops it.
+#[test]
+fn ctrl_c_writes_what_was_just_typed_in_a_pad() {
+    stops_well("INT");
+}
+
+fn stops_well(signal: &str) {
+    let dir = std::env::temp_dir().join(format!("fileflop-test-{}-stop-{signal}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
@@ -124,7 +136,7 @@ fn a_stop_writes_what_was_just_typed_in_a_pad() {
     let (status, _, body) = server.ask("POST", "/api/pad/edit", Some(&cookie), &serde_json::to_value(&send).unwrap());
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     // At once: well before the pad would be written by itself (two seconds after typing stops).
-    let code = server.terminate(Duration::from_secs(10));
+    let code = server.signal(signal, Duration::from_secs(10));
     let said = std::fs::read_to_string(&server.output).unwrap_or_default();
     assert_eq!(code, Some(0), "it ended by itself, with 0: {said}");
     drop(server);

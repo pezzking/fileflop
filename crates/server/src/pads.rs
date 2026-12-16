@@ -533,8 +533,9 @@ impl Pads {
                     to_save.push((key.clone(), s.dir.clone(), s.kept(), s.text.clone(), version));
                 }
             }
-            // (Only what is written and has its version leaves the memory.)
-            open.retain(|_, s| s.unsaved_since.is_some() || s.unversioned_since.is_some() || now.duration_since(s.used) < FORGET_AFTER);
+            // (Only what is written and has its version leaves the memory: not what is being written now, which
+            // may fail and be tried again.)
+            open.retain(|k, s| s.unsaved_since.is_some() || s.unversioned_since.is_some() || now.duration_since(s.used) < FORGET_AFTER || to_save.iter().any(|(key, ..)| key == k));
         }
         if to_save.is_empty() {
             return;
