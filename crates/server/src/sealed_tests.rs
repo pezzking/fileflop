@@ -370,7 +370,7 @@ fn a_sealed_picture_is_drawn_and_no_picture_of_it_is_kept() {
     assert_eq!(crate::thumbs::dimensions(&stored), Some((40, 20)));
     let cache = w.d.join("cache");
     let helpers = crate::thumbs::Helpers::default();
-    let made = crate::thumbs::png(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).ok().expect("a picture");
+    let made = crate::thumbs::small_picture(&stored, model::Kind::Image, 16, &helpers, Some(&cache)).ok().expect("a picture");
     assert_eq!(image::load_from_memory(&made).unwrap().width(), 16);
     // (This server opens the file, but has no key of its own to seal what it keeps: no picture is kept.)
     assert!(std::fs::read_dir(&cache).map(|d| d.count()).unwrap_or(0) == 0, "kept readable");
@@ -427,11 +427,11 @@ fn what_fileflop_keeps_itself_is_sealed_and_never_written_over_unopened() {
     std::fs::write(alice.home.join("p.png"), png.into_inner()).unwrap();
     let cache = crate::store::cache_path().unwrap();
     std::fs::create_dir_all(&cache).unwrap();
-    let first = crate::thumbs::png(&alice.home.join("p.png"), model::Kind::Image, 16, &Default::default(), Some(&cache)).unwrap();
+    let first = crate::thumbs::small_picture(&alice.home.join("p.png"), model::Kind::Image, 16, &Default::default(), Some(&cache)).unwrap();
     let kept: Vec<_> = std::fs::read_dir(&cache).unwrap().flatten().map(|e| e.path()).collect();
     assert_eq!(kept.len(), 1);
     assert!(is_sealed_on_disk(&kept[0]), "the kept picture");
-    assert_eq!(crate::thumbs::png(&alice.home.join("p.png"), model::Kind::Image, 16, &Default::default(), Some(&cache)).unwrap(), first, "read back from the kept one");
+    assert_eq!(crate::thumbs::small_picture(&alice.home.join("p.png"), model::Kind::Image, 16, &Default::default(), Some(&cache)).unwrap(), first, "read back from the kept one");
 
     assert!(readable_with(&d, MARK).is_empty(), "{:?}", readable_with(&d, MARK));
     // All of it is read back.
