@@ -166,28 +166,36 @@ fn size_of(paths: &[PathBuf]) -> Result<u64, Answer> {
 /// How full a place of the person is and whether new files there are encrypted (`GET /api/room?root=`), for the
 /// foot of the side list. A place too big to count now isn't waited for (room.rs), nor a disk that doesn't answer.
 fn room(req: Request, app: &App, user: &User) {
-    let r = place_of(&req, app, user).map(|p| {
-        let limit = quota_of(app, &p);
-        let used = limit.and_then(|_| match crate::room::used(&p.base, COUNTED) {
-            crate::room::Used::Known(n) => Some(n),
-            crate::room::Used::NotYet => None,
-        });
-        let whose = match p.root.kind {
-            accounts::RootKind::Shared if limit.is_some() => format!("{}'s files", p.root.owner_name),
-            accounts::RootKind::Section => p.root.name.clone(),
-            _ => String::new(),
-        };
-        let encrypted = model::sealing_of(&p.folder) == Some(true);
-        let (spot, folders) = match p.root.kind {
-            accounts::RootKind::Section => (format!("s:{}", p.root.id), Vec::new()),
-            accounts::RootKind::Mount => (format!("m:{}", p.root.id), Vec::new()),
-            _ => (crate::convert::PEOPLE.to_string(), vec![p.base.clone(), p.root.owner_home.clone()]),
-        };
-        let in_own = p.base.starts_with(store::homes_dir().canonicalize().unwrap_or_else(|_| store::homes_dir()));
-        let encryption_note = crate::convert::note_for(app, &spot, &folders, in_own, encrypted);
-        Room { limit, used, whose, disk: crate::room::disk(&p.folder), encrypted, encryption_note }
-    });
+    let r = place_of(&req, app, user).map(|p| room_of(app, &p));
     reply(req, r);
+}
+
+pub(crate) fn room_of(app: &App, p: &Place) -> Room {
+    let limit = quota_of(app, p);
+    let used = limit.and_then(|_| match crate::room::used(&p.base, COUNTED) {
+        crate::room::Used::Known(n) => Some(n),
+        crate::room::Used::NotYet => None,
+    });
+    let whose = match p.root.kind {
+        accounts::RootKind::Shared if limit.is_some() => format!("{}'s files", p.root.owner_name),
+        accounts::RootKind::Section => p.root.name.clone(),
+        _ => String::new(),
+    };
+    let encrypted = model::sealing_of(&p.folder) == Some(true);
+    // Which place of the Encryption page it is part of (convert.rs): its own, or Fileflop's own storage for a
+    // section kept there without a switch of its own, or everyone's own files; and the folder the check names it by.
+    let real = |f: &Path| f.canonicalize().unwrap_or_else(|_| f.to_path_buf());
+    let in_own = [store::homes_dir(), store::sections_dir()].iter().any(|o| p.base.starts_with(real(o)));
+    let (spot, folders) = match p.root.kind {
+        accounts::RootKind::Section => {
+            let sealed = app.accounts.lock().unwrap().sections.iter().any(|s| s.id == p.root.id && s.sealed);
+            (if sealed || !in_own { format!("s:{}", p.root.id) } else { "own".to_string() }, vec![p.folder.clone()])
+        }
+        accounts::RootKind::Mount => (format!("m:{}", p.root.id), Vec::new()),
+        _ => (crate::convert::PEOPLE.to_string(), vec![p.base.clone()].into_iter().chain(accounts::home_on_disk(&p.root.owner_home)).collect()),
+    };
+    let encryption_note = crate::convert::note_for(&app.convert, &spot, &folders, in_own, encrypted);
+    Room { limit, used, whose, disk: crate::room::disk(&p.folder), encrypted, encryption_note }
 }
 
 fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>) {

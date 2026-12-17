@@ -84,7 +84,8 @@ pub(crate) fn quotas_hold(port: u16, root: &Path, home: &str, session: &str, mem
     refused("an upload", upload(&riley, &sid, "big.bin", 1_200_000), "That doesn't fit. \"Quota\" may hold 1.0 MB, and");
     works("what fits", upload(&riley, &sid, "part.bin", 600_000));
     let r = room(member, &sid);
-    assert!(r.limit == Some(1_000_000) && r.used == Some(600_000) && r.whose == "Quota", "{r:?}");
+    // (Fileflop's own notes of the place count too: a little more than the file.)
+    assert!(r.limit == Some(1_000_000) && r.used.is_some_and(|n| (600_000..620_000).contains(&n)) && r.whose == "Quota", "{r:?}");
     std::fs::create_dir_all(real.join("Inside")).unwrap();
     refused("a copy", op(&riley, &sid, r#"{"Copy":{"paths":["/part.bin"],"target":"/Inside"}}"#), "doesn't fit");
     refused("a duplicate", op(&riley, &sid, r#"{"Duplicate":{"paths":["/part.bin"]}}"#), "doesn't fit");
@@ -117,6 +118,17 @@ pub(crate) fn quotas_hold(port: u16, root: &Path, home: &str, session: &str, mem
     assert!(!pad.is_empty(), "{}", text(&b));
     let (status, _, b) = ask(port, "POST", "/api/pad/to-file", &riley, serde_json::json!({"pad": pad, "root": sid, "path": "/", "name": "Long.txt"}).to_string().as_bytes());
     refused("a pad as a file", (status, text(&b)), "doesn't fit");
+    // A program with a key, and an agent at /mcp, are refused the same.
+    let (status, _, b) = ask(port, "POST", "/api/keys", &riley, br#"{"Make":{"name":"Quota test","change":true,"last_day":""}}"#);
+    assert_eq!(status, 200, "{}", text(&b));
+    let key = format!("Bearer {}", serde_json::from_slice::<serde_json::Value>(&b).unwrap()["made"].as_str().unwrap());
+    let by_key = [("Authorization", key.as_str()), (CHANGE_HEADER, "1")];
+    refused("with a key", upload(&by_key, &sid, "key.bin", 600_000), "doesn't fit");
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "create_file", "arguments": {"path": "/agent.md", "text": "a".repeat(600_000), "place": sid}}});
+    let (status, _, b) = ask(port, "POST", "/mcp", &[("Authorization", key.as_str()), ("Content-Type", "application/json"), ("MCP-Protocol-Version", "2025-11-25")], call.to_string().as_bytes());
+    let v: serde_json::Value = serde_json::from_slice(&b).unwrap_or_default();
+    assert!(status == 200 && v["result"]["isError"] == true && v.to_string().contains("doesn't fit"), "an agent: {status} {v}");
+    assert!(!real.join("agent.md").exists() && !real.join("key.bin").exists());
     // The trash counts: what is in it stays counted, so putting it back is let through.
     works("to the trash", op(&riley, &sid, r#"{"Trash":{"paths":["/part.bin"]}}"#));
     refused("the trash counts", upload(&riley, &sid, "more.bin", 600_000), "doesn't fit");

@@ -84,6 +84,7 @@ What the server reads from its environment:
 | `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | not set | `1`: FTP, S3 and SMB storage that members add may be inside the network too (else only addresses outside it are connected to: `remote::reachable`) |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `0` | `1`: people who are not admins may add FTP, S3 or SMB storage of their own (`Accounts::members_add_storage`, checked at `AdminOp::AddMount`) |
+| `FILEFLOP_HOME_QUOTA_MB` | not set | The storage quota of everyone's own files who has none of their own or of a group, in MB (`Accounts::home_quota_mb`, used by `Accounts::space_of`); `0`: none |
 | `FILEFLOP_OIDC_…`, `FILEFLOP_LDAP_…`, `FILEFLOP_MAIL_…`, `FILEFLOP_EMBEDDINGS_…`, `FILEFLOP_SECTION_<n>_…`, `FILEFLOP_MOUNT_<n>_…` | not set | Sign-in, e-mail, search by meaning, sections and mounts (the README has the table). Read by `env.rs` at every start; the names are in `crates/shared/src/env.rs` |
 
 Settings from the environment (`env.rs`): `http::start` takes them as an `env::Env` (`serve` the process's own; tests

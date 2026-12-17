@@ -920,3 +920,38 @@ fn a_storage_that_is_switched_on_takes_the_users_in_it_along() {
     assert!(!app.accounts.lock().unwrap().sealed_users);
     end_server(&d);
 }
+
+/// The foot of the side list (`GET /api/room`, plan 038): whether new files in the place shown are encrypted, by
+/// what the server goes by when it writes there, and what the last check found readable there: for a person's own
+/// files, a section of its own, and a section kept in Fileflop's own storage (a part of it on the Encryption page).
+#[test]
+fn the_room_says_whether_new_files_are_encrypted_and_what_is_left_from_before() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, alice) = server("room");
+    let team = crate::store::sections_dir().join("Team");
+    std::fs::create_dir_all(&team).unwrap();
+    {
+        let mut a = app.accounts.lock().unwrap();
+        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: team.clone(), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
+        a.save().unwrap();
+        a.sync_sealed_roots();
+    }
+    let room = |id: &str| crate::api::room_of(&app, &crate::api::place(&app, &alice, id).unwrap_or_else(|_| panic!("{id}")));
+    let home = format!("home-{}", alice.id);
+    // Fileflop's own storage encrypts: alice's files and the section kept in it; the archive doesn't.
+    assert!(room(&home).encrypted);
+    assert!(room("team").encrypted);
+    let arch = room("arch");
+    assert!(!arch.encrypted && arch.encryption_note.is_empty());
+    // A file put there behind Fileflop's back stays readable: after a check, the side list says so.
+    std::fs::write(team.join("before.txt"), "put there by hand").unwrap();
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    assert_eq!(room("team").encryption_note, "New files are encrypted, but 1 file that was here before isn't yet.");
+    assert_eq!(room(&home).encryption_note, "", "nothing readable in alice's files");
+    // The archive switched on: encrypted from now on; what is there is encrypted with it, so nothing is left.
+    std::fs::write(d.join("archive/old.txt"), "from before").unwrap();
+    assert_eq!(ask(&app, EncOp::Switch { place: "s:arch".into(), on: true }), Ok(()));
+    let arch = room("arch");
+    assert!(arch.encrypted && arch.encryption_note.is_empty(), "{arch:?}");
+    end_server(&d);
+}

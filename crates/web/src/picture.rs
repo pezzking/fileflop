@@ -79,6 +79,7 @@
 //! FILEFLOP_SHOT_STARRED=1: a shared section "Team" for everyone, with made-up files, some of them starred, so the
 //! Starred page (FILEFLOP_SHOT_PLACE=starred) shows stars of two places; =away: also a section "Archive" with a
 //! star, whose folder is then taken away, so the page says its stars can't be read.
+//! FILEFLOP_SHOT_ROOM=real (with FILEFLOP_SHOT_AS=member): riley may keep 1 MB and holds 920 KB, as the server counts it.
 //! FILEFLOP_SHOT_ROOM=10|95|counting|disk|disk-full: made-up figures at the foot of the side list (10 % or 95 % of a
 //! 50 GB quota, a quota not counted yet, a disk with no quota, nearly full); with ",sealed" or ",open" the lock says
 //! encrypted or not, with ",converting" that what was there before is being encrypted now (room.rs).
@@ -214,9 +215,23 @@ pub fn take(picture: Picture) -> Result<(), String> {
         sample_texts()?;
     }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
+    let real_room = (member && std::env::var("FILEFLOP_SHOT_ROOM").as_deref() == Ok("real")).then(|| person_id("riley")).transpose()?;
+    if let Some(id) = &real_room {
+        // (Riley may keep 1 MB.)
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SetRights { id: id.clone(), group: false, rights: fileflop_shared::api::Rights { space_mb: 1, ..Default::default() } })?;
+    }
     if member {
         // The page is drawn signed in as the member.
         ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+    }
+    if let Some(id) = &real_room {
+        // A file of 920 KB in riley's own files: the server counts 92 % of the quota.
+        let home = format!("home-{id}");
+        let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", "Report.txt")]);
+        match net::fetch_now("POST", &url, Body::Json("r".repeat(920_000)))? {
+            (200..=299, _) => {}
+            (status, b) => return Err(format!("The upload was refused ({status}): {}", String::from_utf8_lossy(&b))),
+        }
     }
     // The files as a list, as a new person sees them; FILEFLOP_SHOT_TILES=1: as tiles; FILEFLOP_SHOT_COLUMNS=1: as columns.
     let grid = std::env::var("FILEFLOP_SHOT_TILES").is_ok();

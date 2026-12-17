@@ -1026,8 +1026,9 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     let dir = target.parent().map(Path::to_path_buf).ok_or_else(|| problem(404, "The folder of this file isn't there any more."))?;
     let how = if s.overwrite { How::Overwrite } else { How::Save };
     check(how, Some(&md), &s.stamp, &name)?;
-    // Room: the new text in place of what the old file held.
-    let adding = (s.text.len() as u64).saturating_sub(md.len());
+    // Room: the new text in place of what the old file held; all of it where the old one is kept in the trash
+    // (which counts too).
+    let adding = if how == How::Overwrite || copy { s.text.len() as u64 } else { (s.text.len() as u64).saturating_sub(md.len()) };
     if let Some((left, limit)) = room_left(app, &p)? {
         if adding > left {
             return Err(api::no_room(&p, left, limit));
