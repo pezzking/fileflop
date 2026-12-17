@@ -1395,6 +1395,7 @@ dependencies = [
  "suppaftp",
  "tiny_http",
  "ureq",
+ "webpki-roots 0.26.11",
  "zip",
 ]
 

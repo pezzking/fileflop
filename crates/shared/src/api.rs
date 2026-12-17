@@ -1136,17 +1136,42 @@ pub struct LogEvent {
     /// The address it came from (sign-ins and sharing links).
     #[serde(default)]
     pub from: String,
+    /// The person's full name, as the rest of the page shows them; worked out when the log is read, never
+    /// written to the log. Empty: they have none, or the account is gone (then `who` is all there is).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who_name: String,
+    /// The same for `to`, where it names an account.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to_name: String,
 }
 
 impl LogEvent {
     pub fn new(kind: LogKind) -> LogEvent {
-        LogEvent { at: crate::model::now(), who: String::new(), who_id: String::new(), kind, place: String::new(), paths: Vec::new(), more: 0, to: String::new(), detail: String::new(), from: String::new() }
+        LogEvent { at: crate::model::now(), who: String::new(), who_id: String::new(), kind, place: String::new(), paths: Vec::new(), more: 0, to: String::new(), detail: String::new(), from: String::new(), who_name: String::new(), to_name: String::new() }
+    }
+
+    /// The person: their full name when there is one, else the sign-in name.
+    pub fn who_shown(&self) -> &str {
+        if self.who_name.is_empty() {
+            &self.who
+        } else {
+            &self.who_name
+        }
+    }
+
+    /// `to`, as a person is shown when it names one.
+    fn to_shown(&self) -> &str {
+        if self.to_name.is_empty() {
+            &self.to
+        } else {
+            &self.to_name
+        }
     }
 
     /// What happened, as a short sentence.
     pub fn sentence(&self) -> String {
         match self.kind {
-            LogKind::People | LogKind::Settings if !self.detail.is_empty() && !self.to.is_empty() => format!("{}: {}", self.detail, self.to),
+            LogKind::People | LogKind::Settings if !self.detail.is_empty() && !self.to.is_empty() => format!("{}: {}", self.detail, self.to_shown()),
             LogKind::People | LogKind::Settings if !self.detail.is_empty() => self.detail.clone(),
             _ if !self.detail.is_empty() => format!("{} ({})", self.kind.words(), self.detail),
             _ => self.kind.words().to_string(),
@@ -1166,7 +1191,7 @@ impl LogEvent {
             let to = match self.kind {
                 LogKind::Rename => format!("to \"{}\"", self.to),
                 LogKind::Move | LogKind::Copy => format!("to {}", self.to),
-                LogKind::Shared | LogKind::ShareEnded => format!("with {}", self.to),
+                LogKind::Shared | LogKind::ShareEnded => format!("with {}", self.to_shown()),
                 _ => self.to.clone(),
             };
             out = if out.is_empty() { to } else { format!("{out} {to}") };

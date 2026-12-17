@@ -67,7 +67,7 @@ fn kept<T: Default + Send + 'static>(ui: &Ui, key: &str) -> Arc<Mutex<T>> {
 
 fn who_of(e: &LogEvent) -> String {
     if !e.who.is_empty() {
-        e.who.clone()
+        e.who_shown().to_string()
     } else if e.kind == LogKind::LinkUsed {
         "Someone with the link".into()
     } else {
@@ -151,7 +151,7 @@ impl FileflopApp {
             } else if v.typed.trim() != v.words {
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FIND_PAUSE));
             }
-            let people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), u.name.clone())).collect();
+            let people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), if u.display.trim().is_empty() { u.name.clone() } else { u.display.trim().to_string() })).collect();
             let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| "All people".into());
             let b = soft_button(ui, &who, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
@@ -296,6 +296,15 @@ impl FileflopApp {
     }
 }
 
+/// " (alice)": the sign-in name beside a full name; nothing when there is no full name.
+fn login_of(e: &LogEvent) -> String {
+    if e.who_name.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", e.who)
+    }
+}
+
 /// One event on one line of columns: when, who, what (and to what, fainter), and where from at the right.
 /// What doesn't fit is cut, and shown whole when the pointer rests on the line.
 fn event_line(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
@@ -330,7 +339,7 @@ fn event_line(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
     if !object.is_empty() && room - used > 60.0 {
         at(left + used + 10.0, elided(p, &object, font(12.5), pal.subtle, room - used - 10.0), pal.subtle);
     }
-    let mut whole = format!("{time}  ·  {who}  ·  {}", e.sentence());
+    let mut whole = format!("{time}  ·  {who}{}  ·  {}", login_of(e), e.sentence());
     for more in [object, from] {
         if !more.is_empty() {
             whole.push_str("\n");
@@ -353,6 +362,9 @@ fn event_row(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
             ui.spacing_mut().item_spacing.x = 6.0;
             let who = who_of(e);
             ui.add(egui::Label::new(RichText::new(&who).font(font(13.5)).strong().color(pal.text)).truncate());
+            if !e.who_name.is_empty() {
+                ui.add(egui::Label::new(RichText::new(&e.who).font(font(12.0)).color(pal.subtle)).truncate());
+            }
             ui.add(egui::Label::new(RichText::new(e.sentence()).font(font(13.5)).color(if is_bad(e.kind) { pal.danger } else { pal.text })).truncate());
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

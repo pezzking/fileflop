@@ -255,7 +255,7 @@ pub fn follow(app: &App, who: &User, f: Follow) {
         let ended: Vec<(crate::accounts::Share, String)> = ended.into_iter().map(|s| (a.receiver_name(&s), s)).map(|(n, s)| (s, n)).collect();
         touched.extend(ended.iter().map(|(s, _)| s.clone()));
         let touched: Vec<String> = touched.iter().flat_map(|s| a.receivers(s)).collect();
-        (touched, ended, a.user(&f.owner).map(|u| u.name.clone()).unwrap_or_default())
+        (touched, ended, a.user(&f.owner).map(|u| u.shown_name().to_string()).unwrap_or_default())
     };
     let place = if who.id == f.owner { "My files".to_string() } else { format!("{owner_name}'s files") };
     for (s, name) in &ended {

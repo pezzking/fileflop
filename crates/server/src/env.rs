@@ -262,6 +262,7 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
         EMBEDDINGS_QUERY_PREFIX => e.query_prefix = t,
         EMBEDDINGS_TEXT_PREFIX => e.text_prefix = t,
         EMBEDDINGS_ENCRYPTED => e.encrypted = flag(v)?,
+        EMBEDDINGS_CA_CERT => e.ca_file = t,
         _ => return Err("isn't a setting Fileflop knows.".into()),
     }
     Ok(())
@@ -313,6 +314,7 @@ fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
         EMBEDDINGS_QUERY_PREFIX => e.query_prefix = fe.query_prefix.clone(),
         EMBEDDINGS_TEXT_PREFIX => e.text_prefix = fe.text_prefix.clone(),
         EMBEDDINGS_ENCRYPTED => e.encrypted = fe.encrypted,
+        EMBEDDINGS_CA_CERT => e.ca_file = fe.ca_file.clone(),
         _ => {}
     }
 }
@@ -1513,6 +1515,26 @@ mod tests {
         let (_d, mut b) = start("env-oidc-ca-alone");
         apply(&mut b, &Env::of(&[(OIDC_CA_CERT, "no-such-ca.pem")]));
         assert!(!b.provider.enabled);
+    }
+
+    #[test]
+    fn the_embedding_servers_ca_certificate_is_read_and_one_that_cant_be_used_keeps_it_off() {
+        let (_d, mut a) = start("env-embeddings-ca");
+        let base = [(EMBEDDINGS_ENABLED, "1"), (EMBEDDINGS_URL, "https://api.example.com/v1"), (EMBEDDINGS_MODEL, "m")];
+        let mut with = base.to_vec();
+        with.push((EMBEDDINGS_CA_CERT, "no-such-ca.pem"));
+        let r = apply(&mut a, &Env::of(&with));
+        assert!(!a.meaning.enabled && joined(&r).contains("The CA certificate file isn't there."), "{}", joined(&r));
+        // A CA file that is there: on.
+        let (d, mut b) = start("env-embeddings-ca-ok");
+        let _ = d;
+        std::fs::create_dir_all(store::data_dir()).unwrap();
+        std::fs::write(store::data_dir().join("e-ca.pem"), crate::ca::tests::made_up("localhost").0).unwrap();
+        let mut with = base.to_vec();
+        with.push((EMBEDDINGS_CA_CERT, "e-ca.pem"));
+        apply(&mut b, &Env::of(&with));
+        assert!(b.meaning.enabled && b.meaning.ca_file == "e-ca.pem");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
     #[test]

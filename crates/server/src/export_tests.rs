@@ -93,6 +93,9 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     e.query_prefix = "query:".into();
     e.text_prefix = "passage:".into();
     e.encrypted = true;
+    e.ca_file = "embeddings-ca.pem".into();
+    std::fs::create_dir_all(store::data_dir()).unwrap();
+    std::fs::write(store::data_dir().join("embeddings-ca.pem"), crate::ca::tests::made_up("localhost").0).unwrap();
     a.no_member_homes = true;
     a.members_add_storage = true;
     a.encrypt_own = true;
@@ -267,7 +270,8 @@ fn the_env_file_read_back_gives_the_same_settings() {
     let (x, y) = (&a.mail, &b.mail);
     assert_eq!((y.enabled, &y.host, y.port, y.security, &y.user, &y.from_address, &y.from_name, &y.public_url), (x.enabled, &x.host, x.port, x.security, &x.user, &x.from_address, &x.from_name, &x.public_url));
     let (x, y) = (&a.meaning, &b.meaning);
-    assert_eq!((y.enabled, &y.url, &y.model, &y.query_prefix, &y.text_prefix, y.encrypted), (x.enabled, &x.url, &x.model, &x.query_prefix, &x.text_prefix, x.encrypted));
+    assert_eq!((y.enabled, &y.url, &y.model, &y.query_prefix, &y.text_prefix, y.encrypted, &y.ca_file), (x.enabled, &x.url, &x.model, &x.query_prefix, &x.text_prefix, x.encrypted, &x.ca_file));
+    assert!(text.contains("FILEFLOP_EMBEDDINGS_CA_CERT=embeddings-ca.pem"), "{text}");
     assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own), (true, true, true));
 
     let names = |acc: &Accounts, gs: &[SectionGroup]| gs.iter().map(|g| (acc.group(&g.id).unwrap().name.clone(), g.writable)).collect::<Vec<_>>();
@@ -321,6 +325,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");
+    assert_eq!(v["search"]["by_meaning"]["ca_cert"], "embeddings-ca.pem");
     assert_eq!(v["people_files"]["new_users_files_in"], "Media/users/{name}");
     assert_eq!(v["secrets_not_included"].as_array().unwrap().len(), 7);
     store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
