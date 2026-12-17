@@ -368,11 +368,11 @@ fn whole(req: &Request, n: u64) -> Result<u64, Answer> {
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
-    let (first_run, provider, directory, mut roots, remotes, reach) = {
+    let (first_run, provider, directory, sign_in_first, mut roots, remotes, reach) = {
         let a = app.accounts.lock().unwrap();
         let roots: Vec<RootInfo> = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { away: String::new(), id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
         let remotes = user.map(|u| a.remote_mounts_for(u).into_iter().map(|m| RemoteInfo { id: m.id, name: m.name, writable: m.writable, kind: shared_kind(m.kind) }).collect()).unwrap_or_default();
-        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, roots, remotes, user.map(|u| crate::homes::reach(&a, u)))
+        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, a.sign_in_first, roots, remotes, user.map(|u| crate::homes::reach(&a, u)))
     };
     // Whether the person's own files can be reached, looked at without holding the accounts (homes.rs).
     if let (Some(u), Some(reach)) = (user, reach) {
@@ -396,6 +396,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         thumb_kinds: all.into_iter().filter(|k| thumbs::can_thumbnail(*k, &allowed)).collect(),
         provider,
         directory,
+        sign_in_first,
         public_url: app.public_url.clone(),
         sign_in_error: if user.is_none() { http::provider_error(app, req) } else { None },
         rights: user.map(|u| switched(app, rights(app, u))).unwrap_or_default(),
@@ -1608,7 +1609,6 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                 has_secret: !a.provider.config.client_secret.is_empty(),
                 create_accounts: a.provider.create_accounts,
                 redirect: format!("{}/oidc/callback", app.public_url),
-                groups: a.provider.groups.clone(),
                 groups_scope: a.provider.groups_scope,
             }
         } else {
@@ -1617,6 +1617,18 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         disk: if admin { store::disk() } else { None },
         data_dir: if admin { store::data_dir().display().to_string() } else { String::new() },
         directory: if admin { crate::ldap::view(&a.ldap) } else { Default::default() },
+        access: if admin {
+            AccessView {
+                first: a.sign_in_first,
+                users: a.provider.users.clone(),
+                provider_groups: a.provider.groups.clone(),
+                directory_groups: a.ldap.member_group.clone(),
+                provider_claim: a.provider.username_claim_used().to_string(),
+                directory_attribute: a.ldap.username_attribute_used().unwrap_or_default(),
+            }
+        } else {
+            AccessView::default()
+        },
         groups: if admin { a.groups.iter().map(|g| GroupView { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
         mail: if admin { crate::mail::view(&a.mail, &app.public_url) } else { Default::default() },
         meaning: if admin { crate::meaning::view(&a.meaning) } else { Default::default() },
@@ -1723,7 +1735,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 if !s.enabled {
                     return Err(bad("Sign-in through the directory is switched off."));
                 }
-                let person = crate::ldap::look_up(&s, &name).map_err(|f| bad(if f == crate::ldap::Failure::Wrong { "Nobody with that name is in the directory.".into() } else { f.for_admin() }))?;
+                let (person, _) = crate::ldap::look_up(&s, &name).map_err(|f| bad(if f == crate::ldap::Failure::Wrong { "Nobody with that name is in the directory.".into() } else { f.for_admin() }))?;
                 let mut a = app.accounts.lock().unwrap();
                 a.link_ldap(&id, &person).map_err(bad)?;
                 return a.save().map_err(|e| problem(500, &format!("The accounts couldn't be saved: {e}")));
@@ -1927,14 +1939,14 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     m.name = name;
                 }
             }
-            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts, groups, groups_scope } => {
+            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts, groups_scope } => {
                 only_admin()?;
                 // (What the environment sets is refused here, and kept: env.rs.)
                 let typed = client_secret.as_deref().is_some_and(|s| !s.is_empty());
                 let mut next = crate::env::Parts::of(&a);
                 let p = &mut next.provider;
                 (p.enabled, p.config.issuer, p.config.client_id, p.create_accounts) = (enabled, issuer.trim().to_string(), client_id.trim().to_string(), create_accounts);
-                (p.groups, p.groups_scope) = (accounts::group_names(&groups).join(", "), groups_scope);
+                p.groups_scope = groups_scope;
                 if let Some(s) = client_secret {
                     p.config.client_secret = s;
                 }
@@ -1954,6 +1966,20 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     crate::env::check_ldap(&a, &next.ldap).map_err(bad)?;
                 }
                 a.ldap = next.ldap;
+            }
+            AdminOp::SaveAccess { users, provider_groups, directory_groups } => {
+                only_admin()?;
+                let users = accounts::user_list(&users).map_err(bad)?;
+                let mut next = crate::env::Parts::of(&a);
+                next.provider.groups = accounts::group_names(&provider_groups).join(", ");
+                next.ldap.member_group = directory_groups.trim().to_string();
+                crate::env::guard(&a, fileflop_shared::env::SIGN_IN_GROUPS, &mut next, false).map_err(bad)?;
+                (next.provider.users, next.ldap.users) = (users.clone(), users);
+                (a.provider, a.ldap) = (next.provider, next.ldap);
+            }
+            AdminOp::SetSignInFirst(first) => {
+                only_admin()?;
+                a.sign_in_first = first;
             }
             AdminOp::SaveMail(n) => {
                 only_admin()?;

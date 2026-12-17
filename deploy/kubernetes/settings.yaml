@@ -13,7 +13,10 @@ data:
   # FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/fileflop/oidc-secret
   # Only people whose groups claim holds one of these may sign in there (signing in with a Fileflop password
   # isn't affected). The provider is asked for the scope "groups"; "0" stops that if it refuses the scope.
+  # (Leave it out to set the groups, and people by name, on the Sign-in page of the control panel.)
   # FILEFLOP_OIDC_GROUPS: staff, design
+  # The claim people named there are compared with (preferred_username when not set):
+  # FILEFLOP_OIDC_USERNAME_CLAIM: upn
   # FILEFLOP_OIDC_GROUPS_SCOPE: "0"
   # Sign-in through a directory (LDAP):
   # FILEFLOP_LDAP_ADDRESS: ldaps://ldap.example.com
@@ -22,6 +25,8 @@ data:
   # FILEFLOP_LDAP_BASE: ou=people,dc=example,dc=com
   # Only members of these groups may sign in (DNs separated by ";"; being in one is enough):
   # FILEFLOP_LDAP_MEMBER_GROUP: cn=staff,ou=groups,dc=example,dc=com;cn=design,ou=groups,dc=example,dc=com
+  # The attribute people named on the Sign-in page are compared with (the filter's when not set):
+  # FILEFLOP_LDAP_USERNAME_CLAIM: userPrincipalName
   # One account for someone who signs in both ways (off by default; only when the provider above signs people
   # in from this same directory): the provider's claim is looked up in the directory's attribute.
   # FILEFLOP_LDAP_JOIN_PROVIDER: "1"

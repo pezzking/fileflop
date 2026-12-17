@@ -9,7 +9,8 @@
 //! - Nothing from the environment is written to the data folder: `for_disk` gives the accounts file its own
 //!   values back, and leaves out the sections and mounts made from the environment (they are made again at
 //!   every start, with ids made from their names). Only their ids and names are kept, to tell at the next
-//!   start which of them are gone.
+//!   start which of them are gone. The groups that may sign in (`SIGN_IN_GROUPS`) are written: when their
+//!   variable goes, they stay, and the page can change them. Else taking the line out would let everyone in.
 //! - Secrets also come from files (`<name>_FILE`), and stay in memory: never written, logged or shown.
 
 use crate::accounts::{Accounts, Mount, MountKind, Provider, Section};
@@ -391,6 +392,22 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
         }
     }
     parts.put(a);
+    // What the list of people who may sign in is compared with. Not part of `OIDC` and `LDAP`: one of these
+    // alone switches nothing on.
+    for (name, what) in [(OIDC_USERNAME_CLAIM, "claim"), (LDAP_USERNAME_CLAIM, "attribute")] {
+        let checked = env.value(name).and_then(|v| match v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+            Some(v) if name == OIDC_USERNAME_CLAIM && (v.chars().count() > 100 || v.chars().any(|c| c.is_control() || c.is_whitespace())) => Err(format!("{name} is the name of one claim, like preferred_username.")),
+            Some(v) if name == LDAP_USERNAME_CLAIM && !crate::ldap::valid_attribute(&v) => Err(format!("{name} is the name of one attribute, like uid or userPrincipalName.")),
+            v => Ok(v),
+        });
+        match checked {
+            Ok(Some(v)) if name == OIDC_USERNAME_CLAIM => a.provider.username_claim = v,
+            Ok(Some(v)) => a.ldap.username_attribute = v,
+            Ok(None) => {}
+            Err(e) => out.push(format!("{e} The usual {what} is used.")),
+        }
+    }
+    let groups_differ = state.set.iter().any(|s| s == OIDC_GROUPS) && state.file.provider.groups != a.provider.groups || state.set.iter().any(|s| s == LDAP_MEMBER_GROUP) && state.file.ldap.member_group != a.ldap.member_group;
     for s in state.set.clone() {
         for b in beside(&s) {
             if !state.set.iter().any(|x| x == b) && !state.held.iter().any(|x| x == b) {
@@ -460,7 +477,8 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
         out.push(format!("From the environment: {}.", used.join(", ")));
     }
     let now: Vec<Before> = state.places.iter().map(|p| Before { id: p.id.clone(), name: p.name.clone(), section: p.section }).collect();
-    let save = now != a.env_places;
+    // (The groups are kept in the file: see the top.)
+    let save = now != a.env_places || groups_differ;
     a.env = state;
     Applied { lines: out.into_iter().map(|l| format!("fileflop: {l}")).collect(), save }
 }
@@ -468,8 +486,8 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
 /// Is this a variable Fileflop reads? Only the parts read here are looked at: the others are read elsewhere.
 fn known(name: &str) -> bool {
     let plain = name.strip_suffix("_FILE").filter(|n| is_secret(n)).unwrap_or(name);
-    // (Read by sync.rs, not part of the directory's sign-in settings.)
-    if plain == LDAP_SYNC_HOURS {
+    // (Not part of the sign-in settings: read by sync.rs, and on their own in `apply`.)
+    if [LDAP_SYNC_HOURS, OIDC_USERNAME_CLAIM, LDAP_USERNAME_CLAIM].contains(&plain) {
         return true;
     }
     if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_", "FILEFLOP_EMBEDDINGS_"].iter().any(|p| plain.starts_with(p)) {
@@ -845,7 +863,8 @@ pub fn for_disk(a: &Accounts) -> Accounts {
     }
     let s = &a.env;
     let mut parts = Parts::of(a);
-    for name in &s.set {
+    // (The groups that may sign in stay as the environment gave them: see the top.)
+    for name in s.set.iter().filter(|n| !SIGN_IN_GROUPS.contains(&n.as_str())) {
         copy_field(&mut parts, &s.file, name);
     }
     for name in &s.dropped {
@@ -1415,6 +1434,45 @@ mod tests {
     }
 
     #[test]
+    fn groups_stay_when_their_variable_goes_and_the_page_can_change_them() {
+        let (_d, mut a) = start("env-groups-handed-over");
+        let plain = [(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop"), (LDAP_ADDRESS, "ldaps://ldap.example.com"), (LDAP_BASE, "dc=example,dc=com")];
+        let mut with = plain.to_vec();
+        with.extend([(OIDC_GROUPS, "staff"), (LDAP_MEMBER_GROUP, "staff,design")]);
+        let r = apply(&mut a, &Env::of(&with));
+        assert!(r.save, "written at that very start: the next one may come without the variables");
+        a.save().unwrap();
+        let mut b = Accounts::load();
+        apply(&mut b, &Env::of(&plain));
+        assert!(b.provider.enabled && b.provider.limited() && b.ldap.enabled && b.ldap.limited(), "never open to everyone by taking a line out");
+        assert_eq!((b.provider.groups.as_str(), b.ldap.member_group.as_str()), ("staff", "staff,design"));
+        let mut next = Parts::of(&b);
+        next.provider.groups = "other".into();
+        next.ldap.member_group = "other".into();
+        assert!(guard(&b, SIGN_IN_GROUPS, &mut next, false).is_ok());
+        // Still set and the same: nothing to write.
+        a = Accounts::load();
+        assert!(!apply(&mut a, &Env::of(&with)).save);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_username_claims_switch_nothing_on_and_are_checked() {
+        let (_d, mut a) = start("env-username-claims");
+        let r = apply(&mut a, &Env::of(&[(OIDC_USERNAME_CLAIM, "name"), (LDAP_USERNAME_CLAIM, "userPrincipalName")]));
+        assert!(!a.provider.enabled && !a.ldap.enabled && !r.save, "{}", joined(&r));
+        assert!(r.lines.is_empty(), "{}", joined(&r));
+        assert_eq!((a.provider.username_claim_used(), a.ldap.username_attribute_used().as_deref()), ("name", Some("userPrincipalName")));
+        a.save().unwrap();
+        assert_eq!(Accounts::load().provider.username_claim_used(), "preferred_username", "never written");
+        let (_d2, mut b) = start("env-username-claims-wrong");
+        let r = apply(&mut b, &Env::of(&[(OIDC_USERNAME_CLAIM, "two zq"), (LDAP_USERNAME_CLAIM, "uid)(zq=*")]));
+        assert!(joined(&r).contains(OIDC_USERNAME_CLAIM) && joined(&r).contains(LDAP_USERNAME_CLAIM) && !joined(&r).contains("zq"));
+        assert_eq!((b.provider.username_claim_used(), b.ldap.username_attribute_used().as_deref()), ("preferred_username", Some("uid")));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
     fn the_providers_groups_come_from_the_environment() {
         let (_d, mut a) = start("env-oidc-groups");
         let env = Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop"), (OIDC_GROUPS, " staff ,Design,, STAFF"), (OIDC_GROUPS_SCOPE, "0")]);
@@ -1430,7 +1488,8 @@ mod tests {
         assert!(guard(&a, OIDC, &mut next, false).unwrap_err().contains("FILEFLOP_OIDC_GROUPS_SCOPE"));
         a.save().unwrap();
         let back = Accounts::load();
-        assert!(back.provider.groups.is_empty() && back.provider.groups_scope, "the file keeps its own");
+        assert!(back.provider.groups_scope, "the file keeps its own");
+        assert_eq!(back.provider.groups, "staff, Design", "the groups stay when the variable goes");
         // Not given: the scope stays on, and nobody is held to groups.
         let (_d2, mut b) = start("env-oidc-plain");
         apply(&mut b, &Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop")]));
@@ -1497,7 +1556,7 @@ mod tests {
         let d = scratch("env-nobody");
         let mut a = Accounts::default();
         a.provider.create_accounts = true;
-        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), groups: None, join_value: None };
+        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), groups: None, username: None, join_value: None };
         assert!(first_admin_made(&a).unwrap_err().contains("no admin yet"));
         a.add_user("alice", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
         assert!(first_admin_made(&a).is_ok());

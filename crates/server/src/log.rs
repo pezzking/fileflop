@@ -196,7 +196,7 @@ pub fn signed_in(user: &User, from: &str, detail: &str) {
 /// Why a sign-in was refused, for the log, from what the person was told (`at`: "at the organisation", or
 /// empty). Only a reason Fileflop says itself; never the person's groups.
 pub fn refusal_detail(told: &str, at: &str) -> String {
-    let why = if told == crate::accounts::NOT_IN_GROUP { "not in a group that may sign in" } else { "" };
+    let why = if told == crate::accounts::NOT_IN_GROUP { "not one of the people or groups that may sign in" } else { "" };
     match (at.is_empty(), why.is_empty()) {
         (_, true) => at.to_string(),
         (true, false) => why.to_string(),
@@ -421,6 +421,9 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::RenamePlace { name, section, .. } => (LogKind::Settings, name.trim().to_string(), if *section { "Renamed a shared section".into() } else { "Renamed external storage".into() }),
         AdminOp::Disconnect { id } => (LogKind::Settings, place(id), "Disconnected an NFS share".into()),
         AdminOp::SaveProvider { enabled, .. } => (LogKind::Settings, String::new(), format!("Saved OIDC settings ({})", if *enabled { "on" } else { "off" })),
+        // (How many, never who: the list is on the Sign-in page.)
+        AdminOp::SaveAccess { users, .. } => (LogKind::Settings, String::new(), format!("Saved who may sign in ({} named one by one)", users.len())),
+        AdminOp::SetSignInFirst(_) => (LogKind::Settings, String::new(), "Changed what the sign-in screen shows first".into()),
         AdminOp::SaveDirectory(s) => (LogKind::Settings, String::new(), format!("Saved LDAP settings ({})", if s.enabled { "on" } else { "off" })),
         AdminOp::SaveServer(s) => (LogKind::Settings, String::new(), format!("Saved sharing and preview settings (sharing {})", if s.sharing { "on" } else { "off" })),
         AdminOp::AddGroup { name } => (LogKind::People, name.trim().to_string(), "Added a group".into()),

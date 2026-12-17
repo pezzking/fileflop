@@ -269,6 +269,8 @@ pub struct SignIn {
     pub password: String,
     pub error: Option<String>,
     pub waiting: bool,
+    /// The way in behind the small button in the corner is shown instead of the first one.
+    pub other: bool,
 }
 
 /// An FTP, S3 or SMB mount being looked at.
@@ -305,6 +307,8 @@ pub struct Forms {
     pub zip_note: Option<(String, bool)>,
     /// What is typed into the OpenID Connect card.
     pub provider: crate::panel::ProviderForm,
+    /// Who may sign in through the provider and the directory.
+    pub access: crate::panel::AccessForm,
     pub section_name: String,
     pub section_folder: Option<String>,
     /// The new shared section gets a folder of the server chosen for it (else one in Fileflop's storage).
@@ -360,6 +364,7 @@ impl Default for Forms {
             zip_password_open: false,
             zip_note: None,
             provider: Default::default(),
+            access: Default::default(),
             section_name: String::new(),
             section_folder: None,
             section_pick: false,
@@ -1609,6 +1614,7 @@ impl FileflopApp {
     pub fn take_admin(&mut self, v: AdminView) {
         use crate::panel::Draft;
         self.forms.provider.load(crate::panel::ProviderSnap::of(&v.provider));
+        self.forms.access.load(crate::panel::AccessSnap::of(&v.access));
         self.forms.directory.load_view(&v.directory);
         self.forms.mail.load_view(&v.mail);
         self.forms.meaning.load_view(&v.meaning);

@@ -52,7 +52,13 @@ pub struct Identity {
     /// The value of the claim the join with the directory compares (`ldap::Settings::join_claim`), when it
     /// was asked for and the token has it as text that isn't empty (and not overly long); else None.
     pub join_value: Option<String>,
+    /// The value of the claim the list of people who may sign in is compared with
+    /// (`Provider::username_claim_used`), as text that isn't empty (nor overly long); else None.
+    pub username: Option<String>,
 }
+
+/// The claim that list is compared with when `FILEFLOP_OIDC_USERNAME_CLAIM` names no other.
+pub const USERNAME_CLAIM: &str = "preferred_username";
 
 /// Ok for https issuers; http only when the host is loopback (127.0.0.1, ::1, localhost).
 /// The error is a plain sentence that can be shown as it is.
@@ -479,6 +485,7 @@ fn identity_from_token(
     nonce: &str,
     now: u64,
     join_claim: &str,
+    username_claim: &str,
 ) -> Result<Identity, String> {
     let mut parts = id_token.split('.');
     let payload = match (parts.next(), parts.next(), parts.next(), parts.next()) {
@@ -541,14 +548,15 @@ fn identity_from_token(
         Some(Value::Array(list)) => Some(list.iter().filter_map(Value::as_str).map(|g| g.trim().to_owned()).filter(|g| !g.is_empty()).take(1000).collect()),
         _ => None,
     };
-    let join_claim = join_claim.trim();
-    let join_value = if join_claim.is_empty() {
-        None
-    } else {
-        Some(text(join_claim).trim())
-            .filter(|v| !v.is_empty() && v.chars().count() <= crate::ldap::MOST_JOIN_VALUE && !v.chars().any(char::is_control))
+    let value_of = |claim: &str| {
+        Some(text(claim.trim()).trim())
+            .filter(|v| !claim.trim().is_empty() && !v.is_empty() && v.chars().count() <= crate::ldap::MOST_JOIN_VALUE && !v.chars().any(char::is_control))
             .map(str::to_owned)
     };
+    let join_value = value_of(join_claim);
+    // (An e-mail address the provider says it didn't check names nobody: anyone could have typed it.)
+    let unchecked = username_claim.trim() == "email" && matches!(claims.get("email_verified"), Some(Value::Bool(false)));
+    let username = if unchecked { None } else { value_of(username_claim) };
     Ok(Identity {
         issuer: issuer.to_owned(),
         subject: subject.to_owned(),
@@ -556,6 +564,7 @@ fn identity_from_token(
         email: email.to_owned(),
         groups,
         join_value,
+        username,
     })
 }
 
@@ -613,8 +622,9 @@ pub fn start(config: &Config, redirect: &str, groups: bool) -> Result<Started, S
 }
 
 /// Finishes a sign-in when the browser comes back with `query` (the part after "?"). `join_claim`: the
-/// claim read for the join with the directory (empty: none).
-pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started, join_claim: &str) -> Result<Identity, String> {
+/// claim read for the join with the directory (empty: none); `username_claim`: the one read for the list of
+/// people who may sign in.
+pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started, join_claim: &str, username_claim: &str) -> Result<Identity, String> {
     let issuer = without_slash(config.issuer.trim());
     let client_id = config.client_id.trim();
     let code = read_callback(&parse_query(query), &started.state, started.groups)?;
@@ -632,7 +642,7 @@ pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started, j
         ],
         &config.client_secret,
     )?;
-    identity_from_token(&id_token, issuer, client_id, &started.nonce, seconds_now(), join_claim)
+    identity_from_token(&id_token, issuer, client_id, &started.nonce, seconds_now(), join_claim, username_claim)
 }
 
 #[cfg(test)]
@@ -906,7 +916,7 @@ mod tests {
     /// `groups`: the scope `groups` is asked for too.
     fn sign_in_asking(config: &Config, groups: bool) -> (Result<Identity, String>, bool) {
         match start(config, REDIRECT, groups) {
-            Ok(started) => (finish(config, REDIRECT, &visit(&started.address), &started, ""), true),
+            Ok(started) => (finish(config, REDIRECT, &visit(&started.address), &started, "", USERNAME_CLAIM), true),
             Err(problem) => (Err(problem), false),
         }
     }
@@ -964,6 +974,7 @@ mod tests {
                 email: "alice@example.com".to_owned(),
                 groups: None,
                 join_value: None,
+                username: Some("alice".to_owned()),
             })
         );
     }
@@ -1513,13 +1524,29 @@ mod tests {
     }
 
     #[test]
+    fn the_username_is_read_from_its_claim() {
+        let read = |claim: &str, more: &[(&str, Value)]| {
+            let mut claims = json!({"iss": "https://login.example.org", "aud": CLIENT, "sub": "s", "exp": 2_000_000_000u64, "nonce": "n-1", "name": "Alice Example", "preferred_username": "alice", "email": "alice@example.com"});
+            for (k, v) in more {
+                claims[*k] = v.clone();
+            }
+            identity_from_token(&make_token(&claims, false), "https://login.example.org", CLIENT, "n-1", 1_900_000_000, "", claim).unwrap().username
+        };
+        assert_eq!(read(USERNAME_CLAIM, &[]).as_deref(), Some("alice"));
+        assert_eq!(read("upn", &[]), None, "missing: nobody on the list");
+        assert_eq!(read("upn", &[("upn", json!(["alice"]))]), None, "only text");
+        assert_eq!(read("email", &[]).as_deref(), Some("alice@example.com"));
+        assert_eq!(read("email", &[("email_verified", json!(false))]), None, "an address nobody checked names nobody");
+    }
+
+    #[test]
     fn the_join_claim_is_read_only_as_plain_text() {
         const ISSUER: &str = "https://login.example.com";
         const NOW: u64 = 1_800_000_000;
         let read = |claim: &str, changes: &[(&'static str, Value)]| {
             let mut claims = json!({ "iss": ISSUER, "aud": CLIENT, "sub": "user-42", "exp": NOW + 300, "nonce": "n-1" });
             replace(&mut claims, changes);
-            identity_from_token(&make_token(&claims, false), ISSUER, CLIENT, "n-1", NOW, claim).unwrap().join_value
+            identity_from_token(&make_token(&claims, false), ISSUER, CLIENT, "n-1", NOW, claim, "").unwrap().join_value
         };
         assert_eq!(read("preferred_username", &[("preferred_username", json!(" alice "))]), Some("alice".to_owned()));
         assert_eq!(read("upn", &[("upn", json!("alice@example.com"))]), Some("alice@example.com".to_owned()));
@@ -1542,7 +1569,7 @@ mod tests {
             make_token(&claims, false)
         };
         let read = |changes: &[(&'static str, Value)]| {
-            identity_from_token(&token(changes), ISSUER, CLIENT, "n-1", NOW, "")
+            identity_from_token(&token(changes), ISSUER, CLIENT, "n-1", NOW, "", "")
         };
 
         // Name: the first of name, preferred_username, email that is not empty; else the subject.
@@ -1611,11 +1638,11 @@ mod tests {
         for broken in [
             "", "abc", "a.b", "a.b.c.d", "a.!!!.c", "a.e30.c", "a.WzFd.c",
         ] {
-            let problem = identity_from_token(broken, ISSUER, CLIENT, "n-1", NOW, "").unwrap_err();
+            let problem = identity_from_token(broken, ISSUER, CLIENT, "n-1", NOW, "", "").unwrap_err();
             assert!(!problem.is_empty(), "{broken}");
         }
         assert_eq!(
-            identity_from_token("a.WzFd.c", ISSUER, CLIENT, "n-1", NOW, "").unwrap_err(),
+            identity_from_token("a.WzFd.c", ISSUER, CLIENT, "n-1", NOW, "", "").unwrap_err(),
             UNREADABLE_IDENTITY
         );
     }

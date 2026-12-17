@@ -583,7 +583,7 @@ fn provider_sign_in_finds_people_by_provider_and_id() {
     let d = scratch("provider");
     let mut a = Accounts::default();
     a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
-    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Riley Reader".into(), email: "riley@example.org".into(), groups: None, join_value: None };
+    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Riley Reader".into(), email: "riley@example.org".into(), groups: None, username: None, join_value: None };
     assert!(a.user_for_identity(&who, &d).is_err(), "no account is made unless the admin allowed it");
     assert_eq!(a.users.len(), 1);
     a.provider.create_accounts = true;
@@ -591,7 +591,7 @@ fn provider_sign_in_finds_people_by_provider_and_id() {
     assert_eq!(riley.name, "rileyreader");
     assert!(!riley.is_admin() && riley.password.is_none());
     // The same person again (address typed without the slash), under a new name and e-mail: the same account.
-    let again = Identity { issuer: "https://login.example.org".into(), subject: "abc-123".into(), name: "R. Reader".into(), email: "other@example.org".into(), groups: None, join_value: None };
+    let again = Identity { issuer: "https://login.example.org".into(), subject: "abc-123".into(), name: "R. Reader".into(), email: "other@example.org".into(), groups: None, username: None, join_value: None };
     assert_eq!(a.user_for_identity(&again, &d).unwrap().id, riley.id);
     // The same id at another provider, or the same e-mail with another id, is somebody else.
     let other = Identity { issuer: "https://elsewhere.example.org".into(), ..who.clone() };
@@ -668,7 +668,7 @@ fn accounts_files_of_before_still_load() {
     assert!(a.remote_mounts_for(a.user("u2").unwrap()).is_empty());
     assert!(a.check_password("sam", "a long password").is_ok());
     assert!(a.check_password("casey", "a long password").is_ok());
-    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Someone Else".into(), email: String::new(), groups: None, join_value: None };
+    let who = Identity { issuer: "https://login.example.org/".into(), subject: "abc-123".into(), name: "Someone Else".into(), email: String::new(), groups: None, username: None, join_value: None };
     assert_eq!(a.user_for_identity(&who, &d).unwrap().id, "u2", "the person linked before is still found");
     assert_eq!(a.users.len(), 3, "and no second account is made");
     // Written again and read back, it stays the same.
@@ -906,10 +906,10 @@ fn an_account_ends_after_its_last_day() {
     let said = a.check_password("riley", "long enough").unwrap_err();
     assert!(said.starts_with("This account ended on ") && said.contains("Ask an admin"), "{said}");
     assert_eq!(a.check_password("riley", "wrong password").unwrap_err(), crate::accounts::WRONG, "a wrong password still learns nothing");
-    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), groups: None, join_value: None };
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), groups: None, username: None, join_value: None };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Oidc { issuer: who.issuer.clone(), subject: who.subject.clone(), join: None });
     assert!(a.user_for_identity(&who, &d).unwrap_err().starts_with("This account ended"));
-    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
+    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Ldap { id: person.id.clone() });
     assert!(a.user_for_ldap("riley", &person, &d).unwrap_err().starts_with("This account ended"));
     // Given more time, they are back.
@@ -936,7 +936,7 @@ fn providers_fill_in_name_and_address_but_never_overwrite() {
     let mut a = Accounts::default();
     a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     a.provider.create_accounts = true;
-    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley Reader".into(), email: "riley@example.com".into(), groups: None, join_value: None };
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley Reader".into(), email: "riley@example.com".into(), groups: None, username: None, join_value: None };
     let riley = a.user_for_identity(&who, &d).unwrap();
     assert_eq!((riley.display.as_str(), riley.email.as_str()), ("Riley Reader", "riley@example.com"));
     // What an admin typed stays.
@@ -950,7 +950,7 @@ fn providers_fill_in_name_and_address_but_never_overwrite() {
     assert_eq!((again.display.as_str(), again.email.as_str()), ("", "riley@example.com"));
     // The directory too.
     a.ldap.create_accounts = true;
-    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), admin: None, groups: None, join_value: String::new() };
+    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), admin: None, groups: None, username: String::new(), join_value: String::new() };
     let c = a.user_for_ldap("casey", &casey, &d).unwrap();
     assert_eq!((c.display.as_str(), c.email.as_str()), ("Casey Example", "casey@example.com"));
     a.set_details(&c.id, Details::default()).unwrap();
@@ -967,7 +967,7 @@ fn directory_people_find_their_account() {
     let mut a = Accounts::default();
     let sam = a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let alice_local = a.add_user("alice", "", Some("long enough"), Role::Member, None, &d).unwrap();
-    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
+    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
 
     // Nobody new gets in unless the admin allowed it.
     assert!(a.user_for_ldap("alice", &alice, &d).is_err());
@@ -987,13 +987,13 @@ fn directory_people_find_their_account() {
     let mut b = Accounts::default();
     let sam_admin = b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let bob_local = b.add_user("bob", "", None, Role::Member, None, &d).unwrap();
-    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
+    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
     b.ldap.join_by_name = true;
     let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
     assert_eq!(joined.id, bob_local.id);
     // An account with a password, an admin's here, is never joined by its name: no way in, and no second
     // account of that name.
-    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), admin: Some(false), groups: None, join_value: String::new() };
+    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), admin: Some(false), groups: None, username: String::new(), join_value: String::new() };
     assert!(b.user_for_ldap("sam", &sam_entry, &d).is_err());
     b.ldap.create_accounts = true;
     let other = b.user_for_ldap("sam", &sam_entry, &d).unwrap();
@@ -1006,8 +1006,8 @@ fn directory_people_find_their_account() {
     assert!(b.user_for_ldap("bob", &other_bob, &d).is_err(), "a second directory person doesn't join the same account");
 
     // The same person through OpenID Connect and LDAP: two accounts when not linked, one when linked.
-    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), groups: None, join_value: None };
-    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), admin: None, groups: None, join_value: String::new() };
+    let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), groups: None, username: None, join_value: None };
+    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
     a.provider.create_accounts = true;
     let by_oidc = a.user_for_identity(&who, &d).unwrap();
     let by_ldap = a.user_for_ldap("carol", &carol, &d).unwrap();
@@ -1035,7 +1035,7 @@ fn directory_people_find_their_account() {
     assert!(a.check_password("alice", "long enough").is_err());
 
     // With an admin group, the role follows it; the last admin is never made a member.
-    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), admin: Some(true), groups: None, join_value: String::new() };
+    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), admin: Some(true), groups: None, username: String::new(), join_value: String::new() };
     let dave_user = a.user_for_ldap("dave", &dave, &d).unwrap();
     assert!(dave_user.is_admin());
     let dave_out = Person { admin: Some(false), ..dave.clone() };
@@ -1073,11 +1073,11 @@ mod join {
     }
 
     fn who(subject: &str, join: Option<&str>) -> Identity {
-        Identity { issuer: ISSUER.into(), subject: subject.into(), name: "Alice Example".into(), email: "alice@example.com".into(), groups: None, join_value: join.map(str::to_string) }
+        Identity { issuer: ISSUER.into(), subject: subject.into(), name: "Alice Example".into(), email: "alice@example.com".into(), groups: None, username: None, join_value: join.map(str::to_string) }
     }
 
     fn entry(id: &str, join: &str) -> Person {
-        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None, join_value: join.into() }
+        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), admin: None, groups: None, username: String::new(), join_value: join.into() }
     }
 
     /// A sign-in through the provider as the server makes it: the directory is asked (through `look`)
@@ -1127,6 +1127,45 @@ mod join {
         a.groups.iter_mut().find(|x| x.id == g.id).unwrap().directory = true;
         a.user_for_identity(&in_groups("s1", Some(&["design"])), &d).unwrap();
         assert!(a.in_group(&g.id, &riley.id));
+    }
+
+    #[test]
+    fn people_named_one_by_one_may_sign_in_at_the_provider() {
+        use crate::accounts::NOT_IN_GROUP;
+        let d = scratch("provider-people");
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        let named = |subject: &str, username: Option<&str>, groups: Option<&[&str]>| Identity { username: username.map(str::to_string), ..in_groups(subject, groups) };
+        // Only people named, no groups: them, and nobody else.
+        a.provider.users = vec!["Alice".into(), "bob@example.com".into()];
+        assert!(a.user_for_identity(&named("s1", Some("alice@example.com"), None), &d).is_ok(), "a short name is that name at any domain");
+        assert!(a.user_for_identity(&named("s2", Some("BOB@example.com"), None), &d).is_ok());
+        let people = a.users.len();
+        for (case, who) in [("another domain", Some("bob@example.org")), ("a whole name listed, a short one given", Some("bob")), ("someone else", Some("casey")), ("no claim", None), ("a longer name", Some("alice2"))] {
+            assert_eq!(a.user_for_identity(&named("s3", who, Some(&["staff"])), &d).unwrap_err(), NOT_IN_GROUP, "{case}");
+        }
+        assert_eq!(a.users.len(), people, "no account is made for someone refused");
+        // Groups too: either is enough.
+        a.provider.groups = "staff".into();
+        assert!(a.user_for_identity(&named("s3", Some("casey"), Some(&["staff"])), &d).is_ok());
+        assert!(a.user_for_identity(&named("s1", Some("alice"), None), &d).is_ok());
+        assert_eq!(a.user_for_identity(&named("s4", Some("drew"), Some(&["sales"])), &d).unwrap_err(), NOT_IN_GROUP);
+        // Taken off the list: refused at the next sign-in, with the account there.
+        a.provider.users.clear();
+        assert_eq!(a.user_for_identity(&named("s1", Some("alice"), None), &d).unwrap_err(), NOT_IN_GROUP);
+    }
+
+    #[test]
+    fn the_list_of_people_is_tidied_and_checked() {
+        use crate::accounts::{listed, user_list};
+        let v = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(user_list(&v(&[" alice ", "", "ALICE", "bob@example.com"])).unwrap(), v(&["alice", "bob@example.com"]));
+        for bad in ["a\nb", "@example.com", &"x".repeat(201)] {
+            assert!(user_list(&v(&[bad])).is_err(), "{bad:?}");
+        }
+        assert!(!listed(&v(&["alice"]), "") && !listed(&v(&["alice"]), "@example.com") && !listed(&[], "alice"));
+        assert!(!listed(&v(&[" "]), "@example.com"), "an empty entry is nobody");
     }
 
     #[test]
@@ -1184,8 +1223,8 @@ mod join {
         crate::log::refused(&Accounts::default(), "", "192.0.2.7", &crate::log::refusal_detail(&e, "at the organisation"));
         let events = crate::log::read(&crate::log::Filter::default(), None, 100).events;
         let e = events.iter().find(|e| e.from == "192.0.2.7").expect("noted");
-        assert_eq!(e.detail, "at the organisation: not in a group that may sign in");
-        assert_eq!(crate::log::refusal_detail(crate::accounts::NOT_IN_GROUP, ""), "not in a group that may sign in");
+        assert_eq!(e.detail, "at the organisation: not one of the people or groups that may sign in");
+        assert_eq!(crate::log::refusal_detail(crate::accounts::NOT_IN_GROUP, ""), "not one of the people or groups that may sign in");
         assert_eq!(crate::log::refusal_detail(crate::accounts::WRONG, ""), "");
         assert_eq!(crate::log::refusal_detail("anything else", "at the organisation"), "at the organisation");
         assert!(!format!("{events:?}").contains("sales"));

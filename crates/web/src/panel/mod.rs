@@ -2,6 +2,7 @@
 //! at the top. Each page is one file here; a new page is that file, its `mod` line and one line in `GROUPS`.
 
 // Plan 030: the key, what a check finds, and the work on what is already there.
+mod access;
 mod encryption;
 mod field_sets;
 mod files;
@@ -30,6 +31,7 @@ mod draft;
 mod overview;
 
 pub use draft::Draft;
+pub use access::{AccessForm, AccessSnap};
 pub use sign_in::{DirectoryForm, ProviderForm, ProviderSnap};
 pub use people::PeopleForm;
 pub use groups::GroupsForm;
@@ -537,7 +539,7 @@ mod tests {
             match id {
                 "people" => vec![include_str!("people.rs"), include_str!("users.rs"), include_str!("groups.rs")],
                 "groups" => vec![include_str!("groups.rs")],
-                "sign-in" => vec![include_str!("sign_in.rs")],
+                "sign-in" => vec![include_str!("sign_in.rs"), include_str!("access.rs")],
                 "keys" => vec![include_str!("keys.rs")],
                 "sections" | "mounts" => vec![include_str!("sections.rs"), include_str!("groups.rs")],
                 "links" => vec![include_str!("links.rs"), include_str!("features.rs")],

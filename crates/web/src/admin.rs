@@ -3,7 +3,7 @@
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
 use crate::model;
-use fileflop_shared::api::MountKind;
+use fileflop_shared::api::{MountKind, SignInFirst};
 use crate::theme::display;
 use crate::theme::{self, font};
 use crate::views::ROW_HEIGHT;
@@ -16,12 +16,25 @@ impl FileflopApp {
     pub fn sign_in_screen(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let area = ui.max_rect();
-        let (provider, directory) = self.state.as_ref().map(|s| (s.provider, s.directory)).unwrap_or((false, false));
+        let (provider, directory, first) = self.state.as_ref().map(|s| (s.provider, s.directory, s.sign_in_first)).unwrap_or_default();
+        // One way in, with a small button in the corner of the window for the other; None: the two as tiles, or
+        // the password alone when there is no provider.
+        let only_provider = match first {
+            _ if !provider => None,
+            SignInFirst::Both => None,
+            SignInFirst::Provider => Some(!self.sign_in.other),
+            SignInFirst::Password => Some(self.sign_in.other),
+        };
+        if let Some(shown) = only_provider {
+            self.other_way_in(ui, area, shown);
+        }
+        let provider = provider && only_provider.is_none();
         // Two tiles side by side when there are two ways in and the window has room; else one under the other.
         let beside = provider && area.width() >= 760.0;
         let width = if beside { 720.0 } else { 380.0_f32.min(area.width() - 24.0) };
-        let tall = if provider && !beside { 620.0 } else { 460.0 };
-        let top = (area.center().y - tall / 2.0 - 20.0).max(area.min.y + 20.0);
+        let tall = if provider && !beside { 620.0 } else if only_provider == Some(true) { 300.0 } else { 460.0 };
+        // (Clear of the button in the corner.)
+        let top = (area.center().y - tall / 2.0 - 20.0).max(area.min.y + if only_provider.is_some() { 64.0 } else { 20.0 });
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(area.center().x - width / 2.0, top), egui::vec2(width, area.height()))));
         let ui = &mut child;
         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(18)).inner_margin(Margin::same(26)).show(ui, |ui| {
@@ -44,6 +57,10 @@ impl FileflopApp {
                         }
                     };
                 });
+                return;
+            }
+            if only_provider == Some(true) {
+                self.sign_in_at_the_provider_alone(ui, inner);
                 return;
             }
             if !provider {
@@ -88,6 +105,42 @@ impl FileflopApp {
                 tile(ui, inner, 0.0, &mut |ui, w| self.sign_in_at_the_provider(ui, w, 0.0));
             }
         });
+    }
+
+    /// The small button at the top right of the window that shows the other way in (`provider`: the provider is shown).
+    fn other_way_in(&mut self, ui: &mut Ui, area: Rect, provider: bool) {
+        let pal = self.pal;
+        let (label, icon) = if provider { ("Sign in with a password", Icon::Lock) } else { ("Sign in with SSO", Icon::Key) };
+        let w = text_width(ui.painter(), label, font(13.0)) + 42.0;
+        let r = Rect::from_min_size(Pos2::new(area.max.x - 16.0 - w, area.min.y + 16.0), egui::vec2(w, 32.0));
+        let resp = ui.interact(r, egui::Id::unique("signin-other"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect(r, CornerRadius::same(9), if resp.hovered() { pal.hover } else { pal.card }, Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border }), StrokeKind::Inside);
+        icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(r.min.x + 19.0, r.center().y), egui::vec2(14.0, 14.0)), icon, pal.subtle);
+        ui.painter().text(Pos2::new(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, label, font(13.0), pal.text);
+        if resp.clicked() && !self.sign_in.waiting {
+            self.sign_in.other = !self.sign_in.other;
+            self.sign_in.error = None;
+            // (The name takes the cursor when its field comes.)
+            ui.memory_mut(|m| m.data.remove::<bool>(egui::Id::unique("signin-shown")));
+        }
+    }
+
+    /// The provider as the one way in shown: one line, what went wrong there, and the button.
+    fn sign_in_at_the_provider_alone(&mut self, ui: &mut Ui, width: f32) {
+        let pal = self.pal;
+        ui.vertical_centered(|ui| {
+            ui.add(egui::Label::new(RichText::new("You sign in at your organisation and come back here.").font(font(13.0)).color(pal.subtle)).wrap());
+            if let Some(e) = &self.sign_in.error {
+                ui.add_space(4.0);
+                note(ui, e, true, &pal);
+            }
+        });
+        ui.add_space(12.0);
+        if self.sign_in.waiting {
+            ui.vertical_centered(|ui| ui.spinner());
+        } else if primary_button(ui, "Sign in with SSO", Some(Icon::Key), Some(width)).clicked() {
+            self.provider_sign_in();
+        }
     }
 
     /// The heading of one way in: what it is, then one line about it.

@@ -266,7 +266,18 @@ Remove (asked first). A pencil beside the name renames it. One set in the enviro
 press to be sure. "New user", "New group", "New shared section" and "New external storage" open a form of their own;
 once added, a new user's or group's page opens.
 
-**Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups let
+**Who may sign in, and the login screen** (Sign-in page). "Login screen" chooses what people see first when a provider
+(SSO) is set up: both ways side by side, SSO in the middle, or the name and password in the middle; the other way is
+then a small button in the top right corner. It only changes the screen: both ways keep working. "Who may sign in"
+holds the groups of the provider and of the directory, and people named one by one, who need no group. With no group
+and no person named, everyone the provider or the directory knows may sign in, and the page says so. `alice` is alice
+at any domain, `alice@example.com` only that one. The names are compared with the provider's claim
+`preferred_username` and with the attribute in the directory's sign-in filter; `FILEFLOP_OIDC_USERNAME_CLAIM` and
+`FILEFLOP_LDAP_USERNAME_CLAIM` name others. Choose a claim people can't change themselves. It is checked at every
+sign-in; Fileflop passwords aren't affected. Groups given by the environment are locked on the page; take the variable
+out and restart, and they stay as they were and can be changed there.
+
+**Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups and the named people let
 in, before their first sign-in, so their folders, groups and sections can be prepared. Who is let in, and each new
 account (name, full name, e-mail, admin, groups, the directory's way in), is decided by the same code as a first
 sign-in, so a later sign-in through the directory, or through the OpenID Connect provider while "One account for the
@@ -365,8 +376,9 @@ from the environment stay in memory: never written to `/data`, never in the outp
 
 | Variables | What they set |
 |---|---|
-| `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them may sign in there. `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups` |
+| `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them, or who are named on the Sign-in page, may sign in there. The groups stay when the variable goes, and can then be changed on that page (`_MEMBER_GROUP` of LDAP too). `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups` |
 | `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
+| `FILEFLOP_OIDC_USERNAME_CLAIM`, `FILEFLOP_LDAP_USERNAME_CLAIM` | What the people named under "Who may sign in" are compared with: a claim of the provider (`preferred_username`) and an attribute of the directory (the one in `_FILTER`). Only set here; they switch nothing on |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_EMBEDDINGS_URL`, `_MODEL`, `_KEY`, `_QUERY_PREFIX`, `_TEXT_PREFIX`, `_ENCRYPTED` (1: also what is kept encrypted), `_ENABLED` | Search by meaning: the embedding server |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `0`: people who are not admins have no "My files" (their files stay where they are); `1` or not set: they do |

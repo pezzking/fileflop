@@ -14,12 +14,15 @@ pub const PAGE: super::Page = super::Page {
     id: "sign-in", title: "Sign-in", line: "Besides Fileflop's own passwords: an identity provider (OpenID Connect) or a directory (LDAP).", icon: Icon::Exit, draw: FileflopApp::sign_in_page,
     kind: super::Kind::Cards,
     words: &[
-        (OIDC_CAPTION, &["OpenID Connect", "OIDC sign-in", "Issuer URL", "Client ID", "Client secret", "Redirect URI", "Create an account on first sign-in", "Allowed groups", "\"groups\" scope"]),
-        (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Who may sign in", "Existing accounts", "Match existing accounts by username", "Link OIDC and LDAP accounts", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
+        (super::access::SCREEN_CAPTION, &["SSO first", "Password first"]),
+        (super::access::WHO_CAPTION, &["OIDC groups", "LDAP groups", "People", "Usernames"]),
+        (OIDC_CAPTION, &["OpenID Connect", "OIDC sign-in", "Issuer URL", "Client ID", "Client secret", "Redirect URI", "Create an account on first sign-in", "\"groups\" scope"]),
+        (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Existing accounts", "Match existing accounts by username", "Link OIDC and LDAP accounts", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
     ],
-    env: &[(OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
+    env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
     tag: Some(FileflopApp::sign_in_tag),
-    unsaved: Some(super::Unsaved { dirty: |app| app.forms.provider.dirty() || app.forms.directory.dirty(), failed: |app| app.forms.provider.failed() || app.forms.directory.failed(), save: FileflopApp::save_sign_in, discard: |app| {
+    unsaved: Some(super::Unsaved { dirty: |app| app.forms.access.dirty() || app.forms.provider.dirty() || app.forms.directory.dirty(), failed: |app| app.forms.access.failed() || app.forms.provider.failed() || app.forms.directory.failed(), save: FileflopApp::save_sign_in, discard: |app| {
+        app.forms.access.discard();
         app.forms.provider.discard();
         app.forms.provider.note = None;
         app.forms.directory.discard();
@@ -48,20 +51,18 @@ pub struct ProviderSnap {
     pub issuer: String,
     pub client_id: String,
     pub create: bool,
-    /// Only these groups may sign in there (names with commas).
-    pub groups: String,
     pub groups_scope: bool,
 }
 
 impl Default for ProviderSnap {
     fn default() -> Self {
-        ProviderSnap { enabled: false, issuer: String::new(), client_id: String::new(), create: false, groups: String::new(), groups_scope: true }
+        ProviderSnap { enabled: false, issuer: String::new(), client_id: String::new(), create: false, groups_scope: true }
     }
 }
 
 impl ProviderSnap {
     pub fn of(v: &ProviderView) -> ProviderSnap {
-        ProviderSnap { enabled: v.enabled, issuer: v.issuer.clone(), client_id: v.client_id.clone(), create: v.create_accounts, groups: v.groups.clone(), groups_scope: v.groups_scope }
+        ProviderSnap { enabled: v.enabled, issuer: v.issuer.clone(), client_id: v.client_id.clone(), create: v.create_accounts, groups_scope: v.groups_scope }
     }
 }
 
@@ -151,6 +152,11 @@ impl DirectoryForm {
     }
 }
 
+/// The variables of a way in that its own card shows: the groups that may sign in have a card of their own.
+fn without_groups(names: &'static [&'static str]) -> Vec<&'static str> {
+    names.iter().copied().filter(|n| !SIGN_IN_GROUPS.contains(n)).collect()
+}
+
 /// The state of a way in as saved, for its card's head.
 fn on_tag(on: bool, pal: &crate::theme::Pal) -> (&'static str, eframe::egui::Color32) {
     if on {
@@ -177,8 +183,27 @@ impl FileflopApp {
     }
 
     fn sign_in_page(&mut self, ui: &mut Ui) {
-        // Both ways in at once: side by side with room, else one under the other.
-        super::panel_cards(ui, self, |app, ui| app.provider_card(ui), |app, ui| app.directory_card(ui));
+        // With room, two columns that each fill up on their own; else who may sign in comes before the ways in.
+        if ui.available_width() >= super::PANEL_TWO {
+            super::panel_cards(
+                ui,
+                self,
+                |app, ui| {
+                    app.login_screen_card(ui);
+                    ui.add_space(10.0);
+                    app.provider_card(ui);
+                },
+                |app, ui| {
+                    app.who_may_sign_in_card(ui);
+                    ui.add_space(10.0);
+                    app.directory_card(ui);
+                },
+            );
+        } else {
+            super::panel_cards(ui, self, |app, ui| app.login_screen_card(ui), |app, ui| app.who_may_sign_in_card(ui));
+            ui.add_space(10.0);
+            super::panel_cards(ui, self, |app, ui| app.provider_card(ui), |app, ui| app.directory_card(ui));
+        }
     }
 
     /// The OpenID Connect card. While it is off in what is typed, and nothing of it comes from the
@@ -190,7 +215,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption_tag(ui, OIDC_CAPTION, Some(on_tag(self.admin.provider.enabled, &pal)), &pal);
             ui.add_space(4.0);
-            env_banner(ui, &env, OIDC, &pal);
+            env_banner(ui, &env, &without_groups(OIDC), &pal);
             small(ui, "People sign in at your identity provider and come back to Fileflop.", &pal);
             ui.add_space(4.0);
             env_check(ui, &env, OIDC_ENABLED, &mut self.forms.provider.now.enabled, "Enable OIDC sign-in", &pal);
@@ -221,15 +246,13 @@ impl FileflopApp {
                 env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider.now.create, "Create an account on first sign-in (as a member)", &pal);
                 small(ui, "Off: only people who already have an account can sign in this way.", &pal);
                 ui.add_space(2.0);
-                env_field(ui, &env, OIDC_GROUPS, "Allowed groups", &mut self.forms.provider.now.groups, false, "staff, design (empty: everyone)", &pal);
-                small(ui, "Applies to existing accounts too. Signing in with a Fileflop password isn't affected.", &pal);
                 env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider.now.groups_scope, "Request the \"groups\" scope", &pal);
-                small(ui, "Asked only when groups are needed: allowed groups above, or a group synced at sign-in. Switch it off if your provider refuses the scope.", &pal);
+                small(ui, "Asked only when groups are needed: groups that may sign in, or a group synced at sign-in. Switch it off if your provider refuses the scope.", &pal);
             }
             if let Some((text, bad)) = &self.forms.provider.note {
                 note(ui, text, *bad, &pal);
             }
-            if !env.all(OIDC) {
+            if !env.all(&without_groups(OIDC)) {
                 ui.add_space(6.0);
                 // (Nothing changed: Save is there, and says so by being greyed.)
                 if ui.add_enabled_ui(self.forms.provider.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
@@ -239,8 +262,11 @@ impl FileflopApp {
         });
     }
 
-    /// Saves what is typed on the page: the OpenID Connect card and the LDAP card, each if changed.
+    /// Saves what is typed on the page: who may sign in, the OpenID Connect card and the LDAP card, each if changed.
     fn save_sign_in(&mut self) {
+        if self.forms.access.dirty() {
+            self.save_who_may_sign_in();
+        }
         if self.forms.provider.dirty() {
             self.save_provider();
         }
@@ -254,7 +280,7 @@ impl FileflopApp {
         let sent = f.now.clone();
         let secret_sent = f.secret.clone();
         let secret = (!secret_sent.is_empty()).then(|| secret_sent.clone());
-        let op = AdminOp::SaveProvider { enabled: sent.enabled, issuer: sent.issuer.clone(), client_id: sent.client_id.clone(), client_secret: secret, create_accounts: sent.create, groups: sent.groups.clone(), groups_scope: sent.groups_scope };
+        let op = AdminOp::SaveProvider { enabled: sent.enabled, issuer: sent.issuer.clone(), client_id: sent.client_id.clone(), client_secret: secret, create_accounts: sent.create, groups_scope: sent.groups_scope };
         self.admin_op(op, move |app, r| match r {
             Ok(()) => {
                 app.forms.provider.sent(sent, &secret_sent);
@@ -285,7 +311,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption_tag(ui, LDAP_CAPTION, Some(on_tag(self.admin.directory.settings.enabled, &pal)), &pal);
             ui.add_space(4.0);
-            env_banner(ui, &env, LDAP, &pal);
+            env_banner(ui, &env, &without_groups(LDAP), &pal);
             small(ui, "People type their LDAP username and password on Fileflop's sign-in screen. A Fileflop password is tried first, so an admin with one can always get in.", &pal);
             ui.add_space(4.0);
             let f = &mut self.forms.directory;
@@ -315,13 +341,9 @@ impl FileflopApp {
                     |ui| env_field(ui, &env, LDAP_ID_ATTRIBUTE, "Unique ID attribute", &mut f.settings.id_attribute, false, "entryUUID", &pal),
                     |ui| env_field(ui, &env, LDAP_NAME_ATTRIBUTE, "Display name attribute", &mut f.settings.name_attribute, false, "cn", &pal),
                 );
-                sub_caption(ui, "Who may sign in", &pal);
-                field_pair(
-                    ui,
-                    |ui| env_field(ui, &env, LDAP_MEMBER_GROUP, "Allowed groups", &mut f.settings.member_group, false, "staff, design or cn=…;cn=…", &pal),
-                    |ui| env_field(ui, &env, LDAP_ADMIN_GROUP, "Admin group (DN)", &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal),
-                );
-                small(ui, "Both empty: everyone the filter finds may sign in, and admins are made by hand. Fileflop passwords aren't affected.", &pal);
+                sub_caption(ui, "Accounts", &pal);
+                env_field(ui, &env, LDAP_ADMIN_GROUP, "Admin group (DN)", &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal);
+                small(ui, "Its members are admins here. Empty: admins are made by hand.", &pal);
                 ui.add_space(2.0);
                 env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, "Create an account on first sign-in (as a member)", &pal);
                 sub_caption(ui, "Existing accounts", &pal);
@@ -352,7 +374,7 @@ impl FileflopApp {
             let mut save = false;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if !env.all(LDAP) && ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                if !env.all(&without_groups(LDAP)) && ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
                     save = true;
                 }
                 if soft_button(ui, if f.test_open { "Close the test" } else { "Test sign-in" }, None, &pal, false).clicked() {
@@ -368,7 +390,7 @@ impl FileflopApp {
             }
             ui.add_space(12.0);
             caption(ui, "Test sign-in", &pal);
-            small(ui, "With the settings above, saved or not. Without a password, the person is only looked up. Nobody is signed in and no account is made.", &pal);
+            small(ui, "With the settings of this card, saved or not, and who may sign in as saved. Without a password, the person is only looked up. Nobody is signed in and no account is made.", &pal);
             field_pair(ui, |ui| { field(ui, "Name", &mut f.try_name, false, "alice", &pal); }, |ui| { field(ui, "Password (optional)", &mut f.try_password, true, "", &pal); });
             if let Some((text, bad)) = &f.try_note {
                 note(ui, text, *bad, &pal);

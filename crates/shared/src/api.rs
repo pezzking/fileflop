@@ -181,6 +181,9 @@ pub struct State {
     /// Sign-in with the directory's name and password is on (the sign-in screen says so).
     #[serde(default)]
     pub directory: bool,
+    /// Which way in the sign-in screen shows first.
+    #[serde(default)]
+    pub sign_in_first: SignInFirst,
     /// Where sharing links point: the address people use to reach Fileflop.
     pub public_url: String,
     /// Set when the last sign-in at the provider went wrong.
@@ -470,12 +473,38 @@ pub struct ProviderView {
     pub create_accounts: bool,
     /// The address to register at the provider.
     pub redirect: String,
-    /// Only people in one of these groups (names with commas) may sign in there; empty: everyone.
-    #[serde(default)]
-    pub groups: String,
     /// The provider is asked for the scope `groups` when groups are wanted.
     #[serde(default = "yes")]
     pub groups_scope: bool,
+}
+
+/// What the sign-in screen shows when both a provider (OpenID Connect) and a name with a password can be used.
+/// It only changes the screen: the server takes both ways in, whichever is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SignInFirst {
+    /// Both, side by side.
+    #[default]
+    Both,
+    /// The provider in the middle; name and password behind a small button in the corner.
+    Provider,
+    /// Name and password in the middle; the provider behind the small button.
+    Password,
+}
+
+/// Who may sign in through the provider and the directory, and what the sign-in screen shows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccessView {
+    pub first: SignInFirst,
+    /// Named one by one; for both ways in.
+    pub users: Vec<String>,
+    /// Groups of the provider, names with commas.
+    pub provider_groups: String,
+    /// Groups of the directory: names with commas, or DNs with `;`.
+    pub directory_groups: String,
+    /// What `users` is compared with: the provider's claim, the directory's attribute (empty: not known).
+    pub provider_claim: String,
+    pub directory_attribute: String,
 }
 
 /// People, shared sections, mounts and the sign-in provider, as an admin sees them.
@@ -490,6 +519,9 @@ pub struct AdminView {
     pub data_dir: String,
     #[serde(default)]
     pub directory: DirectoryView,
+    /// Admins only.
+    #[serde(default)]
+    pub access: AccessView,
     /// Admins only.
     #[serde(default)]
     pub groups: Vec<GroupView>,
@@ -624,15 +656,16 @@ pub enum AdminOp {
         client_id: String,
         client_secret: Option<String>,
         create_accounts: bool,
-        /// Only these groups may sign in there (names with commas); empty: everyone.
-        #[serde(default)]
-        groups: String,
         /// Ask the provider for the scope `groups` when groups are wanted.
         #[serde(default = "yes")]
         groups_scope: bool,
     },
     SaveServer(ServerSettings),
     SaveDirectory(DirectorySettings),
+    /// Who may sign in through the provider and the directory: people by name (for both), and the groups of
+    /// each. Nobody and no group named for a way in: everyone it knows.
+    SaveAccess { users: Vec<String>, provider_groups: String, directory_groups: String },
+    SetSignInFirst(SignInFirst),
     /// Links an account to the person of the directory who signs in with `name`.
     LinkDirectory { id: String, name: String },
     /// Takes a way in away from an account: the directory (`directory`), or else the OpenID Connect provider.
@@ -730,7 +763,6 @@ pub struct DirectorySettings {
     pub filter: String,
     pub id_attribute: String,
     pub name_attribute: String,
-    pub member_group: String,
     pub admin_group: String,
     pub join_by_name: bool,
     pub create_accounts: bool,

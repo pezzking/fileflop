@@ -47,9 +47,16 @@ pub struct Settings {
     /// The directory's own unchanging id for a person: `entryUUID` (OpenLDAP), `objectGUID` (Active Directory).
     pub id_attribute: String,
     pub name_attribute: String,
-    /// Only members of these groups may sign in (their DNs, separated by `;`: a DN has commas); being in
-    /// one is enough. Empty: everyone the filter finds.
+    /// Members of these groups may sign in (their DNs, separated by `;`: a DN has commas); being in
+    /// one is enough. Empty, and `users` too: everyone the filter finds.
     pub member_group: String,
+    /// People who may sign in by name, in a group or not (`accounts::listed`). The same list as the
+    /// provider's: both are set together (`AdminOp::SaveAccess`).
+    pub users: Vec<String>,
+    /// The attribute `users` is compared with (`FILEFLOP_LDAP_USERNAME_CLAIM`; only there, never written).
+    /// Empty: the one the sign-in filter compares the typed name with.
+    #[serde(skip)]
+    pub username_attribute: String,
     /// Members of this group are admins, the others members (its DN). Empty: admins are made by hand.
     pub admin_group: String,
     /// Someone of the directory whose sign-in name is already an account's joins that account.
@@ -79,6 +86,8 @@ impl Default for Settings {
             id_attribute: "entryUUID".into(),
             name_attribute: "cn".into(),
             member_group: String::new(),
+            users: Vec::new(),
+            username_attribute: String::new(),
             admin_group: String::new(),
             join_by_name: false,
             create_accounts: false,
@@ -122,6 +131,37 @@ pub struct Person {
     /// The value of the join attribute (`Settings::join_attribute`), when the join with the provider is on
     /// and the entry has one; else empty.
     pub join_value: String,
+    /// The value the list of people who may sign in is compared with (`Settings::username_attribute_used`);
+    /// empty when the entry has none.
+    pub username: String,
+}
+
+impl Settings {
+    /// The attribute the list of people is compared with; None: the filter doesn't tell one, and none is set.
+    pub fn username_attribute_used(&self) -> Option<String> {
+        match self.username_attribute.trim() {
+            "" => sign_in_attribute(&self.filter).ok(),
+            a => Some(a.to_string()),
+        }
+    }
+
+    /// Whether anyone is kept out: some groups or people are named.
+    pub fn limited(&self) -> bool {
+        !self.users.is_empty() || !member_groups(&self.member_group).is_empty()
+    }
+
+    /// Whether `person` may sign in: named in the list of people, or in one of the groups (`member` asks the
+    /// directory about one); anyone when neither is set. The one place this is decided for the directory.
+    fn lets_in(&self, person: &Person, member: impl FnMut(&str) -> Result<bool, Failure>) -> Result<bool, Failure> {
+        if crate::accounts::listed(&self.users, &person.username) {
+            return Ok(true);
+        }
+        let groups = member_groups(&self.member_group);
+        if groups.is_empty() {
+            return Ok(self.users.is_empty());
+        }
+        in_any(&groups, member)
+    }
 }
 
 /// What the join with the provider found in the directory for a claim's value.
@@ -133,7 +173,7 @@ pub enum Found {
     Nobody,
     /// More than one entry has it: no join.
     Many,
-    /// One entry, but not in the group that may sign in.
+    /// One entry, but not one of the people or groups that may sign in.
     NotMember,
 }
 
@@ -143,7 +183,7 @@ pub enum Failure {
     Wrong,
     /// The directory didn't answer (switched off, the network, the time limit).
     Unreachable,
-    /// The password was right, but the person isn't in the group that may sign in.
+    /// The password was right, but the person isn't one of the people or groups that may sign in.
     NotMember,
     /// The settings or the directory are wrong; a plain sentence for the admin, without secrets.
     Broken(String),
@@ -164,7 +204,7 @@ impl Failure {
         match self {
             Failure::Wrong => "Nobody with that name, or the password isn't right.".into(),
             Failure::Unreachable => "The directory can't be reached (nothing answers at that address, or not within 10 seconds).".into(),
-            Failure::NotMember => "The password is right, but this person isn't in a group that may sign in.".into(),
+            Failure::NotMember => "The password is right, but this person isn't one of the people or groups that may sign in.".into(),
             Failure::Broken(s) => s.clone(),
         }
     }
@@ -209,6 +249,17 @@ fn in_any(groups: &[&str], mut member: impl FnMut(&str) -> Result<bool, Failure>
     Ok(false)
 }
 
+/// The filter that finds a person of the list: the entries `any` finds whose `attribute` is that name, or (for
+/// a name without "@") that name before an "@", as `accounts::listed` compares them.
+fn listed_filter(any: &str, attribute: &str, user: &str) -> String {
+    let u = escape_filter(user.trim());
+    if user.contains('@') {
+        format!("(&{any}({attribute}={u}))")
+    } else {
+        format!("(&{any}(|({attribute}={u})({attribute}={u}@*)))")
+    }
+}
+
 /// The admin's filter with the typed name put in, escaped.
 pub fn filter_for(template: &str, name: &str) -> String {
     template.replace("{name}", &escape_filter(name))
@@ -221,7 +272,7 @@ pub fn join_filter(attribute: &str, value: &str) -> String {
 
 /// An attribute's name as LDAP has them: letters, digits and dashes (`uid`, `userPrincipalName`), or an
 /// OID of digits and dots. Nothing that could change a filter it is put into.
-fn valid_attribute(a: &str) -> bool {
+pub fn valid_attribute(a: &str) -> bool {
     let a = a.trim();
     let named = a.starts_with(|c: char| c.is_ascii_alphabetic()) && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
     let oid = a.starts_with(|c: char| c.is_ascii_digit()) && a.chars().all(|c| c.is_ascii_digit() || c == '.');
@@ -433,6 +484,10 @@ impl Directory {
         if s.join_provider && !s.join_attribute.trim().is_empty() {
             attrs.push(s.join_attribute.trim());
         }
+        let username_attribute = if s.users.is_empty() { None } else { s.username_attribute_used() };
+        if let Some(a) = &username_attribute {
+            attrs.push(a);
+        }
         let r = self
             .conn
             .with_search_options(SearchOptions::new().sizelimit(2).timelimit(TIMEOUT.as_secs() as i32))
@@ -467,12 +522,10 @@ impl Directory {
         // (Text only: a binary value is never an address.)
         let email = entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(MAIL)).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default();
         // (Text only, as a claim's value is.)
-        let join_value = if s.join_provider {
-            entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(s.join_attribute.trim())).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default()
-        } else {
-            String::new()
-        };
-        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, admin: None, groups: None, join_value }))
+        let text = |a: &str| entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(a)).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default();
+        let join_value = if s.join_provider { text(s.join_attribute.trim()) } else { String::new() };
+        let username = username_attribute.as_deref().map(text).unwrap_or_default();
+        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, admin: None, groups: None, join_value, username }))
     }
 
     /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`. An empty `name`:
@@ -552,7 +605,7 @@ impl Directory {
 
     fn groups(&mut self, s: &Settings, person: &mut Person, name: &str) -> Result<bool, Failure> {
         let dn = person.dn.clone();
-        let member = in_any(&member_groups(&s.member_group), |g| {
+        let member = s.lets_in(person, |g| {
             let g = self.group_dn(s, g)?;
             self.in_group(&g, &dn, name)
         })?;
@@ -612,8 +665,9 @@ pub fn sign_in_with(s: &Settings, name: &str, password: &str, want_groups: bool)
     result
 }
 
-/// Finds a person of the directory by name, without their password (to link an account by hand).
-pub fn look_up(s: &Settings, name: &str) -> Result<Person, Failure> {
+/// Finds a person of the directory by name, without their password (to link an account by hand, and for
+/// "Test sign-in"), and whether they may sign in.
+pub fn look_up(s: &Settings, name: &str) -> Result<(Person, bool), Failure> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Failure::Wrong);
@@ -622,8 +676,8 @@ pub fn look_up(s: &Settings, name: &str) -> Result<Person, Failure> {
     let result = (|| {
         d.service_bind(s)?;
         let mut person = d.find(s, name)?;
-        d.groups(s, &mut person, name)?;
-        Ok(person)
+        let member = d.groups(s, &mut person, name)?;
+        Ok((person, member))
     })();
     d.close();
     result
@@ -644,7 +698,7 @@ pub fn find_for_join(s: &Settings, value: &str) -> Result<Found, Failure> {
         let Found::One(person) = found else { return Ok(found) };
         // memberUid holds the sign-in name: the value only stands for it when the attribute is uid.
         let name = if s.join_attribute.trim().eq_ignore_ascii_case("uid") { value } else { "" };
-        let member = in_any(&member_groups(&s.member_group), |g| {
+        let member = s.lets_in(&person, |g| {
             let g = d.group_dn(s, g)?;
             d.in_group(&g, &person.dn, name)
         })?;
@@ -811,8 +865,8 @@ impl Directory {
     }
 }
 
-/// Everyone sign-in would let in now, asked as the service account: with groups that may sign in, their
-/// members; without, everyone the sign-in filter finds under the base. Each one is then looked up and
+/// Everyone sign-in would let in now, asked as the service account: with groups or people named that may sign
+/// in, those groups' members and those people; with neither, everyone the sign-in filter finds under the base. Each one is then looked up and
 /// checked exactly as a sign-in does (`Directory::find`, `Directory::groups`), so the sync and sign-in
 /// never disagree (groups inside groups count as they do there: not at all). `want_groups`: also the names
 /// of each person's groups, as a sign-in reads them when a Fileflop group is filled by the directory.
@@ -825,7 +879,7 @@ pub fn everyone(s: &Settings, want_groups: bool) -> Result<Everyone, Failure> {
         let groups = member_groups(&s.member_group);
         let mut names: Vec<String> = Vec::new();
         let mut skipped = 0;
-        if groups.is_empty() {
+        if !s.limited() {
             names = d.values(s.base.trim(), Scope::Subtree, &any, &attribute, "Listing the people of the directory failed")?;
         } else {
             for g in &groups {
@@ -841,6 +895,16 @@ pub fn everyone(s: &Settings, want_groups: bool) -> Result<Everyone, Failure> {
                     if names.len() > MOST_PEOPLE {
                         return Err(Failure::Broken(format!("The groups have more than {MOST_PEOPLE} people for this sync.")));
                     }
+                }
+            }
+            // The people named one by one. (Whoever is found is checked again below, as at a sign-in.)
+            if let Some(by) = s.username_attribute_used() {
+                for u in &s.users {
+                    let found = d.values(s.base.trim(), Scope::Subtree, &listed_filter(&any, &by, u), &attribute, "Looking up a person who may sign in failed")?;
+                    if found.is_empty() {
+                        skipped += 1;
+                    }
+                    names.extend(found);
                 }
             }
         }
@@ -893,7 +957,6 @@ pub fn view(s: &Settings) -> DirectoryView {
             filter: s.filter.clone(),
             id_attribute: s.id_attribute.clone(),
             name_attribute: s.name_attribute.clone(),
-            member_group: s.member_group.clone(),
             admin_group: s.admin_group.clone(),
             join_by_name: s.join_by_name,
             create_accounts: s.create_accounts,
@@ -927,7 +990,10 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
         filter: or(n.filter, "(uid={name})"),
         id_attribute: or(n.id_attribute, "entryUUID"),
         name_attribute: or(n.name_attribute, "cn"),
-        member_group: n.member_group.trim().to_string(),
+        // (Who may sign in has a card and a change of its own: `AdminOp::SaveAccess`.)
+        member_group: old.member_group.clone(),
+        users: old.users.clone(),
+        username_attribute: old.username_attribute.clone(),
         admin_group: n.admin_group.trim().to_string(),
         join_by_name: n.join_by_name,
         create_accounts: n.create_accounts,
@@ -977,9 +1043,10 @@ pub fn try_it(app: &crate::http::App, t: fileflop_shared::api::DirectoryTry) -> 
     if let Err(e) = check(&s) {
         return e;
     }
-    let person = if t.password.is_empty() { look_up(&s, &t.name) } else { sign_in(&s, &t.name, &t.password) };
+    let person = if t.password.is_empty() { look_up(&s, &t.name).and_then(|(p, may)| if may { Ok(p) } else { Err(Failure::NotMember) }) } else { sign_in(&s, &t.name, &t.password) };
     match person {
         Err(Failure::Wrong) if t.password.is_empty() => "Nobody with that name was found.".into(),
+        Err(Failure::NotMember) if t.password.is_empty() => "Found (the password wasn't tried), but this person isn't one of the people or groups that may sign in.".into(),
         Err(f) => f.for_admin(),
         Ok(p) => {
             // What would happen, on a copy of the accounts.
@@ -1063,6 +1130,38 @@ mod tests {
         let old = r#"{"enabled":true,"address":"ldaps://ldap.example.com","starttls":true,"bind_dn":"","bind_password":null,"base":"dc=example,dc=com","filter":"(uid={name})","id_attribute":"entryUUID","name_attribute":"cn","member_group":"","admin_group":"","join_by_name":false,"create_accounts":false,"ca_file":""}"#;
         let n: DirectorySettings = serde_json::from_str(old).unwrap();
         assert!(!merged(&base, n).join_provider);
+    }
+
+    #[test]
+    fn people_named_or_in_a_group_may_sign_in() {
+        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), admin: None, groups: None, username: username.into(), join_value: String::new() };
+        let in_staff = |g: &str| Ok(g == "staff");
+        let nobody = |_: &str| Ok(false);
+        let mut s = Settings::default();
+        assert_eq!(s.lets_in(&who("casey"), nobody), Ok(true), "nothing named: everyone the filter finds");
+        assert!(!s.limited());
+        s.users = vec!["alice".into()];
+        assert!(s.limited());
+        assert_eq!(s.lets_in(&who("Alice@example.com"), nobody), Ok(true));
+        assert_eq!(s.lets_in(&who("casey"), nobody), Ok(false), "people named and no groups: only them");
+        assert_eq!(s.lets_in(&who(""), nobody), Ok(false), "an entry without the attribute is nobody on the list");
+        s.member_group = "staff".into();
+        assert_eq!(s.lets_in(&who("casey"), in_staff), Ok(true));
+        assert_eq!(s.lets_in(&who("casey"), nobody), Ok(false));
+        // Someone named doesn't need the groups to be readable.
+        assert_eq!(s.lets_in(&who("alice"), |_| Err(Failure::Unreachable)), Ok(true));
+        // What the list is compared with: the filter's attribute, unless another is set.
+        assert_eq!(s.username_attribute_used().as_deref(), Some("uid"));
+        s.username_attribute = "userPrincipalName".into();
+        assert_eq!(s.username_attribute_used().as_deref(), Some("userPrincipalName"));
+        // Saving the directory's own settings keeps who may sign in.
+        let kept = merged(&s, view(&s).settings);
+        assert!(kept.users == s.users && kept.member_group == s.member_group && kept.username_attribute == s.username_attribute);
+        // The sync's search, escaped.
+        let any = "(uid=*)";
+        assert_eq!(listed_filter(any, "uid", "al*ice"), "(&(uid=*)(|(uid=al\\2aice)(uid=al\\2aice@*)))");
+        assert_eq!(listed_filter(any, "uid", "a@example.com"), "(&(uid=*)(uid=a@example.com))");
+        assert!(ldap3::parse_filter(listed_filter(any, "uid", "a)(b")).is_ok());
     }
 
     #[test]

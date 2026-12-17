@@ -22,7 +22,40 @@ pub fn ended_text(last_day: &str) -> String {
 }
 const NO_ACCOUNT_YET: &str = "You signed in, but there is no Fileflop account for you yet. Ask an admin to add you.";
 /// Said to someone the provider or the directory vouched for who isn't in a group that may sign in.
-pub const NOT_IN_GROUP: &str = "Your account isn't in a group that may use this Fileflop.";
+pub const NOT_IN_GROUP: &str = "Your account may not use this Fileflop. Ask an admin for access.";
+
+/// The most people named one by one who may sign in, and the longest name.
+const MOST_LISTED: usize = 2000;
+const MOST_LISTED_NAME: usize = 200;
+
+/// People who may sign in as typed, each once (whatever the capitals), trimmed, none empty.
+pub fn user_list(names: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        if n.chars().count() > MOST_LISTED_NAME || n.chars().any(char::is_control) || n.starts_with('@') {
+            return Err("A username is one line of at most 200 characters, like alice or alice@example.com.".into());
+        }
+        if !out.iter().any(|o| o.to_lowercase() == n.to_lowercase()) {
+            out.push(n.to_string());
+        }
+    }
+    if out.len() > MOST_LISTED {
+        return Err(format!("At most {MOST_LISTED} people can be named one by one. Use a group for more."));
+    }
+    Ok(out)
+}
+
+/// Whether `name` (what the provider or the directory calls someone) is in the list of people who may sign
+/// in, whatever the capitals. "alice@example.com" is that whole name only; "alice" is alice, or alice at any
+/// domain.
+pub fn listed(users: &[String], name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    if name.is_empty() {
+        return false;
+    }
+    let short = name.split('@').next().unwrap_or_default();
+    users.iter().map(|u| u.trim().to_lowercase()).any(|u| !u.is_empty() && (u == name || (!u.contains('@') && u == short)))
+}
 
 /// Names of groups as typed, with commas ("Staff, design"): each once, trimmed, none empty.
 pub fn group_names(text: &str) -> Vec<String> {
@@ -396,15 +429,36 @@ pub struct Provider {
     /// Someone who signs in at the provider for the first time gets an account (a member).
     pub create_accounts: bool,
     /// Only someone whose `groups` claim holds one of these names (with commas; whatever the capitals) may
-    /// sign in there. Empty: everyone the provider vouches for.
+    /// sign in there. Empty, and `users` too: everyone the provider vouches for.
     pub groups: String,
+    /// People who may sign in by name, in a group or not (`listed`). The same list as the directory's.
+    pub users: Vec<String>,
+    /// The claim `users` is compared with (`FILEFLOP_OIDC_USERNAME_CLAIM`; only there, never written). Empty:
+    /// `oidc::USERNAME_CLAIM`.
+    #[serde(skip)]
+    pub username_claim: String,
     /// The provider is asked for the scope `groups` too when groups are wanted (`Accounts::groups_scope`).
     pub groups_scope: bool,
 }
 
 impl Default for Provider {
     fn default() -> Provider {
-        Provider { enabled: false, config: oidc::Config::default(), create_accounts: false, groups: String::new(), groups_scope: true }
+        Provider { enabled: false, config: oidc::Config::default(), create_accounts: false, groups: String::new(), users: Vec::new(), username_claim: String::new(), groups_scope: true }
+    }
+}
+
+impl Provider {
+    /// The claim the list of people is compared with.
+    pub fn username_claim_used(&self) -> &str {
+        match self.username_claim.trim() {
+            "" => oidc::USERNAME_CLAIM,
+            c => c,
+        }
+    }
+
+    /// Whether anyone is kept out: some groups or people are named.
+    pub fn limited(&self) -> bool {
+        !self.users.is_empty() || !group_names(&self.groups).is_empty()
     }
 }
 
@@ -417,6 +471,8 @@ pub struct Accounts {
     pub provider: Provider,
     /// Sign-in through an LDAP directory (its service password is kept here, like the provider's secret).
     pub ldap: crate::ldap::Settings,
+    /// Which way in the sign-in screen shows first, when there are two.
+    pub sign_in_first: fileflop_shared::api::SignInFirst,
     /// Folders people gave to other people.
     pub shares: Vec<Share>,
     /// Pads people shared with other people and groups.
@@ -834,14 +890,14 @@ impl Accounts {
         self.provider.groups_scope && (!group_names(&self.provider.groups).is_empty() || self.groups.iter().any(|g| g.directory))
     }
 
-    /// Whether the provider's rule of groups lets this person in through the provider: no groups set, or
-    /// their `groups` claim holds one of them (trimmed, whatever the capitals). It gates this way in only:
+    /// Whether this person may sign in through the provider: they are named in the list of people, or their
+    /// `groups` claim holds one of the groups (trimmed, whatever the capitals), or neither is set. It gates this way in only:
     /// signing in with a Fileflop password (`check_password`) never asks it.
-    fn provider_groups_allow(&self, identity: &oidc::Identity) -> Result<(), String> {
-        let wanted: Vec<String> = group_names(&self.provider.groups).iter().map(|n| n.to_lowercase()).collect();
-        if wanted.is_empty() {
+    fn provider_lets_in(&self, identity: &oidc::Identity) -> Result<(), String> {
+        if !self.provider.limited() || listed(&self.provider.users, identity.username.as_deref().unwrap_or_default()) {
             return Ok(());
         }
+        let wanted: Vec<String> = group_names(&self.provider.groups).iter().map(|n| n.to_lowercase()).collect();
         let theirs = identity.groups.as_deref().unwrap_or_default();
         if theirs.iter().any(|g| wanted.contains(&g.trim().to_lowercase())) {
             return Ok(());
@@ -870,7 +926,7 @@ impl Accounts {
         // (Someone whose account has the directory's way in already needs no asking.)
         // (Unless their full name is still missing: the directory knows it.)
         let whole = self.user_of_identity(identity).is_some_and(|i| self.users[i].password.is_some() || (self.users[i].has_ldap() && !no_real_name(&self.users[i])));
-        if !self.join_on() || whole || self.provider_groups_allow(identity).is_err() {
+        if !self.join_on() || whole || self.provider_lets_in(identity).is_err() {
             return None;
         }
         let value = identity.join_value.as_deref().map(str::trim).filter(|v| !v.is_empty())?;
@@ -895,7 +951,7 @@ impl Accounts {
     /// Someone not in a group that may sign in there (`Provider::groups`) is refused before anything is
     /// found, joined or made.
     pub fn user_for_identity_joined(&mut self, identity: &oidc::Identity, entry: Option<&crate::ldap::Person>, homes: &Path) -> Result<(User, bool), String> {
-        self.provider_groups_allow(identity)?;
+        self.provider_lets_in(identity)?;
         let issuer = identity.issuer.trim_end_matches('/');
         // A full name only when the provider gave one (its name falls back to the e-mail, then the id).
         let full = identity.name.trim();

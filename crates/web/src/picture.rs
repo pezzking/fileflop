@@ -36,6 +36,8 @@
 //! "Photo"), with values on "Invoice 0042.pdf" and "Dunes.jpg" (and, as a member, on a pdf of riley's own);
 //! =columns: the list shows two of them as columns too. FILEFLOP_SHOT_PLACE=search:<words>: those searched.
 //! FILEFLOP_SHOT_PLACE=search: the search for FILEFLOP_SHOT_SEARCH (default "shelves", a word inside a sample file).
+//! FILEFLOP_SHOT_FIRST=sso or password: that way in alone on the sign-in screen, the other behind the small button.
+//! FILEFLOP_SHOT_ALLOWED=alice,bob@example.com: people named who may sign in, with panel:sign-in.
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
 //! FILEFLOP_SHOT_FIND_SETTING=<words>: typed in the control panel's "Find a setting" field (with a panel place).
 //! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
@@ -158,6 +160,18 @@ pub fn take(picture: Picture) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(400));
     }
     let homes = std::env::var("FILEFLOP_SHOT_HOMES").unwrap_or_default();
+    if let Some(first) = match std::env::var("FILEFLOP_SHOT_FIRST").as_deref() {
+        Ok("sso") => Some(fileflop_shared::api::SignInFirst::Provider),
+        Ok("password") => Some(fileflop_shared::api::SignInFirst::Password),
+        _ => None,
+    } {
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SetSignInFirst(first))?;
+    }
+    if let Ok(names) = std::env::var("FILEFLOP_SHOT_ALLOWED") {
+        // (The groups are the environment's, when it gives them.)
+        let given = std::env::var("FILEFLOP_SHOT_ENV").is_ok();
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SaveAccess { users: names.split(',').map(str::to_string).collect(), provider_groups: if given { "staff, design" } else { "staff" }.into(), directory_groups: String::new() })?;
+    }
     if (homes == "off" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || homes == "nowhere" {
         ask("/api/admin", &fileflop_shared::api::AdminOp::SetMemberHomes { on: false })?;
     }

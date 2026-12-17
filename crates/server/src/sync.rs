@@ -36,8 +36,8 @@ pub fn off(a: &crate::accounts::Accounts) -> Option<String> {
     }
     // (Without a group the directory lets everyone it holds in: a sync would then make an account for each
     // of them, which nobody means by pressing one button.)
-    if crate::ldap::member_groups(&a.ldap.member_group).is_empty() {
-        return Some("No group of the directory is set, so a sync would make an account for everyone the directory holds. Set the group or groups that may sign in (Sign-in page, or FILEFLOP_LDAP_MEMBER_GROUP), then sync.".into());
+    if !a.ldap.limited() {
+        return Some("No groups or people are named that may sign in, so a sync would make an account for everyone the directory holds. Name them on the Sign-in page (\"Who may sign in\"), then sync.".into());
     }
     None
 }
@@ -161,7 +161,7 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
 fn sample_people() -> crate::ldap::Everyone {
     let one = |name: &str, display: &str, admin: bool| {
         let id = name.replace('@', "-at-");
-        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), admin: Some(admin), groups: None, join_value: String::new() })
+        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), admin: Some(admin), groups: None, username: String::new(), join_value: String::new() })
     };
     crate::ldap::Everyone { people: vec![one("robin@example.com", "Robin Example", true), one("quinn@example.com", "Quinn Example", false), one("quinn@example.org", "Quinn Other", false), one("drew@example.com", "Drew Example", false)], skipped: 1 }
 }
@@ -249,7 +249,7 @@ mod tests {
     }
 
     fn person(id: &str, display: &str, admin: bool) -> Person {
-        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), admin: Some(admin), groups: Some(vec!["staff".into()]), join_value: format!("{id}@example.com") }
+        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), admin: Some(admin), groups: Some(vec!["staff".into()]), username: String::new(), join_value: format!("{id}@example.com") }
     }
 
     /// A scratch data folder for the thread, a first admin, and a mounted source "NAS" with "users" in it.
@@ -326,7 +326,7 @@ mod tests {
             a.provider.config.issuer = "https://login.example.com".into();
             a.provider.create_accounts = true;
             a.ldap.join_provider = true;
-            let id = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "sub-riley".into(), name: "riley@example.com".into(), email: "riley@example.com".into(), groups: None, join_value: Some("riley@example.com".into()) };
+            let id = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "sub-riley".into(), name: "riley@example.com".into(), email: "riley@example.com".into(), groups: None, username: None, join_value: Some("riley@example.com".into()) };
             let (u, joined) = a.user_for_identity_joined(&id, Some(&person("riley", "Riley Reader", false)), &store::homes_dir()).unwrap();
             assert!(joined && u.id == riley_id);
             assert_eq!(a.users.len(), count, "no second account");
