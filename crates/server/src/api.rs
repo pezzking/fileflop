@@ -520,6 +520,24 @@ fn list(req: Request, app: &App, user: &User) {
     reply(req, r);
 }
 
+/// For the list's columns "Created", "Made by" and "Changed by": what is known of each thing of a folder,
+/// asked once for the folder (never once per row), checked as the listing is.
+fn list_about(req: Request, app: &App, user: &User) {
+    let r = (|| {
+        let p = place_of(&req, app, user)?;
+        let dir = p.find(&q(&req, "path"))?;
+        if !dir.is_dir() {
+            return Err(gone());
+        }
+        let mut all = model::list_dir(&dir, q(&req, "hidden") == "1");
+        if p.shared() {
+            all.retain(|e| inside(&p.folder, &e.path).is_some());
+        }
+        Ok(crate::authors::about(app, &p, &all))
+    })();
+    reply(req, r);
+}
+
 fn index(req: Request, app: &App, user: &User) {
     let r = place_of(&req, app, user).map(|p| model::walk(&p.folder, q(&req, "hidden") == "1", INDEX_CAP).into_iter().map(|e| p.entry(e)).collect::<Vec<_>>());
     reply(req, r);
@@ -1221,6 +1239,9 @@ fn prefs(mut req: Request, app: &App, user: &User) {
     let start = app.settings.lock().unwrap().start.clone();
     let r = read_json::<Prefs>(&mut req).and_then(|mut p| {
         p.side_order = fileflop_shared::order::cleaned(&p.side_order);
+        p.list_widths = fileflop_shared::columns::cleaned(&p.list_widths);
+        p.columns_width = fileflop_shared::columns::columns_width(p.columns_width);
+        p.details_width = fileflop_shared::columns::details_width(p.details_width);
         // (A page of before doesn't say what the person chose: what differs from what they were handed.)
         if p.own.is_none() {
             p = fileflop_shared::start::chosen(&p, &store::prefs_for(&user.id, &start));
@@ -2226,6 +2247,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("thumb", false) => picture(req, app, &user, thumbs::THUMB_EDGE),
         ("preview", false) => picture(req, app, &user, thumbs::PREVIEW_EDGE),
         ("detail", false) => detail(req, app, &user),
+        ("list/about", false) => list_about(req, app, &user),
         ("text", false) => text(req, app, &user),
         ("head", false) => head(req, app, &user),
         // The page's own editor for text and code files (editors.rs).

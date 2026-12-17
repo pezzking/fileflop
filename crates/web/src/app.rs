@@ -795,6 +795,8 @@ pub struct FileflopApp {
     pub own_fields: crate::fields::FieldsState,
     /// The listings of the folders along the way, for the files shown as columns (`columns.rs`).
     pub columns: crate::columns::ColumnsState,
+    /// What the server told about the things of the folder shown, for some of the list's columns.
+    pub about: crate::listcols::AboutState,
 }
 
 impl FileflopApp {
@@ -897,6 +899,7 @@ impl FileflopApp {
             starred: Default::default(),
             own_fields: Default::default(),
             columns: Default::default(),
+            about: Default::default(),
         };
         theme::install_fonts(ctx);
         app.apply_theme(ctx);
@@ -2017,6 +2020,7 @@ impl FileflopApp {
 
     /// What is in the folder shown arrived.
     fn take_list(&mut self, dir: PathBuf, mut items: Vec<Entry>) {
+        self.about.listed();
         self.sort_items(&mut items);
         self.columns_heard(&dir, &items);
         let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
@@ -2155,7 +2159,7 @@ impl FileflopApp {
 
     /// Sorts by the chosen column; by rating, with the notes about files.
     pub(crate) fn sort_items(&self, items: &mut [Entry]) {
-        model::sort_rated(items, self.settings.sort_key, self.settings.sort_ascending, |e| self.rating_of(&e.path));
+        model::sort_with(items, self.settings.sort_key, self.settings.sort_ascending, |e| self.rating_of(&e.path), |e| self.created_of(e));
     }
 
     /// Leaves out what is rated less than the rating filter asks for.

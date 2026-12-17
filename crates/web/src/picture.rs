@@ -239,7 +239,12 @@ pub fn take(picture: Picture) -> Result<(), String> {
     let pad_view = std::env::var("FILEFLOP_SHOT_PAD_VIEW").unwrap_or_default();
     let has = |w: &str| pad_view.split(',').any(|v| v.trim() == w);
     let pads_size = if has("small") { 0 } else if has("large") { 2 } else { 1 };
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), ..Prefs::default() })?;
+    let mut prefs = Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), ..Prefs::default() };
+    shot_columns(&mut prefs);
+    if prefs.col_made_by || prefs.col_changed_by {
+        sample_made_here()?;
+    }
+    ask("/api/prefs", &prefs)?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
@@ -467,6 +472,21 @@ fn sample_control_panel() -> Result<(), String> {
         ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false, updates: false }))?;
     }
     Ok(())
+}
+
+/// A made-up file put in through Fileflop, so "Made by" and "Changed by" name someone.
+fn sample_made_here() -> Result<(), String> {
+    use fileflop_shared::api::{RootKind, State};
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+    let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", "Garden plan.txt")]);
+    match net::fetch_now("POST", &url, Body::Json("Beans in the north bed, tomatoes in the south.\n".into()))? {
+        (200..=299, _) => Ok(()),
+        (status, bytes) => Err(format!("The server refused the file ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+    }
 }
 
 /// Made-up text files in "Notes", for the viewer and the text editor.
@@ -746,6 +766,41 @@ fn ask<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {
     match net::fetch_now("POST", url, Body::Json(text))? {
         (200..=299, _) => Ok(()),
         (status, bytes) => Err(format!("The server refused {url} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+    }
+}
+
+/// FILEFLOP_SHOT_LIST="created,made_by,changed_by,tags,ending,rating,-size,-kind,-changed": the list's
+/// columns switched on (or off, with a "-"); FILEFLOP_SHOT_WIDTHS="size=200,changed=90,details=500,columns=300":
+/// widths as if pulled (a list column by its id, the details panel, the columns view).
+fn shot_columns(p: &mut Prefs) {
+    for c in std::env::var("FILEFLOP_SHOT_LIST").unwrap_or_default().split(',').map(str::trim).filter(|c| !c.is_empty()) {
+        let (on, id) = match c.strip_prefix('-') {
+            Some(id) => (false, id),
+            None => (true, c),
+        };
+        match id {
+            "size" => p.col_size = on,
+            "kind" => p.col_kind = on,
+            "changed" => p.col_changed = on,
+            "rating" => p.col_rating = on,
+            "created" => p.col_created = on,
+            "made_by" => p.col_made_by = on,
+            "changed_by" => p.col_changed_by = on,
+            "tags" => p.col_tags = on,
+            "ending" => p.col_ending = on,
+            _ => {}
+        }
+    }
+    for pair in std::env::var("FILEFLOP_SHOT_WIDTHS").unwrap_or_default().split(',') {
+        let Some((id, w)) = pair.split_once('=') else { continue };
+        let Ok(w) = w.trim().parse::<f32>() else { continue };
+        match id.trim() {
+            "details" => p.details_width = w,
+            "columns" => p.columns_width = w,
+            id => {
+                p.list_widths.insert(id.to_string(), w);
+            }
+        }
     }
 }
 

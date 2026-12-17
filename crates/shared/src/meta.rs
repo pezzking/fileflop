@@ -52,6 +52,20 @@ pub struct Prefs {
     pub col_kind: bool,
     pub col_changed: bool,
     pub col_rating: bool,
+    /// More columns, off at first (`crate::columns`): when the file was made, who made it and who changed it
+    /// last (through Fileflop), its tags, the ending of its name.
+    pub col_created: bool,
+    pub col_made_by: bool,
+    pub col_changed_by: bool,
+    pub col_tags: bool,
+    pub col_ending: bool,
+    /// The widths the person pulled the list's columns to, by the column's id (`crate::columns`); what
+    /// isn't here has its usual width.
+    pub list_widths: BTreeMap<String, f32>,
+    /// The width of the columns view's columns the person pulled; 0: the usual one.
+    pub columns_width: f32,
+    /// The width of the details pane at the right (`crate::columns::details_width`).
+    pub details_width: f32,
     /// Which mails the person wants: a folder shared with them, a comment on their files, their account
     /// ending soon.
     pub mail_shared: bool,
@@ -120,7 +134,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), text_wide: false, text_wrap: 0, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, starred_open: true, side_order: Vec::new(), own: None }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), text_wide: false, text_wrap: 0, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, col_created: false, col_made_by: false, col_changed_by: false, col_tags: false, col_ending: false, list_widths: BTreeMap::new(), columns_width: 0.0, details_width: crate::columns::DETAILS_USUAL, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, starred_open: true, side_order: Vec::new(), own: None }
     }
 }
 
@@ -535,6 +549,19 @@ mod tests {
         assert!(p.columns && !p.grid);
         p.set_view(FilesView::Tiles);
         assert!(p.grid && !p.columns);
+    }
+
+    #[test]
+    fn choices_kept_before_widths_could_be_pulled_still_load() {
+        let p: Prefs = serde_json::from_str(r#"{"theme":"moss","col_rating":true,"col_fields":["a/b"]}"#).unwrap();
+        assert!(p.col_rating && !p.col_created && !p.col_made_by && !p.col_changed_by && !p.col_tags && !p.col_ending, "the new columns are off");
+        assert!(p.list_widths.is_empty() && p.columns_width == 0.0 && p.details_width == crate::columns::DETAILS_USUAL);
+        let mut q = p.clone();
+        q.list_widths.insert("size".into(), 200.0);
+        q.col_tags = true;
+        q.details_width = 500.0;
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&q).unwrap()).unwrap();
+        assert!(back.col_tags && back.list_widths["size"] == 200.0 && back.details_width == 500.0);
     }
 
     #[test]

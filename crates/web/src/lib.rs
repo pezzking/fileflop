@@ -16,6 +16,7 @@ mod fields;
 mod find;
 mod icons;
 mod inside;
+mod listcols;
 mod markdown;
 mod mdtools;
 #[cfg(test)]

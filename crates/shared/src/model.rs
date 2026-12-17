@@ -321,6 +321,10 @@ pub enum SortKey {
     Modified,
     /// Highest rated first when going down; the ratings come from the notes about files.
     Rating,
+    /// When the file was made, as the file system says (the page asks for it: `columns::About`).
+    Created,
+    /// The ending of the name ("pdf", "docx"); folders and names without one first.
+    Ending,
 }
 
 /// Natural order: "File 2" before "File 10", capitals ignored.
@@ -437,9 +441,16 @@ pub fn sort(entries: &mut [Entry], key: SortKey, ascending: bool) {
 /// The same, with each entry's rating (0 to 5) for sorting by rating. What is compared is worked out once per
 /// entry (the name's `NaturalKey`, the kind's words, the rating), then the entries are put in that order.
 pub fn sort_rated(entries: &mut [Entry], key: SortKey, ascending: bool, rating: impl Fn(&Entry) -> u8) {
+    sort_with(entries, key, ascending, rating, |_| 0)
+}
+
+/// The same, also with when each entry was made (0: not known), for sorting by that.
+pub fn sort_with(entries: &mut [Entry], key: SortKey, ascending: bool, rating: impl Fn(&Entry) -> u8, created: impl Fn(&Entry) -> u64) {
     let names: Vec<NaturalKey> = entries.iter().map(|e| NaturalKey::new(&e.name)).collect();
     let kinds: Vec<String> = if key == SortKey::Kind { entries.iter().map(|e| e.kind.label(&e.name)).collect() } else { Vec::new() };
     let ratings: Vec<u8> = if key == SortKey::Rating { entries.iter().map(&rating).collect() } else { Vec::new() };
+    let made: Vec<u64> = if key == SortKey::Created { entries.iter().map(&created).collect() } else { Vec::new() };
+    let endings: Vec<String> = if key == SortKey::Ending { entries.iter().map(|e| if e.is_dir { String::new() } else { ext_of(&e.name) }).collect() } else { Vec::new() };
     let mut order: Vec<usize> = (0..entries.len()).collect();
     // (A stable sort, as before: entries that compare the same keep their order.)
     order.sort_by(|&i, &j| {
@@ -451,6 +462,8 @@ pub fn sort_rated(entries: &mut [Entry], key: SortKey, ascending: bool, rating: 
                 SortKey::Kind => kinds[i].cmp(&kinds[j]),
                 SortKey::Modified => a.modified.cmp(&b.modified),
                 SortKey::Rating => ratings[i].cmp(&ratings[j]),
+                SortKey::Created => made[i].cmp(&made[j]),
+                SortKey::Ending => endings[i].cmp(&endings[j]),
             }
             .then_with(|| names[i].cmp(&names[j]));
             if ascending {
@@ -633,6 +646,11 @@ mod tests {
                     SortKey::Kind => a.kind.label(&a.name).cmp(&b.kind.label(&b.name)),
                     SortKey::Modified => a.modified.cmp(&b.modified),
                     SortKey::Rating => rating(a).cmp(&rating(b)),
+                    SortKey::Created => (a.size * 7 % 11).cmp(&(b.size * 7 % 11)),
+                    SortKey::Ending => {
+                        let end = |e: &Entry| if e.is_dir { String::new() } else { ext_of(&e.name) };
+                        end(a).cmp(&end(b))
+                    }
                 }
                 .then_with(|| natural_cmp(&a.name, &b.name));
                 if ascending {
@@ -673,10 +691,10 @@ mod tests {
             })
             .collect();
         let rating = |e: &Entry| (e.size % 6) as u8;
-        for key in [SortKey::Name, SortKey::Size, SortKey::Kind, SortKey::Modified, SortKey::Rating] {
+        for key in [SortKey::Name, SortKey::Size, SortKey::Kind, SortKey::Modified, SortKey::Rating, SortKey::Created, SortKey::Ending] {
             for ascending in [true, false] {
                 let (mut now, mut before) = (entries.clone(), entries.clone());
-                sort_rated(&mut now, key, ascending, rating);
+                sort_with(&mut now, key, ascending, rating, |e| e.size * 7 % 11);
                 sorted_as_before(&mut before, key, ascending, rating);
                 let paths = |v: &[Entry]| v.iter().map(|e| e.path.clone()).collect::<Vec<_>>();
                 assert_eq!(paths(&now), paths(&before), "{key:?}, ascending {ascending}");

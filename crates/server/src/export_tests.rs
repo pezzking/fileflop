@@ -136,6 +136,8 @@ fn settings() -> ServerSettings {
     let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, ..Default::default() };
     s.helpers.insert("ffmpeg".into(), false);
     s.start.grid = true;
+    s.start.col_tags = true;
+    s.start.sort_key = fileflop_shared::model::SortKey::Created;
     s
 }
 
@@ -316,6 +318,10 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["server"]["name"], "Example files");
     assert_eq!(v["server"]["own_picture"], true);
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
+    assert_eq!((&v["view_defaults"]["column_tags"], &v["view_defaults"]["column_created"], &v["view_defaults"]["sort_by"]), (&serde_json::json!(true), &serde_json::json!(false), &serde_json::json!("created")), "the newer columns too");
+    for c in ["column_made_by", "column_changed_by", "column_ending"] {
+        assert_eq!(v["view_defaults"][c], false, "{c}");
+    }
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");

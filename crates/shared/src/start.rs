@@ -21,6 +21,11 @@ pub struct Start {
     pub col_kind: bool,
     pub col_changed: bool,
     pub col_rating: bool,
+    pub col_created: bool,
+    pub col_made_by: bool,
+    pub col_changed_by: bool,
+    pub col_tags: bool,
+    pub col_ending: bool,
     pub show_hidden: bool,
     pub side: bool,
 }
@@ -47,6 +52,11 @@ impl Start {
             col_kind: p.col_kind,
             col_changed: p.col_changed,
             col_rating: p.col_rating,
+            col_created: p.col_created,
+            col_made_by: p.col_made_by,
+            col_changed_by: p.col_changed_by,
+            col_tags: p.col_tags,
+            col_ending: p.col_ending,
             show_hidden: p.show_hidden,
             side: p.side,
         }
@@ -57,7 +67,10 @@ impl Start {
             "details" => (p.details, p.details_auto) = (self.details, self.details_auto),
             "view" => (p.grid, p.columns) = (self.grid, self.columns),
             "sort" => (p.sort_key, p.sort_ascending) = (self.sort_key, self.sort_ascending),
-            "columns" => (p.col_size, p.col_kind, p.col_changed, p.col_rating) = (self.col_size, self.col_kind, self.col_changed, self.col_rating),
+            "columns" => {
+                (p.col_size, p.col_kind, p.col_changed, p.col_rating) = (self.col_size, self.col_kind, self.col_changed, self.col_rating);
+                (p.col_created, p.col_made_by, p.col_changed_by, p.col_tags, p.col_ending) = (self.col_created, self.col_made_by, self.col_changed_by, self.col_tags, self.col_ending);
+            }
             "hidden" => p.show_hidden = self.show_hidden,
             "side" => p.side = self.side,
             _ => {}
@@ -122,6 +135,28 @@ mod tests {
         // Back to what it was: still the person's own choice from then on.
         let back = chosen(&Prefs { details: true, details_auto: false, ..seen.clone() }, &seen);
         assert!(with_start(back, &Start { details: false, ..Start::default() }).details);
+    }
+
+    #[test]
+    fn the_new_columns_are_a_default_and_a_width_is_no_choice_of_one() {
+        let p = with_start(Prefs::default(), &Start::default());
+        // A width pulled: still following the admin's columns.
+        let mut pulled = p.clone();
+        pulled.list_widths.insert("size".into(), 200.0);
+        pulled.details_width = 500.0;
+        pulled.columns_width = 300.0;
+        let kept = chosen(&pulled, &p);
+        assert!(kept.own.as_ref().unwrap().is_empty(), "a width is no choice of a default");
+        let seen = with_start(kept, &Start { col_tags: true, col_created: true, ..Start::default() });
+        assert!(seen.col_tags && seen.col_created && seen.list_widths["size"] == 200.0);
+        // A new column switched on by the person: the columns are theirs from then on.
+        let mine = chosen(&Prefs { col_ending: true, ..p.clone() }, &p);
+        assert_eq!(mine.own.as_ref().unwrap().iter().collect::<Vec<_>>(), ["columns"]);
+        let seen = with_start(mine, &Start { col_tags: true, ..Start::default() });
+        assert!(seen.col_ending && !seen.col_tags);
+        // Defaults kept before there were these columns still load, with them off.
+        let old: Start = serde_json::from_str(r#"{"col_rating":true}"#).unwrap();
+        assert!(old.col_rating && !old.col_created && !old.col_made_by && !old.col_changed_by && !old.col_tags && !old.col_ending);
     }
 
     #[test]

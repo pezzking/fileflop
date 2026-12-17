@@ -209,17 +209,3 @@ impl FileflopApp {
     }
 }
 
-/// A cell of the list showing a field's value.
-pub fn cell(p: &egui::Painter, x: f32, y: f32, text: &str, w: f32, pal: &crate::theme::Pal) {
-    if text.is_empty() {
-        return;
-    }
-    let g = elided(p, text, font(13.0), pal.subtle, w - 10.0);
-    p.galley(egui::pos2(x, y - g.size().y / 2.0), g, pal.subtle);
-}
-
-/// A column's name in the list's head.
-pub fn head(p: &egui::Painter, x: f32, y: f32, name: &str, w: f32, pal: &crate::theme::Pal) {
-    let g = elided(p, name, font(12.0), pal.faint, w - 10.0);
-    p.galley(egui::pos2(x, y - g.size().y / 2.0), g, pal.faint);
-}

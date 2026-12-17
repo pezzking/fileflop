@@ -2028,6 +2028,31 @@ fn the_server_lets_in_only_who_signed_in() {
     // Inside the home: fine. Outside it, however asked: not found.
     let me_change = [("Cookie", session.as_str()), (CHANGE_HEADER, "1")];
     assert_eq!(ask(port, "GET", &format!("/api/list?root={home_id}&path=/"), &me, b"").0, 200);
+    // The list's columns "Created", "Made by", "Changed by": one answer for a whole big folder, quick, with
+    // a thing for each one listed and nothing hidden.
+    {
+        let homes: Vec<PathBuf> = std::fs::read_dir(root.join("data/homes")).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        assert_eq!(homes.len(), 1, "{homes:?}");
+        let big = homes[0].join("Big");
+        std::fs::create_dir_all(&big).unwrap();
+        for i in 0..10_000 {
+            std::fs::write(big.join(format!("file {i}.txt")), b"x").unwrap();
+        }
+        std::fs::write(big.join(".hidden"), b"x").unwrap();
+        let t = std::time::Instant::now();
+        let (status, _, body) = ask(port, "GET", &format!("/api/list/about?root={home_id}&path=/Big"), &me, b"");
+        let took = t.elapsed();
+        assert_eq!(status, 200);
+        let about: Vec<fileflop_shared::columns::About> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(about.len(), 10_000);
+        assert!(about.iter().all(|a| a.path.starts_with("/Big") && a.made_by.is_none() && a.changed_by.is_none()), "put there outside Fileflop: nobody is named");
+        // (The file system of the computer running the tests may not say when files were made: not checked.)
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+        eprintln!("list/about of 10,000 files: {took:?}");
+        let hidden: Vec<fileflop_shared::columns::About> = serde_json::from_slice(&ask(port, "GET", &format!("/api/list/about?root={home_id}&path=/Big&hidden=1"), &me, b"").2).unwrap();
+        assert_eq!(hidden.len(), 10_001);
+        std::fs::remove_dir_all(&big).unwrap();
+    }
     for bad in ["/../../outside.txt", "..%2F..%2Foutside.txt", "/.fileflop/meta.json"] {
         let (status, _, body) = ask(port, "GET", &format!("/api/file?root={home_id}&path={bad}&mode=raw"), &me, b"");
         assert_ne!(status, 200, "{bad}");
@@ -2174,6 +2199,18 @@ fn the_server_lets_in_only_who_signed_in() {
         prefs.side_order = ["view:trash", "s-gone", "view:photos", "view:trash", &"x".repeat(500)].map(String::from).to_vec();
         assert_eq!(ask(port, "POST", "/api/prefs", &riley, serde_json::to_string(&prefs).unwrap().as_bytes()).0, 200);
         assert_eq!(state().prefs.side_order, ["s-gone", "view:photos", "view:trash"], "no id twice, none too long");
+        // Widths pulled: kept, clamped, no more than so many.
+        let mut prefs = state().prefs;
+        prefs.list_widths = (0..200).map(|i| (format!("c{i:03}"), i as f32 * 5.0)).collect();
+        prefs.list_widths.insert("size".into(), f32::MAX);
+        prefs.details_width = 9000.0;
+        prefs.columns_width = 1.0;
+        assert_eq!(ask(port, "POST", "/api/prefs", &riley, serde_json::to_string(&prefs).unwrap().as_bytes()).0, 200);
+        let kept = state().prefs;
+        assert_eq!(kept.list_widths.len(), fileflop_shared::columns::MOST_KEPT);
+        assert!(kept.list_widths.values().all(|w| (fileflop_shared::columns::LIST_LEAST..=fileflop_shared::columns::LIST_MOST).contains(w)));
+        assert_eq!(kept.list_widths["c000"], fileflop_shared::columns::LIST_LEAST);
+        assert_eq!((kept.details_width, kept.columns_width), (fileflop_shared::columns::DETAILS_MOST, fileflop_shared::columns::COLUMNS_LEAST));
         let old = br#"{"theme":"auto","grid":false}"#;
         assert_eq!(ask(port, "POST", "/api/prefs", &riley, old).0, 200, "choices stored before there was an order still load");
         assert!(state().prefs.side_order.is_empty());
@@ -2413,7 +2450,7 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
         assert!(!text.contains("RILEYS-OWN") && !text.contains("mine.txt") && !text.contains("Inner"), "{what}: {text}");
     };
     for path in ["/", "/Aside", "/Aside/mine.txt"] {
-        for what in ["list", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit"] {
+        for what in ["list", "list/about", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit"] {
             let (status, _, body) = get_as(member, &format!("/api/{what}?root={home}&path={path}"));
             refused(&format!("{what} {path}"), status, &body);
         }
@@ -3345,7 +3382,7 @@ fn sharing_with_people_reaches_only_the_folder(port: u16, root: &std::path::Path
             let (status, _, body) = get_as(member, &format!("/api/file?root={sid}&path={bad}&mode={mode}"));
             no_secret(&format!("file {bad} {mode}"), status, &body);
         }
-        for what in ["list", "text", "thumb", "preview", "detail", "zip", "size"] {
+        for what in ["list", "list/about", "text", "thumb", "preview", "detail", "zip", "size"] {
             let (status, _, body) = get_as(member, &format!("/api/{what}?root={sid}&path={bad}"));
             no_secret(&format!("{what} {bad}"), status, &body);
             assert!(!String::from_utf8_lossy(&body).contains("secret.txt"), "{what} {bad}");

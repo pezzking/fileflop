@@ -242,9 +242,49 @@ pub(crate) fn detail(app: &App, p: &Place, path: &Path) -> Detail {
     Detail {
         made: author.made.as_ref().map(|d| d.at).or(born),
         made_by: author.made.as_ref().and_then(name),
-        changed_by: author.changed.as_ref().filter(|d| !is_dir && d.at == time).and_then(name),
+        changed_by: last_change(&author, is_dir, time).and_then(name),
         ..Detail::default()
     }
+}
+
+/// The last change noted, when it is still the file's last one (the file says it was changed at `time`):
+/// a folder has none of its own.
+fn last_change(a: &Author, is_dir: bool, time: u64) -> Option<&Did> {
+    a.changed.as_ref().filter(|d| !is_dir && d.at == time)
+}
+
+/// What the list's columns "Created", "Made by" and "Changed by" show for the things of one folder, as
+/// listed (`entries`, real paths): the book is read once and the accounts are asked once, whatever the
+/// number of things. The rules are those of the details panel (`detail`).
+pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<fileflop_shared::columns::About> {
+    let b = open(&p.base);
+    let (authors, mut names): (Vec<Author>, HashMap<String, Option<String>>) = {
+        let mut o = b.lock().unwrap_or_else(|e| e.into_inner());
+        o.used = Instant::now();
+        let authors: Vec<Author> = entries.iter().map(|e| o.book.items.get(&p.noted(&e.path)).cloned().unwrap_or_default()).collect();
+        let names = authors.iter().flat_map(|a| [&a.made, &a.changed]).flatten().map(|d| (d.by.clone(), o.book.names.get(&d.by).cloned())).collect();
+        (authors, names)
+    };
+    // The names as they are now; of someone who is gone, as they were.
+    {
+        let accounts = app.accounts.lock().unwrap();
+        for (id, was) in names.iter_mut() {
+            if let Some(u) = accounts.user(id) {
+                *was = Some(u.shown_name().to_string());
+            }
+        }
+    }
+    let name = |d: &Did| names.get(&d.by).cloned().flatten();
+    entries
+        .iter()
+        .zip(authors)
+        .map(|(e, a)| fileflop_shared::columns::About {
+            path: p.entry(model::Entry { path: e.path.clone(), ..e.clone() }).path,
+            created: std::fs::metadata(&e.path).map(|m| seconds(m.created())).unwrap_or(0),
+            made_by: a.made.as_ref().and_then(name),
+            changed_by: last_change(&a, e.is_dir, e.modified).and_then(name),
+        })
+        .collect()
 }
 
 #[cfg(test)]
