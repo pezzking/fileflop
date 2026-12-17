@@ -70,6 +70,10 @@ pub const LDAP_SYNC_HOURS: &str = "FILEFLOP_LDAP_SYNC_HOURS";
 /// Whether people who are not admins may add external storage of their own (FTP, S3, SMB): 1, or 0 (the default).
 pub const MEMBERS_ADD_STORAGE: &str = "FILEFLOP_MEMBERS_ADD_STORAGE";
 
+/// The languages people can choose, by code ("en,nl,de"), and the default one ("nl") (plan 043).
+pub const LANGUAGES: &str = "FILEFLOP_LANGUAGES";
+pub const LANGUAGE: &str = "FILEFLOP_LANGUAGE";
+
 /// New files in Fileflop's own storage are encrypted: 1, 0, or read (what was encrypted is still opened).
 pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
 

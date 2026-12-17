@@ -1221,6 +1221,9 @@ fn prefs(mut req: Request, app: &App, user: &User) {
     let start = app.settings.lock().unwrap().start.clone();
     let r = read_json::<Prefs>(&mut req).and_then(|mut p| {
         p.side_order = fileflop_shared::order::cleaned(&p.side_order);
+        if !p.lang.is_empty() && !fileflop_shared::words::is_known(&p.lang) {
+            return Err(bad("That isn't a language Fileflop has."));
+        }
         // (A page of before doesn't say what the person chose: what differs from what they were handed.)
         if p.own.is_none() {
             p = fileflop_shared::start::chosen(&p, &store::prefs_for(&user.id, &start));
@@ -2093,6 +2096,19 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 only_admin()?;
                 crate::env::not_set_by_it(&a, fileflop_shared::env::MEMBERS_ADD_STORAGE).map_err(bad)?;
                 a.members_add_storage = on;
+            }
+            AdminOp::SetLanguages { languages, default } => {
+                only_admin()?;
+                let (languages, default) = fileflop_shared::words::checked(&languages, &default).map_err(bad)?;
+                let (now, now_default) = a.languages_now();
+                if languages != now {
+                    crate::env::not_set_by_it(&a, fileflop_shared::env::LANGUAGES).map_err(bad)?;
+                }
+                if default != now_default {
+                    crate::env::not_set_by_it(&a, fileflop_shared::env::LANGUAGE).map_err(bad)?;
+                }
+                a.languages = languages;
+                a.language = default;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}

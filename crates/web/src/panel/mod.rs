@@ -342,7 +342,7 @@ impl FileflopApp {
                     ui.add_space(18.0);
                     return;
                 }
-                let tag = page.tag.and_then(|t| t(self, ui));
+                let tag = page.tag.and_then(|said| said(self, ui));
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(page.title).font(display(22.0)).color(pal.text));
                     if let Some((words, ink)) = tag {

@@ -899,6 +899,7 @@ impl FileflopApp {
             columns: Default::default(),
         };
         theme::install_fonts(ctx);
+        crate::lang::install();
         app.apply_theme(ctx);
         app.load_state();
         app.hear_folder_drops();
@@ -3561,6 +3562,7 @@ impl FileflopApp {
             net::own_find(own_find);
         }
         self.pad_paste_switch();
+        self.follow_lang(&ctx);
         self.drop_at = None;
         self.drop_spots.clear();
         self.draw(ui);

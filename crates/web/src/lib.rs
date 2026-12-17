@@ -16,6 +16,8 @@ mod fields;
 mod find;
 mod icons;
 mod inside;
+// The page in five languages (plan 043).
+pub mod lang;
 mod markdown;
 mod mdtools;
 #[cfg(test)]

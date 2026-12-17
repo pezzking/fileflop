@@ -16,3 +16,5 @@ pub mod search;
 pub mod start;
 pub mod stl;
 pub mod users;
+// The page's languages and its words in them (plan 043).
+pub mod words;

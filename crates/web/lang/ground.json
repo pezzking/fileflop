@@ -1,0 +1,314 @@
+{
+  "A minute ago": {
+    "nl": "Een minuut geleden",
+    "de": "Vor einer Minute",
+    "fr": "Il y a une minute",
+    "es": "Hace un minuto"
+  },
+  "An hour ago": {
+    "nl": "Een uur geleden",
+    "de": "Vor einer Stunde",
+    "fr": "Il y a une heure",
+    "es": "Hace una hora"
+  },
+  "Apr": {
+    "nl": "apr",
+    "de": "Apr.",
+    "fr": "avr.",
+    "es": "abr"
+  },
+  "April": {
+    "nl": "april",
+    "de": "April",
+    "fr": "avril",
+    "es": "abril"
+  },
+  "Aug": {
+    "nl": "aug",
+    "de": "Aug.",
+    "fr": "août",
+    "es": "ago"
+  },
+  "August": {
+    "nl": "augustus",
+    "de": "August",
+    "fr": "août",
+    "es": "agosto"
+  },
+  "Dec": {
+    "nl": "dec",
+    "de": "Dez.",
+    "fr": "déc.",
+    "es": "dic"
+  },
+  "December": {
+    "nl": "december",
+    "de": "Dezember",
+    "fr": "décembre",
+    "es": "diciembre"
+  },
+  "Feb": {
+    "nl": "feb",
+    "de": "Feb.",
+    "fr": "févr.",
+    "es": "feb"
+  },
+  "February": {
+    "nl": "februari",
+    "de": "Februar",
+    "fr": "février",
+    "es": "febrero"
+  },
+  "Fri": {
+    "nl": "vr",
+    "de": "Fr.",
+    "fr": "ven.",
+    "es": "vie"
+  },
+  "Friday": {
+    "nl": "vrijdag",
+    "de": "Freitag",
+    "fr": "vendredi",
+    "es": "viernes"
+  },
+  "Jan": {
+    "nl": "jan",
+    "de": "Jan.",
+    "fr": "janv.",
+    "es": "ene"
+  },
+  "January": {
+    "nl": "januari",
+    "de": "Januar",
+    "fr": "janvier",
+    "es": "enero"
+  },
+  "Jul": {
+    "nl": "jul",
+    "de": "Juli",
+    "fr": "juil.",
+    "es": "jul"
+  },
+  "July": {
+    "nl": "juli",
+    "de": "Juli",
+    "fr": "juillet",
+    "es": "julio"
+  },
+  "Jun": {
+    "nl": "jun",
+    "de": "Juni",
+    "fr": "juin",
+    "es": "jun"
+  },
+  "June": {
+    "nl": "juni",
+    "de": "Juni",
+    "fr": "juin",
+    "es": "junio"
+  },
+  "Just now": {
+    "nl": "Zojuist",
+    "de": "Gerade eben",
+    "fr": "À l'instant",
+    "es": "Ahora mismo"
+  },
+  "Mar": {
+    "nl": "mrt",
+    "de": "März",
+    "fr": "mars",
+    "es": "mar"
+  },
+  "March": {
+    "nl": "maart",
+    "de": "März",
+    "fr": "mars",
+    "es": "marzo"
+  },
+  "May": {
+    "nl": "mei",
+    "de": "Mai",
+    "fr": "mai",
+    "es": "mayo"
+  },
+  "Mon": {
+    "nl": "ma",
+    "de": "Mo.",
+    "fr": "lun.",
+    "es": "lun"
+  },
+  "Monday": {
+    "nl": "maandag",
+    "de": "Montag",
+    "fr": "lundi",
+    "es": "lunes"
+  },
+  "Nov": {
+    "nl": "nov",
+    "de": "Nov.",
+    "fr": "nov.",
+    "es": "nov"
+  },
+  "November": {
+    "nl": "november",
+    "de": "November",
+    "fr": "novembre",
+    "es": "noviembre"
+  },
+  "Oct": {
+    "nl": "okt",
+    "de": "Okt.",
+    "fr": "oct.",
+    "es": "oct"
+  },
+  "October": {
+    "nl": "oktober",
+    "de": "Oktober",
+    "fr": "octobre",
+    "es": "octubre"
+  },
+  "Sat": {
+    "nl": "za",
+    "de": "Sa.",
+    "fr": "sam.",
+    "es": "sáb"
+  },
+  "Saturday": {
+    "nl": "zaterdag",
+    "de": "Samstag",
+    "fr": "samedi",
+    "es": "sábado"
+  },
+  "Sep": {
+    "nl": "sep",
+    "de": "Sept.",
+    "fr": "sept.",
+    "es": "sept"
+  },
+  "September": {
+    "nl": "september",
+    "de": "September",
+    "fr": "septembre",
+    "es": "septiembre"
+  },
+  "Sun": {
+    "nl": "zo",
+    "de": "So.",
+    "fr": "dim.",
+    "es": "dom"
+  },
+  "Sunday": {
+    "nl": "zondag",
+    "de": "Sonntag",
+    "fr": "dimanche",
+    "es": "domingo"
+  },
+  "Thu": {
+    "nl": "do",
+    "de": "Do.",
+    "fr": "jeu.",
+    "es": "jue"
+  },
+  "Thursday": {
+    "nl": "donderdag",
+    "de": "Donnerstag",
+    "fr": "jeudi",
+    "es": "jueves"
+  },
+  "Today": {
+    "nl": "Vandaag",
+    "de": "Heute",
+    "fr": "Aujourd'hui",
+    "es": "Hoy"
+  },
+  "Today {time}": {
+    "nl": "Vandaag {time}",
+    "de": "Heute {time}",
+    "fr": "Aujourd'hui {time}",
+    "es": "Hoy {time}"
+  },
+  "Tue": {
+    "nl": "di",
+    "de": "Di.",
+    "fr": "mar.",
+    "es": "mar"
+  },
+  "Tuesday": {
+    "nl": "dinsdag",
+    "de": "Dienstag",
+    "fr": "mardi",
+    "es": "martes"
+  },
+  "Wed": {
+    "nl": "wo",
+    "de": "Mi.",
+    "fr": "mer.",
+    "es": "mié"
+  },
+  "Wednesday": {
+    "nl": "woensdag",
+    "de": "Mittwoch",
+    "fr": "mercredi",
+    "es": "miércoles"
+  },
+  "Yesterday": {
+    "nl": "Gisteren",
+    "de": "Gestern",
+    "fr": "Hier",
+    "es": "Ayer"
+  },
+  "Yesterday {time}": {
+    "nl": "Gisteren {time}",
+    "de": "Gestern {time}",
+    "fr": "Hier {time}",
+    "es": "Ayer {time}"
+  },
+  "{day} {month} {year}": {
+    "nl": "{day} {month} {year}",
+    "de": "{day}. {month} {year}",
+    "fr": "{day} {month} {year}",
+    "es": "{day} {month} {year}"
+  },
+  "{day} {month} {year}, {time}": {
+    "nl": "{day} {month} {year}, {time}",
+    "de": "{day}. {month} {year}, {time}",
+    "fr": "{day} {month} {year}, {time}",
+    "es": "{day} de {month} de {year}, {time}"
+  },
+  "{day} {month}, {time}": {
+    "nl": "{day} {month}, {time}",
+    "de": "{day}. {month}, {time}",
+    "fr": "{day} {month}, {time}",
+    "es": "{day} {month}, {time}"
+  },
+  "{month} {year}": {
+    "nl": "{month} {year}",
+    "de": "{month} {year}",
+    "fr": "{month} {year}",
+    "es": "{month} de {year}"
+  },
+  "{n} hours ago": {
+    "nl": "{n} uur geleden",
+    "de": "Vor {n} Stunden",
+    "fr": "Il y a {n} heures",
+    "es": "Hace {n} horas"
+  },
+  "{n} minutes ago": {
+    "nl": "{n} minuten geleden",
+    "de": "Vor {n} Minuten",
+    "fr": "Il y a {n} minutes",
+    "es": "Hace {n} minutos"
+  },
+  "{weekday} {day} {month}": {
+    "nl": "{weekday} {day} {month}",
+    "de": "{weekday}, {day}. {month}",
+    "fr": "{weekday} {day} {month}",
+    "es": "{weekday} {day} {month}"
+  },
+  "{weekday} {day} {month} {year}": {
+    "nl": "{weekday} {day} {month} {year}",
+    "de": "{weekday}, {day}. {month} {year}",
+    "fr": "{weekday} {day} {month} {year}",
+    "es": "{weekday}, {day} de {month} de {year}"
+  }
+}

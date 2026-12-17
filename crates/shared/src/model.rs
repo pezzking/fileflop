@@ -500,30 +500,43 @@ pub fn now() -> u64 {
     chrono::Utc::now().timestamp().max(0) as u64
 }
 
-/// "Today 14:02", "Yesterday 09:30", "3 Mar 2026" in the computer's own time zone.
+/// "Today 14:02", "Yesterday 09:30", "3 Mar 2026" in the computer's own time zone (and in the page's
+/// language: `words`).
 pub fn human_time(secs: u64) -> String {
+    use crate::words::{month_short, tf};
     use chrono::{Datelike, Local, TimeZone};
     if secs == 0 {
         return "—".into();
     }
-    let Some(t) = Local.timestamp_opt(secs as i64, 0).single() else { return "—".into() };
+    let Some(at) = Local.timestamp_opt(secs as i64, 0).single() else { return "—".into() };
     let today = Local::now().date_naive();
-    let day = t.date_naive();
+    let day = at.date_naive();
     let days = (today - day).num_days();
+    let time = at.format("%H:%M").to_string();
     if days == 0 {
-        format!("Today {}", t.format("%H:%M"))
+        tf("Today {time}", &[("time", &time)])
     } else if days == 1 {
-        format!("Yesterday {}", t.format("%H:%M"))
+        tf("Yesterday {time}", &[("time", &time)])
     } else if day.year() == today.year() {
-        t.format("%-d %b, %H:%M").to_string()
+        tf("{day} {month}, {time}", &[("day", &day.day()), ("month", &month_short(day.month())), ("time", &time)])
     } else {
-        t.format("%-d %b %Y").to_string()
+        short_day(day)
     }
 }
 
+/// "3 Mar 2026", in the page's language.
+fn short_day(d: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    crate::words::tf("{day} {month} {year}", &[("day", &d.day()), ("month", &crate::words::month_short(d.month())), ("year", &d.year())])
+}
+
 pub fn full_time(secs: u64) -> String {
-    use chrono::{Local, TimeZone};
-    Local.timestamp_opt(secs as i64, 0).single().map(|t| t.format("%-d %B %Y, %H:%M").to_string()).unwrap_or_else(|| "—".into())
+    use chrono::{Datelike, Local, TimeZone};
+    Local
+        .timestamp_opt(secs as i64, 0)
+        .single()
+        .map(|at| crate::words::tf("{day} {month} {year}, {time}", &[("day", &at.day()), ("month", &crate::words::month(at.month())), ("year", &at.year()), ("time", &at.format("%H:%M"))]))
+        .unwrap_or_else(|| "—".into())
 }
 
 /// "3 Mar 2026" in the computer's own time zone; None for 0 (not known).
@@ -532,12 +545,12 @@ pub fn day_of(secs: u64) -> Option<String> {
     if secs == 0 {
         return None;
     }
-    Local.timestamp_opt(secs as i64, 0).single().map(|t| t.format("%-d %b %Y").to_string())
+    Local.timestamp_opt(secs as i64, 0).single().map(|at| short_day(at.date_naive()))
 }
 
 /// A day kept as "2027-03-31", written "31 Mar 2027". It is a day, not a moment: no time zone moves it.
 pub fn day_text(day: &str) -> String {
-    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_else(|_| day.to_string())
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").map(short_day).unwrap_or_else(|_| day.to_string())
 }
 
 /// A path inside the home folder, written with "/" (the key for stars, tags, notes and links).

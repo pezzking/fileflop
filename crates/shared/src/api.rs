@@ -727,6 +727,8 @@ pub enum AdminOp {
     /// People who are not admins may add external storage of their own (FTP, S3, SMB), or not (`on` false).
     /// What they added before stays theirs either way.
     SetMembersAddStorage { on: bool },
+    /// The languages people can choose (at least one) and the default among them (plan 043).
+    SetLanguages { languages: Vec<String>, default: String },
     /// Reads every file again for searching inside them.
     RebuildSearch,
     /// Search by meaning: the embedding server.
@@ -1168,9 +1170,12 @@ pub fn log_day(days_ago: u32) -> (String, u64, u64) {
     let day = Local::now().date_naive() - Duration::days(days_ago as i64);
     let start = |d: chrono::NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|t| Local.from_local_datetime(&t).earliest()).map(|t| t.timestamp().max(0) as u64).unwrap_or(0);
     let name = match days_ago {
-        0 => "Today".to_string(),
-        1 => "Yesterday".to_string(),
-        _ => day.format("%a %-d %b").to_string(),
+        0 => crate::words::t("Today").to_string(),
+        1 => crate::words::t("Yesterday").to_string(),
+        _ => {
+            use chrono::Datelike;
+            crate::words::tf("{weekday} {day} {month}", &[("weekday", &crate::words::day_short(day.weekday().num_days_from_monday())), ("day", &day.day()), ("month", &crate::words::month_short(day.month()))])
+        }
     };
     (name, start(day), start(day + Duration::days(1)))
 }
@@ -1447,17 +1452,22 @@ pub struct Looks {
     /// "scenic" a painted sky over hills in the theme's colours.
     #[serde(default)]
     pub sign_in_background: String,
+    /// The languages people can choose (codes, in the order of `words::LANGS`; never empty) and the default
+    /// one, for people who haven't chosen and for the sign-in screen (plan 043).
+    pub languages: Vec<String>,
+    pub language: String,
 }
 
 impl Default for Looks {
     fn default() -> Self {
-        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new() }
+        let (languages, language) = crate::words::settle(&[], "");
+        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new(), languages, language }
     }
 }
 
 impl Looks {
     pub fn of(s: &ServerSettings) -> Looks {
-        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new() }
+        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), ..Looks::default() }
     }
 }
 

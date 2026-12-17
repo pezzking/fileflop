@@ -464,6 +464,11 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         }
         AdminOp::SetMemberHomes { on } => (LogKind::Settings, String::new(), if *on { "Switched My files on for members".into() } else { "Switched My files off for members".into() }),
         AdminOp::SetMembersAddStorage { on } => (LogKind::Settings, String::new(), if *on { "Members may add external storage".into() } else { "Only admins add external storage".into() }),
+        AdminOp::SetLanguages { languages, default } => {
+            let codes: Vec<&str> = languages.iter().map(|l| l.trim()).filter(|l| fileflop_shared::words::is_known(l)).collect();
+            let default = if fileflop_shared::words::is_known(default.trim()) { default.trim() } else { "?" };
+            (LogKind::Settings, String::new(), format!("Set the languages to {} and the default to {default}", codes.join(", ")))
+        }
     };
     let mut e = by(kind, user);
     e.to = to;

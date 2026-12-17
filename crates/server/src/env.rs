@@ -158,6 +158,9 @@ pub struct State {
     file_home_template: crate::homes::Template,
     /// Whether members may add external storage, as the accounts file has it (the same).
     file_members_add_storage: bool,
+    /// The languages and the default one as the accounts file has them (the same).
+    file_languages: Vec<String>,
+    file_language: String,
     pub places: Vec<Place>,
     /// Sections and mounts made in the control panel that have the name of one of the environment's:
     /// set aside while it is there, written back as they were (with where they were in the list).
@@ -446,6 +449,7 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             out.push("Whether members may add external storage stays as it was.".into());
         }
     }
+    languages(a, env, &mut state, &mut out, &mut used);
     let tried_sections = sections(a, env, &mut state, &mut out);
     let tried_mounts = mounts(a, env, &mut state, &mut out);
     // Where new users' files are made: after the mounts, whose names it gives.
@@ -484,6 +488,47 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
     let save = now != a.env_places || groups_differ;
     a.env = state;
     Applied { lines: out.into_iter().map(|l| format!("fileflop: {l}")).collect(), save }
+}
+
+/// The languages people can choose (`FILEFLOP_LANGUAGES`, codes with commas between) and the default one
+/// (`FILEFLOP_LANGUAGE`). A wrong value is said by its name and leaves that setting as it was.
+fn languages(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String>, used: &mut Vec<&str>) {
+    use fileflop_shared::words::{is_known, settle};
+    let codes = |v: &str| v.split([',', ' ', ';']).map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty()).collect::<Vec<_>>();
+    match env.value(LANGUAGES) {
+        Ok(Some(v)) => {
+            let list = codes(&v);
+            match list.iter().find(|c| !is_known(c)) {
+                _ if list.is_empty() => out.push(format!("{LANGUAGES} names no language: give codes like en,nl,de. The languages stay as they were.")),
+                Some(odd) => out.push(format!("{LANGUAGES} names \"{odd}\", which isn't a language Fileflop has (en, nl, de, fr, es). The languages stay as they were.")),
+                None => {
+                    state.file_languages = std::mem::replace(&mut a.languages, settle(&list, "").0);
+                    state.set.push(LANGUAGES.to_string());
+                    used.push("the languages");
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
+    match env.value(LANGUAGE) {
+        Ok(Some(v)) => {
+            let code = v.trim().to_lowercase();
+            if is_known(&code) {
+                state.file_language = std::mem::replace(&mut a.language, code);
+                state.set.push(LANGUAGE.to_string());
+                used.push("the default language");
+            } else {
+                out.push(format!("{LANGUAGE} is \"{}\", which isn't a language Fileflop has (en, nl, de, fr, es). The default language stays as it was.", v.trim()));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
+    let (list, default) = settle(&a.languages, &a.language);
+    if state.set.iter().any(|s| s == LANGUAGE) && default != a.language {
+        out.push(format!("{LANGUAGE} is {}, which isn't one of the languages people can choose ({}): {default} is the default.", a.language, list.join(", ")));
+    }
 }
 
 /// Is this a variable Fileflop reads? Only the parts read here are looked at: the others are read elsewhere.
@@ -887,6 +932,12 @@ pub fn for_disk(a: &Accounts) -> Accounts {
     if s.locked(MEMBERS_ADD_STORAGE) {
         d.members_add_storage = s.file_members_add_storage;
     }
+    if s.locked(LANGUAGES) {
+        d.languages = s.file_languages.clone();
+    }
+    if s.locked(LANGUAGE) {
+        d.language = s.file_language.clone();
+    }
     d.sections.retain(|x| s.place(&x.id).is_none());
     d.mounts.retain(|x| s.place(&x.id).is_none());
     for (i, x) in &s.covered_sections {
@@ -1111,6 +1162,39 @@ mod tests {
         let r = apply(&mut c, &Env::of(&[(MEMBERS_ADD_STORAGE, "maybe")]));
         assert!(c.members_add_storage && joined(&r).contains("FILEFLOP_MEMBERS_ADD_STORAGE is 1 or 0") && !c.env.view().locked(MEMBERS_ADD_STORAGE), "{}", joined(&r));
         assert!(not_set_by_it(&c, MEMBERS_ADD_STORAGE).is_ok());
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_languages_are_locked_while_the_environment_sets_them_and_the_file_keeps_its_own() {
+        let (_d, mut a) = start("env-languages");
+        let all: Vec<String> = fileflop_shared::words::LANGS.iter().map(|(c, _)| c.to_string()).collect();
+        assert_eq!(a.languages_now(), (all.clone(), "en".to_string()), "accounts of before: all five, English");
+        // Set in the file by the control panel.
+        a.languages = vec!["en".into(), "fr".into()];
+        a.language = "fr".into();
+        a.save().unwrap();
+        let mut a = Accounts::load();
+        let r = apply(&mut a, &Env::of(&[(LANGUAGES, "NL, de ,en"), (LANGUAGE, "nl")]));
+        assert!(joined(&r).contains("the languages") && joined(&r).contains("the default language"), "{}", joined(&r));
+        assert_eq!(a.languages_now(), (vec!["en".to_string(), "nl".to_string(), "de".to_string()], "nl".to_string()));
+        assert!(a.env.view().locked(LANGUAGES) && a.env.view().locked(LANGUAGE));
+        assert!(not_set_by_it(&a, LANGUAGE).unwrap_err().contains(LANGUAGE));
+        // Written down: the file's own.
+        a.save().unwrap();
+        let b = Accounts::load();
+        assert_eq!((b.languages.clone(), b.language.clone()), (vec!["en".to_string(), "fr".to_string()], "fr".to_string()));
+        // A default that isn't among the languages: said, and the first that is used.
+        let mut c = Accounts::load();
+        let r = apply(&mut c, &Env::of(&[(LANGUAGES, "de,es"), (LANGUAGE, "nl")]));
+        assert!(joined(&r).contains("FILEFLOP_LANGUAGE is nl, which isn't one of"), "{}", joined(&r));
+        assert_eq!(c.languages_now(), (vec!["de".to_string(), "es".to_string()], "de".to_string()));
+        // A wrong value: said by its name, and that setting stays as the file has it.
+        let mut d = Accounts::load();
+        let r = apply(&mut d, &Env::of(&[(LANGUAGES, "en,klingon"), (LANGUAGE, "xx")]));
+        assert!(joined(&r).contains("FILEFLOP_LANGUAGES names \"klingon\"") && joined(&r).contains("FILEFLOP_LANGUAGE is \"xx\""), "{}", joined(&r));
+        assert_eq!(d.languages_now(), (vec!["en".to_string(), "fr".to_string()], "fr".to_string()));
+        assert!(!d.env.view().locked(LANGUAGES) && !d.env.view().locked(LANGUAGE));
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
