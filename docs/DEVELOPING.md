@@ -189,7 +189,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/users.rs`, `crates/shared/src/users.rs` | The Users page's requests (`/api/users/…`) and their messages: the sync, a person's place, the default, the folder chooser of the mounted sources |
 | `crates/server/src/ca.rs` | A CA certificate of one's own (`FILEFLOP_OIDC_CA_CERT`, `FILEFLOP_LDAP_CA_CERT`): reading it, only from inside the data folder, the TLS settings that trust it alone, and plain words for a certificate that is refused |
 | `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Test sign-in" button; the join with the provider's sign-in (`find_for_join`, asked without holding the accounts; tests give it a made-up directory) |
-| `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip |
+| `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip (`unzip_protected`: locked zips, AES-256 and ZipCrypto; the password is checked on the first locked file before anything is written; the markers `ZIP_NEEDS_PASSWORD`/`ZIP_WRONG_PASSWORD` of `shared/api.rs` come with status 422 and open the page's `Dialog::ZipPassword`; `Op::Unzip`'s `Secret` never shows in `{:?}`; tests: `unzip_password_tests.rs`) |
 | `crates/server/src/thumbs.rs` | Thumbnails and previews (the Previews and editors page), with the helper programs |
 | `crates/server/src/share.rs` | Sharing links (`/s/...`) |
 | `crates/server/src/parts.rs` | Files on their way out: their length, the part asked for (`Range`, with an `ETag` so a part always fits the rest), and the connection ended when a file turns out shorter than said. A download in parts is written in the log, and counted, once |

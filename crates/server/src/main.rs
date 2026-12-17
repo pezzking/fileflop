@@ -75,6 +75,8 @@ mod ops_tests;
 mod sealed_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unzip_password_tests;
 
 pub use fileflop_shared::{logo, model, stl};
 

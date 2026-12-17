@@ -814,14 +814,25 @@ pub fn unzip(path: &Path) -> Result<PathBuf, String> {
 /// The same, writing at most `most` bytes (the room left in a home with a space limit): past that, or past
 /// what any zip may unpack to (`unpack_limit`), the new folder is removed again and the answer says why.
 /// Fileflop's own names in it (its notes, files on their way in) are left out.
+#[cfg(test)]
 pub fn unzip_within(path: &Path, most: Option<u64>) -> Result<PathBuf, String> {
-    let dest = unzip_into_new(path, most);
+    unzip_protected(path, most, None)
+}
+
+/// The same for a zip file that may hold locked files (AES-256, or the old ZipCrypto): `password` opens them.
+/// Without one, or with one that opens nothing, the answer is `NEEDS_PASSWORD` or `WRONG_PASSWORD` and nothing is
+/// left behind. (The password is only given to the zip library; it is in no text made here.)
+pub fn unzip_protected(path: &Path, most: Option<u64>, password: Option<&str>) -> Result<PathBuf, String> {
+    let dest = unzip_into_new(path, most, password);
     if let Err((Some(dest), _)) = &dest {
         let _ = std::fs::remove_dir_all(dest);
     }
     dest.map_err(|(_, e)| e)
 }
 
+pub const NEEDS_PASSWORD: &str = fileflop_shared::api::ZIP_NEEDS_PASSWORD;
+pub const WRONG_PASSWORD: &str = fileflop_shared::api::ZIP_WRONG_PASSWORD;
+pub const CANT_READ_ZIP: &str = "This zip file can't be read. It may be damaged, or locked in a way Fileflop can't open.";
 pub const TOO_BIG: &str = "It holds more than there is room for.";
 /// Files and folders a zip may hold, to be unpacked.
 pub const MOST_ENTRIES: usize = 100_000;
@@ -854,11 +865,29 @@ fn unpack_limit(zip_len: u64, folder: &Path, most: Option<u64>) -> (u64, &'stati
     limit
 }
 
-fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<PathBuf>, String)> {
+/// What a zip library's complaint is said as: a marker for the page where a password is needed or wrong.
+fn zip_problem(e: zip::result::ZipError, password: bool) -> String {
+    use zip::result::ZipError as Z;
+    match e {
+        Z::InvalidPassword => WRONG_PASSWORD.into(),
+        Z::UnsupportedArchive(m) if m == Z::PASSWORD_REQUIRED => if password { WRONG_PASSWORD } else { NEEDS_PASSWORD }.into(),
+        Z::UnsupportedArchive(_) | Z::CompressionMethodNotSupported(_) | Z::InvalidArchive(_) => CANT_READ_ZIP.into(),
+        other => err(other),
+    }
+}
+
+fn unzip_into_new(path: &Path, most: Option<u64>, password: Option<&str>) -> Result<PathBuf, (Option<PathBuf>, String)> {
     let (file, zip_len) = crate::sealed::open_any(path).map_err(|e| (None, e.sentence().to_string()))?;
-    let mut za = zip::ZipArchive::new(file).map_err(|e| (None, err(e)))?;
+    let mut za = zip::ZipArchive::new(file).map_err(|e| (None, zip_problem(e, password.is_some())))?;
     if za.len() > MOST_ENTRIES {
         return Err((None, TOO_MANY_ENTRIES.into()));
+    }
+    // Locked files: found before anything is written, and the password tried on the first of them, so a
+    // missing or wrong one costs nothing and leaves nothing.
+    let first_locked = (0..za.len()).find(|&i| za.by_index_raw(i).map(|f| f.encrypted()).unwrap_or(false));
+    if let Some(i) = first_locked {
+        let Some(pw) = password else { return Err((None, NEEDS_PASSWORD.into())) };
+        za.by_index_decrypt(i, pw.as_bytes()).map(drop).map_err(|e| (None, zip_problem(e, true)))?;
     }
     let shown = model::shown_name(path);
     let stem = Path::new(&shown).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Unzipped".into());
@@ -869,7 +898,12 @@ fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<Pat
     let fail = |e: String| (Some(dest.clone()), e);
     let mut written = 0u64;
     for i in 0..za.len() {
-        let mut f = za.by_index(i).map_err(|e| fail(err(e)))?;
+        let mut f = match password {
+            Some(pw) => za.by_index_decrypt(i, pw.as_bytes()),
+            None => za.by_index(i),
+        }
+        .map_err(|e| fail(zip_problem(e, password.is_some())))?;
+        let locked = f.encrypted();
         let Some(inner) = f.enclosed_name() else { continue };
         // (Fileflop's own folder and files are never taken from a zip: they could carry its notes, links included.)
         if inner.components().any(|c| model::is_own(&c.as_os_str().to_string_lossy())) {
@@ -895,7 +929,12 @@ fn unzip_into_new(path: &Path, most: Option<u64>) -> Result<PathBuf, (Option<Pat
             let mut w = crate::sealed::create(&out, &out).map_err(&fail)?;
             // (What comes out is counted, whatever the zip says its entries hold.)
             let left = limit.saturating_sub(written);
-            let n = std::io::copy(&mut std::io::Read::take(&mut f, left.saturating_add(1)), &mut w).map_err(|e| fail(err(e)))?;
+            // (ZipCrypto can't tell a wrong password at the start: what it gives is then garbage, which fails the check of
+            // the file's sum or its packing. That is told as the wrong password, and nothing stays.)
+            let n = std::io::copy(&mut std::io::Read::take(&mut f, left.saturating_add(1)), &mut w).map_err(|e| {
+                use std::io::ErrorKind::{InvalidData, InvalidInput, UnexpectedEof};
+                fail(if locked && matches!(e.kind(), InvalidData | InvalidInput | UnexpectedEof) { WRONG_PASSWORD.into() } else { err(e) })
+            })?;
             w.finish().map_err(|e| fail(err(e)))?;
             crate::sealed::settle(&out);
             written += n;

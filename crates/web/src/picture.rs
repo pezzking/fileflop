@@ -815,6 +815,8 @@ fn shot_dialog(app: &FileflopApp, name: &str) -> Option<crate::app::Dialog> {
         "rename" => Dialog::Rename { path: one()[0].clone(), name: "Dunes.jpg".into() },
         "new-folder" => Dialog::NewFolder { name: "New folder".into() },
         "zip" => Dialog::ZipName { paths: three(), name: "Archive".into() },
+        "zip-password" => Dialog::ZipPassword { path: PathBuf::from("/Photos/Holiday.zip"), typed: String::new(), shown: false, wrong: false },
+        "zip-password-wrong" => Dialog::ZipPassword { path: PathBuf::from("/Photos/Holiday.zip"), typed: String::new(), shown: false, wrong: true },
         "empty-trash" => Dialog::EmptyTrash,
         "move" => Dialog::Target { paths: one(), copy: false, target: app.home.clone() },
         // (With FILEFLOP_SHOT_PADS=shared: the admin's "Trip plans", as it is shared.)

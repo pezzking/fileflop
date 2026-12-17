@@ -777,7 +777,7 @@ fn touched(op: &Op) -> Touched {
     let parents = |paths: &[PathBuf]| -> Vec<PathBuf> { paths.iter().filter_map(|p| p.parent().map(|d| d.to_path_buf())).collect() };
     let some = |dirs: Vec<PathBuf>| Touched { dirs, everywhere: false, other_root: None };
     match op {
-        Op::Rename { path, .. } | Op::Unzip { path } => some(parents(std::slice::from_ref(path))),
+        Op::Rename { path, .. } | Op::Unzip { path, .. } => some(parents(std::slice::from_ref(path))),
         Op::Move { paths, target } => {
             let mut dirs = parents(paths);
             dirs.push(target.clone());
@@ -949,13 +949,16 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             select.push(p.virt(&dest));
             format!("Made \"{}\"", file_name(&dest))
         }
-        Op::Unzip { path } => {
+        Op::Unzip { path, password } => {
             p.writable()?;
             need(may.upload, NO_UPLOAD)?;
             let path = p.find(&path.to_string_lossy())?;
             let room = room_left(app, &p)?;
-            let dir = ops::unzip_within(&path, room.map(|(left, _)| left)).map_err(|e| match room {
+            // (The password is used here and nowhere else: not in the log, not in an answer.)
+            let password = password.map(|s| s.0).filter(|s| !s.is_empty());
+            let dir = ops::unzip_protected(&path, room.map(|(left, _)| left), password.as_deref()).map_err(|e| match room {
                 Some((left, limit)) if e == ops::TOO_BIG => no_room(&p, left, limit),
+                _ if e == ops::NEEDS_PASSWORD || e == ops::WRONG_PASSWORD => problem(422, &e),
                 _ => bad(e),
             })?;
             crate::authors::made(&p.base, user, &dir);
