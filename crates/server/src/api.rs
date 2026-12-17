@@ -1172,7 +1172,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
         } else {
             q(&req, "sub")
         };
-        let dir = folders_in(&p, user, &top, &sub)?;
+        let (dir, made_in) = folders_in(&p, user, &top, &sub)?;
         // Where files are encrypted, the upload is sealed as it arrives: it is never on the disk readable. (Asked
         // before anything is read: a name that can't be here, or no key to seal with.)
         let like = sealed::target(&dir.join(name.trim())).map_err(bad)?;
@@ -1197,35 +1197,46 @@ fn upload(mut req: Request, app: &App, user: &User) {
         came_in(&p.base, n);
         let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
         crate::authors::made(&p.base, user, &made);
-        app.hub.changed(&app.accounts.lock().unwrap(), &[top.clone(), dir.clone()], None, &http::page_of(&req));
+        // What changed: the folder the file went into, and the one a new folder was made in. (Only those: the
+        // index of what is inside files looks through what it is told, and a folder of thousands of files
+        // comes one file at a time.)
+        let changed: Vec<PathBuf> = std::iter::once(dir.clone()).chain(made_in).collect();
+        app.hub.changed(&app.accounts.lock().unwrap(), &changed, None, &http::page_of(&req));
         crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(&made).to_string_lossy());
-        Ok(OpResult { text: format!("Added \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
+        // (The page reads no notes from the answer and says so: they are read from the disk only for those who do.)
+        let meta = if q(&req, "notes") == "no" { Meta::default() } else { p.meta() };
+        Ok(OpResult { text: format!("Added \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta })
     })();
     reply(req, r);
 }
 
 /// The folder `sub` ("Trip/Day 1") inside `top`, made where it isn't there yet: each name checked, each
-/// step checked to be inside the place after links are followed. Empty `sub`: `top` itself.
-fn folders_in(p: &Place, user: &User, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
+/// step checked to be inside the place after links are followed. Empty `sub`: `top` itself. With it, the
+/// folder the first new one was made in, when one was made.
+pub(crate) fn folders_in(p: &Place, user: &User, top: &Path, sub: &str) -> Result<(PathBuf, Option<PathBuf>), Answer> {
     // (Every name first: a refused one further on leaves no folders behind.)
     for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
         ops::valid_name(part).map_err(bad)?;
         ops::allowed_at(&top.join(part.trim())).map_err(bad)?;
     }
     let mut dir = top.to_path_buf();
+    let mut made_in = None;
     for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
         let next = dir.join(part.trim());
         if !next.exists() {
             // (The files of one folder arrive side by side: another of them may have made it just now.)
             match std::fs::create_dir(&next) {
                 Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(problem(500, &format!("The folder \"{}\" couldn't be made: {e}", part.trim()))),
-                Ok(()) => crate::authors::made(&p.base, user, &next),
+                Ok(()) => {
+                    crate::authors::made(&p.base, user, &next);
+                    made_in.get_or_insert_with(|| dir.clone());
+                }
                 _ => {}
             }
         }
         dir = inside(&p.folder, &next).filter(|d| d.is_dir()).ok_or_else(|| bad(format!("\"{}\" is a file here, not a folder.", part.trim())))?;
     }
-    Ok(dir)
+    Ok((dir, made_in))
 }
 
 fn prefs(mut req: Request, app: &App, user: &User) {

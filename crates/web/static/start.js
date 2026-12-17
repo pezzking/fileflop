@@ -16,8 +16,11 @@ for (const kind of ["dragover", "drop"]) {
 
 // A folder dragged in from the computer: the browser hands the page only the folder itself, not what is in
 // it. So a drop that holds a folder is read here (every file with its path, "Trip/Day 1/a.jpg") and handed
-// to the page whole (window.fileflopFolderDropped, set by the page); the page's own handling of the drop is
-// skipped, so nothing is uploaded twice. A drop of files only is left to the page.
+// to the page (window.fileflopFolderDropped, set by the page) as it is found: at once with nothing (the card
+// says the folder is being read), then what was found every fifth of a second, which the page starts sending,
+// and last with how many things couldn't be read. The page's own handling of the drop is skipped, so nothing
+// is uploaded twice. A drop of files only is left to the page.
+let drops = 0;
 window.addEventListener("drop", (e) => {
   const items = e.dataTransfer ? Array.from(e.dataTransfer.items || []) : [];
   const entries = items.filter((i) => i.kind === "file" && i.webkitGetAsEntry).map((i) => i.webkitGetAsEntry()).filter(Boolean);
@@ -27,25 +30,45 @@ window.addEventListener("drop", (e) => {
   // (The page was shown files hovering; it never sees this drop, so it is told they left.)
   const canvas = document.getElementById("fileflop");
   if (canvas) canvas.dispatchEvent(new DragEvent("dragleave", { bubbles: true }));
-  const found = [];
+  const drop = ++drops;
+  const top = entries.find((en) => en.isDirectory).name;
+  let [paths, files, unread, told] = [[], [], 0, 0];
+  const tell = (last) => {
+    window.fileflopFolderDropped(drop, top, paths, files, last ? unread : 0, last);
+    [paths, files, told] = [[], [], Date.now()];
+  };
+  const file = (entry) => new Promise((ok, no) => entry.file(ok, no));
   const read = async (entry, under) => {
     if (entry.isFile) {
-      found.push([under + entry.name, await new Promise((ok, no) => entry.file(ok, no))]);
-    } else if (entry.isDirectory) {
-      const reader = entry.createReader();
-      for (;;) {
-        const some = await new Promise((ok, no) => reader.readEntries(ok, no));
-        if (!some.length) break;
-        for (const inside of some) await read(inside, under + entry.name + "/");
+      try {
+        const f = await file(entry);
+        paths.push(under + entry.name);
+        files.push(f);
+      } catch (_) { unread += 1; }
+      return;
+    }
+    if (!entry.isDirectory) return;
+    const here = under + entry.name + "/";
+    const reader = entry.createReader();
+    const folders = [];
+    for (;;) {
+      let some;
+      try { some = await new Promise((ok, no) => reader.readEntries(ok, no)); } catch (_) { unread += 1; break; }
+      if (!some.length) break;
+      // (The files of each part the browser hands over are asked for together: one at a time is slow.)
+      const got = await Promise.all(some.filter((f) => f.isFile).map((f) => file(f).then((x) => [here + f.name, x], () => null)));
+      for (const g of got) {
+        if (g) { paths.push(g[0]); files.push(g[1]); } else unread += 1;
       }
+      folders.push(...some.filter((d) => d.isDirectory));
+      if (Date.now() - told > 200) tell(false);
     }
+    for (const inside of folders) await read(inside, here);
   };
+  tell(false);
   (async () => {
-    let unread = 0;
-    for (const entry of entries) {
-      try { await read(entry, ""); } catch (_) { unread += 1; }
-    }
-    window.fileflopFolderDropped(found.map((f) => f[0]), found.map((f) => f[1]), unread);
+    for (const entry of entries) await read(entry, "");
+    tell(true);
   })();
 }, true);
 

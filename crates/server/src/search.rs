@@ -44,6 +44,9 @@ pub const MOST_TEXT: u64 = 500_000_000;
 const WALK_MOST: usize = 2_000_000;
 /// All folders are looked through again this often.
 const FULL_EVERY: Duration = Duration::from_secs(600);
+/// Changes told within this long after the first are looked at together: an upload of a folder tells of
+/// thousands of files, one by one, and each look ends by writing the index.
+const GATHER: Duration = Duration::from_secs(1);
 /// At most this many different words of one file are kept.
 const WORDS_PER_FILE: usize = 100_000;
 /// Words shorter than this aren't kept or looked for; longer ones are kept up to `WORD_MOST` letters.
@@ -282,6 +285,19 @@ impl Jobs {
         std::mem::take(&mut *self.queue.lock().unwrap())
     }
 
+    /// Waits for work as `wait` does; when it is only some folders, what else is told within `gather` is added.
+    fn wait_gathered(&self, most: Duration, gather: Duration) -> Queue {
+        let mut q = self.wait(most);
+        if !q.all && !q.again && !gather.is_zero() {
+            std::thread::sleep(gather);
+            let more = std::mem::take(&mut *self.queue.lock().unwrap());
+            q.dirs.extend(more.dirs);
+            q.all |= more.all;
+            q.again |= more.again;
+        }
+        q
+    }
+
     /// Waits for work, at most `most`; with nothing asked by then, it is a look through everything.
     fn wait(&self, most: Duration) -> Queue {
         let start = Instant::now();
@@ -416,7 +432,7 @@ pub fn start(app: Arc<App>) {
     let _ = app.hub.search.set(app.search.jobs.clone());
     app.search.jobs.everything();
     std::thread::spawn(move || loop {
-        let q = app.search.jobs.wait(FULL_EVERY);
+        let q = app.search.jobs.wait_gathered(FULL_EVERY, GATHER);
         work(&app, q);
     });
 }
@@ -1425,6 +1441,33 @@ mod tests {
         catch_up(app);
         let h = hits(app, alice, &home(alice), "needle");
         assert!(h[0].2.contains("needle") && h[0].2.starts_with('…') && h[0].2.ends_with('…') && h[0].2.chars().count() <= LINE_MOST + 2, "{:?}", h[0].2);
+    }
+
+    /// A folder uploaded comes one file at a time: the index is told only of the folder each file went into
+    /// (and of the one a new folder was made in), and what it is told within a moment is looked at together.
+    #[test]
+    fn a_folder_uploaded_is_told_by_its_folders_and_gathered() {
+        let w = world("gather");
+        let (app, alice) = (&w.app, &w.alice);
+        let Ok(p) = crate::api::place(app, alice, &home(alice)) else { panic!("alice's home") };
+        let top = p.folder.clone();
+        let made = |sub: &str| crate::api::folders_in(&p, alice, &top, sub).unwrap_or_else(|a| panic!("{sub}: {}", a.status_code().0));
+        let (dir, made_in) = made("Trip/Day 1");
+        assert_eq!((dir.clone(), made_in), (top.join("Trip/Day 1"), Some(top.clone())));
+        assert_eq!(made("Trip/Day 1").1, None, "nothing made");
+        assert_eq!(made("Trip/Day 2").1, Some(top.join("Trip")));
+        // Told one after the other: looked at together.
+        let _ = app.search.jobs.take();
+        app.search.jobs.folders([&dir]);
+        let (jobs, later) = (app.search.jobs.clone(), top.join("Trip/Day 2"));
+        let teller = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            jobs.folders([&later]);
+        });
+        let q = app.search.jobs.wait_gathered(Duration::from_secs(10), Duration::from_millis(600));
+        teller.join().unwrap();
+        assert!(!q.all && !q.again);
+        assert_eq!(q.dirs.into_iter().collect::<Vec<_>>(), [top.join("Trip/Day 1"), top.join("Trip/Day 2")]);
     }
 
     #[test]

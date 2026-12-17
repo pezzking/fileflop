@@ -679,6 +679,10 @@ pub(crate) mod tests {
 
         // A folder uploaded: its folders are made; off: refused, while a file alone still goes in.
         assert_eq!(up("a.txt", "Trip/Day%201", &admin).0, 200);
+        // The answer holds the place's notes (here a comment's count), unless the page says it reads none.
+        let notes = |extra: &str| serde_json::from_slice::<fileflop_shared::api::OpResult>(&ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=n.txt&sub=Trip{extra}"), &admin, b"N").2).unwrap().meta;
+        assert!(!notes("").comments.is_empty());
+        assert!(notes("&notes=no").comments.is_empty());
         assert_eq!(ask(port, "GET", &format!("/api/list?root={home}&path=/Trip/Day%201"), &me, b"").0, 200);
         for bad in ["..", "Trip/..", "Trip/.fileflop", "a%5Cb"] {
             assert_eq!(up("b.txt", bad, &admin).0, 400, "{bad}");

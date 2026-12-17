@@ -713,6 +713,10 @@ pub struct FileflopApp {
     /// The folder `items` came from, and whether it is being asked for now.
     items_dir: Option<PathBuf>,
     pub listing: bool,
+    /// The folder's lists asked for so far, and the newest one taken: an older answer that comes after a newer
+    /// one is dropped (a list asked while files were arriving, answered after the one asked at the end).
+    lists_asked: u64,
+    list_taken: u64,
     pub selection: Tracked<BTreeSet<PathBuf>>,
     picked: RefCell<Picked>,
     anchor: Option<PathBuf>,
@@ -841,6 +845,8 @@ impl FileflopApp {
             items: Tracked::default(),
             items_dir: None,
             listing: false,
+            lists_asked: 0,
+            list_taken: 0,
             selection: Tracked::default(),
             picked: Default::default(),
             anchor: None,
@@ -1461,69 +1467,18 @@ impl FileflopApp {
     pub fn choose_folder_upload(&mut self) {}
 
     /// A folder dropped onto the page from the computer is uploaded with what is inside it, as "Upload a
-    /// folder…" does, into the folder shown.
+    /// folder…" does, into the folder shown, while it is still being read (uploads.rs, `folder_drop_came`).
     #[cfg(target_arch = "wasm32")]
     fn hear_folder_drops(&self) {
         let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
-        net::on_folder_drop(move |files, unread| {
-            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
-                if app.user.is_none() || app.dialog.is_some() {
-                    return;
-                }
-                if app.place == Place::Pads {
-                    return app.oops("A folder can't be put into a pad. Drop files.");
-                }
-                if unread > 0 {
-                    app.oops("Part of what was dropped couldn't be read by the browser. The rest is uploaded.");
-                }
-                if files.is_empty() {
-                    if unread == 0 {
-                        app.toast("That folder is empty: nothing to upload");
-                    }
-                    return;
-                }
-                app.upload_folder(files);
-            }));
+        net::on_folder_drop(move |drop, top, files, unread, last| {
+            inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| app.folder_drop_came(drop, top, files, unread, last)));
             ctx.request_repaint();
         });
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn hear_folder_drops(&self) {}
-
-    /// Sends the files of a folder chosen on the computer ("Trip/Day 1/a.jpg") into the folder shown; the
-    /// server makes the folders.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-    pub fn upload_folder(&mut self, files: Vec<(String, Body)>) {
-        if files.is_empty() {
-            return;
-        }
-        if !self.may().upload {
-            return self.oops("You may not upload. Ask an admin.");
-        }
-        if !self.features().folder_uploads {
-            return self.oops("Uploading folders is switched off here.");
-        }
-        if let Err(e) = self.check_writable() {
-            return self.oops(e);
-        }
-        if !matches!(self.place, Place::Files(_)) {
-            self.go(Place::Files(self.home.clone()));
-        }
-        let (root, dir) = (self.root_id(), self.current_dir().to_string_lossy().to_string());
-        let top = files.first().and_then(|(p, _)| p.split('/').next()).unwrap_or_default().to_string();
-        let items = files
-            .into_iter()
-            .map(|(path, body)| {
-                let (sub, name) = match path.rsplit_once('/') {
-                    Some((sub, name)) => (sub.to_string(), name.to_string()),
-                    None => (String::new(), path.clone()),
-                };
-                (path, net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", &name), ("sub", &sub)]), body)
-            })
-            .collect();
-        self.start_upload(crate::uploads::After::Tree(top), items);
-    }
 
     // ───────────────────────── people and their folders ─────────────────────────
 
@@ -1837,6 +1792,16 @@ impl FileflopApp {
         self.ask_again(true);
     }
 
+    /// Files of an upload are arriving: only the folder shown is read again (and the index, for the folder tree,
+    /// when it is due). What the person has selected stays.
+    pub(crate) fn upload_look(&mut self) {
+        self.index_behind();
+        if let Place::Files(d) = self.place.clone() {
+            self.columns.stale();
+            self.list_folder(d);
+        }
+    }
+
     /// Asks again for the folder shown (or works out again what the place shows) and what goes with it: the
     /// collections, the stars of every place, the comments and, with `meta`, the notes of the place. Not the
     /// index of the whole place: that is asked for when something on screen needs it (`keep_index`).
@@ -1940,7 +1905,9 @@ impl FileflopApp {
             None => now,
             Some(came) => {
                 let again = if ctx.input(|i| i.focused) { Some(came + INDEX_AT_MOST_OLD) } else { None };
-                let behind = self.index_state.behind.map(|b| if self.index_page() { b + Duration::from_millis(300) } else { (b + INDEX_GATHER).max(came + INDEX_EVERY) });
+                // (While files are arriving, a page built from the index waits as the others do.)
+                let at_once = self.index_page() && self.uploads.sending() == 0;
+                let behind = self.index_state.behind.map(|b| if at_once { b + Duration::from_millis(300) } else { (b + INDEX_GATHER).max(came + INDEX_EVERY) });
                 match (behind, again) {
                     (Some(a), Some(b)) => a.min(b),
                     (Some(a), None) | (None, Some(a)) => a,
@@ -1950,8 +1917,9 @@ impl FileflopApp {
         };
         if due > now {
             ctx.request_repaint_after(due - now);
-        } else if self.busy > 0 {
-            // (Something is being done: it says when it is finished.)
+        } else if self.busy > self.uploads.sending() {
+            // (Something is being done: it says when it is finished. An upload that goes on for minutes doesn't
+            // keep the folder tree from showing the folders it makes.)
             ctx.request_repaint_after(Duration::from_millis(200));
         } else {
             self.ask_index();
@@ -2005,25 +1973,32 @@ impl FileflopApp {
             self.items.clear();
         }
         self.listing = true;
-        let generation = self.generation;
+        self.lists_asked += 1;
+        let (generation, asked) = (self.generation, self.lists_asked);
         let hidden = if self.settings.show_hidden { "1" } else { "0" };
         let url = net::url("/api/list", &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("me", &net::page_name())]);
-        self.get(url, move |app, r: Result<Vec<Entry>, String>| {
-            if app.generation != generation || app.place != Place::Files(dir.clone()) {
-                return;
-            }
-            app.listing = false;
-            match r {
-                Ok(items) => app.take_list(dir, items),
-                Err(e) => {
-                    app.oops(e);
-                    if dir != app.home {
-                        app.place = Place::Files(app.home.clone());
-                        app.list_folder(app.home.clone());
-                    }
+        self.get(url, move |app, r: Result<Vec<Entry>, String>| app.list_came(generation, asked, dir, r));
+    }
+
+    /// A folder's list came. It is taken when it is of what is shown now and no list asked later came first.
+    pub(crate) fn list_came(&mut self, generation: u64, asked: u64, dir: PathBuf, r: Result<Vec<Entry>, String>) {
+        if self.generation != generation || self.place != Place::Files(dir.clone()) || asked < self.list_taken {
+            return;
+        }
+        self.list_taken = asked;
+        if asked == self.lists_asked {
+            self.listing = false;
+        }
+        match r {
+            Ok(items) => self.take_list(dir, items),
+            Err(e) => {
+                self.oops(e);
+                if dir != self.home {
+                    self.place = Place::Files(self.home.clone());
+                    self.list_folder(self.home.clone());
                 }
             }
-        });
+        }
     }
 
     /// What is in the folder shown arrived.
@@ -2718,7 +2693,8 @@ impl FileflopApp {
                 self.go(Place::Files(self.home.clone()));
             }
             let (root, dir) = (self.root_id(), folder.unwrap_or_else(|| self.current_dir()).to_string_lossy().to_string());
-            Box::new(move |name| net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", name)]))
+            // (The page reads nothing but the words from the answer: the server leaves the notes out.)
+            Box::new(move |name| net::url("/api/upload", &[("root", &root), ("dir", &dir), ("name", name), ("notes", "no")]))
         };
         let after = if self.place == Place::Remote { crate::uploads::After::Remote } else { crate::uploads::After::Folder };
         let items = files.into_iter().map(|(name, body)| (name.clone(), url_of(&name), body)).collect();
@@ -3607,6 +3583,34 @@ mod tests {
     fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
         Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    /// While files of an upload arrive the folder is read again now and then; a reading asked earlier whose
+    /// answer comes after the one asked at the end (a big folder, a slow line) doesn't put the older list back.
+    #[test]
+    fn an_older_list_that_comes_late_is_dropped() {
+        use super::Place;
+        use fileflop_shared::api::{Me, RootInfo, RootKind};
+        let ctx = egui::Context::default();
+        let mut app = FileflopApp::new(&ctx);
+        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
+        app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
+        let dir = PathBuf::from("/");
+        app.place = Place::Files(dir.clone());
+        app.upload_look();
+        app.upload_look();
+        assert_eq!(app.lists_asked, 2);
+        let (old, new) = (vec![entry("/a.txt", false, 1)], vec![entry("/a.txt", false, 1), entry("/Trip", true, 0)]);
+        let generation = app.generation;
+        app.list_came(generation, 2, dir.clone(), Ok(new.clone()));
+        assert!(!app.listing);
+        app.list_came(generation, 1, dir.clone(), Ok(old));
+        assert_eq!(app.items.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Trip", "a.txt"]);
+        assert_eq!(app.tree_cache.get(&dir).map(|f| f.len()), Some(1), "the new folder is in the tree");
+        // In order, each is taken.
+        app.upload_look();
+        app.list_came(generation, 3, dir.clone(), Ok(vec![entry("/b.txt", false, 1)]));
+        assert_eq!(app.items.len(), 1);
     }
 
     #[test]

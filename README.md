@@ -505,7 +505,9 @@ list (hold one over a folder for a moment and it opens), onto the trash, or onto
 Holding Alt copies instead of moving; a move can be taken back for a few seconds. A name that is already taken is
 never overwritten: both are kept. Files dragged in from your computer land in the folder they are dropped on.
 An upload that takes more than a moment shows a card at the bottom right with how far it is, the speed and the
-time left, and Cancel (a file cut off is not kept); leaving the page while one runs asks first.
+time left, and Cancel (a file cut off is not kept); leaving the page while one runs asks first. A folder dropped
+on the page starts going while it is still being read (the card counts the files found), files keep going while
+the tab is in the background, and the folder shown fills in every few seconds as they arrive.
 
 Deleting moves things to the trash. The delete question also offers "Delete for good…" (and Shift+Delete in the
 list goes straight to it): it asks once more, then deletes at once, without the trash. That needs the permission
