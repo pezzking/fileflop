@@ -107,7 +107,8 @@ pub fn said(app: &App, user: &User, session: &str, page: &str, s: OpenSaid) -> R
     if page.is_empty() {
         return Err(http::problem(400, "Which page is that?"));
     }
-    let found = if s.path.is_empty() { Ok(None) } else { crate::api::place_and_path(app, user, &s.root, &s.path).map(|(p, real)| Some((p.root.writable, real))) };
+    // (Through a collection someone shared: nobody is told, and nobody else's name is said; see `seen`.)
+    let found = if s.path.is_empty() { Ok(None) } else { crate::api::place_and_path(app, user, &s.root, &s.path).map(|(p, real)| (!p.lent()).then_some((p.root.writable, real))) };
     // (Gone, or no longer theirs to see: then this page holds nothing.)
     let file = found.as_ref().ok().and_then(|f| f.clone()).filter(|(_, real)| real.is_file()).map(|(writable, real)| (real, s.editing && writable));
     let changed = app.hub.opens.set(&user.id, session, page, file.clone(), Instant::now());
@@ -119,7 +120,11 @@ pub fn said(app: &App, user: &User, session: &str, page: &str, s: OpenSaid) -> R
 
 /// `GET /api/opens?root=&path=`: who else has this file open, or the files right in this folder.
 pub fn seen(app: &App, user: &User, root: &str, path: &str) -> Result<Openers, Answer> {
-    let (_, real) = crate::api::place_and_path(app, user, root, path)?;
+    let (p, real) = crate::api::place_and_path(app, user, root, path)?;
+    // Through a collection someone shared with the person: who else has it open is more than the file tells.
+    if p.lent() {
+        return Ok(Default::default());
+    }
     let accounts = app.accounts.lock().unwrap();
     Ok(app.hub.opens.others(&accounts, &user.id, &real, real.is_dir()))
 }

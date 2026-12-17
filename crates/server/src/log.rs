@@ -96,6 +96,11 @@ pub fn with_key(owner: &str, name: &str) -> WithKey {
     WithKey
 }
 
+/// The request being answered on this thread came with a key (the page's own requests never do).
+pub fn by_key() -> bool {
+    KEY.with(|k| k.borrow().is_some())
+}
+
 /// Adds an event to the day's file. A failure is said once on the server's output, and nothing else happens.
 pub fn write(e: &LogEvent) {
     let mut e = e.clone();

@@ -78,6 +78,10 @@
 //! FILEFLOP_SHOT_PADS=shared: shared pads in the Scratchpad (the admin's "Trip plans", shared with riley and the
 //! group "Kitchen"; riley's "Packing list", shared with the admin to read only); with FILEFLOP_SHOT_DIALOG_FIRST=none
 //! and FILEFLOP_SHOT_DIALOG=pad-share, the share dialog of "Trip plans" once the list is read.
+//! FILEFLOP_SHOT_COLLECTIONS=shared: the admin's sample collection "Website" shared with riley and the group
+//! "Photographers", and riley's empty "Riley's picks" shared with the admin; FILEFLOP_SHOT_PLACE=collection:lent opens
+//! the first collection someone shared with the person (collection:lent:<name>: then its folder of that name);
+//! FILEFLOP_SHOT_DIALOG_FIRST=none and FILEFLOP_SHOT_DIALOG=collection-share: the share dialog of "Website".
 //! FILEFLOP_SHOT_STARRED=1: a shared section "Team" for everyone, with made-up files, some of them starred, so the
 //! Starred page (FILEFLOP_SHOT_PLACE=starred) shows stars of two places; =away: also a section "Archive" with a
 //! star, whose folder is then taken away, so the page says its stars can't be read.
@@ -212,6 +216,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("look:") || p.starts_with("edit:")) {
         sample_texts()?;
     }
+    if std::env::var("FILEFLOP_SHOT_COLLECTIONS").is_ok() {
+        sample_shared_collections(&picture, &password, !(member || share))?;
+    }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
     if member {
         // The page is drawn signed in as the member.
@@ -296,7 +303,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
         Box::new(move |cc| {
             // Nothing may still be fading in when the picture is taken.
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
-            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None, pasted: false }))
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None, pasted: false, walk: None }))
         }),
     )
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
@@ -764,6 +771,38 @@ fn sample_shared_pads(picture: &Picture, password: &str, add_riley: bool) -> Res
     Ok(())
 }
 
+/// FILEFLOP_SHOT_COLLECTIONS=shared: the admin's "Website" shared with riley and the group "Photographers";
+/// riley's empty "Riley's picks" shared with the admin.
+fn sample_shared_collections(picture: &Picture, password: &str, add_riley: bool) -> Result<(), String> {
+    use fileflop_shared::api::{AdminOp, GroupName};
+    use fileflop_shared::collections::{CollectionDone, CollectionGrant, CollectionOp, CollectionView};
+    if add_riley {
+        ask("/api/admin", &AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
+    }
+    ask("/api/admin", &AdminOp::AddGroup { name: "Photographers".into() })?;
+    let got = |url: &str| -> Result<Vec<u8>, String> {
+        match net::fetch_now("GET", url, Body::Empty)? {
+            (200, bytes) => Ok(bytes),
+            (status, _) => Err(format!("The server refused {url} ({status})")),
+        }
+    };
+    let groups: Vec<GroupName> = serde_json::from_slice(&got("/api/groups")?).map_err(|e| e.to_string())?;
+    let group = groups.iter().find(|g| g.name == "Photographers").map(|g| g.id.clone()).unwrap_or_default();
+    let list: Vec<CollectionView> = serde_json::from_slice(&got("/api/collections")?).map_err(|e| e.to_string())?;
+    let website = list.iter().find(|c| c.name == "Website").map(|c| c.id.clone()).ok_or("The sample collection isn't there.")?;
+    let grants = vec![CollectionGrant { person: "riley".into(), ..Default::default() }, CollectionGrant { group, ..Default::default() }];
+    ask("/api/collection", &CollectionOp::Share { id: website, grants })?;
+    ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
+    let body = serde_json::to_string(&CollectionOp::Make { name: "Riley's picks".into(), things: Vec::new() }).map_err(|e| e.to_string())?;
+    let picks: CollectionDone = match net::fetch_now("POST", "/api/collection", Body::Json(body))? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused a new collection ({status})")),
+    };
+    ask("/api/collection", &CollectionOp::Share { id: picks.id, grants: vec![CollectionGrant { person: picture.name.clone(), ..Default::default() }] })?;
+    ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    Ok(())
+}
+
 /// One change sent to the server before the page starts; anything but "done" is a failure.
 fn ask<T: serde::Serialize>(url: &str, body: &T) -> Result<(), String> {
     let text = serde_json::to_string(body).map_err(|e| e.to_string())?;
@@ -821,6 +860,8 @@ struct Taker {
     dialog_at: Option<u32>,
     /// FILEFLOP_SHOT_PADS=pasted: files were put into the open pad.
     pasted: bool,
+    /// FILEFLOP_SHOT_PLACE=collection:lent:<name>: the folder of the open collection to walk into, once it is listed.
+    walk: Option<String>,
 }
 
 /// A dialog for FILEFLOP_SHOT_DIALOG, by its name.
@@ -848,6 +889,11 @@ fn shot_dialog(app: &FileflopApp, name: &str) -> Option<crate::app::Dialog> {
             let pad = app.pads.list.iter().find(|p| p.title == "Trip plans");
             let chosen = pad.map(|p| p.shared_with.iter().map(|g| (if g.group.is_empty() { g.person.clone() } else { format!("{}{}", crate::app::GROUP_MARK, g.group) }, g.writable)).collect()).unwrap_or_default();
             Dialog::PadShare(crate::pad_share::Ask { pad: pad.map(|p| p.id.clone()).unwrap_or_default(), title: "Trip plans".into(), chosen })
+        }
+        // (With FILEFLOP_SHOT_COLLECTIONS=shared: "Website", as it is shared.)
+        "collection-share" => {
+            let c = app.collections.list.iter().find(|c| c.name == "Website")?;
+            app.collection_share_dialog(c)
         }
         _ => return None,
     })
@@ -974,6 +1020,12 @@ impl eframe::App for Taker {
                         self.app.go(crate::app::Place::Collection(c.id.clone()));
                     }
                 }
+                Ok(p) if p.starts_with("collection:lent") => {
+                    if let Some(c) = self.app.collections.list.iter().find(|c| c.lent()) {
+                        self.app.go(crate::app::Place::Collection(c.id.clone()));
+                    }
+                    self.walk = p.strip_prefix("collection:lent:").map(str::to_string);
+                }
                 Ok(p) if p.starts_with("search:") => {
                     self.app.go(crate::app::Place::Search);
                     self.app.search = p["search:".len()..].to_string();
@@ -1023,8 +1075,14 @@ impl eframe::App for Taker {
         }
         if self.dialog_at == Some(self.frames) {
             self.app.dialog = std::env::var("FILEFLOP_SHOT_DIALOG").ok().and_then(|d| shot_dialog(&self.app, &d));
-            if matches!(self.app.dialog, Some(crate::app::Dialog::PadShare(_))) && self.app.people.is_none() {
+            if matches!(self.app.dialog, Some(crate::app::Dialog::PadShare(_)) | Some(crate::app::Dialog::Collection(_))) && self.app.people.is_none() {
                 self.app.load_people();
+            }
+        }
+        if let Some(name) = self.walk.clone() {
+            if let Some(e) = self.app.items.iter().find(|e| e.is_dir && e.name == name).cloned() {
+                self.walk = None;
+                self.app.actions.push(crate::app::Action::Open(e));
             }
         }
         if !self.staled && std::env::var("FILEFLOP_SHOT_STALE").is_ok() {

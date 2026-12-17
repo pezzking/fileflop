@@ -690,7 +690,7 @@ pub fn delete(path: &Path) -> Result<(), String> {
 /// Adds a file or folder to a zip file. A link to a folder is left out (it could lead round in a circle);
 /// a link to a file only goes in when that file is inside `within`. Fileflop's own folder never goes in.
 /// `password`: each file is encrypted with AES-256 (WinZip AE-2).
-fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, name: &str, skip: &Path, within: &Path, password: Option<&str>) -> Result<(), String> {
+fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, name: &str, skip: &Path, within: &Path, password: Option<&str>, hidden: bool) -> Result<(), String> {
     use zip::write::SimpleFileOptions;
     if path == skip {
         return Ok(());
@@ -712,12 +712,13 @@ fn zip_add<W: Write + std::io::Seek>(zw: &mut zip::ZipWriter<W>, path: &Path, na
         let mut items: Vec<_> = std::fs::read_dir(path).map_err(err)?.flatten().collect();
         items.sort_by_key(|i| i.file_name());
         for item in items {
-            if model::is_own(&item.file_name().to_string_lossy()) || loser(&item.path()) {
+            let own_name = item.file_name().to_string_lossy().to_string();
+            if model::is_own(&own_name) || loser(&item.path()) || (!hidden && own_name.starts_with('.')) {
                 continue;
             }
             // (A sealed file goes in readable, under its own name.)
             let n = model::shown_name(&item.path());
-            zip_add(zw, &item.path(), &format!("{name}/{n}"), skip, within, password)?;
+            zip_add(zw, &item.path(), &format!("{name}/{n}"), skip, within, password, hidden)?;
         }
     } else {
         match password {
@@ -746,7 +747,7 @@ pub fn zip_paths(paths: &[PathBuf], dest: &Path, within: &Path) -> Result<(), St
     let done = (|| {
         let mut zw = zip::ZipWriter::new_stream(crate::sealed::create(dest, dest)?);
         for p in paths {
-            zip_add(&mut zw, p, &model::shown_name(p), dest, within, None)?;
+            zip_add(&mut zw, p, &model::shown_name(p), dest, within, None, true)?;
         }
         zw.finish().map_err(err)?.into_inner().finish().map_err(err)
     })();
@@ -762,6 +763,8 @@ pub fn zip_paths(paths: &[PathBuf], dest: &Path, within: &Path) -> Result<(), St
 pub struct ZipItem {
     pub path: PathBuf,
     pub within: PathBuf,
+    /// Hidden files and folders (".config") inside go in too. Not through a collection shared with the person.
+    pub hidden: bool,
 }
 
 /// Writes a zip of these things to `out` as it goes: nothing is kept on disk or in memory, and `out` need
@@ -774,7 +777,7 @@ pub fn zip_stream<W: Write>(items: &[ZipItem], out: W, password: Option<&str>) -
         let name = Some(model::shown_name(&item.path)).filter(|n| !n.is_empty()).unwrap_or_else(|| "files".into());
         let name = free_name(&name, |n| names.contains(&n.to_lowercase()));
         names.insert(name.to_lowercase());
-        zip_add(&mut zw, &item.path, &name, Path::new(""), &item.within, password)?;
+        zip_add(&mut zw, &item.path, &name, Path::new(""), &item.within, password, item.hidden)?;
     }
     Ok(zw.finish().map_err(err)?.into_inner())
 }

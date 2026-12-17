@@ -18,6 +18,7 @@ mod accounts;
 mod api;
 mod authors;
 mod ca;
+mod collection_share;
 mod collections;
 mod comments;
 mod control;

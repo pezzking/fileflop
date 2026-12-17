@@ -57,8 +57,20 @@ the details panel) or by dragging things onto it in the side list. Opening one s
 is; "Go to its folder" takes you there, and "Take out of this collection" takes a thing out (the file stays). What is
 in your own files follows a rename or a move, waits while it is in the trash, and goes when it is deleted for good.
 Things elsewhere are looked at when you open the collection: what is gone, or no longer yours to see (a share that
-ended), is left out and taken out. Nobody else sees your collections. At most 200 collections, 5000 things in one,
-names up to 80 characters; they are kept in your home's `.fileflop` folder.
+ended), is left out and taken out. Nobody else sees your collections unless you share one. At most 200 collections,
+5000 things in one, names up to 80 characters; they are kept in your home's `.fileflop` folder.
+
+**Sharing a collection.** Right-click a collection, "Share with people…", and tick people and groups (at most 100;
+it needs the right to share with people). They find it under Collections in their side list, marked with your name,
+and can only look: open it, walk into its folders (never out of them), look at a file, see its details and download
+it (with their own right to download). They never learn where a thing is kept, and nothing can be changed through it:
+no rename, move, delete, upload, star, tag, comment, sharing link or editor save, nothing added or taken out. Hidden
+files and links that lead out of a shared folder are left out. It is checked at every request, as you see it now: what
+you take out, or can no longer see yourself (a section taken from you), is gone for them at once; it ends when you
+untick them, remove the collection, lose the right to share or your account is switched off, or they leave the group.
+They can take it out of their list ("Remove from my list"). Keys and agents (`/mcp`) can't reach it. The activity log
+notes sharing, ending and leaving, and what was looked at or downloaded through it, under the person's own name. When
+mail is set up, people get a mail (the same choice as for a shared folder).
 
 **Starred.** Starred shows what is starred in every place you can see now: your files, shared sections, mounts and
 folders shared with you, each with where it is. A star belongs to its place, so in a shared section everyone who has it

@@ -294,7 +294,7 @@ fn zip_files_hold_readable_files_and_are_sealed_themselves() {
     assert!(readable_with(&home, "ONE ONE").is_empty());
 
     // A zip file sent to someone (a download, a sharing link): readable files under their own names.
-    let sent = ops::zip_stream(&[ops::ZipItem { path: home.join("Box"), within: home.clone() }, ops::ZipItem { path: home.join("two.txt.ffenc"), within: home.clone() }], Vec::new(), None).unwrap();
+    let sent = ops::zip_stream(&[ops::ZipItem { path: home.join("Box"), within: home.clone(), hidden: true }, ops::ZipItem { path: home.join("two.txt.ffenc"), within: home.clone(), hidden: true }], Vec::new(), None).unwrap();
     let mut za = zip::ZipArchive::new(std::io::Cursor::new(sent)).unwrap();
     let mut text = String::new();
     za.by_name("Box/one.txt").unwrap().read_to_string(&mut text).unwrap();

@@ -982,7 +982,7 @@ impl FileflopApp {
     /// `fileflop_shared::collections::ROOT_MARK`).
     pub fn root_id(&self) -> String {
         match &self.place {
-            Place::Collection(id) => format!("{}{id}", fileflop_shared::collections::ROOT_MARK),
+            Place::Collection(key) => format!("{}{}", fileflop_shared::collections::ROOT_MARK, fileflop_shared::collections::split_key(key).0),
             _ => self.place_root_id(),
         }
     }
@@ -1049,7 +1049,11 @@ impl FileflopApp {
             self.show_start();
             self.load_shares();
             if let Some((root, path)) = self.wanted.take() {
-                if let Some(i) = self.roots.iter().position(|r| r.id == root) {
+                // (A collection shared with the person, from a mail.)
+                if let Some(id) = root.strip_prefix(fileflop_shared::collections::ROOT_MARK) {
+                    self.collections_load();
+                    self.go(Place::Collection(id.to_string()));
+                } else if let Some(i) = self.roots.iter().position(|r| r.id == root) {
                     self.show_root(i);
                     if !path.is_empty() {
                         self.go(Place::Files(self.home.join(path)));
@@ -1168,6 +1172,11 @@ impl FileflopApp {
                     }
                     Ok(News::Places) => {
                         self.refresh_roots();
+                        // (A collection may have been shared with the person, or stopped being.)
+                        self.collections_load();
+                        if let Place::Collection(key) = self.place.clone() {
+                            self.collection_load(&key);
+                        }
                         // (A group or a right that changed may take a shared pad away, or bring one.)
                         if self.place == Place::Pads {
                             self.pads_load();
@@ -2345,10 +2354,11 @@ impl FileflopApp {
         self.refresh_items();
     }
 
-    /// A place that is gone (a removed collection) leaves the way back and forward.
+    /// A place that is gone (a removed collection, with its folders) leaves the way back and forward.
     pub fn forget_place(&mut self, place: &Place) {
-        self.back.retain(|p| p != place);
-        self.forward.retain(|p| p != place);
+        let gone = |p: &Place| p == place || matches!((p, place), (Place::Collection(k), Place::Collection(id)) if fileflop_shared::collections::split_key(k).0 == id);
+        self.back.retain(|p| !gone(p));
+        self.forward.retain(|p| !gone(p));
     }
 
     pub fn can_back(&self) -> bool {
@@ -2362,6 +2372,8 @@ impl FileflopApp {
     pub fn parent_place(&self) -> Option<Place> {
         match &self.place {
             Place::Files(d) if *d != self.home => d.parent().filter(|p| p.starts_with(&self.home)).map(|p| Place::Files(p.to_path_buf())),
+            // (A folder of a collection: the one above it, up to the collection.)
+            Place::Collection(k) => k.rfind('/').map(|i| Place::Collection(k[..i].to_string())),
             _ => None,
         }
     }
