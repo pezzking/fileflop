@@ -2791,7 +2791,8 @@ impl FileflopApp {
                 }
             }
             Action::Preview(e) => {
-                if !e.is_dir {
+                // (As the eye on a row does: a file an editor opens is looked at there.)
+                if !e.is_dir && !self.look_in_editor(&e) {
                     self.open_viewer(e);
                 }
             }

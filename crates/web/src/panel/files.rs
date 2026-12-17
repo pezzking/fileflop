@@ -1,6 +1,8 @@
 //! The control panel's page "Previews and editors": which helper programs make thumbnails, and which
 //! editors open office files ("Edit in …", the cards of `editors.rs`). One page, as an admin asking "why no
-//! preview of this, why no Edit in" doesn't know which of the two it is.
+//! preview of this, why no Edit in" doesn't know which of the two it is. What each helper is used for comes
+//! from the server (`thumbs::Helpers::list`); which endings an editor opens, from the table of endings
+//! (`fileflop_shared::endings`, plan 042).
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
@@ -12,8 +14,8 @@ pub const PAGE: super::Page = super::Page {
     id: "files", title: "Previews and editors", line: "Programs in the image that draw previews and edit office files.", icon: Icon::Picture, draw: FileflopApp::files_page,
     kind: super::Kind::Cards,
     words: &[
-        ("Previews", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed"]),
-        ("Office editors", &["Editing in the browser", "Edit in", "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", "Check again"]),
+        ("Previews", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed", "Thumbnails", "Office files"]),
+        ("Office editors", &["Editing in the browser", "Edit in", "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", "Check again", "No editor here opens"]),
         ("Custom builds", &[]),
     ],
     env: &[],
@@ -51,7 +53,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "Previews", &pal);
             ui.add_space(4.0);
-            ui.label(RichText::new("Fileflop draws pictures and 3D models itself. For videos, PDFs and office documents the server uses these programs, when installed:").font(font(12.5)).color(pal.subtle));
+            ui.add(egui::Label::new(RichText::new("Fileflop draws photos and 3D models itself, and an office file that carries a small picture of itself shows that one. For the rest, and to read the words of PDFs and old office files for search, the server uses these programs when they are installed and on:").font(font(12.5)).color(pal.subtle)).wrap());
             ui.add_space(6.0);
             let mut changed = None;
             // (The name's column narrower in a small window, so what it is for still has room.)

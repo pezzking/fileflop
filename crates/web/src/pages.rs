@@ -23,6 +23,13 @@ fn text_wraps(choice: u8, e: &Entry, md: bool) -> bool {
     }
 }
 
+/// Whether a browser shows the file in a tab of its own (pictures, films, sound, PDFs, text). An ending
+/// Fileflop doesn't know goes as text, which is often what it is.
+fn in_browser(e: &Entry) -> bool {
+    let x = fileflop_shared::endings::of(&e.name);
+    x.shown_as.is_some() || x.as_text || x.kind == Kind::Other
+}
+
 /// My settings has two columns from this width on, and gets no wider than the second.
 const SETTINGS_TWO: f32 = 940.0;
 const SETTINGS_WIDE: f32 = 1500.0;
@@ -640,7 +647,8 @@ impl FileflopApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // (A text file in a narrow window: finding takes the place of opening it in a new tab.)
-                if !(is_text && narrow) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                // (Only what a browser shows itself: an office file would come as a page of signs.)
+                if !(is_text && narrow) && in_browser(&e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 if !squeezed && self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
@@ -921,8 +929,18 @@ impl FileflopApp {
                 ui.painter().text(c + egui::vec2(0.0, 84.0), Align2::CENTER_CENTER, message.as_str(), font(14.5), pal.subtle);
                 let button = Rect::from_center_size(c + egui::vec2(0.0, 130.0), egui::vec2(250.0, 36.0));
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
-                if primary_button(&mut child, "Open in a new tab", Some(Icon::Open), Some(250.0)).clicked() {
-                    self.actions.push(Action::OpenOutside(e.path.clone()));
+                // What can be done instead, by the table of endings (plan 042): the browser shows it, or its
+                // editor does, or it can be downloaded.
+                if in_browser(&e) {
+                    if primary_button(&mut child, "Open in a new tab", Some(Icon::Open), Some(250.0)).clicked() {
+                        self.actions.push(Action::OpenOutside(e.path.clone()));
+                    }
+                } else if let Some(editor) = self.editor_for(&e) {
+                    if primary_button(&mut child, &format!("Look at it in {}", editor.name), Some(Icon::Eye), Some(250.0)).on_hover_text("Opens in a new tab; nothing is saved until you choose Edit there.").clicked() {
+                        self.look_in_editor(&e);
+                    }
+                } else if self.may().download && primary_button(&mut child, "Download", Some(Icon::Download), Some(250.0)).clicked() {
+                    self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
                 }
             }
         }

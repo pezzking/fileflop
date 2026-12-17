@@ -632,28 +632,10 @@ fn zip_list(req: Request, app: &App, user: &User) {
     reply(req, r);
 }
 
-/// The type a browser is told for a file it shows itself. Anything that could run in the page
-/// (HTML, SVG, scripts) is sent as plain text.
+/// The type a browser is told for a file it shows itself (the table of endings, `shown_as`). Anything that
+/// could run in the page (HTML, SVG, scripts) is sent as plain text.
 fn shown_type(name: &str) -> &'static str {
-    match model::ext_of(name).as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "ico" => "image/x-icon",
-        "avif" => "image/avif",
-        "pdf" => "application/pdf",
-        "mp4" | "m4v" => "video/mp4",
-        "webm" => "video/webm",
-        "mov" => "video/quicktime",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "ogg" | "opus" => "audio/ogg",
-        "m4a" | "aac" => "audio/mp4",
-        "flac" => "audio/flac",
-        _ => "text/plain; charset=utf-8",
-    }
+    fileflop_shared::endings::of(name).shown_as.unwrap_or("text/plain; charset=utf-8")
 }
 
 /// Sends a file for the browser to show in a tab of its own. It can't run anything as Fileflop:

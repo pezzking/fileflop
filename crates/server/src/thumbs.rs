@@ -2,7 +2,10 @@
 //!
 //! Pictures and 3D models are drawn by Fileflop itself. Videos, PDFs and office documents need a
 //! helper program, the same ones the original's server uses (ffmpeg, LibreOffice, ImageMagick,
-//! vips, Ghostscript); on a Mac, Quick Look stands in for any that are missing.
+//! vips, Ghostscript); on a Mac, Quick Look stands in for any that are missing. An office file that
+//! carries a small picture of itself (most OpenDocument files, Apple's Pages, Numbers and Keynote files,
+//! Word and PowerPoint files saved with one) is shown by that picture when LibreOffice can't draw it.
+//! Which ending takes which way: `fileflop_shared::endings` (plan 042).
 
 use fileflop_shared::model::Kind;
 use std::path::{Path, PathBuf};
@@ -61,17 +64,18 @@ impl Helpers {
         }
     }
 
-    /// (key, what it's called, what it draws, where it was found)
+    /// (key, what it's called, what it is used for, where it was found). The words say what each one does
+    /// today (plan 042): `thumbs::helper_picture` and the search's readers are where it is done.
     pub fn list(&self) -> Vec<(&'static str, &'static str, &'static str, Option<&PathBuf>)> {
         let mut v = vec![
-            ("vips", "vips", "Rare image formats", self.vips.as_ref()),
-            ("magick", "ImageMagick", "Rare image formats and PDFs", self.magick.as_ref()),
-            ("ffmpeg", "FFmpeg", "Videos", self.ffmpeg.as_ref()),
-            ("soffice", "LibreOffice", "Office documents", self.soffice.as_ref()),
-            ("gs", "Ghostscript", "PDFs", self.gs.as_ref()),
+            ("vips", "vips", "Pictures of HEIC, AVIF, SVG, JPEG 2000 and EXR files", self.vips.as_ref()),
+            ("magick", "ImageMagick", "Pictures of PSD and camera raw files, and others vips can't read", self.magick.as_ref()),
+            ("ffmpeg", "FFmpeg", "A still of each video", self.ffmpeg.as_ref()),
+            ("soffice", "LibreOffice", "Pictures of office files, and the words of old ones (.doc, .xls, .ppt, .rtf) for search", self.soffice.as_ref()),
+            ("gs", "Ghostscript", "Pictures of PDFs, and their words for search", self.gs.as_ref()),
         ];
         if cfg!(target_os = "macos") {
-            v.push(("quicklook", "Quick Look (macOS)", "Videos, PDFs and documents when nothing else can", self.quicklook.as_ref()));
+            v.push(("quicklook", "Quick Look (macOS)", "Pictures of videos, PDFs and office files when nothing else can", self.quicklook.as_ref()));
         }
         v
     }
@@ -191,7 +195,8 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
                     result = image::open(&out).ok();
                 }
             }
-            if !done(&result) {
+            // (ImageMagick reads a PDF only through Ghostscript: not tried when Ghostscript isn't allowed.)
+            if !done(&result) && h.gs.is_some() {
                 if let Some(magick) = &h.magick {
                     if run(Command::new(magick).arg(magick_input(path)).args(["-background", "white", "-flatten", "-thumbnail", &format!("{size}x{size}")]).arg(&out)) {
                         result = image::open(&out).ok();
@@ -200,11 +205,22 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
             }
         }
         Kind::Doc | Kind::Sheet | Kind::Slides => {
-            if let Some(soffice) = &h.soffice {
-                // LibreOffice draws the first page as a picture.
-                if run(Command::new(soffice).args(["--headless", "--norestore", "--convert-to", "png", "--outdir"]).arg(&dir).arg(path)) {
-                    result = first_png(&dir);
+            // An Apple file's own picture is the first page as its program drew it: taken first. Other office
+            // files carry only a small one, if any: LibreOffice draws them better, when it is there.
+            let apple = fileflop_shared::endings::of(&path.to_string_lossy()).picture == fileflop_shared::endings::Picture::Apple;
+            if apple {
+                result = carried_picture(path);
+            }
+            if !done(&result) {
+                if let Some(soffice) = &h.soffice {
+                    // LibreOffice draws the first page as a picture.
+                    if run(Command::new(soffice).args(["--headless", "--norestore", "--convert-to", "png", "--outdir"]).arg(&dir).arg(path)) {
+                        result = first_png(&dir);
+                    }
                 }
+            }
+            if !done(&result) && !apple {
+                result = carried_picture(path);
             }
         }
         Kind::ImageExtra => {
@@ -232,6 +248,45 @@ fn helper_picture(path: &Path, kind: Kind, edge: u32, h: &Helpers) -> Option<ima
     }
     let _ = std::fs::remove_dir_all(&dir);
     result
+}
+
+/// The most of a picture an office file carries that is read.
+const CARRIED_MOST: u64 = 16 * 1024 * 1024;
+
+/// Where office files keep a picture of themselves, the biggest first: Apple's (today's, then older),
+/// OpenDocument's, and Word's or PowerPoint's when saved with one.
+const CARRIED: [&str; 6] = ["preview.jpg", "QuickLook/Thumbnail.jpg", "Thumbnails/thumbnail.png", "docProps/thumbnail.jpeg", "docProps/thumbnail.jpg", "docProps/thumbnail.png"];
+
+/// The picture an office file (a zip file) carries of itself, when it does. Read by Fileflop, no helper
+/// program; only a JPEG or PNG of a reasonable size.
+fn carried_picture(path: &Path) -> Option<image::DynamicImage> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).ok()?;
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(f)).ok()?;
+    for name in CARRIED {
+        let Ok(part) = zip.by_name(name) else { continue };
+        if part.size() > CARRIED_MOST {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        // (What a part says of its size is not believed: at most so much is unpacked.)
+        if part.take(CARRIED_MOST + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > CARRIED_MOST {
+            continue;
+        }
+        let Ok(mut r) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format() else { continue };
+        if !matches!(r.format(), Some(image::ImageFormat::Jpeg | image::ImageFormat::Png)) {
+            continue;
+        }
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(10_000);
+        limits.max_image_height = Some(10_000);
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        r.limits(limits);
+        if let Ok(img) = r.decode() {
+            return Some(img);
+        }
+    }
+    None
 }
 
 /// How a photo must be turned to stand upright (the camera's note in the file), 1..=8.
@@ -313,8 +368,10 @@ pub fn can_thumbnail(kind: Kind, h: &Helpers) -> bool {
     match kind {
         Kind::Image | Kind::Model3d => true,
         Kind::Video => h.ffmpeg.is_some() || h.quicklook.is_some(),
-        Kind::Pdf => h.gs.is_some() || h.magick.is_some() || h.quicklook.is_some(),
-        Kind::Doc | Kind::Sheet | Kind::Slides => h.soffice.is_some() || h.quicklook.is_some(),
+        // (ImageMagick reads PDFs only through Ghostscript.)
+        Kind::Pdf => h.gs.is_some() || h.quicklook.is_some(),
+        // (Without LibreOffice, an office file that carries a picture of itself still has one.)
+        Kind::Doc | Kind::Sheet | Kind::Slides => true,
         Kind::ImageExtra => h.vips.is_some() || h.magick.is_some() || h.quicklook.is_some(),
         _ => false,
     }
@@ -537,6 +594,57 @@ pub fn photo_details(path: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod helper_tests {
     use super::*;
+
+    /// A zip file with the parts given, like an office file.
+    fn office_file(path: &Path, parts: &[(&str, &[u8])]) {
+        use std::io::Write;
+        let mut zw = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, bytes) in parts {
+            zw.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zw.write_all(bytes).unwrap();
+        }
+        zw.finish().unwrap();
+    }
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(w, h, image::Rgba([200, 40, 40, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn jpeg(w: u32, h: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(w, h, image::Rgb([20, 90, 200])).write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn an_office_file_without_libreoffice_shows_the_picture_it_carries() {
+        let dir = std::env::temp_dir().join(format!("fileflop-carried-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let none = Helpers::default();
+        // OpenDocument, Word and Apple's kinds, each where it keeps its picture.
+        office_file(&dir.join("minutes.odt"), &[("mimetype", b"application/vnd.oasis.opendocument.text"), ("Thumbnails/thumbnail.png", &png(181, 256))]);
+        office_file(&dir.join("letter.docx"), &[("word/document.xml", b"<w:document/>"), ("docProps/thumbnail.jpeg", &jpeg(150, 200))]);
+        office_file(&dir.join("budget.numbers"), &[("Index/Document.iwa", b"\0"), ("preview-micro.jpg", &jpeg(10, 10)), ("preview.jpg", &jpeg(800, 600))]);
+        office_file(&dir.join("old talk.key"), &[("QuickLook/Thumbnail.jpg", &jpeg(320, 240))]);
+        for (name, kind, size) in [("minutes.odt", Kind::Doc, (181, 256)), ("letter.docx", Kind::Doc, (150, 200)), ("budget.numbers", Kind::Sheet, (360, 270)), ("old talk.key", Kind::Slides, (320, 240))] {
+            assert!(can_thumbnail(kind, &none), "{name}");
+            let img = picture(&dir.join(name), kind, THUMB_EDGE, &none).unwrap_or_else(|| panic!("{name} has a picture"));
+            assert_eq!(img.dimensions(), size, "{name}");
+        }
+        // Nothing carried, a part that isn't a picture, a file that isn't a zip: no picture, no failure.
+        office_file(&dir.join("plain.docx"), &[("word/document.xml", b"<w:document/>")]);
+        office_file(&dir.join("odd.pptx"), &[("docProps/thumbnail.jpeg", b"<svg onload=alert(1)>")]);
+        std::fs::write(dir.join("old.doc"), b"\xd0\xcf\x11\xe0 not really").unwrap();
+        for (name, kind) in [("plain.docx", Kind::Doc), ("odd.pptx", Kind::Slides), ("old.doc", Kind::Doc)] {
+            assert!(picture(&dir.join(name), kind, THUMB_EDGE, &none).is_none(), "{name}");
+        }
+        // A PDF needs Ghostscript (ImageMagick reads PDFs only through it).
+        assert!(!can_thumbnail(Kind::Pdf, &Helpers { magick: Some(PathBuf::from("/usr/bin/magick")), ..Helpers::default() }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A short film in each kind Fileflop shows, made with ffmpeg (when this computer has it).
     #[test]
