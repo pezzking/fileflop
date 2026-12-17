@@ -453,6 +453,9 @@ pub fn env_file(a: &Accounts, _s: &ServerSettings, outside: &Outside) -> String 
     let mut g = Group::new("People's files");
     g.var(MY_FILES_FOR_MEMBERS, flag(!a.no_member_homes), env(MY_FILES_FOR_MEMBERS));
     g.var(MEMBERS_ADD_STORAGE, flag(a.members_add_storage), env(MEMBERS_ADD_STORAGE));
+    if a.home_quota_mb > 0 || env(HOME_QUOTA_MB) {
+        g.var(HOME_QUOTA_MB, a.home_quota_mb.to_string(), env(HOME_QUOTA_MB));
+    }
     if let Some(v) = outside.get(crate::env::MEMBERS_STORAGE_PRIVATE) {
         g.var(crate::env::MEMBERS_STORAGE_PRIVATE, v.trim(), true);
     }
@@ -493,6 +496,9 @@ pub fn env_file(a: &Accounts, _s: &ServerSettings, outside: &Outside) -> String 
         }
         place_access(&mut g, a, &p, sec.writable, sec.everyone, &sec.groups, from_env, &mut differ);
         place_encrypt(&mut g, &p, sec.encrypt, sec.sealed, from_env);
+        if sec.quota_mb > 0 {
+            g.var(format!("{p}_QUOTA_MB"), sec.quota_mb.to_string(), from_env);
+        }
         groups.push(g);
     }
     if sections.is_empty() {
@@ -746,6 +752,8 @@ struct PeopleFilesOut {
     my_files_for_members: bool,
     members_add_storage: bool,
     new_users_files_in: String,
+    /// The storage quota of everyone's own files who has none of their own or of a group, in MB; 0: none.
+    quota_mb: u64,
 }
 
 #[derive(Serialize)]
@@ -769,6 +777,8 @@ struct SectionOut {
     everyone: bool,
     groups: Vec<PlaceGroupOut>,
     encrypt: &'static str,
+    /// In MB; 0: none.
+    quota_mb: u64,
     set_by_the_environment: bool,
 }
 
@@ -972,7 +982,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                     .collect(),
             })
             .collect(),
-        people_files: PeopleFilesOut { my_files_for_members: !a.no_member_homes, members_add_storage: a.members_add_storage, new_users_files_in: home_template(a).unwrap_or_else(|| crate::homes::OWN_STORAGE.into()) },
+        people_files: PeopleFilesOut { my_files_for_members: !a.no_member_homes, members_add_storage: a.members_add_storage, new_users_files_in: home_template(a).unwrap_or_else(|| crate::homes::OWN_STORAGE.into()), quota_mb: a.home_quota_mb },
         encryption: EncryptionOut { own_storage: encrypt_word(a.encrypt_own, a.sealed_own), everyones_own_folders: encrypt_word(a.encrypt_users, a.sealed_users) },
         sections: a
             .sections
@@ -984,6 +994,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 everyone: x.everyone,
                 groups: place_groups(a, &x.groups),
                 encrypt: encrypt_word(x.encrypt, x.sealed),
+                quota_mb: x.quota_mb,
                 set_by_the_environment: a.env.place(&x.id).is_some(),
             })
             .collect(),

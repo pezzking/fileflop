@@ -166,7 +166,7 @@ another build of an editor, an admin unpacks its web zip into `/data/editors/<it
 right there; it is used instead of the one in the image, and the control panel's Previews and editors page says which is used. It opens in a tab of its
 own, with a slim bar above it (the file, saved or not, "Back to Fileflop"). Saving there writes the file back in its
 folder; when it was changed by someone else since it was opened, or a new name is taken, the page asks. The old
-version goes to the trash. Saving needs the same right as uploading and counts towards the space limit; a file in a
+version goes to the trash. Saving needs the same right as uploading and counts towards the storage quota; a file in a
 look-only place is kept as a copy in "Edited copies", in your own files (when you have them). **An editor runs at Fileflop's own address with
 the rights of whoever uses it, so only put builds there that you trust**: whoever can write in `/data/editors` can act
 as anyone who opens a file in it. Fileflop serves those files only to people signed in, never lists or searches them,
@@ -356,10 +356,19 @@ name. A shared section, and external storage an admin adds, is for everyone or o
 edit (Shared sections and External storage, "Access…"); a folder can be shared with a group. On a person's form and a group's form, permissions can be switched off:
 uploading (and new folders, saving pads as files, and copying, duplicating, zipping, unzipping or sending files to another
 place), downloading (looking stays), making sharing links (which needs downloading too; a link works only while the
-person who made it may still make links, download and reach that place, and works again when they may), sharing with people, the Scratchpad, and emptying the trash (which also covers deleting for good at once); and a space limit in MB for
+person who made it may still make links, download and reach that place, and works again when they may), sharing with people, the Scratchpad, and emptying the trash (which also covers deleting for good at once); and a storage quota for
 the person's own files, the trash included. The strictest setting wins: a permission is off when it is off for the person or for any group they are
-in; the smallest limit counts. Admins always have every permission. The server checks every request; the page only hides
-what is off. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
+in; the smallest quota counts. Admins always have every permission and no quota. The server checks every request; the page only hides
+what is off.
+
+**Storage quotas.** Users, "Storage quota for everyone's files": one quota for the own files of everyone who has none of
+their own or of a group (off unless switched on; `FILEFLOP_HOME_QUOTA_MB`). Each shared section can have its own, on its
+page (`FILEFLOP_SECTION_<n>_QUOTA_MB`). The trash counts. Uploads, pasted pictures, copies, sending to another place,
+zipping, unzipping (what comes out), saving in an editor or the text editor, and a pad saved as a file are refused when they
+don't fit, with what is left. A place with very many files (a section on a network folder) is counted in the background;
+until then nothing is refused for its quota. At the foot of the side list a small ring shows how full the place shown is:
+"12.4 GB of 50.0 GB used" with a quota, else the disk it is on ("420 GB free of 2.0 TB"), red from 90 %; and a lock says
+whether new files there are stored encrypted. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
 mount that was only for groups then stays closed to everyone but admins.
 
 **The control panel** opens with how everything stands: what needs an admin (mail that failed, storage that can't be
@@ -431,9 +440,10 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_HOME_TEMPLATE` | Where new users' "My files" are made: `<mounted source's name>/users/{name}` (`{name}`: the sign-in name before the "@"; `{login}`: all of it); not set: Fileflop's own storage |
 | `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `1`: people who are not admins may add an FTP server, S3 bucket or SMB share of their own; `0` or not set: only admins add external storage |
+| `FILEFLOP_HOME_QUOTA_MB` | The storage quota of the own files of everyone who has none of their own or of a group, in MB (1 MB = 1,000,000 bytes; `50000` is 50 GB); `0` or not set: none. Admins have none |
 | `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | `1`: what members add may also be inside your network (this machine, private and link-local addresses); not set: only outside it |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
-| `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
+| `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS`, `_QUOTA_MB` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1`. `_QUOTA_MB`: the most it may hold, its trash too, in MB |
 | `FILEFLOP_MOUNT_<n>_NAME`, `_KIND` (`folder`, `nfs`, `ftp`, `s3`, `smb`), `_FOLDER`, `_NFS_SOURCE`, `_FTP_HOST`, `_FTP_PORT`, `_FTP_USER`, `_FTP_PASSWORD`, `_FTP_DIR`, `_WRITABLE`, `_EVERYONE`, `_GROUPS` | A mount, numbered from 1: for everyone, or with `_GROUPS` (names of groups made in the control panel, with commas) only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1` |
 | `FILEFLOP_MOUNT_<n>_S3_ENDPOINT`, `_S3_REGION`, `_S3_BUCKET`, `_S3_PREFIX`, `_S3_ACCESS_KEY`, `_S3_SECRET_KEY`, `_S3_PATH_STYLE` | An S3 bucket (`_KIND=s3`): the store's address (`https://s3.example.org`; not set: AWS), the region (not set: `us-east-1`), the bucket, a folder in it, the keys; `_S3_PATH_STYLE=0` puts the bucket in the host name (on by default for a store that isn't AWS) |
 | `FILEFLOP_MOUNT_<n>_SMB_SERVER`, `_SMB_PORT`, `_SMB_SHARE`, `_SMB_DIR`, `_SMB_DOMAIN`, `_SMB_USER`, `_SMB_PASSWORD` | A Windows or Samba share (`_KIND=smb`): the server, the port (not set: 445), the share, a folder in it, the domain or workgroup, who signs in |

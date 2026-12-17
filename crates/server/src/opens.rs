@@ -148,7 +148,7 @@ mod tests {
         std::fs::write(alice.home.join("Projects/plan.txt"), "x").unwrap();
         std::fs::write(alice.home.join("own.txt"), "x").unwrap();
         std::fs::write(d.join("team/all.txt"), "x").unwrap();
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
         a.give(&alice.id, "Projects", &riley.id, true).unwrap();
         let home = format!("home-{}", alice.id);
         let share = a.roots_for(&riley).into_iter().find(|r| r.kind == crate::accounts::RootKind::Shared).unwrap().id;

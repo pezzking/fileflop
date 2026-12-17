@@ -47,8 +47,8 @@ fn world(tag: &str, keys: Keys) -> World {
     for s in ["plain", "was"] {
         std::fs::create_dir_all(d.join(s)).unwrap();
     }
-    a.sections.push(Section { id: "plain".into(), name: "Plain".into(), folder: d.join("plain"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
-    a.sections.push(Section { id: "was".into(), name: "Was".into(), folder: d.join("was"), encrypt: false, sealed: true, writable: true, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "plain".into(), name: "Plain".into(), folder: d.join("plain"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
+    a.sections.push(Section { id: "was".into(), name: "Was".into(), folder: d.join("was"), encrypt: false, sealed: true, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     // (Each test is a server of its own to the naming of files: they run side by side.)
     let owner = {
         use std::hash::{Hash, Hasher};
@@ -499,7 +499,7 @@ fn server(tag: &str) -> (PathBuf, App, User) {
     let alice = a.add_user("alice", "Alice", None, Role::Admin, None, &crate::store::homes_dir()).unwrap();
     std::fs::create_dir_all(&alice.home).unwrap();
     std::fs::create_dir_all(d.join("archive/sub")).unwrap();
-    a.sections.push(Section { id: "arch".into(), name: "Archive".into(), folder: d.join("archive"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "arch".into(), name: "Archive".into(), folder: d.join("archive"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     (a.encrypt_own, a.sealed_own) = (true, true);
     a.save().unwrap();
     let app = App {
@@ -564,7 +564,7 @@ fn a_new_key_takes_over_every_file_and_the_key_of_before_is_needed_until_then() 
     assert_eq!(content(&a), "first", "still opened with the key of before");
 
     // A place that can't be reached: the work is done, but nobody is told the key of before can go.
-    app.accounts.lock().unwrap().sections.push(Section { id: "gone".into(), name: "Gone".into(), folder: d.join("not-there"), encrypt: true, sealed: true, writable: true, everyone: true, groups: Vec::new() });
+    app.accounts.lock().unwrap().sections.push(Section { id: "gone".into(), name: "Gone".into(), folder: d.join("not-there"), encrypt: true, sealed: true, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     assert_eq!(ask(&app, EncOp::NewKey), Ok(()));
     let i = crate::convert::info(&app);
     assert!(i.said.starts_with("4 files moved"), "{}", i.said);
@@ -685,7 +685,7 @@ fn what_is_in_a_place_is_encrypted_and_decrypted_file_by_file() {
 
 #[test]
 fn a_place_that_held_encrypted_files_is_remembered_when_its_switch_goes() {
-    let section = |sealed: bool| Section { id: "env1".into(), name: "Team".into(), folder: PathBuf::from("/nowhere/team"), encrypt: sealed, sealed, writable: true, everyone: true, groups: Vec::new() };
+    let section = |sealed: bool| Section { id: "env1".into(), name: "Team".into(), folder: PathBuf::from("/nowhere/team"), encrypt: sealed, sealed, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 };
     // A start with the switch on: noted, to be saved.
     let mut a = Accounts::default();
     a.sections.push(section(true));
@@ -765,7 +765,7 @@ fn a_place_of_the_environment_is_switched_on_the_page_unless_the_environment_say
     let id = {
         let mut a = app.accounts.lock().unwrap();
         apply(&mut a, &mount(&[]));
-        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: share.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: share.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
         a.mounts.iter().find(|m| m.name == "Share").expect("the mount is made").id.clone()
     };
     let place = |app: &App, id: &str| crate::convert::info(app).places.into_iter().find(|p| p.id == id).unwrap();
@@ -944,4 +944,39 @@ fn unzip_asks_for_a_password_over_the_whole_route_and_the_log_never_holds_it() {
     let noted = crate::log::of_op(&w.app, &w.alice, &w.home, &op).expect("an unzip is noted");
     assert!(!serde_json::to_string(&noted).unwrap().contains(pw));
     assert!(!format!("{noted:?}{op:?}").contains(pw));
+}
+
+/// The foot of the side list (`GET /api/room`, plan 038): whether new files in the place shown are encrypted, by
+/// what the server goes by when it writes there, and what the last check found readable there: for a person's own
+/// files, a section of its own, and a section kept in Fileflop's own storage (a part of it on the Encryption page).
+#[test]
+fn the_room_says_whether_new_files_are_encrypted_and_what_is_left_from_before() {
+    use fileflop_shared::encryption::EncOp;
+    let (d, app, alice) = server("room");
+    let team = crate::store::sections_dir().join("Team");
+    std::fs::create_dir_all(&team).unwrap();
+    {
+        let mut a = app.accounts.lock().unwrap();
+        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: team.clone(), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
+        a.save().unwrap();
+        a.sync_sealed_roots();
+    }
+    let room = |id: &str| crate::api::room_of(&app, &crate::api::place(&app, &alice, id).unwrap_or_else(|_| panic!("{id}")));
+    let home = format!("home-{}", alice.id);
+    // Fileflop's own storage encrypts: alice's files and the section kept in it; the archive doesn't.
+    assert!(room(&home).encrypted);
+    assert!(room("team").encrypted);
+    let arch = room("arch");
+    assert!(!arch.encrypted && arch.encryption_note.is_empty());
+    // A file put there behind Fileflop's back stays readable: after a check, the side list says so.
+    std::fs::write(team.join("before.txt"), "put there by hand").unwrap();
+    assert_eq!(ask(&app, EncOp::Check), Ok(()));
+    assert_eq!(room("team").encryption_note, "New files are encrypted, but 1 file that was here before isn't yet.");
+    assert_eq!(room(&home).encryption_note, "", "nothing readable in alice's files");
+    // The archive switched on: encrypted from now on; what is there is encrypted with it, so nothing is left.
+    std::fs::write(d.join("archive/old.txt"), "from before").unwrap();
+    assert_eq!(ask(&app, EncOp::Switch { place: "s:arch".into(), on: true }), Ok(()));
+    let arch = room("arch");
+    assert!(arch.encrypted && arch.encryption_note.is_empty(), "{arch:?}");
+    end_server(&d);
 }

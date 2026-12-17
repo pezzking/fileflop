@@ -50,6 +50,7 @@ mod pad_share;
 mod pads;
 mod parts;
 mod remote;
+mod room;
 #[cfg(feature = "picture")]
 mod picture;
 mod search;
@@ -78,6 +79,8 @@ mod sealed_tests;
 mod tests;
 #[cfg(test)]
 mod unzip_password_tests;
+#[cfg(test)]
+mod room_tests;
 
 pub use fileflop_shared::{logo, model, stl};
 

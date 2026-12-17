@@ -20,7 +20,7 @@ pub const PAGE: super::Page = super::Page {
 };
 
 /// The rule, said where rights are changed.
-pub const RULE: &str = "The strictest setting wins: a permission switched off for the person or for any of their groups is off. The smallest storage quota counts. Admins have every permission.";
+pub const RULE: &str = "The strictest setting wins: a permission switched off for the person or for any of their groups is off. The smallest storage quota of the person and their groups counts; with none, the quota for everyone's files on the Users page. Admins have every permission and no quota.";
 
 /// The Groups page's own state, and what is being typed about rights and sections elsewhere.
 #[derive(Default)]
@@ -150,7 +150,8 @@ impl Draft for RightsDraft {
     }
 }
 
-/// A quota as typed, in MB: a whole number of MB, or GB with up to a few decimals ("1.5" is 1536 MB).
+/// A quota as typed, in MB: a whole number of MB, or GB with up to a few decimals ("1.5" is 1500 MB). A GB is
+/// 1000 MB, as the server counts and shows sizes (1 MB = 1,000,000 bytes).
 /// Empty: no limit (0). None: not a number, or less than 1 MB.
 pub fn quota_mb(typed: &str, gb: bool) -> Option<u64> {
     let t = typed.trim().replace(',', ".");
@@ -161,7 +162,7 @@ pub fn quota_mb(typed: &str, gb: bool) -> Option<u64> {
         return t.parse::<u64>().ok();
     }
     let n = t.parse::<f64>().ok()?;
-    let mb = (n * 1024.0).round();
+    let mb = (n * 1000.0).round();
     (n.is_finite() && mb >= 1.0 && mb < 1e12).then_some(mb as u64)
 }
 
@@ -170,8 +171,8 @@ pub fn quota_typed(mb: u64) -> (String, bool) {
     if mb == 0 {
         // (Nothing set yet: GB, the unit quotas are mostly given in.)
         (String::new(), true)
-    } else if mb % 1024 == 0 {
-        ((mb / 1024).to_string(), true)
+    } else if mb % 1000 == 0 {
+        ((mb / 1000).to_string(), true)
     } else {
         (mb.to_string(), false)
     }
@@ -737,9 +738,9 @@ mod quota_tests {
     fn a_quota_is_typed_in_mb_or_gb_and_kept_in_mb() {
         assert_eq!(quota_mb("", true), Some(0));
         assert_eq!(quota_mb(" 500 ", false), Some(500));
-        assert_eq!(quota_mb("20", true), Some(20480));
-        assert_eq!(quota_mb("1.5", true), Some(1536));
-        assert_eq!(quota_mb("1,5", true), Some(1536));
+        assert_eq!(quota_mb("20", true), Some(20000));
+        assert_eq!(quota_mb("1.5", true), Some(1500));
+        assert_eq!(quota_mb("1,5", true), Some(1500));
         for no in ["1.5", "-3", "lots"] {
             assert_eq!(quota_mb(no, false), None, "{no}");
         }
@@ -748,7 +749,9 @@ mod quota_tests {
         }
         assert_eq!(quota_typed(0), (String::new(), true));
         assert_eq!(quota_typed(500), ("500".into(), false));
-        assert_eq!(quota_typed(20480), ("20".into(), true));
+        assert_eq!(quota_typed(20000), ("20".into(), true));
         assert_eq!(quota_typed(1536), ("1536".into(), false));
+        // (One kept before a GB was 1000 MB here shows as the MB it is.)
+        assert_eq!(quota_typed(20480), ("20480".into(), false));
     }
 }

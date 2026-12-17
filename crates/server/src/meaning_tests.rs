@@ -101,7 +101,7 @@ fn world(tag: &str) -> World {
     }
     std::fs::create_dir_all(root.join("vault")).unwrap();
     std::fs::write(root.join("vault/warm.txt"), "VAULTTEXT how warm the boiler is\n").unwrap();
-    a.sections.push(Section { id: "vault".into(), name: "Vault".into(), folder: root.join("vault"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "vault".into(), name: "Vault".into(), folder: root.join("vault"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     a.meaning = Settings { enabled: true, url: e.url.clone(), model: "made-up".into(), key: SECRET.into(), query_prefix: "query:".into(), text_prefix: "passage:".into(), encrypted: false, ..Default::default() };
     let app = App {
         accounts: crate::http::Lock::new(a),

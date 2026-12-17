@@ -83,8 +83,8 @@ fn world(tag: &str) -> World {
         std::fs::create_dir_all(d.join(s)).unwrap();
         std::fs::write(d.join(s).join("notes.txt"), "NOTES").unwrap();
     }
-    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
-    a.sections.push(Section { id: "s2".into(), name: "View".into(), folder: d.join("view"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
+    a.sections.push(Section { id: "s2".into(), name: "View".into(), folder: d.join("view"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
     let share = a.give(&alice.id, "Projects", &riley.id, true).unwrap().id;
     let home = format!("home-{}", alice.id);
     World { _keep: keep, d, app: app_with(a), alice, riley, home, share }

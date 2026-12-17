@@ -44,6 +44,8 @@ pub enum Icon {
     People,
     Server,
     Lock,
+    /// The lock opened: what is stored here isn't encrypted.
+    Unlocked,
     Exit,
     Menu,
     /// Three sliders: the control panel.
@@ -303,6 +305,14 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Lock => {
             boxed(5.6, 10.6, 18.4, 19.8, 2.2);
             arc(12.0, 10.6, 4.2, 180.0, 360.0);
+            dot(12.0, 15.2, 1.2);
+        }
+        Icon::Unlocked => {
+            boxed(5.6, 10.6, 18.4, 19.8, 2.2);
+            // (The shackle lifted, its left leg out of the lock.)
+            arc(12.0, 5.6, 4.2, 180.0, 360.0);
+            line(&[(16.2, 5.6), (16.2, 10.6)]);
+            line(&[(7.8, 5.6), (7.8, 6.6)]);
             dot(12.0, 15.2, 1.2);
         }
         Icon::Exit => {

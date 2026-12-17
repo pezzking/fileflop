@@ -935,3 +935,65 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
     c.wake.notify_all();
     Ok(())
 }
+
+/// One sentence for the foot of the side list about encryption in a person's place (`GET /api/room`): work on it
+/// going on now, or, where new files are encrypted, files of before that the last check found readable there.
+/// Empty: nothing more to say. `spot`: the place of the Encryption page it belongs to ("s:<id>", "m:<id>", "own",
+/// or people's own files); `folders`: the place's folder as the check names a part of a place (a person's own
+/// files, a section kept in Fileflop's own storage); `in_own`: it is in Fileflop's own storage. Never walks anything.
+pub fn note_for(c: &Convert, spot: &str, folders: &[PathBuf], in_own: bool, encrypted: bool) -> String {
+    let s = c.state.lock().unwrap();
+    if let Some(j) = &s.job {
+        if j.place == spot || (spot == USERS && in_own && j.place == "own") {
+            let of = if j.total > 0 { format!(" ({} of {} done)", j.done, j.total) } else { String::new() };
+            match j.work {
+                EncWork::Encrypt => return format!("The files that were here before are being encrypted now{of}."),
+                EncWork::Decrypt => return format!("The files here are being decrypted now{of}."),
+                EncWork::NewKey => return format!("The files here are being moved to a new key now{of}."),
+                EncWork::Check => {}
+            }
+        }
+    }
+    if !encrypted {
+        return String::new();
+    }
+    // (A part of a place by its own count; a place of its own by the place's.)
+    let part = folders.iter().find_map(|f| s.parts.get(f));
+    let readable = part.or_else(|| if spot == USERS || spot == "own" { None } else { s.found.get(spot).map(|f| &f.0) }).map(|c| c.readable).unwrap_or(0);
+    match readable {
+        0 => String::new(),
+        1 => "New files are encrypted, but 1 file that was here before isn't yet.".into(),
+        n => format!("New files are encrypted, but {n} files that were here before aren't yet."),
+    }
+}
+
+/// The id of people's own files on the Encryption page.
+pub const PEOPLE: &str = USERS;
+
+#[cfg(test)]
+mod note_tests {
+    use super::*;
+
+    #[test]
+    fn the_side_list_is_told_what_is_true_about_encryption_there() {
+        let c = Convert::default();
+        let team = PathBuf::from("/srv/team");
+        assert_eq!(note_for(&c, "s:team", &[team.clone()], false, true), "");
+        // Work going on there, whatever the switch says now.
+        c.state.lock().unwrap().job = Some(EncJob { work: EncWork::Encrypt, place: "s:team".into(), done: 120, total: 800, failed: 0, stopping: false });
+        assert_eq!(note_for(&c, "s:team", &[], false, true), "The files that were here before are being encrypted now (120 of 800 done).");
+        assert_eq!(note_for(&c, "s:other", &[], false, true), "", "not elsewhere");
+        // People's own files in Fileflop's own storage: work on the whole of it is work on them.
+        c.state.lock().unwrap().job = Some(EncJob { work: EncWork::Decrypt, place: "own".into(), done: 0, total: 0, failed: 0, stopping: false });
+        assert_eq!(note_for(&c, USERS, &[], true, false), "The files here are being decrypted now.");
+        assert_eq!(note_for(&c, USERS, &[], false, false), "", "not when they are kept elsewhere");
+        c.state.lock().unwrap().job = None;
+        // What the last check found readable: by the place, or by the part of one.
+        c.state.lock().unwrap().found.insert("s:team".into(), (EncCounts { readable: 3, ..Default::default() }, Vec::new()));
+        assert_eq!(note_for(&c, "s:team", &[team.clone()], false, true), "New files are encrypted, but 3 files that were here before aren't yet.");
+        assert_eq!(note_for(&c, "s:team", &[team], false, false), "", "said only where new files are encrypted");
+        let home = PathBuf::from("/data/homes/u1");
+        c.state.lock().unwrap().parts.insert(home.clone(), EncCounts { readable: 1, ..Default::default() });
+        assert_eq!(note_for(&c, USERS, &[PathBuf::from("/elsewhere"), home], true, true), "New files are encrypted, but 1 file that was here before isn't yet.");
+    }
+}

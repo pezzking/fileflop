@@ -436,6 +436,9 @@ pub struct SectionView {
     pub encrypt: bool,
     #[serde(default)]
     pub opens_encrypted: bool,
+    /// The most the section may hold, in MB (1 MB = 1,000,000 bytes), its trash too; 0: no quota.
+    #[serde(default)]
+    pub quota_mb: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -576,6 +579,10 @@ pub struct AdminView {
     /// Admins only: the disk the data folder is on.
     #[serde(default)]
     pub disk: Option<Disk>,
+    /// Admins only: the storage quota of everyone's own files who has none of their own or of a group, in MB;
+    /// 0: none.
+    #[serde(default)]
+    pub home_quota_mb: u64,
 }
 
 /// How much room a disk has, in bytes.
@@ -589,6 +596,38 @@ impl Disk {
     /// Less than a twentieth is free.
     pub fn almost_full(&self) -> bool {
         self.free < self.total / 20
+    }
+}
+
+/// The most a storage quota may be, in MB (a million GB).
+pub const MOST_QUOTA_MB: u64 = 1_000_000_000;
+
+/// `GET /api/room?root=`: how full a place of the person is, and whether new files there are encrypted.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Room {
+    /// The place's quota in bytes (its trash counts); None: it has none.
+    pub limit: Option<u64>,
+    /// What the place holds now, its trash too, with a quota; None: not counted yet (or no quota).
+    pub used: Option<u64>,
+    /// Whose quota it is, said when it isn't the person's own ("Alice's files", "Team").
+    pub whose: String,
+    /// The disk the place is on; None: not known (FTP, S3 and SMB storage, or a disk that didn't answer in time).
+    pub disk: Option<Disk>,
+    /// New files put here are stored encrypted.
+    pub encrypted: bool,
+    /// What else is true about encryption here, in one sentence: work going on there now, or files of
+    /// before that aren't encrypted yet. Empty: nothing more.
+    pub encryption_note: String,
+}
+
+impl Room {
+    /// How much of the quota is used, from 0 to 1 and more; None: no quota or not counted.
+    pub fn share(&self) -> Option<f32> {
+        match (self.used, self.limit) {
+            (Some(u), Some(l)) if l > 0 => Some(u as f32 / l as f32),
+            _ => None,
+        }
     }
 }
 
@@ -748,6 +787,10 @@ pub enum AdminOp {
     /// People who are not admins may add external storage of their own (FTP, S3, SMB), or not (`on` false).
     /// What they added before stays theirs either way.
     SetMembersAddStorage { on: bool },
+    /// The storage quota of everyone's own files who has none of their own or of a group, in MB; 0: none.
+    SetHomeQuota { mb: u64 },
+    /// A shared section's storage quota, in MB; 0: none.
+    SetSectionQuota { id: String, mb: u64 },
     /// Reads every file again for searching inside them.
     RebuildSearch,
     /// Search by meaning: the embedding server.

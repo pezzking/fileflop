@@ -1391,7 +1391,7 @@ mod tests {
         a.set_members(&g.id, std::slice::from_ref(&riley.id)).unwrap();
         std::fs::create_dir_all(d.join("design")).unwrap();
         std::fs::write(d.join("design/brief.txt"), "brief about the albatross\n").unwrap();
-        a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![fileflop_shared::api::SectionGroup { id: g.id.clone(), writable: false }] });
+        a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![fileflop_shared::api::SectionGroup { id: g.id.clone(), writable: false }], quota_mb: 0 });
         std::fs::create_dir_all(d.join("data")).unwrap();
         let app = app_with(a, &d.join("data"));
         let _ = app.hub.search.set(app.search.jobs.clone());

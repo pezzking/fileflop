@@ -371,6 +371,9 @@ pub struct Section {
     pub everyone: bool,
     #[serde(default)]
     pub groups: Vec<SectionGroup>,
+    /// The most it may hold, in MB (1 MB = 1,000,000 bytes), its trash too; 0: no quota (room.rs counts it).
+    #[serde(default)]
+    pub quota_mb: u64,
 }
 
 /// People put together by an admin, to give them sections and shares, and to switch rights off.
@@ -595,6 +598,10 @@ pub struct Accounts {
     /// what lives in it (sharing links, folders they shared) stops working. Nothing in it is touched;
     /// switched back, everything is there again. False (the default): everyone has their own files.
     pub no_member_homes: bool,
+    /// The storage quota, in MB, of the own files of everyone who has no quota of their own or of a group
+    /// (admins have none); 0 (the default): none.
+    #[serde(default)]
+    pub home_quota_mb: u64,
     /// Where new users' files are made (homes.rs); the default: Fileflop's own storage.
     pub home_template: crate::homes::Template,
     /// The last "Sync users now" since the start, and whether one runs now (sync.rs).
@@ -1637,6 +1644,18 @@ impl Accounts {
             return Rights::default();
         }
         self.groups.iter().filter(|g| g.members.iter().any(|m| m == user)).fold(u.rights.clone(), |r, g| r.and(&g.rights))
+    }
+
+    /// The most this person's own files may hold, in MB; 0: no quota. Their own or their groups' (the smallest),
+    /// else the quota for everyone's own files. Admins: none.
+    pub fn space_of(&self, user: &str) -> u64 {
+        if self.user(user).is_none_or(|u| u.is_admin()) {
+            return 0;
+        }
+        match self.rights_of(user).space_mb {
+            0 => self.home_quota_mb,
+            mb => mb,
+        }
     }
 
     /// A group name as typed: 1 to 60 characters, not taken by another group (whatever the capitals).

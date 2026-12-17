@@ -70,6 +70,9 @@ pub const HOME_TEMPLATE: &str = "FILEFLOP_HOME_TEMPLATE";
 pub const LDAP_SYNC_HOURS: &str = "FILEFLOP_LDAP_SYNC_HOURS";
 /// Whether people who are not admins may add external storage of their own (FTP, S3, SMB): 1, or 0 (the default).
 pub const MEMBERS_ADD_STORAGE: &str = "FILEFLOP_MEMBERS_ADD_STORAGE";
+/// The storage quota, in MB (1 MB = 1,000,000 bytes), of everyone's own files who has no quota of their own or
+/// of a group (admins have none); 0: none.
+pub const HOME_QUOTA_MB: &str = "FILEFLOP_HOME_QUOTA_MB";
 
 /// New files in Fileflop's own storage are encrypted: 1, 0, or read (what was encrypted is still opened).
 pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
@@ -83,7 +86,7 @@ pub const MAIL: &[&str] = &[MAIL_ENABLED, MAIL_HOST, MAIL_PORT, MAIL_SECURITY, M
 pub const EMBEDDINGS: &[&str] = &[EMBEDDINGS_ENABLED, EMBEDDINGS_URL, EMBEDDINGS_MODEL, EMBEDDINGS_KEY, EMBEDDINGS_QUERY_PREFIX, EMBEDDINGS_TEXT_PREFIX, EMBEDDINGS_ENCRYPTED, EMBEDDINGS_CA_CERT];
 
 /// The fields of a numbered shared section (`FILEFLOP_SECTION_<n>_<field>`).
-pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS", "ENCRYPT"];
+pub const SECTION_FIELDS: &[&str] = &["NAME", "FOLDER", "WRITABLE", "EVERYONE", "GROUPS", "ENCRYPT", "QUOTA_MB"];
 /// The fields of a numbered mount (`FILEFLOP_MOUNT_<n>_<field>`).
 pub const MOUNT_FIELDS: &[&str] = &["NAME", "KIND", "FOLDER", "NFS_SOURCE", "FTP_HOST", "FTP_PORT", "FTP_USER", "FTP_PASSWORD", "FTP_DIR",
     "S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_PREFIX", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_PATH_STYLE",
