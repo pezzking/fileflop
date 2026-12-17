@@ -765,6 +765,10 @@ pub fn save(mut req: Request, app: &App, user: &User) {
     let page = http::page_of(&req);
     let r = (|| {
         let how = how_of(&how).ok_or_else(|| problem(400, "The page asked for a kind of save Fileflop doesn't know."))?;
+        // (Nothing is saved from a collection, not even a copy: editors open files from their folder.)
+        if root.starts_with(fileflop_shared::collections::ROOT_MARK) {
+            return Err(problem(400, "Open it from the folder it is in."));
+        }
         let editor = all().find(|e| e.folder == editor).ok_or_else(|| problem(400, "The page didn't say which editor this comes from."))?;
         let rights = api::rights(app, user);
         need(rights.upload, api::NO_UPLOAD)?;

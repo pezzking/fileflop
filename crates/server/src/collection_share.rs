@@ -254,6 +254,32 @@ pub(crate) mod tests {
         assert!(a.collection_shares[0].left.is_empty() && a.collection_shares[0].made == 0);
     }
 
+    /// Removing a person ends what they shared and what they were given, and their name leaves the lists of
+    /// those who left a group's share; removing a group ends what was shared with it.
+    #[test]
+    fn removing_a_person_or_group_ends_their_shares() {
+        let user = |id: &str, role: &str| format!(r#"{{"id":"{id}","name":"{id}","display":"","role":"{role}","home":"/nowhere/{id}"}}"#);
+        let share = |owner: &str, to: &str, kind: &str, left: &str| format!(r#"{{"owner":"{owner}","collection":"k1","to":{{"kind":"{kind}","id":"{to}"}},"left":[{left}]}}"#);
+        let json = format!(
+            r#"{{"users":[{},{},{},{}],"groups":[{{"id":"g1","name":"Readers","members":["u2","u3"]}}],"collection_shares":[{},{},{},{}]}}"#,
+            user("u0", "Admin"),
+            user("u1", "Member"),
+            user("u2", "Member"),
+            user("u3", "Member"),
+            share("u1", "u2", "Person", ""),
+            share("u2", "u3", "Person", ""),
+            share("u3", "g1", "Group", r#""u2""#),
+            share("u1", "u3", "Person", ""),
+        );
+        let mut a: crate::accounts::Accounts = serde_json::from_str(&json).unwrap();
+        a.remove_user("u2").unwrap();
+        let left: Vec<(String, Vec<String>)> = a.collection_shares.iter().map(|s| (s.owner.clone(), s.left.clone())).collect();
+        assert_eq!(left, vec![("u3".to_string(), vec![]), ("u1".to_string(), vec![])]);
+        a.remove_group("g1").unwrap();
+        assert_eq!(a.collection_shares.len(), 1);
+        assert!(matches!(&a.collection_shares[0].to, crate::accounts::Receiver::Person { id } if id == "u3"));
+    }
+
     fn sign_in(port: u16, name: &str, password: &str) -> String {
         let (status, head, _) = ask(port, "POST", "/api/sign-in", &[("Content-Type", "application/json"), (CHANGE_HEADER, "1")], format!(r#"{{"name":"{name}","password":"{password}"}}"#).as_bytes());
         assert_eq!(status, 200, "{name} signs in");
@@ -426,6 +452,7 @@ pub(crate) mod tests {
             ("/api/text/save", format!(r#"{{"root":"{mark}","path":"/{top}","text":"X","stamp":"","overwrite":true}}"#)),
             ("/api/edit/save?root=MARK&dir=/TRIP&name=copy.docx&how=new&stamp=&editor=samplecraft", "DOC".to_string()),
             ("/api/edit/save?root=MARK&dir=/TRIP&name=photo.txt&how=overwrite&stamp=&editor=samplecraft", "DOC".to_string()),
+            ("/api/edit/save?root=MARK&dir=/TRIP&name=kept.docx&how=keep&stamp=&editor=samplecraft", "DOC".to_string()),
             ("/api/collection", format!(r#"{{"Rename":{{"id":"{id}","name":"Mine"}}}}"#)),
             ("/api/collection", format!(r#"{{"Remove":{{"id":"{id}"}}}}"#)),
             ("/api/collection", format!(r#"{{"Add":{{"id":"{id}","things":[{{"root":"home-{ben_id}","path":"/"}}]}}}}"#)),

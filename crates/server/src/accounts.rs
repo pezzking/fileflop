@@ -1309,6 +1309,9 @@ impl Accounts {
         self.shares.retain(|s| s.owner != other.id && !s.given_to(&other.id));
         self.pad_shares.retain(|s| s.owner != other.id && !matches!(&s.to, Receiver::Person { id } if *id == other.id));
         self.collection_shares.retain(|s| s.owner != other.id && !matches!(&s.to, Receiver::Person { id } if *id == other.id));
+        for s in &mut self.collection_shares {
+            s.left.retain(|l| *l != other.id);
+        }
         self.keys.retain(|k| k.owner != other.id);
         self.leaves_home(&other.id);
         self.users.retain(|u| u.id != other.id);
@@ -1446,6 +1449,9 @@ impl Accounts {
         self.shares.retain(|s| s.owner != id && !s.given_to(id));
         self.pad_shares.retain(|s| s.owner != id && !matches!(&s.to, Receiver::Person { id: to } if to == id));
         self.collection_shares.retain(|s| s.owner != id && !matches!(&s.to, Receiver::Person { id: to } if to == id));
+        for s in &mut self.collection_shares {
+            s.left.retain(|l| l != id);
+        }
         for g in &mut self.groups {
             g.members.retain(|m| m != id);
         }
