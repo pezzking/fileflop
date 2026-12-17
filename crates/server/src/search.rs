@@ -596,18 +596,16 @@ enum Reader {
     Old,
 }
 
+/// By the table of endings (`fileflop_shared::endings`), which the search notes read too.
 fn reader_of(name: &str) -> Option<Reader> {
-    let ext = model::ext_of(name);
-    match ext.as_str() {
-        "docx" | "docm" | "xlsx" | "xlsm" | "pptx" | "pptm" | "odt" | "ods" | "odp" => return Some(Reader::Zipped),
-        "doc" | "xls" | "ppt" | "rtf" => return Some(Reader::Old),
-        _ => {}
-    }
-    match model::kind_of(name, false) {
-        Kind::Text | Kind::Code => Some(Reader::Plain),
-        Kind::Pdf => Some(Reader::Pdf),
-        Kind::Other => Some(Reader::Maybe),
-        _ => None,
+    use fileflop_shared::endings::Words;
+    match fileflop_shared::endings::of(name).words {
+        Words::Plain => Some(Reader::Plain),
+        Words::IfText => Some(Reader::Maybe),
+        Words::Pdf => Some(Reader::Pdf),
+        Words::Zipped => Some(Reader::Zipped),
+        Words::Old => Some(Reader::Old),
+        Words::None => None,
     }
 }
 
@@ -793,7 +791,9 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
                     return Some((b, Some(text)));
                 }
             }
-            (false, _) => return Some((b, None)),
+            // (Found not to be text when its ending had no reader of its own: read again now it has one, as
+            // .potx, .dotx, .xlsb and .fodt got with the table of endings.)
+            (false, _) if !(b.how == How::NotText && f.reader != Reader::Maybe) => return Some((b, None)),
             _ => {}
         }
     }
@@ -902,9 +902,9 @@ fn old_office_text(path: &Path, h: &Helpers) -> Result<Option<String>, How> {
     let Some(soffice) = &h.soffice else { return Ok(None) };
     let copy = crate::sealed::plain_copy(path).map_err(|_| How::Failed)?;
     let path = copy.path.as_path();
-    let to = match model::ext_of(&path.to_string_lossy()).as_str() {
-        "xls" => "xlsx",
-        "ppt" => "pptx",
+    let to = match model::kind_of(&path.to_string_lossy(), false) {
+        Kind::Sheet => "xlsx",
+        Kind::Slides => "pptx",
         _ => "docx",
     };
     let dir = thumbs::scratch_dir();
@@ -1246,7 +1246,8 @@ pub(crate) fn info(app: &App) -> SearchInfo {
         i.notes.push("Ghostscript isn't installed or isn't allowed (Previews and editors page): PDFs aren't searched inside.".into());
     }
     if h.soffice.is_none() {
-        i.notes.push("LibreOffice isn't installed or isn't allowed (Previews and editors page): old Word, Excel and PowerPoint files (.doc, .xls, .ppt) and .rtf aren't searched inside. Newer ones (.docx, .xlsx, .pptx, OpenDocument) are.".into());
+        let old = fileflop_shared::endings::listed(&fileflop_shared::endings::read_by_libreoffice());
+        i.notes.push(format!("LibreOffice isn't installed or isn't allowed (Previews and editors page): {old} files aren't searched inside. Newer office files (.docx, .xlsx, .pptx, OpenDocument) are."));
     }
     i.meaning = s.meaning.info(app);
     if let Some(d) = &s.dir {
@@ -1284,6 +1285,32 @@ mod tests {
     use super::*;
     use crate::accounts::{Accounts, Role, Section};
     use fileflop_shared::api::{AdminOp, Op, OpRequest};
+
+    #[test]
+    fn each_ending_is_read_the_way_the_table_of_endings_says() {
+        for (name, reader) in [
+            ("notes.txt", Some(Reader::Plain)),
+            ("main.rs", Some(Reader::Plain)),
+            ("prices.csv", Some(Reader::Plain)),
+            ("Makefile", Some(Reader::Maybe)),
+            ("data.unheard", Some(Reader::Maybe)),
+            ("book.pdf", Some(Reader::Pdf)),
+            ("letter.docx", Some(Reader::Zipped)),
+            ("macros.docm", Some(Reader::Zipped)),
+            ("deck.potx", Some(Reader::Zipped)),
+            ("talk.odp", Some(Reader::Zipped)),
+            ("old.doc", Some(Reader::Old)),
+            ("old.pps", Some(Reader::Old)),
+            ("binary.xlsb", Some(Reader::Old)),
+            ("letter.rtf", Some(Reader::Old)),
+            ("budget.numbers", None),
+            ("photo.jpg", None),
+            ("film.mp4", None),
+            ("pack.zip", None),
+        ] {
+            assert_eq!(reader_of(name), reader, "{name}");
+        }
+    }
 
     struct Scratch(PathBuf);
     impl Drop for Scratch {

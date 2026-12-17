@@ -8,7 +8,7 @@ A short tour with pictures and tips: [pezzking.github.io/fileflop](https://pezzk
 
 A file manager you run as a Docker image and open in the browser: folders shown as a list, tiles or columns, with
 thumbnails (pictures, 3D models, and with the helper programs in the image also videos, PDFs and office
-documents), previews, search by name, tag and the words inside files, stars, tags and notes, a rating of one to five, fields of your own, a trash, zip and
+documents; without LibreOffice, office files that carry a small picture of themselves, as OpenDocument and Apple's files do, show that), previews, search by name, tag and the words inside files, stars, tags and notes, a rating of one to five, fields of your own, a trash, zip and
 unzip (a zip unpacks to at most 200 times its size, or 64 MB for a small one, and 100,000 files, never filling the disk; a zip with a password, AES-256 or the older ZipCrypto, asks for it in a small dialog, and a wrong one leaves nothing behind), uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
 
 **Sharing a folder with people.** Right-click a folder in My files (or use the details panel) and choose "Share with
@@ -77,8 +77,8 @@ a set is hidden, but files keep its values until the set itself is removed, whic
 
 **Full-text search.** The search box also finds words inside files of the folder you are in (your files, a
 shared section, a mount, a folder shared with you), with the line it found under the name. All the words must be in
-the file; a word may be the start of a longer one. Plain text and code, PDFs, Word, Excel and PowerPoint files (and
-OpenDocument) are read; the old `.doc`, `.xls`, `.ppt` and `.rtf` only with LibreOffice (in the full image). Hidden
+the file; a word may be the start of a longer one. Plain text and code, PDFs (with Ghostscript), Word, Excel and PowerPoint files (and
+OpenDocument) are read; the old or binary `.doc`, `.xls`, `.xlsb`, `.ppt`, `.pot`, `.pps`, `.rtf` and `.fodt` only with LibreOffice (in the full image); Apple's Pages, Numbers and Keynote files not. Hidden
 files, the trash, NFS mounts, FTP servers, S3 buckets and SMB shares are not read. Each person finds only what they may see at that moment. The server keeps the
 text in `/data/index` (only its own user can read it): at most 5 MB of text of one file, 500 MB in all, and a PDF or
 office file that takes longer than a minute is left out. Changes made through Fileflop are found at once; changes made
@@ -143,10 +143,12 @@ FILEFLOP_EMBEDDINGS_TEXT_PREFIX=passage:
 ```
 
 **Editing office files and PDFs in the browser.** The image comes with four web editors: WordCraft 0.21.0 (`.docx`,
-`.odt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.ods`, `.csv`, …), DeckCraft 0.20.0 (`.pptx`, …) and PdfCraft 0.23.2
-(`.pdf`), each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
+`.docm`, `.dotx`, `.dotm`, `.doc`, `.odt`, `.ott`, `.fodt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`,
+`.csv`, `.tsv`), DeckCraft 0.20.0 (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`) and PdfCraft 0.23.2
+(`.pdf`); nothing opens `.odp`, `.pptm` or Apple's `.pages`, `.numbers` and `.key` to edit. An old `.doc`, `.xls` or `.ppt` saved
+from an editor as the newer kind is kept as a `.docx`, `.xlsx` or `.pptx` beside it, and the old file stays as it was. Each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
 what they hold, in `/usr/share/doc/fileflop/editors/`). Files with their endings have "Edit in …" in their menu and in
-the details panel, with nothing to set up, and the eye on such a file opens it there to look at (marked "Viewing":
+the details panel, with nothing to set up, and the eye on such a file (or "Look at it", or Space) opens it there to look at (marked "Viewing":
 nothing is saved until you press "Edit"); an admin switches it off on the control panel's Features page (or Previews and editors). To use
 another build of an editor, an admin unpacks its web zip into `/data/editors/<its name>/`, so that its `index.html` is
 right there; it is used instead of the one in the image, and the control panel's Previews and editors page says which is used. It opens in a tab of its

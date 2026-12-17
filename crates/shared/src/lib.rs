@@ -5,6 +5,7 @@ pub mod api;
 pub mod collections;
 pub mod comments;
 pub mod encryption;
+pub mod endings;
 pub mod env;
 pub mod fields;
 pub mod logo;

@@ -32,8 +32,8 @@ impl FileflopApp {
     /// The eye on a Word, Excel, PowerPoint or PDF file: its editor, opened to look at (nothing is saved
     /// until the person chooses "Edit" there). False when no editor takes the file: the built-in viewer then.
     pub fn look_in_editor(&self, e: &Entry) -> bool {
-        // (Tables of plain text are quicker to look at as they are.)
-        if matches!(model::ext_of(&e.name).as_str(), "csv" | "tsv") {
+        // (Tables of plain text are quicker to look at as they are: the table of endings says which.)
+        if fileflop_shared::endings::of(&e.name).as_text {
             return false;
         }
         let Some(editor) = self.editor_for(e) else { return false };

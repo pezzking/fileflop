@@ -58,6 +58,10 @@ impl FileflopApp {
                     });
                 });
             }
+            // What no editor opens, by the table of endings, so the list above isn't read as more than it is.
+            let without = fileflop_shared::endings::listed(&fileflop_shared::endings::office_without_editor());
+            ui.add_space(6.0);
+            small(ui, &format!("No editor here opens {without} files: they show a picture of their first page when one can be made, and can be downloaded."), &pal);
             ui.add_space(10.0);
             if soft_button(ui, "Check again", None, &pal, false).on_hover_text("After putting an editor's files in place").clicked() {
                 *again = true;

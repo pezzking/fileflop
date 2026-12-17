@@ -2799,7 +2799,8 @@ impl FileflopApp {
                 }
             }
             Action::Preview(e) => {
-                if !e.is_dir {
+                // (As the eye on a row does: a file an editor opens is looked at there.)
+                if !e.is_dir && !self.look_in_editor(&e) {
                     self.open_viewer(e);
                 }
             }
@@ -3266,7 +3267,9 @@ impl FileflopApp {
                 });
                 ViewContent::Loading
             }
-            Kind::Video | Kind::Audio | Kind::Pdf => ViewContent::InTab("Your browser shows this in a tab of its own.".into()),
+            // (Only the kinds a browser plays or shows itself, by the table of endings: not a .mkv or a .wma.)
+            Kind::Video | Kind::Audio | Kind::Pdf if fileflop_shared::endings::of(&e.name).shown_as.is_some() => ViewContent::InTab("Your browser shows this in a tab of its own.".into()),
+            Kind::Video | Kind::Audio => ViewContent::Nothing("Browsers can't play this kind of file. Download it to play it.".into()),
             _ => ViewContent::Nothing("Fileflop can't show this kind of file itself.".into()),
         };
         self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default() });
