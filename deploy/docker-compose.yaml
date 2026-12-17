@@ -2,7 +2,7 @@
 # Then open http://localhost:8080. Put HTTPS in front (a reverse proxy) before others reach it.
 services:
   fileflop:
-    image: ghcr.io/pezzking/fileflop:0.4.4
+    image: ghcr.io/pezzking/fileflop:0.4.5
     restart: unless-stopped
     ports:
       - "8080:8080"
