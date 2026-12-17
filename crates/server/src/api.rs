@@ -603,6 +603,10 @@ fn text(req: Request, app: &App, user: &User) {
         let cut = bytes.len() > TEXT_BYTES;
         bytes.truncate(TEXT_BYTES);
         let binary = fileflop_shared::opening::looks_binary(&bytes[..bytes.len().min(model::HEAD_BYTES)]);
+        // (A file of no known kind that isn't text: only that is said, the page downloads it.)
+        if binary && model::kind_of(&model::shown_name(&path), false) == Kind::Other {
+            return Ok(Text { text: String::new(), cut: false, binary });
+        }
         Ok(Text { text: String::from_utf8_lossy(&bytes).replace('\t', "    "), cut, binary })
     })();
     reply(req, r);

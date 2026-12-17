@@ -70,6 +70,34 @@ window.addEventListener("paste", (e) => {
   window.fileflopFilesPasted(files);
 }, true);
 
+// Copying a text that is known only after the click (a sharing link the server makes first): the clipboard is
+// promised during the click itself, as Safari wants, and filled when the text comes (fileflopCopyNow(text), or
+// null: nothing is copied). When the promise isn't taken, the text is written the usual way when it comes.
+let copySoon = null;
+window.fileflopCopySoon = () => {
+  if (copySoon) copySoon.refuse(new Error("replaced"));
+  copySoon = null;
+  if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) return false;
+  let give, refuse;
+  const text = new Promise((res, rej) => { give = res; refuse = rej; });
+  text.catch(() => {});
+  try {
+    const item = new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) });
+    copySoon = { give, refuse, written: navigator.clipboard.write([item]).then(() => true, () => false) };
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+window.fileflopCopyNow = (t) => {
+  const c = copySoon;
+  copySoon = null;
+  if (!c) return;
+  if (t === null) return c.refuse(new Error("nothing to copy"));
+  c.give(t);
+  c.written.then((ok) => { if (!ok && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); });
+};
+
 // Uploads go with XMLHttpRequest, which (unlike fetch) tells how much has been sent. Called by the page
 // (net.rs, send_with_progress): progress(bytes sent), done(status, answer); status 0: the server couldn't be
 // reached. The request's stop() ends it, and nothing is called after.

@@ -313,6 +313,19 @@ mod browser {
         }
     }
 
+    /// The clipboard is promised now, during a click, for a text that comes later (`copy_now`): `fileflopCopySoon`
+    /// in static/start.js. False when the browser can't: then the text is copied the usual way when it comes.
+    pub fn copy_soon() -> bool {
+        let Some(w) = window() else { return false };
+        let found = js_sys::Reflect::get(&w, &JsValue::from_str("fileflopCopySoon")).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        found.and_then(|f| f.call0(&JsValue::NULL).ok()).and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    /// The text promised by `copy_soon` (None: nothing is copied after all).
+    pub fn copy_now(text: Option<&str>) {
+        call_page("fileflopCopyNow", &text.map(JsValue::from_str).unwrap_or(JsValue::NULL));
+    }
+
     /// Calls a function of static/start.js by its name, when it is there.
     fn call_page(name: &str, with: &JsValue) {
         let Some(w) = window() else { return };
@@ -657,6 +670,10 @@ mod local {
     pub fn download(_address: &str) {}
     pub fn download_text(_name: &str, _text: &str) {}
     pub fn open_tab(_address: &str) {}
+    pub fn copy_soon() -> bool {
+        false
+    }
+    pub fn copy_now(_text: Option<&str>) {}
     pub fn fetch_editors(_folders: &[String]) {}
     pub fn editor_opened(_folder: &str) {}
     pub fn go_to(_address: &str) {}

@@ -42,7 +42,8 @@ pub fn opening(name: &str, is_dir: bool, editor: bool) -> Opening {
         Kind::Program => Opening::Download,
         // (A zip file's list is shown, with "Unzip here"; the others the page can't read.)
         Kind::Archive if ext != "zip" => Opening::Download,
-        Kind::Doc | Kind::Sheet | Kind::Slides if editor => Opening::Edit,
+        // (Also endings of no kind of their own that an editor takes: xlsm, xlsb, potx, ppsx, pot, pps.)
+        Kind::Doc | Kind::Sheet | Kind::Slides | Kind::Other if editor => Opening::Edit,
         _ => Opening::Look,
     }
 }
@@ -104,7 +105,7 @@ mod tests {
 
     #[test]
     fn office_documents_open_in_their_editor_when_there_is_one() {
-        for name in ["a.docx", "a.odt", "a.rtf", "a.xlsx", "a.ods", "a.pptx", "a.odp", "a.doc", "a.xls", "a.ppt"] {
+        for name in ["a.docx", "a.odt", "a.rtf", "a.xlsx", "a.ods", "a.pptx", "a.odp", "a.doc", "a.xls", "a.ppt", "a.xlsm", "a.xlsb", "a.potx", "a.ppsx", "a.pot", "a.pps"] {
             assert_eq!(opening(name, false, true), Opening::Edit, "{name}");
             assert_eq!(opening(name, false, false), Opening::Look, "{name}, without an editor");
         }
@@ -123,6 +124,8 @@ mod tests {
         for name in ["README", "Makefile", "LICENSE", ".gitignore", "notes.", "data.xyz", "photo.tar.unknown"] {
             assert_eq!(opening(name, false, false), Opening::Look, "{name}");
         }
+        // (A table of plain text is looked at, also when an editor takes it.)
+        assert_eq!(opening("a.csv", false, true), Opening::Look);
         assert!(looks_binary(b"MZ\x90\x00\x03"));
         assert!(!looks_binary(b"all: build\n\tcargo build\n"));
         assert!(!looks_binary(b""));

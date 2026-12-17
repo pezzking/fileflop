@@ -649,6 +649,16 @@ pub(crate) mod tests {
         let token = meta.links.iter().find(|l| l.path == "cp.txt").unwrap().token.clone();
         assert_eq!(ask(port, "GET", &format!("/s/{token}/download"), &[], b"").2, b"SHARED BYTES");
 
+        // A file of no known kind: its start says whether it is text (plan 035: the page downloads it when not).
+        let text_of = |name: &str| serde_json::from_slice::<serde_json::Value>(&ask(port, "GET", &format!("/api/text?root={home}&path=/{name}"), &me, b"").2).unwrap();
+        assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=blob.dat"), &admin, b"\x00\x01made-up data").0, 200);
+        assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=Makefile"), &admin, b"all:\n\tcargo build\n").0, 200);
+        let (blob, make) = (text_of("blob.dat"), text_of("Makefile"));
+        assert_eq!((blob["binary"].as_bool(), blob["text"].as_str()), (Some(true), Some("")), "{blob}");
+        assert_eq!(make["binary"].as_bool(), Some(false));
+        assert!(make["text"].as_str().unwrap().contains("cargo build"));
+        assert_eq!(text_of("cp.txt")["binary"].as_bool(), Some(false));
+
         // The days new links work (plan 035): admins only, at most ten years; everyone's page is told.
         let days_op = |days: u64| format!(r#"{{"SetLinkDays":{{"days":{days}}}}}"#);
         let told = |who: &str| serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", who)], b"").2).unwrap().server;

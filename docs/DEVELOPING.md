@@ -80,6 +80,7 @@ What the server reads from its environment:
 | `FILEFLOP_PUBLIC_URL` | `http://localhost:8080` | The address people use: for sharing links, sign-in through a provider, and `Secure` cookies when it is https |
 | `FILEFLOP_ADMIN_PASSWORD` | not set | Only on a first start with no accounts: makes an admin called `admin` with this password |
 | `FILEFLOP_LOG_DAYS` | `90` | Days the activity log (`<data>/log/<day>.jsonl`) is kept |
+| `FILEFLOP_LINK_DAYS` | not set (the control panel's, `30` at first) | Days a new sharing link works; `0`: new links don't end; at most `3650`. Read in `env::apply`, kept as `env::State::link_days`; the page is told through `control::settings_shown` |
 | `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
 | `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | not set | `1`: FTP, S3 and SMB storage that members add may be inside the network too (else only addresses outside it are connected to: `remote::reachable`) |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |

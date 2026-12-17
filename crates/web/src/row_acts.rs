@@ -154,12 +154,15 @@ impl FileflopApp {
             self.toast(copied_words(link.expires, now));
             return;
         }
+        // (The clipboard is promised now, during the click, and filled when the server answered.)
+        let promised = crate::net::copy_soon();
         self.busy += 1;
         let generation = self.generation;
         let body = OpRequest { root: self.root_id(), op: Op::Link { path: rel.clone(), days: self.link_days() } };
         self.post("/api/op", &body, move |app, r: Result<OpResult, String>| {
             app.busy = app.busy.saturating_sub(1);
             if app.generation != generation {
+                crate::net::copy_now(None);
                 return;
             }
             match r {
@@ -168,14 +171,24 @@ impl FileflopApp {
                     app.notes_changed();
                     match app.meta.link_for(&rel).cloned() {
                         Some(link) => {
-                            // (The browser lets the page write to the clipboard for a few seconds after the click.)
-                            app.ctx.copy_text(app.link_address(&link.token));
+                            let address = app.link_address(&link.token);
+                            if promised {
+                                crate::net::copy_now(Some(&address));
+                            } else {
+                                app.ctx.copy_text(address);
+                            }
                             app.toast(copied_words(link.expires, model::now()));
                         }
-                        None => app.oops("The link couldn't be made. Try again."),
+                        None => {
+                            crate::net::copy_now(None);
+                            app.oops("The link couldn't be made. Try again.");
+                        }
                     }
                 }
-                Err(e) => app.oops(e),
+                Err(e) => {
+                    crate::net::copy_now(None);
+                    app.oops(e);
+                }
             }
         });
     }
