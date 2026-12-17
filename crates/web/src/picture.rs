@@ -24,6 +24,7 @@
 //! empty the trash. FILEFLOP_SHOT_KEYS=1: a few made-up keys for other programs (Settings, panel:keys);
 //! FILEFLOP_SHOT_KEYS=shown: also the box of an agent's new key, with a made-up key (=codex: for that one;
 //! =setup: with what the setup for another says; =script-shown: a script's), =agent or =script: the form of one.
+//! FILEFLOP_SHOT_LANG=nl|de|fr|es: the page in that language (this Fileflop's default and the admin's own).
 //! FILEFLOP_SHOT_PLACE=sign-in-screen: signed out again, to see the sign-in screen (with FILEFLOP_SHOT_ENV=1 both
 //! ways in; FILEFLOP_SIGN_IN_BACKGROUND=scenic for the painted background).
 //! FILEFLOP_SHOT_PLACE=collection: the first of the sample collections, open. FILEFLOP_SHOT_PLACE=folder:<path>: that
@@ -239,7 +240,14 @@ pub fn take(picture: Picture) -> Result<(), String> {
     let pad_view = std::env::var("FILEFLOP_SHOT_PAD_VIEW").unwrap_or_default();
     let has = |w: &str| pad_view.split(',').any(|v| v.trim() == w);
     let pads_size = if has("small") { 0 } else if has("large") { 2 } else { 1 };
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), ..Prefs::default() })?;
+    // FILEFLOP_SHOT_LANG=nl: the page in that language: this Fileflop's default (the sign-in screen, a member) and the admin's own.
+    let lang = std::env::var("FILEFLOP_SHOT_LANG").unwrap_or_default();
+    // (With FILEFLOP_SHOT_ENV=1 the environment sets the languages, locked.)
+    if !lang.is_empty() && std::env::var("FILEFLOP_SHOT_ENV").is_err() {
+        let all = fileflop_shared::words::LANGS.iter().map(|(c, _)| c.to_string()).collect();
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SetLanguages { languages: all, default: lang.clone() })?;
+    }
+    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), lang, ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
