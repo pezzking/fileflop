@@ -865,8 +865,36 @@ impl FileflopApp {
                 }
             }
             Place::Collection(_) => {
-                let name = self.collection_name();
-                crumb(ui, &name, true);
+                // (In a folder of a collection someone shared: the folders on the way, from the collection; those
+                // at the left folded into "…" when they don't fit, as for a folder.)
+                let mut parts = vec![(self.collection_name(), self.shown_collection().unwrap_or_default().to_string())];
+                parts.extend(self.collection_trail());
+                let width = |label: &str, last: bool| text_width(ui.painter(), label, font(if last { 16.5 } else { 15.0 })).min(260.0) + 14.0 + 2.0 + if last { arrow } else { 0.0 };
+                let step = 14.0 + 2.0;
+                let mut shown: f32 = parts.iter().enumerate().map(|(i, (p, _))| width(p, i + 1 == parts.len())).sum::<f32>() + step * (parts.len() - 1) as f32;
+                let room = ui.available_width();
+                let mut folded = 0;
+                while shown > room && folded + 1 < parts.len() {
+                    shown -= step + width(&parts[folded].0, false);
+                    if folded == 0 {
+                        shown += width("…", false) + step;
+                    }
+                    folded += 1;
+                }
+                // (So narrow that even the last one is cut: only it; Back and Up lead up.)
+                let only_last = folded > 0 && shown > room;
+                if folded > 0 && !only_last && crumb(ui, "…", false) {
+                    self.actions.push(Action::Go(Place::Collection(parts[folded - 1].1.clone())));
+                }
+                for (i, (part, key)) in parts.iter().enumerate().skip(folded) {
+                    if i > 0 && !only_last {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 30.0), Sense::hover());
+                        icons::draw(ui.painter(), r.shrink2(egui::vec2(1.0, 9.0)), Icon::Right, pal.faint);
+                    }
+                    if crumb(ui, part, i + 1 == parts.len()) {
+                        self.actions.push(Action::Go(Place::Collection(key.clone())));
+                    }
+                }
             }
             other => {
                 let title = match other {
@@ -978,6 +1006,10 @@ impl FileflopApp {
                     }
                     if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
                         self.actions.push(Action::SaveCopy(selected.to_vec()));
+                    }
+                    // (Someone else's collection: only looking and downloading.)
+                    if self.lent_shown() {
+                        return;
                     }
                     if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
                         self.actions.push(Action::AskCollect(selected.to_vec()));
@@ -1207,7 +1239,10 @@ impl FileflopApp {
             Place::Starred => ("No stars yet", "Star the things you want to keep close at hand.", Icon::Star),
             Place::Search if !self.index_ready => ("Searching…", "", Icon::Search),
             Place::Search => ("Nothing found", "Try other words, or part of a name.", Icon::Search),
-            Place::Collection(_) => ("Nothing in this collection yet", "Drag things onto it in the sidebar, or right-click them.", Icon::Stack),
+            Place::Collection(_) => {
+                let (title, line) = self.collection_empty();
+                (title, line, Icon::Stack)
+            }
             _ => ("Nothing here", "", Icon::File),
         };
         let rect = ui.available_rect_before_wrap();
@@ -1299,14 +1334,14 @@ impl FileflopApp {
             }
             p.galley(name_pos, name, pal.text);
             let sub = match self.collection_item(&e.path) {
-                // In a collection: where it is.
-                Some(i) => i.place.clone(),
+                // In a collection: where it is (not told in one someone shared).
+                Some(i) if !i.place.is_empty() => i.place.clone(),
                 // Starred in several places: where it is.
                 None if self.place == Place::Starred && self.starred_from_elsewhere() => self.where_words(&e.path),
                 // Found inside: the line.
                 None if self.found_line(&e.path).is_some() => self.found_line(&e.path).unwrap_or_default(),
-                None if e.is_dir => model::human_time(e.modified),
-                None => format!("{} · {}", model::human_size(e.size), model::human_time(e.modified)),
+                _ if e.is_dir => model::human_time(e.modified),
+                _ => format!("{} · {}", model::human_size(e.size), model::human_time(e.modified)),
             };
             let sub = elided(&p, &sub, font(11.5), pal.subtle, size.x - 22.0);
             p.galley(Pos2::new(rect.min.x + 11.0, thumb.max.y + 27.0), sub, pal.subtle);
@@ -1387,6 +1422,9 @@ impl FileflopApp {
         let one = paths.len() == 1;
         if let Some(item) = self.elsewhere(&e.path).cloned() {
             return self.starred_menu(ui, e, &item, paths);
+        }
+        if self.lent_shown() {
+            return self.lent_item_menu(ui, e, paths);
         }
         if let Some(item) = self.collection_item(&e.path).cloned() {
             // A thing of the collection being shown: looked at here, changed where it is.
@@ -1685,7 +1723,7 @@ impl FileflopApp {
                     let name_w = (rect.min.x + w_tick + w_name - name_x - 12.0 - marks).max(24.0);
                     let name = elided(&p, &e.name, font(14.0), pal.text, name_w);
                     let name_right = name_x + name.size().x;
-                    let where_line = if let Some(i) = self.collection_item(&e.path) { Some(i.place.clone()) } else if let Some(l) = self.found_line(&e.path) { Some(l) } else if in_folder { None } else { Some(self.where_words(&e.path)) };
+                    let where_line = if let Some(i) = self.collection_item(&e.path) { Some(i.place.clone()).filter(|w| !w.is_empty()) } else if let Some(l) = self.found_line(&e.path) { Some(l) } else if in_folder { None } else { Some(self.where_words(&e.path)) };
                     let name_y = match where_line {
                         Some(w) => {
                             let y = rect.min.y + 5.0;
@@ -2044,7 +2082,7 @@ impl FileflopApp {
             Place::Recent => ("Recent".into(), "What changed last".into()),
             Place::Starred => ("Starred".into(), "Kept close at hand".into()),
             Place::Search => ("Search".into(), if self.inside.on { "By name, by tag and inside files".into() } else { "By name and by tag".into() }),
-            Place::Collection(_) => (self.collection_name(), "A collection: its files stay where they are".into()),
+            Place::Collection(_) => (self.collection_name(), self.collection_line()),
             _ => (String::new(), String::new()),
         };
         let icon = if self.shown_collection().is_some() { Icon::Stack } else { Icon::Folder };
@@ -2070,7 +2108,9 @@ impl FileflopApp {
         ui.add_space(14.0);
         caption(ui, "Good to know", &pal);
         ui.add_space(2.0);
-        let drop_tip = if self.shown_collection().is_some() {
+        let drop_tip = if self.lent_shown() {
+            "Shared with you to look at: nothing here can be changed."
+        } else if self.shown_collection().is_some() {
             "Drag things onto another collection in the sidebar to add them there too."
         } else if self.writable() { "Drag things onto a folder to move them; drop files from your computer to add them." } else { "You can look here, but not change anything." };
         for tip in ["Click something to see its details here.", "Double-click to open it; Space to look at it.", drop_tip, "Right-click for everything else."] {
