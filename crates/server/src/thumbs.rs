@@ -619,6 +619,34 @@ mod helper_tests {
     }
 
     #[test]
+    fn thumbnails_follow_the_table_of_endings() {
+        use fileflop_shared::endings::{Picture, ENDINGS};
+        let p = || Some(PathBuf::from("/usr/bin/helper"));
+        let all = Helpers { vips: p(), magick: p(), ffmpeg: p(), soffice: p(), gs: p(), quicklook: None };
+        let none = Helpers::default();
+        for x in ENDINGS {
+            // With every helper: a picture exactly for the endings the table gives one.
+            assert_eq!(can_thumbnail(x.kind, &all), x.picture != Picture::None, ".{}", x.ext);
+            // With one helper: the one the table names for it (none for Fileflop's own and carried pictures).
+            let needs: &[&str] = match x.picture {
+                Picture::Own | Picture::Office | Picture::Apple | Picture::None => &[],
+                Picture::Rare => &["vips", "magick"],
+                Picture::Video => &["ffmpeg"],
+                Picture::Pdf => &["gs"],
+            };
+            if x.picture != Picture::None {
+                assert_eq!(can_thumbnail(x.kind, &none), needs.is_empty(), ".{}", x.ext);
+            }
+            for key in ["vips", "magick", "ffmpeg", "soffice", "gs"] {
+                let one = all.allowed(|k| k == key);
+                if !needs.is_empty() {
+                    assert_eq!(can_thumbnail(x.kind, &one), needs.contains(&key), ".{} with only {key}", x.ext);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn an_office_file_without_libreoffice_shows_the_picture_it_carries() {
         let dir = std::env::temp_dir().join(format!("fileflop-carried-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

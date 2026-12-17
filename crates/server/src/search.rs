@@ -791,7 +791,9 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
                     return Some((b, Some(text)));
                 }
             }
-            (false, _) => return Some((b, None)),
+            // (Found not to be text when its ending had no reader of its own: read again now it has one, as
+            // .potx, .dotx, .xlsb and .fodt got with the table of endings.)
+            (false, _) if !(b.how == How::NotText && f.reader != Reader::Maybe) => return Some((b, None)),
             _ => {}
         }
     }

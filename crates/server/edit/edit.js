@@ -315,6 +315,15 @@
   }
 
   /** One file the editor handed over: where it goes, asked about when it would replace something else. */
+  /** The name of the newer, zipped kind (`x.docx`) when an editor hands a zipped file for the name of an old
+   *  binary office file (`x.doc`, `.xls`, `.ppt`, `.pot`, `.pps`, which start otherwise); else null. */
+  function newerKind(name, bytes) {
+    const m = /\.(doc|xls|ppt|pot|pps)$/i.exec(name);
+    if (!m || bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return null;
+    const to = { doc: 'docx', xls: 'xlsx', ppt: 'pptx', pot: 'potx', pps: 'ppsx' }[m[1].toLowerCase()];
+    return name.slice(0, name.length - m[1].length) + to;
+  }
+
   async function takeSave(m) {
     let bytes = m.bytes;
     if (bytes instanceof ArrayBuffer) {
@@ -322,12 +331,18 @@
     } else if (!(bytes instanceof Uint8Array)) {
       return;
     }
-    const name = String(m.name || '').split(/[\\/]/).pop().trim() || current.name;
+    const given = String(m.name || '').split(/[\\/]/).pop().trim() || current.name;
+    // An old .doc, .xls or .ppt is never written over with a file of the newer kind under its old name (a
+    // program opening it would go by the name): the save is that file under the newer kind's name, beside it,
+    // and the editor's next saves of the old name go there.
+    const newer = newerKind(given, bytes);
+    const name = newer || given;
     // The opened file is replaced without asking only when the editor saves it under the name it was sent
     // (or last saved as, or the name it knows a copy by that was stored under another) and says it isn't an
     // export. Anything else is a file of its own beside it.
-    const isDoc = (name === current.name || name === current.alias) && m.export !== true;
-    const becomesDoc = isDoc || m.saveAs === true || m.export === false;
+    const isDoc = (name === current.name || (!newer && name === current.alias)) && m.export !== true;
+    const own = (given === current.name || given === current.alias) && m.export !== true;
+    const becomesDoc = isDoc || (newer !== null && own) || m.saveAs === true || m.export === false;
     const target = isDoc ? current.name : name;
     let how;
     let root = current.root;
@@ -365,7 +380,7 @@
           savedOnce = true;
           if (becomesDoc) {
             // (Stored under another name than the editor gave it: its next saves of that name come here.)
-            current = { root: s.root, path: s.path, dir: dirOf(s.path), name: s.name, alias: s.name === name ? undefined : name, stamp: s.stamp, place: how === 'keep' ? 'My files' : current.place };
+            current = { root: s.root, path: s.path, dir: dirOf(s.path), name: s.name, alias: s.name === given ? undefined : given, stamp: s.stamp, place: how === 'keep' ? 'My files' : current.place };
             if (how === 'keep') {
               maySave = true;
               $('note').hidden = true;
