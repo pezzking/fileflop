@@ -3,6 +3,7 @@
 //! People), who sees a shared section or a mount (on Sections), and the rights the page goes by.
 
 use super::draft::Draft;
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::{font, Pal};
@@ -11,7 +12,7 @@ use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::{AdminOp, GroupView, Rights, SectionGroup};
 
 pub const PAGE: super::Page = super::Page {
-    id: "groups", title: "Groups", line: "Groups of people, for giving access to shared sections and folders, and setting permissions.", icon: Icon::People, draw: FileflopApp::groups_page,
+    id: "groups", title: tl("Groups"), line: tl("Groups of people, for giving access to shared sections and folders, and setting permissions."), icon: Icon::People, draw: FileflopApp::groups_page,
     kind: super::Kind::List,
     words: &[("", &["New group", "Permissions", "Storage quota", "Upload files, make new folders", "Download files and folders", "Create sharing links", "Share folders with people and groups", "Use the Scratchpad", "Delete permanently and empty the trash", "Who is in it", "Synced at sign-in", "Rename", "Delete group", "Limits"])],
     env: &[],

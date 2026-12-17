@@ -1329,6 +1329,9 @@ fn prefs(mut req: Request, app: &App, user: &User) {
         p.list_widths = fileflop_shared::columns::cleaned(&p.list_widths);
         p.columns_width = fileflop_shared::columns::columns_width(p.columns_width);
         p.details_width = fileflop_shared::columns::details_width(p.details_width);
+        if !p.lang.is_empty() && !fileflop_shared::words::is_known(&p.lang) {
+            return Err(bad("That isn't a language Fileflop has."));
+        }
         // (A page of before doesn't say what the person chose: what differs from what they were handed.)
         if p.own.is_none() {
             p = fileflop_shared::start::chosen(&p, &store::prefs_for(&user.id, &start));
@@ -2220,6 +2223,19 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     return Err(bad("That quota is too big."));
                 }
                 a.sections.iter_mut().find(|s| s.id == id).ok_or_else(gone)?.quota_mb = mb;
+            }
+            AdminOp::SetLanguages { languages, default } => {
+                only_admin()?;
+                let (languages, default) = fileflop_shared::words::checked(&languages, &default).map_err(bad)?;
+                let (now, now_default) = a.languages_now();
+                if languages != now {
+                    crate::env::not_set_by_it(&a, fileflop_shared::env::LANGUAGES).map_err(bad)?;
+                }
+                if default != now_default {
+                    crate::env::not_set_by_it(&a, fileflop_shared::env::LANGUAGE).map_err(bad)?;
+                }
+                a.languages = languages;
+                a.language = default;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } | AdminOp::SetLinkDays { .. } => {}

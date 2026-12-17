@@ -2,6 +2,7 @@
 //! it met, and "Rebuild index".
 
 use super::draft::Draft;
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -14,7 +15,7 @@ use fileflop_shared::search::SearchInfo;
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
-    id: "search", title: "Search", line: "Find words inside files, and files by what they are about.", icon: Icon::Search, draw: FileflopApp::search_page,
+    id: "search", title: tl("Search"), line: tl("Find words inside files, and files by what they are about."), icon: Icon::Search, draw: FileflopApp::search_page,
     kind: super::Kind::Cards,
     words: &[
         ("", &["Full-text search", "Rebuild index"]),

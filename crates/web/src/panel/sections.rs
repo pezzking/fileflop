@@ -3,6 +3,7 @@
 //! (added only while an admin allows it: `AdminView::members_add_storage`).
 
 use super::draft::Draft;
+use crate::lang::tl;
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::Icon;
 use crate::theme::{font, mono, Pal};
@@ -11,7 +12,7 @@ use eframe::egui::{self, Align, Layout, RichText, Sense, Ui};
 use fileflop_shared::api::{AdminOp, MountKind, MountView, NewMount, S3Form, SectionGroup, SectionView};
 
 pub const PAGE: super::Page = super::Page {
-    id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections,
+    id: "sections", title: tl("Shared sections"), line: tl("Folders in the sidebar of everyone, or of chosen groups."), icon: Icon::Folder, draw: FileflopApp::shared_sections,
     kind: super::Kind::List,
     words: &[("", &["Who sees it", "Where it is", "Remove section", "Chosen groups", "Rename", "Storage quota", "Limit how much it may hold"]), (NEW_SECTION, &["Existing server folder", "Fileflop storage", "Allow editing (admins always can)"])],
     env: &[("", super::finding::SECTION_ENV)],
@@ -19,7 +20,7 @@ pub const PAGE: super::Page = super::Page {
     unsaved: Some(super::Unsaved { dirty: FileflopApp::sections_dirty, failed: FileflopApp::sections_failed, save: FileflopApp::save_sections, discard: FileflopApp::discard_sections }),
 };
 pub const MOUNTS: super::Page = super::Page {
-    id: "mounts", title: "External storage", line: "Storage from elsewhere in the sidebar: a mounted folder, NFS, FTP, S3 or SMB.", icon: Icon::Server, draw: FileflopApp::mounts,
+    id: "mounts", title: tl("External storage"), line: tl("Storage from elsewhere in the sidebar: a mounted folder, NFS, FTP, S3 or SMB."), icon: Icon::Server, draw: FileflopApp::mounts,
     kind: super::Kind::List,
     words: &[("", &["Who sees it", "Where it is", "Disconnect", "Remove storage", "Members may add their own", "Rename"]), (NEW_MOUNT, &["Mounted folder", "NFS share", "FTP server", "S3 bucket", "SMB share", "Encrypt what Fileflop puts there", "Bucket", "Secret key", "Domain or workgroup"])],
     env: &[("", super::finding::MOUNT_ENV)],

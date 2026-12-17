@@ -61,6 +61,8 @@ pub enum Icon {
     Calendar,
     /// A pushpin: a pad kept at the top of the list.
     Pin,
+    /// A globe: the languages.
+    Globe,
 }
 
 pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -334,6 +336,18 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Pin => {
             closed(&[(8.6, 4.0), (15.4, 4.0), (14.2, 5.4), (14.2, 10.2), (17.6, 14.2), (6.4, 14.2), (9.8, 10.2), (9.8, 5.4)]);
             line(&[(12.0, 14.2), (12.0, 20.6)]);
+        }
+        Icon::Globe => {
+            circle(12.0, 12.0, 8.6);
+            line(&[(3.6, 12.0), (20.4, 12.0)]);
+            // (The meridian: two arcs that meet at the poles.)
+            let w = 4.2;
+            let pts = |side: f32| (0..=16).map(|i| {
+                let a = (-90.0 + 180.0 * i as f32 / 16.0f32).to_radians();
+                (12.0 + side * w * a.cos(), 12.0 + 8.6 * a.sin())
+            }).collect::<Vec<_>>();
+            line(&pts(1.0));
+            line(&pts(-1.0));
         }
         Icon::Stack => {
             boxed(4.0, 9.5, 20.0, 19.8, 2.2);

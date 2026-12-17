@@ -368,6 +368,13 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
     }
     groups.push(g);
 
+    // The languages of the page.
+    let (languages, language) = a.languages_now();
+    let mut g = Group::new("Languages");
+    g.var(LANGUAGES, languages.join(","), env(LANGUAGES));
+    g.var(LANGUAGE, language, env(LANGUAGE));
+    groups.push(g);
+
     // Sign-in through an organisation.
     let o = &a.provider;
     let mut g = Group::new("Sign-in through your organisation (OpenID Connect)");
@@ -618,6 +625,7 @@ pub struct Export {
     fileflop: String,
     about: &'static str,
     server: ServerOut,
+    languages: LanguagesOut,
     features: FeaturesOut,
     previews: BTreeMap<String, bool>,
     view_defaults: ViewOut,
@@ -643,6 +651,14 @@ struct ServerOut {
     default_theme: String,
     own_picture: bool,
     public_url: String,
+}
+
+#[derive(Serialize)]
+struct LanguagesOut {
+    /// The languages people can choose, by code.
+    available: Vec<String>,
+    /// The one of people who haven't chosen, and of the sign-in screen.
+    default: String,
 }
 
 #[derive(Serialize)]
@@ -911,6 +927,10 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
         fileflop: env!("CARGO_PKG_VERSION").into(),
         about: "The settings of a Fileflop's control panel. Passwords and keys are not included, nor files, people's own choices, links, shares, pads or the log.",
         server: ServerOut { name: s.name.clone(), default_theme: s.theme.clone(), own_picture: s.picture != 0, public_url: outside.get("FILEFLOP_PUBLIC_URL").map(no_login).unwrap_or_default() },
+        languages: {
+            let (available, default) = a.languages_now();
+            LanguagesOut { available, default }
+        },
         features: FeaturesOut { sharing_links: s.sharing, new_links_work_days: link_days(a, s), scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates },
         previews: s.helpers.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         view_defaults: ViewOut {

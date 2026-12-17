@@ -46,7 +46,7 @@ fn picture_of_a_private_server(scratch: &Path, file: &Path) -> Result<(), String
 
 /// FILEFLOP_SHOT_ENV=1: made-up settings from the environment, to see how the control panel shows them:
 /// sign-in through an organisation wholly, a directory and e-mail partly (with their passwords, so the
-/// fields beside them are held), a shared section and a mount. Otherwise none.
+/// fields beside them are held), a shared section, a mount and the languages. Otherwise none.
 fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
     if let Ok(how) = std::env::var("FILEFLOP_SHOT_USERS") {
         return users_env(scratch, &how);
@@ -75,7 +75,13 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
     let homes = if std::env::var("FILEFLOP_SHOT_HOMES").as_deref() == Ok("off") { "0" } else { "" };
     // (With FILEFLOP_SHOT_STORAGE=on, the environment lets members add external storage.)
     let storage = if std::env::var("FILEFLOP_SHOT_STORAGE").as_deref() == Ok("on") { "1" } else { "" };
+    // (Three languages people can choose, and FILEFLOP_SHOT_LANG's one, the default; or English.)
+    let lang = std::env::var("FILEFLOP_SHOT_LANG").unwrap_or_default();
+    let languages = if lang.is_empty() || ["en", "de", "fr"].contains(&lang.as_str()) { "en,de,fr".to_string() } else { format!("en,de,fr,{lang}") };
+    let language = if lang.is_empty() { "en" } else { lang.as_str() };
     Ok(crate::env::Env::of(&[
+        ("FILEFLOP_LANGUAGES", &languages),
+        ("FILEFLOP_LANGUAGE", language),
         ("FILEFLOP_MY_FILES_FOR_MEMBERS", homes),
         ("FILEFLOP_MEMBERS_ADD_STORAGE", storage),
         ("FILEFLOP_LINK_DAYS", "14"),

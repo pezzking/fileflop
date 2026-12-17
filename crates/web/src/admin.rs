@@ -2,6 +2,7 @@
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
 use crate::model;
 use fileflop_shared::api::{MountKind, SignInFirst};
 use crate::theme::display;
@@ -28,13 +29,16 @@ impl FileflopApp {
         if let Some(shown) = only_provider {
             self.other_way_in(ui, area, shown);
         }
+        self.lang_corner(ui, area);
         let provider = provider && only_provider.is_none();
         // Two tiles side by side when there are two ways in and the window has room; else one under the other.
         let beside = provider && area.width() >= 760.0;
         let width = if beside { 720.0 } else { 380.0_f32.min(area.width() - 24.0) };
         let tall = if provider && !beside { 620.0 } else if only_provider == Some(true) { 300.0 } else { 460.0 };
         // (Clear of the button in the corner.)
-        let top = (area.center().y - tall / 2.0 - 20.0).max(area.min.y + if only_provider.is_some() { 64.0 } else { 20.0 });
+        // (Clear of the buttons in the corners: the other way in, the language.)
+        let corners = only_provider.is_some() || self.languages().0.len() > 1;
+        let top = (area.center().y - tall / 2.0 - 20.0).max(area.min.y + if corners { 64.0 } else { 20.0 });
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(area.center().x - width / 2.0, top), egui::vec2(width, area.height()))));
         let ui = &mut child;
         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(18)).inner_margin(Margin::same(26)).show(ui, |ui| {
@@ -45,7 +49,7 @@ impl FileflopApp {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), Sense::hover());
                 egui::Image::new(&self.logo).paint_at(ui, self.logo_in(r));
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("Sign in to {}", self.site_looks().name)).font(display(20.0)).color(pal.text));
+                ui.label(RichText::new(tf("Sign in to {name}", &[("name", &self.site_looks().name)])).font(display(20.0)).color(pal.text));
             });
             ui.add_space(12.0);
             if self.state.is_none() {
@@ -110,7 +114,7 @@ impl FileflopApp {
     /// The small button at the top right of the window that shows the other way in (`provider`: the provider is shown).
     fn other_way_in(&mut self, ui: &mut Ui, area: Rect, provider: bool) {
         let pal = self.pal;
-        let (label, icon) = if provider { ("Sign in with a password", Icon::Lock) } else { ("Sign in with SSO", Icon::Key) };
+        let (label, icon) = if provider { (t("Sign in with a password"), Icon::Lock) } else { (t("Sign in with SSO"), Icon::Key) };
         let w = text_width(ui.painter(), label, font(13.0)) + 42.0;
         let r = Rect::from_min_size(Pos2::new(area.max.x - 16.0 - w, area.min.y + 16.0), egui::vec2(w, 32.0));
         let resp = ui.interact(r, egui::Id::unique("signin-other"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -129,7 +133,7 @@ impl FileflopApp {
     fn sign_in_at_the_provider_alone(&mut self, ui: &mut Ui, width: f32) {
         let pal = self.pal;
         ui.vertical_centered(|ui| {
-            ui.add(egui::Label::new(RichText::new("You sign in at your organisation and come back here.").font(font(13.0)).color(pal.subtle)).wrap());
+            ui.add(egui::Label::new(RichText::new(t("You sign in at your organisation and come back here.")).font(font(13.0)).color(pal.subtle)).wrap());
             if let Some(e) = &self.sign_in.error {
                 ui.add_space(4.0);
                 note(ui, e, true, &pal);
@@ -138,7 +142,7 @@ impl FileflopApp {
         ui.add_space(12.0);
         if self.sign_in.waiting {
             ui.vertical_centered(|ui| ui.spinner());
-        } else if primary_button(ui, "Sign in with SSO", Some(Icon::Key), Some(width)).clicked() {
+        } else if primary_button(ui, t("Sign in with SSO"), Some(Icon::Key), Some(width)).clicked() {
             self.provider_sign_in();
         }
     }
@@ -159,18 +163,18 @@ impl FileflopApp {
     fn sign_in_with_a_password(&mut self, ui: &mut Ui, directory: bool, width: f32) {
         let pal = self.pal;
         if directory {
-            Self::way_in_heading(ui, Icon::People, "Sign in with LDAP/AD", "Your directory name and password. A Fileflop name and password work here too.", &pal);
+            Self::way_in_heading(ui, Icon::People, t("Sign in with LDAP/AD"), t("Your directory name and password. A Fileflop name and password work here too."), &pal);
         } else {
-            Self::way_in_heading(ui, Icon::Lock, "Sign in with a password", "Your Fileflop name and password.", &pal);
+            Self::way_in_heading(ui, Icon::Lock, t("Sign in with a password"), t("Your Fileflop name and password."), &pal);
         }
         let first = ui.memory(|m| m.data.get_temp::<bool>(egui::Id::unique("signin-shown")).is_none());
-        let r = field(ui, "Name", &mut self.sign_in.name, false, "", &pal);
+        let r = field(ui, t("Name"), &mut self.sign_in.name, false, "", &pal);
         if first {
             ui.memory_mut(|m| m.data.insert_temp(egui::Id::unique("signin-shown"), true));
             r.request_focus();
         }
         ui.add_space(2.0);
-        let p = field(ui, "Password", &mut self.sign_in.password, true, "", &pal);
+        let p = field(ui, t("Password"), &mut self.sign_in.password, true, "", &pal);
         let go = (r.lost_focus() || p.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if let Some(e) = &self.sign_in.error {
             ui.add_space(2.0);
@@ -179,7 +183,7 @@ impl FileflopApp {
         ui.add_space(8.0);
         if self.sign_in.waiting {
             ui.vertical_centered(|ui| ui.spinner());
-        } else if primary_button(ui, "Sign in", None, Some(width)).clicked() || go {
+        } else if primary_button(ui, t("Sign in"), None, Some(width)).clicked() || go {
             self.try_sign_in();
         }
     }
@@ -188,12 +192,12 @@ impl FileflopApp {
     fn sign_in_at_the_provider(&mut self, ui: &mut Ui, width: f32, least: f32) {
         let pal = self.pal;
         let from = ui.cursor().min.y;
-        Self::way_in_heading(ui, Icon::Key, "Single sign-on (SSO)", "Sign in with your organisation. You go to its sign-in page and come back here signed in.", &pal);
+        Self::way_in_heading(ui, Icon::Key, t("Single sign-on (SSO)"), t("Sign in with your organisation. You go to its sign-in page and come back here signed in."), &pal);
         let used = ui.cursor().min.y - from;
         ui.add_space((least - used - 38.0).max(4.0));
         let (r, resp) = ui.allocate_exact_size(egui::vec2(width, 38.0), Sense::click());
         ui.painter().rect(r, CornerRadius::same(10), if resp.hovered() { pal.hover } else { pal.card }, Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border }), StrokeKind::Inside);
-        let label = "SSO login";
+        let label = t("SSO login");
         let tw = text_width(ui.painter(), label, font(14.5));
         let start = r.center().x - (tw + 24.0) / 2.0;
         icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(start + 8.0, r.center().y), egui::vec2(16.0, 16.0)), Icon::Open, pal.text);

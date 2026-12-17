@@ -1,6 +1,7 @@
 //! The control panel's page of this Fileflop's name and looks: the name on the sign-in page and at the
 //! head of the side list, a picture of its own, and the theme of people who haven't chosen one.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::display;
@@ -11,7 +12,7 @@ use fileflop_shared::meta::{valid_name, DEFAULT_NAME, MOST_NAME};
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
-    id: "looks", title: "Branding", line: "The name, logo and default theme people see, also on the sign-in page.", icon: Icon::Palette, draw: FileflopApp::looks_page,
+    id: "looks", title: tl("Branding"), line: tl("The name, logo and default theme people see, also on the sign-in page."), icon: Icon::Palette, draw: FileflopApp::looks_page,
     kind: super::Kind::Cards,
     words: &[("Name", &["Reset to default"]), ("Logo", &["Upload logo…"]), ("Default theme", &[])],
     env: &[],

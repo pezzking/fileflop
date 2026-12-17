@@ -2,6 +2,7 @@
 //! and changes to people and settings, newest first, filtered by person, kind and day. Also the short list
 //! of a person's own sign-ins in Settings.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::net;
@@ -13,7 +14,7 @@ use fileflop_shared::api::{log_day, LogEvent, LogGroup, LogKind, LogPage};
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
-    id: "log", title: "Audit log", line: "Sign-ins and changes to files, links, people and settings.", icon: Icon::Clock, draw: FileflopApp::log_page,
+    id: "log", title: tl("Audit log"), line: tl("Sign-ins and changes to files, links, people and settings."), icon: Icon::Clock, draw: FileflopApp::log_page,
     kind: super::Kind::List,
     words: &[("", &["Find in the log", "Load older"])],
     env: &[],
@@ -272,14 +273,14 @@ impl FileflopApp {
         };
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Your sign-ins", &pal);
+            caption(ui, crate::lang::t("Your sign-ins"), &pal);
             ui.add_space(4.0);
             if let Some(e) = &error {
                 note(ui, e, true, &pal);
             } else if events.is_empty() {
-                small(ui, "None in the log yet.", &pal);
+                small(ui, crate::lang::t("None in the log yet."), &pal);
             } else {
-                small(ui, "The last times you signed in, and tries with your name that were refused. One you don't know? Change your password.", &pal);
+                small(ui, crate::lang::t("The last times you signed in, and tries with your name that were refused. One you don't know? Change your password."), &pal);
                 ui.add_space(4.0);
             }
             for e in &events {
@@ -288,7 +289,7 @@ impl FileflopApp {
                     ui.label(RichText::new(fileflop_shared::model::human_time(e.at)).font(font(13.0)).color(pal.subtle));
                     ui.label(RichText::new(e.sentence()).font(font(13.5)).color(if is_bad(e.kind) { pal.danger } else { pal.text }));
                     if !e.from.is_empty() {
-                        ui.label(RichText::new(format!("from {}", e.from)).font(font(13.0)).color(pal.subtle));
+                        ui.label(RichText::new(crate::lang::tf("from {address}", &[("address", &e.from)])).font(font(13.0)).color(pal.subtle));
                     }
                 });
             }

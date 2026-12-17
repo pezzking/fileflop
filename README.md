@@ -403,6 +403,11 @@ New menu uploads a folder with what is inside it.)
 JPEG, at most 512 KB; kept as a small PNG), shown on the sign-in page and at the top of the sidebar, and the theme
 of people who haven't chosen one ("Match system" in their My settings then means this theme).
 
+**Languages** (control panel): the pages come in English, Dutch, German, French and Spanish. An admin chooses
+which of them people can pick and the one they start with (also the sign-in screen's). Everyone picks their own in
+My settings or in the menu under their name; on the sign-in screen, the small chooser at the top left. What the
+server says (messages and errors), e-mails, the page of a sharing link and the editors are still in English.
+
 **Sharing links** (control panel) lists everyone's links: who made it (not known for old links in sections and
 mounts), what it shares, when, when it expires and its downloads, with "Revoke". Only a link's first characters are
 shown. Links have no passwords. "New links work for" sets the days a new link works (30 at first; "Never end" too);
@@ -472,6 +477,8 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_ENCRYPTION_KEY_FILE` | A file holding the key files are encrypted with: 32 random bytes as base64 (`openssl rand -base64 32`). Never kept in `/data`. A file that can't be read or holds no key stops the start |
 | `FILEFLOP_ENCRYPTION_OLD_KEY_FILES` | Files with earlier keys (with commas), to still open what was encrypted with them after the key changed |
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
+| `FILEFLOP_LANGUAGES` | The languages people can choose, with commas: `en`, `nl`, `de`, `fr`, `es` (not set: all five). Locked on the Languages page while set |
+| `FILEFLOP_LANGUAGE` | The language people start with, and the sign-in screen's: one of those above (not set: `en`). Everyone can still choose their own |
 | `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also lies behind the files: clear at the foot of the window, fading when a list reaches down there). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 

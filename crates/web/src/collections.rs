@@ -337,13 +337,13 @@ impl FileflopApp {
                         self.collection_leave(&c.id);
                     }
                 } else {
-                    if menu_row(ui, Icon::Pencil, "Rename…", &pal, false) {
+                    if menu_row(ui, Icon::Pencil, crate::lang::t("Rename…"), &pal, false) {
                         self.dialog = Some(Dialog::Collection(Ask::Rename { id: c.id.clone(), name: c.name.clone(), error: None }));
                     }
                     if self.may().share && menu_row(ui, Icon::People, "Share with people…", &pal, false) {
                         self.ask_share_collection(c);
                     }
-                    if menu_row(ui, Icon::Trash, "Remove…", &pal, true) {
+                    if menu_row(ui, Icon::Trash, crate::lang::t("Remove…"), &pal, true) {
                         self.dialog = Some(Dialog::Collection(Ask::Remove { id: c.id.clone(), name: c.name.clone() }));
                     }
                 }
@@ -353,7 +353,7 @@ impl FileflopApp {
                 }
             });
         }
-        if nav_row(ui, Icon::Plus, "New collection…", None, false, &pal).clicked() {
+        if nav_row(ui, Icon::Plus, crate::lang::t("New collection…"), None, false, &pal).clicked() {
             self.dialog = Some(Dialog::Collection(Ask::New { name: String::new(), error: None }));
         }
     }
@@ -384,7 +384,7 @@ impl FileflopApp {
             menu_line(ui, &pal);
             return;
         }
-        if menu_row(ui, Icon::Pencil, "Rename this collection…", &pal, false) {
+        if menu_row(ui, Icon::Pencil, crate::lang::t("Rename this collection…"), &pal, false) {
             self.dialog = Some(Dialog::Collection(Ask::Rename { id: id.clone(), name: name.clone(), error: None }));
         }
         if self.may().share {
@@ -394,7 +394,7 @@ impl FileflopApp {
                 }
             }
         }
-        if menu_row(ui, Icon::Trash, "Remove this collection…", &pal, true) {
+        if menu_row(ui, Icon::Trash, crate::lang::t("Remove this collection…"), &pal, true) {
             self.dialog = Some(Dialog::Collection(Ask::Remove { id, name }));
         }
         menu_line(ui, &pal);

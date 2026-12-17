@@ -77,6 +77,10 @@ pub const HOME_QUOTA_MB: &str = "FILEFLOP_HOME_QUOTA_MB";
 /// How many days a new sharing link works (0: new links don't end; at most 3650). Not set: the control panel's.
 pub const LINK_DAYS: &str = "FILEFLOP_LINK_DAYS";
 
+/// The languages people can choose, by code ("en,nl,de"), and the default one ("nl") (plan 043).
+pub const LANGUAGES: &str = "FILEFLOP_LANGUAGES";
+pub const LANGUAGE: &str = "FILEFLOP_LANGUAGE";
+
 /// New files in Fileflop's own storage are encrypted: 1, 0, or read (what was encrypted is still opened).
 pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
 

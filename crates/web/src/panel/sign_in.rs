@@ -2,6 +2,7 @@
 //! a directory (LDAP), with the directory's "Test sign-in".
 
 use super::draft::Draft;
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::mono;
@@ -11,7 +12,7 @@ use fileflop_shared::api::{AdminOp, DirectorySettings, DirectoryTry, DirectoryVi
 use fileflop_shared::env::*;
 
 pub const PAGE: super::Page = super::Page {
-    id: "sign-in", title: "Sign-in", line: "Besides Fileflop's own passwords: an identity provider (OpenID Connect) or a directory (LDAP).", icon: Icon::Exit, draw: FileflopApp::sign_in_page,
+    id: "sign-in", title: tl("Sign-in"), line: tl("Besides Fileflop's own passwords: an identity provider (OpenID Connect) or a directory (LDAP)."), icon: Icon::Exit, draw: FileflopApp::sign_in_page,
     kind: super::Kind::Cards,
     words: &[
         (super::access::SCREEN_CAPTION, &["SSO first", "Password first"]),

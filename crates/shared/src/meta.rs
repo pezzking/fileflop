@@ -89,6 +89,9 @@ pub struct Prefs {
     /// Which of the settings an admin has defaults for the person chose themselves (see `start.rs`). None:
     /// kept before this was noted.
     pub own: Option<BTreeSet<String>>,
+    /// The language the person chose ("nl"); empty: this Fileflop's default. One that is no longer available
+    /// is kept, and the default shown instead (`words::shown`).
+    pub lang: String,
 }
 
 /// When a person's downloads are encrypted: delivered as a zip file whose files are AES-256 encrypted.
@@ -137,7 +140,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), text_wide: false, text_wrap: 0, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, starred_open: true, side_order: Vec::new(), side_hidden: BTreeSet::new(), own: None, col_created: false, col_made_by: false, col_changed_by: false, col_tags: false, col_ending: false, list_widths: BTreeMap::new(), columns_width: 0.0, details_width: crate::columns::DETAILS_USUAL }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), text_wide: false, text_wrap: 0, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, starred_open: true, side_order: Vec::new(), side_hidden: BTreeSet::new(), own: None, col_created: false, col_made_by: false, col_changed_by: false, col_tags: false, col_ending: false, list_widths: BTreeMap::new(), columns_width: 0.0, details_width: crate::columns::DETAILS_USUAL, lang: String::new() }
     }
 }
 

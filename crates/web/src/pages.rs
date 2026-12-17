@@ -4,6 +4,7 @@ use crate::theme::display;
 use crate::app::{Action, Dialog, FileflopApp, PasswordPick, ViewContent, TOAST_SECONDS};
 use crate::find::{Find, KeyDid};
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
 use crate::model::{self, Entry, Kind};
 use crate::theme::{self, font, mono};
 use crate::views::paint_texture;
@@ -286,7 +287,7 @@ impl FileflopApp {
         ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
             let room = ui.available_width();
             ui.set_max_width(room.min(760.0));
-            page_title(ui, "My settings", "", &pal);
+            page_title(ui, t("My settings"), "", &pal);
 
             // A person's own things. What only admins change is in the control panel; a member also
             // has their mounts here (the tab only when there is one, or they may add one).
@@ -295,7 +296,7 @@ impl FileflopApp {
             if admin || !storage_tab {
                 self.forms.tab = 0;
             } else {
-                if let Some(pick) = segmented(ui, &[("0", "General"), ("1", "External storage")], &self.forms.tab.to_string(), &pal) {
+                if let Some(pick) = segmented(ui, &[("0", t("General")), ("1", t("External storage"))], &self.forms.tab.to_string(), &pal) {
                     self.forms.tab = pick.parse().unwrap_or(0);
                     self.load_admin();
                 }
@@ -341,8 +342,10 @@ impl FileflopApp {
         ui.add_space(10.0);
     }
 
-    /// Settings: looks, mail and downloads.
+    /// Settings: the language, looks, mail and downloads.
     fn settings_ways(&mut self, ui: &mut Ui) {
+        self.language_card(ui);
+        ui.add_space(10.0);
         self.looks_card(ui);
         ui.add_space(10.0);
         self.side_list_card(ui);
@@ -365,7 +368,7 @@ impl FileflopApp {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Fileflop").font(display(18.0)).color(pal.text));
                     let server_version = self.state.as_ref().map(|s| s.version.clone()).unwrap_or_default();
-                    ui.label(RichText::new(format!("Version {server_version}  ·  your files, tidy and close at hand")).font(font(12.5)).color(pal.subtle));
+                    ui.label(RichText::new(tf("Version {version}  ·  your files, tidy and close at hand", &[("version", &server_version)])).font(font(12.5)).color(pal.subtle));
                     // Where Fileflop comes from; and for admins, whether a newer version is out.
                     let newest = self.state.as_ref().and_then(|s| s.newest.clone());
                     let admin = self.state.as_ref().and_then(|s| s.me.as_ref()).map(|m| m.admin).unwrap_or(false);
@@ -383,13 +386,13 @@ impl FileflopApp {
                             dot(ui);
                             match newest {
                                 Some(v) if v != server_version => {
-                                    link(ui, &format!("Version {v} is out: what is new"), &format!("https://github.com/pezzking/fileflop/releases/tag/v{v}"));
+                                    link(ui, &tf("Version {version} is out: what is new", &[("version", &v)]), &format!("https://github.com/pezzking/fileflop/releases/tag/v{v}"));
                                 }
                                 Some(_) => {
-                                    ui.label(RichText::new("This is the newest version").font(font(12.5)).color(pal.subtle));
+                                    ui.label(RichText::new(t("This is the newest version")).font(font(12.5)).color(pal.subtle));
                                 }
                                 None => {
-                                    ui.label(RichText::new("Newest version: not known").font(font(12.5)).color(pal.subtle));
+                                    ui.label(RichText::new(t("Newest version: not known")).font(font(12.5)).color(pal.subtle));
                                 }
                             }
                         }
@@ -404,11 +407,11 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Your account", &pal);
+            caption(ui, t("Your account"), &pal);
             ui.add_space(4.0);
             if let Some(me) = self.user.clone() {
-                ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { "admin" } else { "member" })).font(font(13.5)).color(pal.text));
-                ui.label(RichText::new(if me.has_password { "You sign in with a password." } else if me.directory { "You sign in with your directory password." } else if me.linked { "You sign in at your organisation." } else { "You have no password yet." }).font(font(12.5)).color(pal.subtle));
+                ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { t("admin") } else { t("member") })).font(font(13.5)).color(pal.text));
+                ui.label(RichText::new(if me.has_password { t("You sign in with a password.") } else if me.directory { t("You sign in with your directory password.") } else if me.linked { t("You sign in at your organisation.") } else { t("You have no password yet.") }).font(font(12.5)).color(pal.subtle));
                 ui.add_space(6.0);
                 // (Wrapped, so a narrow window shows it all rather than widen the page.)
                 ui.horizontal_wrapped(|ui| {
@@ -419,21 +422,21 @@ impl FileflopApp {
                         let w = ui.available_width().min(260.0);
                         // (Changing a password asks for the one there is now.)
                         if me.has_password {
-                            ui.add(egui::TextEdit::singleline(&mut self.forms.my_current).password(true).hint_text("Current password").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                            ui.add(egui::TextEdit::singleline(&mut self.forms.my_current).password(true).hint_text(t("Current password")).desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                         }
-                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text("New password, at least 8 characters").desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                        ui.add(egui::TextEdit::singleline(&mut self.forms.my_password).password(true).hint_text(t("New password, at least 8 characters")).desired_width(w).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                     }
-                    if own && soft_button(ui, if me.has_password { "Change password" } else { "Set password" }, Some(Icon::Lock), &pal, false).clicked() {
+                    if own && soft_button(ui, if me.has_password { t("Change password") } else { t("Set password") }, Some(Icon::Lock), &pal, false).clicked() {
                         let pw = std::mem::take(&mut self.forms.my_password);
                         let current = std::mem::take(&mut self.forms.my_current);
                         self.admin_op(fileflop_shared::api::AdminOp::SetPassword { id: me.id.clone(), password: pw, current }, |app, r| {
                             app.forms.my_note = Some(match r {
-                                Ok(()) => ("Your password is set.".into(), false),
+                                Ok(()) => (t("Your password is set.").into(), false),
                                 Err(e) => (e, true),
                             });
                         });
                     }
-                    if soft_button(ui, "Sign out", Some(Icon::Exit), &pal, false).clicked() {
+                    if soft_button(ui, t("Sign out"), Some(Icon::Exit), &pal, false).clicked() {
                         self.actions.push(Action::SignOut);
                     }
                 });
@@ -444,17 +447,32 @@ impl FileflopApp {
         });
     }
 
+    /// Settings: the language the page is in, from those this Fileflop offers (plan 043).
+    fn language_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, t("Language"), &pal);
+            ui.add_space(4.0);
+            self.lang_buttons(ui);
+            if self.settings.lang.is_empty() {
+                ui.add_space(6.0);
+                small(ui, t("You haven't chosen one: you see this Fileflop's default."), &pal);
+            }
+        });
+    }
+
     /// Settings: the theme, the zoom, hidden files.
     fn looks_card(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Looks", &pal);
+            caption(ui, t("Looks"), &pal);
             ui.add_space(4.0);
             self.looks(ui, true);
             ui.add_space(10.0);
             let mut hidden = self.settings.show_hidden;
-            if ui.checkbox(&mut hidden, "Show hidden files (names that start with a dot)").changed() {
+            if ui.checkbox(&mut hidden, t("Show hidden files (names that start with a dot)")).changed() {
                 self.settings.show_hidden = hidden;
                 self.save_settings();
                 self.reload();
@@ -469,20 +487,20 @@ impl FileflopApp {
         let info = self.state.as_ref().map(|s| s.mail.clone()).unwrap_or_default();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Mail me when", &pal);
+            caption(ui, t("Mail me when"), &pal);
             ui.add_space(4.0);
             if !info.on {
-                small(ui, "Fileflop sends no mail now: an admin hasn't set it up. These choices count once it does.", &pal);
+                small(ui, t("Fileflop sends no mail now: an admin hasn't set it up. These choices count once it does."), &pal);
             } else if !info.has_address {
-                small(ui, "You have no e-mail address in Fileflop, so no mail is sent to you. Ask an admin to add yours.", &pal);
+                small(ui, t("You have no e-mail address in Fileflop, so no mail is sent to you. Ask an admin to add yours."), &pal);
             } else {
-                small(ui, "Mails go to the address an admin keeps for you.", &pal);
+                small(ui, t("Mails go to the address an admin keeps for you."), &pal);
             }
             ui.add_space(2.0);
             let mut changed = false;
-            changed |= ui.checkbox(&mut self.settings.mail_shared, "Someone shares a folder with me").changed();
-            changed |= ui.checkbox(&mut self.settings.mail_comments, "Someone comments on my files").changed();
-            changed |= ui.checkbox(&mut self.settings.mail_ending, "My account ends in a week").changed();
+            changed |= ui.checkbox(&mut self.settings.mail_shared, t("Someone shares a folder with me")).changed();
+            changed |= ui.checkbox(&mut self.settings.mail_comments, t("Someone comments on my files")).changed();
+            changed |= ui.checkbox(&mut self.settings.mail_ending, t("My account ends in a week")).changed();
             if changed {
                 self.save_settings();
             }
@@ -495,17 +513,17 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Encrypted downloads", &pal);
+            caption(ui, t("Encrypted downloads"), &pal);
             ui.add_space(4.0);
-            small(ui, "An encrypted download is a zip file whose files are locked with a password (AES-256).", &pal);
-            small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
+            small(ui, t("An encrypted download is a zip file whose files are locked with a password (AES-256)."), &pal);
+            small(ui, t("Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip."), &pal);
             ui.add_space(6.0);
-            ui.label(RichText::new("When I download").font(font(12.5)).color(pal.subtle));
+            ui.label(RichText::new(t("When I download")).font(font(12.5)).color(pal.subtle));
             let choices = [
-                (E::Never, "Never encrypt", "Choose \"Download encrypted…\" in the menu of a file or folder when you want it."),
-                (E::Ask, "Ask me every time", "Each download first asks: as it is, or encrypted."),
-                (E::Zips, "Always encrypt zip downloads", "Folders, and several files at once, come encrypted. A single file comes as it is."),
-                (E::All, "Always encrypt every download", "Everything comes encrypted. A single file comes in a zip file of its own."),
+                (E::Never, t("Never encrypt"), t("Choose \"Download encrypted…\" in the menu of a file or folder when you want it.")),
+                (E::Ask, t("Ask me every time"), t("Each download first asks: as it is, or encrypted.")),
+                (E::Zips, t("Always encrypt zip downloads"), t("Folders, and several files at once, come encrypted. A single file comes as it is.")),
+                (E::All, t("Always encrypt every download"), t("Everything comes encrypted. A single file comes in a zip file of its own.")),
             ];
             ui.spacing_mut().item_spacing.y = 2.0;
             for (mode, label, _) in choices {
@@ -521,41 +539,41 @@ impl FileflopApp {
             }
 
             ui.add_space(10.0);
-            ui.label(RichText::new("Default password").font(font(12.5)).color(pal.subtle));
+            ui.label(RichText::new(t("Default password")).font(font(12.5)).color(pal.subtle));
             let set = self.settings.zip_password_set;
             if set && !self.forms.zip_password_open {
-                small(ui, "A default password is set. Encrypted downloads use it unless you type another.", &pal);
+                small(ui, t("A default password is set. Encrypted downloads use it unless you type another."), &pal);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    if soft_button(ui, "Change", Some(Icon::Lock), &pal, false).clicked() {
+                    if soft_button(ui, t("Change"), Some(Icon::Lock), &pal, false).clicked() {
                         self.forms.zip_password_open = true;
                         self.forms.zip_note = None;
                     }
-                    if soft_button(ui, "Remove", None, &pal, true).clicked() {
+                    if soft_button(ui, t("Remove"), None, &pal, true).clicked() {
                         self.set_zip_password(None);
                     }
                 });
             } else {
                 if !set {
-                    small(ui, "None. Then Fileflop makes a password for each encrypted download and shows it once.", &pal);
+                    small(ui, t("None. Then Fileflop makes a password for each encrypted download and shows it once."), &pal);
                 }
                 let shown = self.forms.zip_password_shown;
-                let r = ui.add(egui::TextEdit::singleline(&mut self.forms.zip_password).password(!shown).hint_text("At least 8 characters").desired_width(f32::INFINITY).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.forms.zip_password).password(!shown).hint_text(t("At least 8 characters")).desired_width(f32::INFINITY).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    if primary_button(ui, if set { "Save new password" } else { "Save password" }, Some(Icon::Lock), None).clicked() || enter {
+                    if primary_button(ui, if set { t("Save new password") } else { t("Save password") }, Some(Icon::Lock), None).clicked() || enter {
                         let pw = self.forms.zip_password.clone();
                         if pw.chars().count() < fileflop_shared::api::ZIP_PASSWORD_MIN {
-                            self.forms.zip_note = Some(("The password needs at least 8 characters.".into(), true));
+                            self.forms.zip_note = Some((t("The password needs at least 8 characters.").into(), true));
                         } else {
                             self.set_zip_password(Some(pw));
                         }
                     }
-                    if soft_button(ui, if shown { "Hide" } else { "Show" }, Some(Icon::Eye), &pal, false).clicked() {
+                    if soft_button(ui, if shown { t("Hide") } else { t("Show") }, Some(Icon::Eye), &pal, false).clicked() {
                         self.forms.zip_password_shown = !shown;
                     }
-                    if set && soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                    if set && soft_button(ui, t("Cancel"), None, &pal, false).clicked() {
                         self.forms.zip_password_open = false;
                         self.forms.zip_password.clear();
                         self.forms.zip_note = None;
@@ -577,7 +595,7 @@ impl FileflopApp {
                 app.forms.zip_password.clear();
                 app.forms.zip_password_shown = false;
                 app.forms.zip_password_open = false;
-                app.forms.zip_note = Some((if removing { "The default password is removed." } else { "The default password is kept." }.into(), false));
+                app.forms.zip_note = Some((if removing { t("The default password is removed.") } else { t("The default password is kept.") }.into(), false));
             }
             Err(e) => app.forms.zip_note = Some((e, true)),
         });
@@ -1773,7 +1791,7 @@ impl FileflopApp {
         if with_zoom {
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(RichText::new("Zoom").font(font(13.0)).color(pal.subtle));
+                ui.label(RichText::new(t("Zoom")).font(font(13.0)).color(pal.subtle));
                 ui.add_space(8.0);
                 self.zoom_buttons(ui);
             });
@@ -1781,7 +1799,7 @@ impl FileflopApp {
         }
         // ("auto" is this Fileflop's default theme when an admin chose one.)
         let default = self.site_looks().theme;
-        let auto = if default.is_empty() { theme::theme_name("auto").to_string() } else { format!("Default here: {}", theme::theme_name(&default)) };
+        let auto = if default.is_empty() { theme::theme_name("auto").to_string() } else { tf("Default here: {theme}", &[("theme", &theme::theme_name(&default))]) };
         if let Some(pick) = theme_chooser(ui, &self.settings.theme.clone(), &auto, &pal) {
             self.settings.theme = pick;
             self.save_settings();
@@ -1801,7 +1819,7 @@ impl FileflopApp {
         ui.allocate_ui_with_layout(egui::vec2(Self::ZOOM_BUTTONS_WIDTH, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let mut to = None;
-            if icon_button(ui, Icon::Minus, "Smaller", &pal, false, zoom > ZOOM_MIN + 0.005).clicked() {
+            if icon_button(ui, Icon::Minus, t("Smaller"), &pal, false, zoom > ZOOM_MIN + 0.005).clicked() {
                 to = Some(zoom_step(zoom, false));
             }
             // (A fixed width, so the buttons don't move between "80 %" and "100 %".)
@@ -1811,11 +1829,11 @@ impl FileflopApp {
                 ui.painter().rect_filled(rect, CornerRadius::same(8), pal.hover);
             }
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, format!("{:.0} %", zoom * 100.0), font(13.0), pal.text);
-            let resp = if at_100 { resp.on_hover_text("The zoom") } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Back to 100 %") };
+            let resp = if at_100 { resp.on_hover_text(t("The zoom")) } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Back to 100 %")) };
             if resp.clicked() && !at_100 {
                 to = Some(1.0);
             }
-            if icon_button(ui, Icon::Plus, "Bigger", &pal, false, zoom < ZOOM_MAX - 0.005).clicked() {
+            if icon_button(ui, Icon::Plus, t("Bigger"), &pal, false, zoom < ZOOM_MAX - 0.005).clicked() {
                 to = Some(zoom_step(zoom, true));
             }
             if let Some(z) = to {
@@ -1871,8 +1889,8 @@ pub fn theme_chooser(ui: &mut egui::Ui, current: &str, auto_label: &str, pal: &t
         });
         ui.add_space(8.0);
     };
-    group(ui, "Default", own.to_vec());
-    group(ui, "Light", crate::themes::THEMES.iter().filter(|t| !t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
-    group(ui, "Dark", crate::themes::THEMES.iter().filter(|t| t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
+    group(ui, t("Default"), own.to_vec());
+    group(ui, t("Light"), crate::themes::THEMES.iter().filter(|t| !t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
+    group(ui, t("Dark"), crate::themes::THEMES.iter().filter(|t| t.dark).map(|t| (t.id, [rgb(t.swatches[0]), rgb(t.swatches[1]), rgb(t.swatches[2])])).collect());
     pick
 }

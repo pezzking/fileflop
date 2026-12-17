@@ -718,8 +718,8 @@ impl FileflopApp {
         let fill = if active { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
         ui.painter().rect(rect, CornerRadius::same(10), fill, Stroke::new(1.0, if active { pal.accent } else { pal.border }), StrokeKind::Inside);
         icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(rect.min.x + 13.0, rect.center().y - 10.0), egui::vec2(20.0, 20.0)), Icon::Pencil, pal.accent);
-        ui.painter().text(Pos2::new(rect.min.x + 44.0, rect.center().y), Align2::LEFT_CENTER, "Scratchpad", display(15.5), pal.text);
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Pads of plain text, kept by themselves, live in all your browsers");
+        ui.painter().text(Pos2::new(rect.min.x + 44.0, rect.center().y), Align2::LEFT_CENTER, crate::lang::t("Scratchpad"), display(15.5), pal.text);
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::lang::t("Pads of plain text, kept by themselves, live in all your browsers"));
         resp.context_menu(|ui| {
             ui.set_width(230.0);
             self.hide_menu_row(ui, fileflop_shared::start::PADS);

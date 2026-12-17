@@ -2,6 +2,7 @@
 //! (the server makes them: `crates/server/src/export.rs`). The variables, to move the settings into the
 //! server's configuration; and all of it, readable. Nothing is read back: there is no import.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::net::{self, Body};
@@ -9,7 +10,7 @@ use crate::widgets::*;
 use eframe::egui::Ui;
 
 pub const PAGE: super::Page = super::Page {
-    id: "export", title: "Export settings", line: "Everything set in the control panel, as files to download.", icon: Icon::Download, draw: FileflopApp::export_page,
+    id: "export", title: tl("Export settings"), line: tl("Everything set in the control panel, as files to download."), icon: Icon::Download, draw: FileflopApp::export_page,
     kind: super::Kind::Cards,
     words: &[
         ("Variables for the configuration", &["fileflop-settings.env", "config.properties", "Copy", "Download"]),

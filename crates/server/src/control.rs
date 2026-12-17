@@ -268,6 +268,8 @@ pub fn picture(req: Request, app: &App) {
 /// What anyone may know before signing in.
 pub fn looks(app: &App) -> Looks {
     let mut looks = Looks::of(&app.settings.lock().unwrap());
+    // (One lock at a time.)
+    (looks.languages, looks.language) = app.accounts.lock().unwrap().languages_now();
     let (light, dark) = first_themes();
     looks.auto_light = light.clone();
     looks.auto_dark = dark.clone();
@@ -563,6 +565,7 @@ pub(crate) mod tests {
     /// From the whole-server test, signed in as the admin (`session`) and as riley, a member (`member`):
     /// the switches, the name and looks, and the list of every link, on the server.
     pub(crate) fn the_control_panel_holds(port: u16, home: &str, session: &str, member: &str) {
+        let prefs_of = |who: &str| serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", who)], b"").2).unwrap().prefs;
         let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
         let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
         let me = [("Cookie", session)];
@@ -591,7 +594,7 @@ pub(crate) mod tests {
         let v = looks();
         let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["auto_dark", "auto_light", "name", "picture", "sign_in_background", "theme"]);
+        assert_eq!(keys, ["auto_dark", "auto_light", "language", "languages", "name", "picture", "sign_in_background", "theme"]);
         assert_eq!((v["name"].as_str(), v["theme"].as_str(), v["picture"].as_u64()), (Some("<b>Team</b> files"), Some("moss"), Some(0)));
         let out: State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[], b"").2).unwrap();
         assert_eq!(out.looks.name, "<b>Team</b> files", "the sign-in page knows the name");
@@ -614,6 +617,23 @@ pub(crate) mod tests {
         assert_eq!(ask(port, "GET", "/api/looks/picture", &[], b"").0, 404, "back to Fileflop's own");
         assert_eq!(admin_op(r#"{"SetLooks":{"name":"","theme":""}}"#).0, 200);
         assert_eq!(looks()["name"].as_str(), Some("Fileflop"));
+
+        // The languages (plan 043): all five and English until an admin chooses; given before signing in too.
+        assert_eq!((looks()["languages"].as_array().unwrap().len(), looks()["language"].as_str()), (5, Some("en")));
+        let languages = |list: &[&str], default: &str| serde_json::to_string(&AdminOp::SetLanguages { languages: list.iter().map(|l| l.to_string()).collect(), default: default.into() }).unwrap();
+        assert_eq!(ask(port, "POST", "/api/admin", &riley, languages(&["en"], "en").as_bytes()).0, 403);
+        assert_eq!(admin_op(&languages(&[], "en")).0, 400, "at least one");
+        assert_eq!(admin_op(&languages(&["en", "it"], "en")).0, 400, "only Fileflop's");
+        assert_eq!(admin_op(&languages(&["en", "nl"], "de")).0, 400, "the default among them");
+        assert_eq!(admin_op(&languages(&["de", "nl"], "nl")).0, 200);
+        assert_eq!((looks()["languages"].clone(), looks()["language"].as_str()), (serde_json::json!(["nl", "de"]), Some("nl")));
+        // A person's own language: one of Fileflop's, or none.
+        let lang = |l: &str| ask(port, "POST", "/api/prefs", &riley, &serde_json::to_vec(&fileflop_shared::meta::Prefs { lang: l.into(), ..prefs_of(member) }).unwrap()).0;
+        assert_eq!(lang("xx"), 400);
+        assert_eq!(lang("fr"), 200, "kept even while not available: shown again when it is");
+        assert_eq!(prefs_of(member).lang, "fr");
+        assert_eq!(lang(""), 200);
+        assert_eq!(admin_op(&languages(&["en", "nl", "de", "fr", "es"], "en")).0, 200);
 
         // How files are shown: people follow the admin's defaults until they choose themselves.
         let prefs = |who: &str| serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", who)], b"").2).unwrap().prefs;

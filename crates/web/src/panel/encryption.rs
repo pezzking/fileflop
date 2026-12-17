@@ -2,6 +2,7 @@
 //! place (readable, encrypted, of an earlier key, can't be opened), and the work on what is already there:
 //! "Encrypt what is here now", "Decrypt everything here", and moving everything to a new key.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -13,7 +14,7 @@ use fileflop_shared::env::ENCRYPT_FILES;
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
-    id: "encryption", title: "Encryption", line: "Keep files unreadable for anyone who gets at the storage.", icon: Icon::Lock, draw: FileflopApp::encryption_page,
+    id: "encryption", title: tl("Encryption"), line: tl("Keep files unreadable for anyone who gets at the storage."), icon: Icon::Lock, draw: FileflopApp::encryption_page,
     kind: super::Kind::Report,
     words: &[("", &["encryption key", "Check everything", "Encrypt what is here now", "Decrypt everything here", "Move everything to the new key", "Keep a copy of the key"])],
     env: &[("", &[ENCRYPT_FILES, "FILEFLOP_ENCRYPTION_KEY_FILE", "FILEFLOP_ENCRYPTION_OLD_KEY_FILES"])],

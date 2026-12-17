@@ -2,6 +2,7 @@
 //! what to copy) and "API keys" (for scripts), and the control panel's page of everyone's keys. A key itself is
 //! only ever in the box right after it was made, and is forgotten when the box is closed.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::{font, mono, Pal};
@@ -12,7 +13,7 @@ use fileflop_shared::model::{human_time, natural_cmp, Entry};
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
-    id: "keys", title: "API keys", line: "Keys people made for scripts and other programs. Revoke one to shut its program out.", icon: Icon::Key, draw: FileflopApp::keys_page,
+    id: "keys", title: tl("API keys"), line: tl("Keys people made for scripts and other programs. Revoke one to shut its program out."), icon: Icon::Key, draw: FileflopApp::keys_page,
     kind: super::Kind::List,
     words: &[("", &["Revoke the key", "My settings", "Find a key or person", "Last used", "Expires"])],
     env: &[],
@@ -698,7 +699,7 @@ impl FileflopApp {
         let base = self.own_address();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, if script { "API keys" } else { "Agents" }, &pal);
+            caption(ui, if script { crate::lang::t("API keys") } else { crate::lang::t("Agents") }, &pal);
             ui.add_space(4.0);
             let here = v.making && v.script == script;
             let shown = v.shown[script as usize].clone();
@@ -722,16 +723,16 @@ impl FileflopApp {
             small(
                 ui,
                 if script {
-                    "For your own scripts and programs. A key works as you, without your password. It can't change your password, make keys or open the control panel."
+                    crate::lang::t("For your own scripts and programs. A key works as you, without your password. It can't change your password, make keys or open the control panel.")
                 } else {
-                    "Let an AI agent, such as Claude Code or Codex, read your pads and text files, or write them too. You choose what it sees."
+                    crate::lang::t("Let an AI agent, such as Claude Code or Codex, read your pads and text files, or write them too. You choose what it sees.")
                 },
                 &pal,
             );
             ui.add_space(8.0);
             if v.keys.len() >= MOST_KEYS {
-                small(ui, "You have 20 keys, the most there may be, with those of agents and scripts together. Revoke one to make another.", &pal);
-            } else if if script { soft_button(ui, "New API key", Some(Icon::Plus), &pal, false) } else { primary_button(ui, "Connect an agent", Some(Icon::Plus), None) }.clicked() {
+                small(ui, crate::lang::t("You have 20 keys, the most there may be, with those of agents and scripts together. Revoke one to make another."), &pal);
+            } else if if script { soft_button(ui, crate::lang::t("New API key"), Some(Icon::Plus), &pal, false) } else { primary_button(ui, crate::lang::t("Connect an agent"), Some(Icon::Plus), None) }.clicked() {
                 v.begin(script, may_pad);
             }
             if let Some(e) = &v.error {

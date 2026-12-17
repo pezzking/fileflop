@@ -99,6 +99,8 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     a.no_member_homes = true;
     a.members_add_storage = true;
     a.home_quota_mb = 20_000;
+    a.languages = vec!["de".into(), "en".into()];
+    a.language = "de".into();
     a.encrypt_own = true;
     a.sealed_own = true;
     // The places.
@@ -280,6 +282,8 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert_eq!(b.env.link_days, Some(14), "the days new links work");
     // (The environment's days stand over the control panel's.)
     assert!(env_file(&b, &ServerSettings::default(), &Outside::default()).contains("FILEFLOP_LINK_DAYS=14"));
+    assert_eq!(b.languages_now(), (vec!["en".to_string(), "de".to_string()], "de".to_string()));
+    assert!(text.contains("FILEFLOP_LANGUAGES=en,de\n") && text.contains("FILEFLOP_LANGUAGE=de\n"), "{text}");
 
     let names = |acc: &Accounts, gs: &[SectionGroup]| gs.iter().map(|g| (acc.group(&g.id).unwrap().name.clone(), g.writable)).collect::<Vec<_>>();
     assert_eq!(b.sections.len(), 3);
@@ -323,10 +327,11 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["version"], 1);
     let at = |key: &str| json.find(&format!("\n  \"{key}\"")).unwrap_or_else(|| panic!("{key}"));
-    let order = ["version", "server", "features", "previews", "view_defaults", "sign_in", "mail", "search", "fields_on_files", "people_files", "encryption", "sections", "mounts", "groups", "users", "from_the_environment", "secrets_not_included"];
+    let order = ["version", "server", "languages", "features", "previews", "view_defaults", "sign_in", "mail", "search", "fields_on_files", "people_files", "encryption", "sections", "mounts", "groups", "users", "from_the_environment", "secrets_not_included"];
     assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{json}");
     assert_eq!(v["server"]["name"], "Example files");
     assert_eq!(v["server"]["own_picture"], true);
+    assert_eq!(v["languages"], serde_json::json!({ "available": ["en", "de"], "default": "de" }));
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
     assert_eq!(v["view_defaults"]["side_list_hidden"], serde_json::json!(["Trash", "Scratchpad"]));
     assert_eq!(v["features"]["new_links_work_days"], 14);

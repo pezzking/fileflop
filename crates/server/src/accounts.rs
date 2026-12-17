@@ -616,6 +616,10 @@ pub struct Accounts {
     /// share), so the server connects where they say. False (the default, and for accounts files of before):
     /// only admins add any; what a member added earlier still works for them, and they may remove it.
     pub members_add_storage: bool,
+    /// The languages people can choose (codes; empty, as in accounts files of before: all of them) and the
+    /// default one (empty: English). As used: `languages_now` (plan 043).
+    pub languages: Vec<String>,
+    pub language: String,
     /// Fileflop's own storage (people's files under `homes`, sections without a folder of their own): new
     /// files are encrypted, and with `sealed_own`: encrypted files there are opened. As for a mount.
     pub encrypt_own: bool,
@@ -747,6 +751,11 @@ fn same_place(a: &Path, b: &Path) -> bool {
 }
 
 impl Accounts {
+    /// The languages people can choose and the default one, as used (`words::settle`).
+    pub fn languages_now(&self) -> (Vec<String>, String) {
+        fileflop_shared::words::settle(&self.languages, &self.language)
+    }
+
     #[cfg(test)]
     pub fn load() -> Accounts {
         Self::load_checked().unwrap_or_default()

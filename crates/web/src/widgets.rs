@@ -635,10 +635,9 @@ pub fn env_banner(ui: &mut Ui, env: &fileflop_shared::env::EnvView, names: &[&st
     let n = names.iter().filter(|n| set_var(env, n).is_some()).count();
     let head = match n {
         0 => return,
-        1 if names.len() == 1 => "This setting comes from the environment.".to_string(),
-        n if n == names.len() => "All of these settings come from the environment.".to_string(),
-        1 => "1 of these settings comes from the environment.".to_string(),
-        n => format!("{n} of these settings come from the environment."),
+        1 if names.len() == 1 => crate::lang::t("This setting comes from the environment.").to_string(),
+        n if n == names.len() => crate::lang::t("All of these settings come from the environment.").to_string(),
+        n => crate::lang::tn(n, "1 of these settings comes from the environment.", "{n} of these settings come from the environment."),
     };
     env_band(ui, &head, n == 1, pal);
 }
@@ -655,8 +654,8 @@ pub fn env_band(ui: &mut Ui, head: &str, one: bool, pal: &Pal) {
             // (No bold face in the fonts: the first sentence stands out by its darker colour.)
             let mut job = egui::text::LayoutJob::default();
             job.append(head, 0.0, egui::TextFormat::simple(font(12.5), pal.text));
-            let what = if one { "it" } else { "them" };
-            job.append(&format!(" Change {what} in the server's configuration; Fileflop reads it at start."), 0.0, egui::TextFormat::simple(font(12.5), pal.subtle));
+            let rest = if one { crate::lang::t("Change it in the server's configuration; Fileflop reads it at start.") } else { crate::lang::t("Change them in the server's configuration; Fileflop reads it at start.") };
+            job.append(&format!(" {rest}"), 0.0, egui::TextFormat::simple(font(12.5), pal.subtle));
             ui.add(egui::Label::new(job).wrap());
         });
     });
@@ -1088,7 +1087,7 @@ pub fn switch_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> Option<bool>
     let mut out = None;
     ui.horizontal(|ui| {
         ui.set_min_height(32.0);
-        let pair = text_width(ui.painter(), "Off", font(13.5)) + text_width(ui.painter(), "On", font(13.5)) + 56.0;
+        let pair = text_width(ui.painter(), crate::lang::t("Off"), font(13.5)) + text_width(ui.painter(), crate::lang::t("On"), font(13.5)) + 56.0;
         ui.scope(|ui| {
             ui.set_max_width((ui.available_width() - pair - 8.0).max(40.0));
             ui.add(egui::Label::new(RichText::new(label).font(font(14.5)).color(pal.text)).truncate());
@@ -1096,7 +1095,7 @@ pub fn switch_row(ui: &mut Ui, label: &str, on: bool, pal: &Pal) -> Option<bool>
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // (One piece laid out from its own left: a layout from the right doesn't turn it round.)
             // (Each pair an id of its own: several switches share a card.)
-            if let Some(pick) = ui.push_id(("switch", label), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, pal)).inner {
+            if let Some(pick) = ui.push_id(("switch", label), |ui| segmented_line(ui, &[("off", crate::lang::t("Off")), ("on", crate::lang::t("On"))], if on { "on" } else { "off" }, pal)).inner {
                 if (pick == "on") != on {
                     out = Some(pick == "on");
                 }
@@ -1115,7 +1114,7 @@ pub fn locked_switch_row(ui: &mut Ui, label: &str, on: bool, var: Option<&str>, 
         ui.add(egui::Label::new(RichText::new(label).font(font(14.5)).color(pal.text)).truncate());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.label(RichText::new(if on { "On" } else { "Off" }).font(font(13.5)).color(pal.text));
+            ui.label(RichText::new(if on { crate::lang::t("On") } else { crate::lang::t("Off") }).font(font(13.5)).color(pal.text));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| lock_and_var(ui, var.filter(|_| wide), pal));
             });
@@ -1254,8 +1253,8 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
         ui.label(RichText::new("A day is written like 2027-03-31.").font(font(12.0)).color(pal.danger));
     } else if let Some(d) = chosen {
         // What was typed, read back in words, so a slip shows.
-        let words = d.format("%A %-d %B %Y").to_string();
-        ui.label(RichText::new(if d < today { format!("{words}, which has passed") } else { words }).font(font(12.0)).color(if d < today { pal.danger } else { pal.subtle }));
+        let words = crate::lang::tf("{weekday} {day} {month} {year}", &[("weekday", &fileflop_shared::words::day(d.weekday().num_days_from_monday())), ("day", &d.day()), ("month", &fileflop_shared::words::month(d.month())), ("year", &d.year())]);
+        ui.label(RichText::new(if d < today { crate::lang::tf("{day}, which has passed", &[("day", &words)]) } else { words }).font(font(12.0)).color(if d < today { pal.danger } else { pal.subtle }));
     }
     egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(7.0 * 34.0);
@@ -1269,13 +1268,13 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
                 month = month.checked_sub_months(Months::new(1)).unwrap_or(month);
             }
             let (r, _) = ui.allocate_exact_size(egui::vec2(7.0 * 34.0 - 64.0, 32.0), Sense::hover());
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, month.format("%B %Y").to_string(), font(14.0), pal.text);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::lang::tf("{month} {year}", &[("month", &fileflop_shared::words::month(month.month())), ("year", &month.year())]), font(14.0), pal.text);
             if icon_button(ui, Icon::Right, "The month after", pal, false, true).clicked() {
                 month = month.checked_add_months(Months::new(1)).unwrap_or(month);
             }
         });
         ui.horizontal(|ui| {
-            for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+            for name in (0..7).map(fileflop_shared::words::day_short) {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(34.0, 22.0), Sense::hover());
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, name, font(11.5), pal.faint);
             }

@@ -1422,6 +1422,7 @@ dependencies = [
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "ttf-parser",
  "ureq",
  "wasm-bindgen",
  "wasm-bindgen-futures",

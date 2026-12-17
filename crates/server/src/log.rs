@@ -473,6 +473,11 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SetHomeQuota { mb } => (LogKind::Settings, String::new(), format!("Set the storage quota of everyone's own files to {}", crate::model::human_size(mb.saturating_mul(1_000_000)))),
         AdminOp::SetSectionQuota { id, mb: 0 } => (LogKind::Settings, place(id), "Took away a shared section's storage quota".into()),
         AdminOp::SetSectionQuota { id, mb } => (LogKind::Settings, place(id), format!("Set a shared section's storage quota to {}", crate::model::human_size(mb.saturating_mul(1_000_000)))),
+        AdminOp::SetLanguages { languages, default } => {
+            let codes: Vec<&str> = languages.iter().map(|l| l.trim()).filter(|l| fileflop_shared::words::is_known(l)).collect();
+            let default = if fileflop_shared::words::is_known(default.trim()) { default.trim() } else { "?" };
+            (LogKind::Settings, String::new(), format!("Set the languages to {} and the default to {default}", codes.join(", ")))
+        }
     };
     let mut e = by(kind, user);
     e.to = to;

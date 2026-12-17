@@ -44,3 +44,7 @@ winit = { version = "0.30", optional = true }
 
 [features]
 picture = ["eframe/x11", "eframe/wayland", "dep:ureq", "dep:winit"]
+
+[dev-dependencies]
+# (Only for the test that the page's fonts hold every letter of its languages: lang.rs.)
+ttf-parser = "0.25"

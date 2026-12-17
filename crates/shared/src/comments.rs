@@ -62,11 +62,11 @@ pub fn said_when(at: u64, now: u64) -> String {
     let ago = now.saturating_sub(at);
     match ago {
         _ if at > now + 60 => crate::model::human_time(at),
-        0..=59 => "Just now".into(),
-        60..=119 => "A minute ago".into(),
-        120..=3599 => format!("{} minutes ago", ago / 60),
-        3600..=7199 => "An hour ago".into(),
-        7200..=43199 => format!("{} hours ago", ago / 3600),
+        0..=59 => crate::words::t("Just now").into(),
+        60..=119 => crate::words::t("A minute ago").into(),
+        120..=3599 => crate::words::tf("{n} minutes ago", &[("n", &(ago / 60))]),
+        3600..=7199 => crate::words::t("An hour ago").into(),
+        7200..=43199 => crate::words::tf("{n} hours ago", &[("n", &(ago / 3600))]),
         _ => crate::model::human_time(at),
     }
 }

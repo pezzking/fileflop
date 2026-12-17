@@ -25,6 +25,8 @@ mod export;
 mod features;
 mod links;
 mod looks;
+// Plan 043: the languages.
+mod languages;
 mod member_homes;
 // Plan 002: "Edit in …".
 mod editors;
@@ -46,6 +48,7 @@ pub use field_sets::FieldSetsForm;
 
 use crate::app::{FileflopApp, Place};
 use crate::icons::Icon;
+use crate::lang::{look, t, tl};
 use crate::theme::{display, font};
 use crate::views::SIDE_WIDTH;
 use crate::widgets::*;
@@ -120,10 +123,10 @@ pub struct Unsaved {
 
 /// The pages, in groups under their headings, in the order of the list.
 pub const GROUPS: &[(&str, &[Page])] = &[
-    ("People", &[people::PAGE, groups::PAGE, sign_in::PAGE, keys::PAGE]),
-    ("Files", &[sections::PAGE, sections::MOUNTS, links::PAGE, encryption::PAGE]),
-    ("Features", &[features::PAGE, search::PAGE, field_sets::PAGE, files::PAGE]),
-    ("This server", &[looks::PAGE, starts::PAGE, mail::PAGE, log::PAGE, export::PAGE]),
+    (tl("People"), &[people::PAGE, groups::PAGE, sign_in::PAGE, keys::PAGE]),
+    (tl("Files"), &[sections::PAGE, sections::MOUNTS, links::PAGE, encryption::PAGE]),
+    (tl("Features"), &[features::PAGE, search::PAGE, field_sets::PAGE, files::PAGE]),
+    (tl("This server"), &[looks::PAGE, languages::PAGE, starts::PAGE, mail::PAGE, log::PAGE, export::PAGE]),
 ];
 
 /// Every page, in the order of the list.
@@ -323,12 +326,12 @@ impl FileflopApp {
             if small_window {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if icon_button(ui, Icon::Left, "All pages of the control panel", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Left, t("All pages of the control panel"), &pal, false, true).clicked() {
                         self.panel.show_list = true;
                     }
-                    ui.label(RichText::new("Control panel").font(font(13.5)).color(pal.subtle));
+                    ui.label(RichText::new(t("Control panel")).font(font(13.5)).color(pal.subtle));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if soft_button(ui, "Back to your files", None, &pal, false).clicked() {
+                        if soft_button(ui, t("Back to your files"), None, &pal, false).clicked() {
                             self.back_to_files();
                         }
                     });
@@ -344,9 +347,9 @@ impl FileflopApp {
                     ui.add_space(18.0);
                     return;
                 }
-                let tag = page.tag.and_then(|t| t(self, ui));
+                let tag = page.tag.and_then(|said| said(self, ui));
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(page.title).font(display(22.0)).color(pal.text));
+                    ui.label(RichText::new(look(page.title)).font(display(22.0)).color(pal.text));
                     if let Some((words, ink)) = tag {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             tag_ink(ui, words, ink, &pal);
@@ -354,7 +357,7 @@ impl FileflopApp {
                     }
                 });
                 if !page.line.is_empty() {
-                    ui.label(RichText::new(page.line).font(font(13.5)).color(pal.subtle));
+                    ui.label(RichText::new(look(page.line)).font(font(13.5)).color(pal.subtle));
                     ui.add_space(12.0);
                 }
                 (page.draw)(self, ui);
@@ -373,7 +376,7 @@ impl FileflopApp {
         let name = elided(ui.painter(), &self.site_looks().name, display(20.0), pal.text, rect.width() - 52.0);
         ui.painter().galley(egui::Pos2::new(rect.min.x + 48.0, rect.center().y - name.size().y / 2.0), name, pal.text);
         ui.add_space(10.0);
-        if nav_row(ui, Icon::Left, "Back to your files", None, false, &pal).clicked() {
+        if nav_row(ui, Icon::Left, t("Back to your files"), None, false, &pal).clicked() {
             self.back_to_files();
         }
         ui.add_space(8.0);
@@ -389,13 +392,13 @@ impl FileflopApp {
     fn find_setting(&mut self, ui: &mut Ui) -> Option<(&'static str, Option<&'static str>)> {
         let pal = self.pal;
         let before = self.panel.find.clone();
-        let edit = egui::TextEdit::singleline(&mut self.panel.find).hint_text("Find a setting").desired_width(f32::INFINITY).font(font(13.5)).margin(Margin { left: 30, right: 30, top: 8, bottom: 8 });
+        let edit = egui::TextEdit::singleline(&mut self.panel.find).hint_text(t("Find a setting")).desired_width(f32::INFINITY).font(font(13.5)).margin(Margin { left: 30, right: 30, top: 8, bottom: 8 });
         let field = ui.add(edit);
         crate::icons::draw(ui.painter(), egui::Rect::from_min_size(egui::Pos2::new(field.rect.min.x + 10.0, field.rect.center().y - 7.0), egui::vec2(14.0, 14.0)), Icon::Search, pal.faint);
         let typed = !self.panel.find.trim().is_empty();
         if !self.panel.find.is_empty() {
             let x = egui::Rect::from_center_size(egui::Pos2::new(field.rect.max.x - 16.0, field.rect.center().y), egui::vec2(28.0, 28.0));
-            if ui.put(x, |ui: &mut Ui| icon_button_sized(ui, Icon::Close, "Empty the field", &pal, false, true, 28.0)).clicked() {
+            if ui.put(x, |ui: &mut Ui| icon_button_sized(ui, Icon::Close, t("Empty the field"), &pal, false, true, 28.0)).clicked() {
                 self.panel.find.clear();
             }
         }
@@ -440,7 +443,7 @@ impl FileflopApp {
         if !typed {
             let count = self.start_count(ui);
             let active = !list_only && self.panel.page == overview::PAGE.id;
-            let row = nav_row(ui, Icon::Sliders, overview::PAGE.title, None, active, &pal);
+            let row = nav_row(ui, Icon::Sliders, look(overview::PAGE.title), None, active, &pal);
             if let Some((n, bad)) = count {
                 ui.painter().text(egui::Pos2::new(row.rect.max.x - 12.0, row.rect.center().y), egui::Align2::RIGHT_CENTER, n.to_string(), font(12.5), if bad { pal.danger } else { pal.subtle });
             }
@@ -450,7 +453,7 @@ impl FileflopApp {
         }
         if typed && hits.is_empty() {
             egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 0)).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new("Nothing found. Try another word, like mail or key.").font(font(13.5)).color(pal.subtle)).wrap());
+                ui.add(egui::Label::new(RichText::new(t("Nothing found. Try another word, like mail or key.")).font(font(13.5)).color(pal.subtle)).wrap());
             });
         }
         let mut n = 0;
@@ -463,14 +466,14 @@ impl FileflopApp {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
-                list_caption(ui, head, &pal);
+                list_caption(ui, look(head), &pal);
             });
             ui.add_space(4.0);
             for hit in found {
                 let page = hit.page;
                 let active = !list_only && self.panel.page == page.id;
                 let lit = typed && n == self.panel.lit;
-                let row = nav_row_lit(ui, egui::Sense::click(), page.icon, page.title, None, active, lit, &pal);
+                let row = nav_row_lit(ui, egui::Sense::click(), page.icon, look(page.title), None, active, lit, &pal);
                 // A page with something typed and not saved: a dot at its end, so the work is found again.
                 if page.unsaved.is_some_and(|u| (u.dirty)(self)) {
                     ui.painter().circle_filled(egui::Pos2::new(row.rect.max.x - 15.0, row.rect.center().y), 3.0, pal.accent);
@@ -480,7 +483,8 @@ impl FileflopApp {
                 }
                 if let Some(w) = &hit.word {
                     // Which label holds what was typed, then its card: a cut takes the card's end, never the word.
-                    let words = if hit.caption.is_empty() || hit.caption == w { w.clone() } else { format!("{w} · {}", hit.caption) };
+                    let (w, caption) = (look(w), look(hit.caption));
+                    let words = if caption.is_empty() || caption == w { w.to_string() } else { format!("{w} · {caption}") };
                     ui.horizontal(|ui| {
                         ui.add_space(38.0);
                         let g = elided(ui.painter(), &words, font(11.5), pal.faint, ui.available_width() - 8.0);
@@ -517,10 +521,10 @@ mod tests {
     #[test]
     fn page_ids_stay_as_pictures_know_them() {
         let ids: Vec<&str> = pages().map(|p| p.id).collect();
-        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "looks", "starts", "mail", "log", "export"] {
+        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "looks", "languages", "starts", "mail", "log", "export"] {
             assert!(ids.contains(&id), "{id}");
         }
-        assert_eq!(ids.len(), 17);
+        assert_eq!(ids.len(), 18);
         assert_eq!(page_of("editors").id, "files", "the old page's name opens the merged one");
         assert_eq!(PanelState::default().page, "start");
         assert_eq!(page_of("start").title, "Overview");
@@ -555,6 +559,7 @@ mod tests {
                 // (The names of the programs and the editors come from the server.)
                 "files" => vec![include_str!("files.rs"), include_str!("editors.rs"), include_str!("features.rs"), include_str!("../../../server/src/thumbs.rs"), include_str!("../../../server/src/editor_names.rs")],
                 "looks" => vec![include_str!("looks.rs")],
+                "languages" => vec![include_str!("languages.rs")],
                 "starts" => vec![include_str!("starts.rs")],
                 "mail" => vec![include_str!("mail.rs")],
                 "log" => vec![include_str!("log.rs")],
