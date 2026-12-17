@@ -29,6 +29,7 @@ mod pads;
 mod pages;
 mod pixels;
 mod places;
+mod row_acts;
 mod panel;
 mod scene;
 mod starred;

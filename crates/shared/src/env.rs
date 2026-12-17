@@ -70,6 +70,9 @@ pub const LDAP_SYNC_HOURS: &str = "FILEFLOP_LDAP_SYNC_HOURS";
 /// Whether people who are not admins may add external storage of their own (FTP, S3, SMB): 1, or 0 (the default).
 pub const MEMBERS_ADD_STORAGE: &str = "FILEFLOP_MEMBERS_ADD_STORAGE";
 
+/// How many days a new sharing link works (0: new links don't end; at most 3650). Not set: the control panel's.
+pub const LINK_DAYS: &str = "FILEFLOP_LINK_DAYS";
+
 /// New files in Fileflop's own storage are encrypted: 1, 0, or read (what was encrypted is still opened).
 pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
 

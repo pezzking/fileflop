@@ -110,6 +110,11 @@ fn no_login(address: &str) -> String {
     }
 }
 
+/// The days new sharing links work: the environment's, else the control panel's.
+fn link_days(a: &Accounts, s: &ServerSettings) -> u64 {
+    a.env.link_days.unwrap_or(s.link_days).min(fileflop_shared::meta::MOST_LINK_DAYS)
+}
+
 fn flag(on: bool) -> String {
     if on { "1" } else { "0" }.to_string()
 }
@@ -335,7 +340,7 @@ impl Lines {
 }
 
 /// `fileflop-settings.env`.
-pub fn env_file(a: &Accounts, _s: &ServerSettings, outside: &Outside) -> String {
+pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
     let env = |name: &str| a.env.set.iter().any(|x| x == name);
     let mut groups: Vec<Group> = Vec::new();
 
@@ -460,6 +465,11 @@ pub fn env_file(a: &Accounts, _s: &ServerSettings, outside: &Outside) -> String 
         Some(_) => g.note("FILEFLOP_HOME_TEMPLATE is left out: the mounted source new users' files went to is gone."),
         None => g.note("New users' files are in Fileflop's own storage (no FILEFLOP_HOME_TEMPLATE)."),
     }
+    groups.push(g);
+
+    // Sharing links.
+    let mut g = Group::new("Sharing links");
+    g.var(LINK_DAYS, link_days(a, s).to_string(), env(LINK_DAYS));
     groups.push(g);
 
     // Encryption.
@@ -631,6 +641,8 @@ struct ServerOut {
 #[derive(Serialize)]
 struct FeaturesOut {
     sharing_links: bool,
+    /// How many days a new sharing link works; 0: new links don't end.
+    new_links_work_days: u64,
     scratchpad: bool,
     comments: bool,
     folder_uploads: bool,
@@ -880,7 +892,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
         fileflop: env!("CARGO_PKG_VERSION").into(),
         about: "The settings of a Fileflop's control panel. Passwords and keys are not included, nor files, people's own choices, links, shares, pads or the log.",
         server: ServerOut { name: s.name.clone(), default_theme: s.theme.clone(), own_picture: s.picture != 0, public_url: outside.get("FILEFLOP_PUBLIC_URL").map(no_login).unwrap_or_default() },
-        features: FeaturesOut { sharing_links: s.sharing, scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates },
+        features: FeaturesOut { sharing_links: s.sharing, new_links_work_days: link_days(a, s), scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates },
         previews: s.helpers.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         view_defaults: ViewOut {
             details_panel: if !st.details { "hidden" } else if st.details_auto { "when something is selected" } else { "always" },

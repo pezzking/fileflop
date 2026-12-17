@@ -54,6 +54,8 @@
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
+//! FILEFLOP_SHOT_PROGRAMS=1: made-up programs, an installer, a disk image, a "Makefile" and "seeds.dat" in
+//! "Installers" (FILEFLOP_SHOT_PLACE=folder:/Installers), to see how each opens.
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
@@ -209,6 +211,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
     }
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("look:") || p.starts_with("edit:")) {
         sample_texts()?;
+    }
+    if std::env::var("FILEFLOP_SHOT_PROGRAMS").is_ok() {
+        sample_programs()?;
     }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
     if member {
@@ -501,6 +506,33 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
     for (name, text) in files {
         let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Notes")]);
         match net::fetch_now("POST", &url, Body::Json(text))? {
+            (200..=299, _) => {}
+            (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        }
+    }
+    Ok(())
+}
+
+/// FILEFLOP_SHOT_PROGRAMS: made-up programs, an installer, a disk image and files of no known kind, in
+/// "Installers" (plan 035: how each opens).
+fn sample_programs() -> Result<(), String> {
+    use fileflop_shared::api::{RootKind, State};
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+    let files: [(&str, &str); 6] = [
+        ("Garden planner setup.exe", "MZ\u{0}\u{0} made-up program"),
+        ("Garden planner.msi", "\u{0}made-up installer"),
+        ("Garden planner.dmg", "\u{0}made-up disk image"),
+        ("Makefile", "all:\n\tcargo build\n"),
+        ("seeds.dat", "\u{0}\u{1}made-up data"),
+        ("Planting guide.docx", "made-up document"),
+    ];
+    for (name, text) in files {
+        let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Installers")]);
+        match net::fetch_now("POST", &url, Body::Json(text.to_string()))? {
             (200..=299, _) => {}
             (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
         }

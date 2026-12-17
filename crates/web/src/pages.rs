@@ -10,9 +10,6 @@ use crate::views::paint_texture;
 use crate::widgets::*;
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui};
 
-/// A new sharing link ends after this many days unless the person chooses otherwise.
-pub const DEFAULT_LINK_DAYS: u64 = 7;
-
 /// Are the long lines of a text file that is looked at wrapped? The person's choice, or what fits the kind:
 /// prose wraps, code and tables of values don't (Markdown shown as its text wraps).
 fn text_wraps(choice: u8, e: &Entry, md: bool) -> bool {
@@ -135,7 +132,7 @@ impl FileflopApp {
                                 self.toast("Link copied");
                             }
                             if !gone && icon_button(ui, Icon::Pencil, "Change when it ends", &pal, false, true).clicked() {
-                                self.dialog = Some(Dialog::Share { rel: link.path.clone(), days: Some(DEFAULT_LINK_DAYS) });
+                                self.dialog = Some(Dialog::Share { rel: link.path.clone(), days: self.link_days() });
                             }
                         });
                     });
@@ -640,7 +637,7 @@ impl FileflopApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 // (A text file in a narrow window: finding takes the place of opening it in a new tab.)
-                if !(is_text && narrow) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if !(is_text && narrow) && self.may_tab(&e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 if !squeezed && self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
@@ -698,11 +695,15 @@ impl FileflopApp {
                 }
                 // (A thing of a collection is starred and shared where it is.)
                 let in_collection = self.shown_collection().is_some();
-                if !squeezed && !in_collection && self.may().links && self.may().download && icon_button(ui, Icon::Link, "Sharing link…", &pal, false, true).clicked() {
-                    self.actions.push(Action::AskShare(e.path.clone()));
+                // One click makes a sharing link (or takes the one there is) and copies it (`row_acts.rs`).
+                if !squeezed && !in_collection && self.may_quick_share(&e) {
+                    let made = self.meta.link_for(&self.rel(&e.path)).is_some_and(|l| !l.expired(model::now()));
+                    if icon_button(ui, Icon::Link, if made { "Copy its sharing link" } else { "Make a sharing link and copy it" }, &pal, made, true).clicked() {
+                        self.actions.push(Action::QuickShare(e.path.clone()));
+                    }
                 }
                 let starred = self.starred(&e.path);
-                if !squeezed && !(is_text && narrow) && !in_collection && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
+                if !squeezed && !(is_text && narrow) && !in_collection && self.may_star(&e) && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
                 ui.add_space(10.0);
@@ -919,10 +920,19 @@ impl FileflopApp {
                 let c = area.center() - egui::vec2(0.0, 50.0);
                 theme::file_art(ui.painter(), Rect::from_center_size(c, egui::vec2(110.0, 110.0)), e.kind, &model::ext_of(&e.name), &pal);
                 ui.painter().text(c + egui::vec2(0.0, 84.0), Align2::CENTER_CENTER, message.as_str(), font(14.5), pal.subtle);
+                // The browser shows it in a tab of its own; what it can't show is downloaded instead.
                 let button = Rect::from_center_size(c + egui::vec2(0.0, 130.0), egui::vec2(250.0, 36.0));
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
-                if primary_button(&mut child, "Open in a new tab", Some(Icon::Open), Some(250.0)).clicked() {
-                    self.actions.push(Action::OpenOutside(e.path.clone()));
+                if self.may_tab(&e) {
+                    if primary_button(&mut child, "Open in a new tab", Some(Icon::Open), Some(250.0)).clicked() {
+                        self.actions.push(Action::OpenOutside(e.path.clone()));
+                    }
+                } else if self.may().download {
+                    if primary_button(&mut child, "Download", Some(Icon::Download), Some(250.0)).clicked() {
+                        self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
+                    }
+                } else {
+                    child.vertical_centered(|ui| ui.label(RichText::new("You may not download files. Ask an admin.").font(font(12.5)).color(pal.faint)));
                 }
             }
         }
@@ -1432,7 +1442,13 @@ impl FileflopApp {
                     let name = std::path::Path::new(rel.as_str()).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     let existing = self.meta.link_for(rel).cloned();
                     title(ui, "Sharing link");
-                    let choices = [("1", "1 day"), ("7", "7 days"), ("30", "30 days"), ("0", "Never")];
+                    // (The server's number of days is one of the choices too, when it is another.)
+                    let own = self.link_days().filter(|d| ![1, 7, 30].contains(d)).map(|d| (d.to_string(), format!("{d} days")));
+                    let mut choices: Vec<(&str, &str)> = vec![("1", "1 day"), ("7", "7 days"), ("30", "30 days")];
+                    if let Some((key, label)) = &own {
+                        choices.push((key.as_str(), label.as_str()));
+                    }
+                    choices.push(("0", "Never"));
                     let current = days.map(|d| d.to_string()).unwrap_or_else(|| "0".into());
                     match existing {
                         Some(link) => {

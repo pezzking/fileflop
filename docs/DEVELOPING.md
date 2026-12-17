@@ -221,6 +221,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/forgood_tests.rs` | Tests of deleting for good at once, without the trash |
 | `crates/server/src/notes_tests.rs`, `ops_tests.rs`, `crates/server/tests/stop.rs` | Tests of Fileflop's own files that can't be read or saved, of the lock per place, of names taken meanwhile and renames that only change capitals, and of stopping the server program |
 | `crates/shared/src/api.rs` | The messages between page and server |
+| `crates/shared/src/opening.rs`, `crates/web/src/row_acts.rs` | How a thing opens (plan 035): one rule (`opening`: folder, look, edit, download; `in_tab`: whether "Open in a new tab" is offered) for the list, tiles, columns, menus, the details panel, Starred, collections and the viewer; the small buttons at the end of a row (look, edit, download, share link, star; faint at rest), and the quick share: one click makes a sharing link for `ServerSettings::link_days` (`FILEFLOP_LINK_DAYS`) or takes the one that works, and copies it |
 | `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting (by name with `NaturalKey`, worked out once per name; tested against the comparison `natural_cmp`), wording; notes about files, choices, settings |
 | `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; Fileflop's own gradient |
 | `assets/brand/`, `crates/web/src/brand.rs` | The logo: a tile for each theme, and the icons for a browser tab |

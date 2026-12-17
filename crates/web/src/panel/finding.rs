@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn every_environment_variable_the_panel_shows_is_found() {
         let mut all: Vec<String> = [env::OIDC, env::LDAP, env::MAIL, env::EMBEDDINGS].concat().iter().map(|s| s.to_string()).collect();
-        all.extend([env::MY_FILES_FOR_MEMBERS, env::MEMBERS_ADD_STORAGE, env::HOME_TEMPLATE, env::LDAP_SYNC_HOURS, env::ENCRYPT_FILES].map(String::from));
+        all.extend([env::MY_FILES_FOR_MEMBERS, env::MEMBERS_ADD_STORAGE, env::HOME_TEMPLATE, env::LDAP_SYNC_HOURS, env::ENCRYPT_FILES, env::LINK_DAYS].map(String::from));
         // Named in the panel's own sentences.
         all.extend(["FILEFLOP_PUBLIC_URL", "FILEFLOP_ENCRYPTION_KEY_FILE", "FILEFLOP_ENCRYPTION_OLD_KEY_FILES"].map(String::from));
         // Numbered places, with a number as an operator types it.

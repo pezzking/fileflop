@@ -16,6 +16,7 @@
 use crate::accounts::{Accounts, Mount, MountKind, Provider, Section};
 use fileflop_shared::api::SectionGroup;
 use fileflop_shared::env::*;
+use fileflop_shared::meta::MOST_LINK_DAYS;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -158,6 +159,9 @@ pub struct State {
     file_home_template: crate::homes::Template,
     /// Whether members may add external storage, as the accounts file has it (the same).
     file_members_add_storage: bool,
+    /// How many days new sharing links work (`FILEFLOP_LINK_DAYS`): it stands over the control panel's, which
+    /// is kept in the server's settings as it was.
+    pub link_days: Option<u64>,
     pub places: Vec<Place>,
     /// Sections and mounts made in the control panel that have the name of one of the environment's:
     /// set aside while it is there, written back as they were (with where they were in the list).
@@ -446,6 +450,17 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             out.push("Whether members may add external storage stays as it was.".into());
         }
     }
+    // How long new sharing links work: a number of days.
+    match env.value(LINK_DAYS).map(|v| v.map(|v| link_days_of(&v))) {
+        Ok(Some(Ok(days))) => {
+            state.link_days = Some(days);
+            state.set.push(LINK_DAYS.to_string());
+            used.push("the days new links work");
+        }
+        Ok(Some(Err(()))) => out.push(format!("{LINK_DAYS} is a number of days from 0 (links don't end) to {MOST_LINK_DAYS}; the control panel's is used.")),
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
     let tried_sections = sections(a, env, &mut state, &mut out);
     let tried_mounts = mounts(a, env, &mut state, &mut out);
     // Where new users' files are made: after the mounts, whose names it gives.
@@ -484,6 +499,11 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
     let save = now != a.env_places || groups_differ;
     a.env = state;
     Applied { lines: out.into_iter().map(|l| format!("fileflop: {l}")).collect(), save }
+}
+
+/// `FILEFLOP_LINK_DAYS`: 0 to `MOST_LINK_DAYS`.
+fn link_days_of(v: &str) -> Result<u64, ()> {
+    v.trim().parse::<u64>().ok().filter(|d| *d <= MOST_LINK_DAYS).ok_or(())
 }
 
 /// Is this a variable Fileflop reads? Only the parts read here are looked at: the others are read elsewhere.
@@ -1016,6 +1036,25 @@ mod tests {
         let back = Accounts::load();
         assert!(!back.provider.enabled && !back.mail.enabled);
         assert!(!format!("{:?}", a.env).contains(SECRET));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn link_days_are_a_locked_number_of_days() {
+        let (_d, mut a) = start("env-link-days");
+        let r = apply(&mut a, &Env::of(&[(LINK_DAYS, " 14 ")]));
+        assert_eq!(a.env.link_days, Some(14), "{}", joined(&r));
+        assert!(a.env.view().locked(LINK_DAYS) && joined(&r).contains("the days new links work"));
+        assert!(not_set_by_it(&a, LINK_DAYS).unwrap_err().contains(LINK_DAYS));
+        let r = apply(&mut a, &Env::of(&[(LINK_DAYS, "0")]));
+        assert_eq!(a.env.link_days, Some(0), "0: new links don't end; {}", joined(&r));
+        for wrong in ["3651", "-1", "a week", "7.5"] {
+            let r = apply(&mut a, &Env::of(&[(LINK_DAYS, wrong)]));
+            assert_eq!(a.env.link_days, None, "{wrong}");
+            assert!(joined(&r).contains("FILEFLOP_LINK_DAYS is a number of days") && !a.env.view().locked(LINK_DAYS), "{wrong}: {}", joined(&r));
+        }
+        let r = apply(&mut a, &Env::of(&[]));
+        assert!(a.env.link_days.is_none() && !joined(&r).contains("LINK_DAYS"));
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 

@@ -446,7 +446,7 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::RemoveFieldSet { id } => (LogKind::Settings, app.settings.lock().unwrap().field_sets.iter().find(|s| s.id == *id).map(|s| s.name.clone()).unwrap_or_default(), "Deleted a field set".into()),
         AdminOp::SetSectionAccess { id, everyone, .. } => (LogKind::Settings, place(id), if *everyone { "A shared section is for everyone".into() } else { "A shared section is for chosen groups".into() }),
         AdminOp::SetMountAccess { id, everyone, .. } => (LogKind::Settings, place(id), if *everyone { "External storage is for everyone".into() } else { "External storage is for chosen groups".into() }),
-        AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => return None,
+        AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } | AdminOp::SetLinkDays { .. } => return None,
         AdminOp::SaveMeaning(s) => (LogKind::Settings, String::new(), format!("Saved the settings of search by meaning ({}{})", if s.enabled { "on" } else { "off" }, if s.enabled && s.encrypted { ", also what is encrypted" } else { "" })),
         AdminOp::SetSearch { on } => (LogKind::Settings, String::new(), if *on { "Switched full-text search on".into() } else { "Switched full-text search off".into() }),
         AdminOp::RebuildSearch => (LogKind::Settings, String::new(), "Rebuilt the search index".into()),

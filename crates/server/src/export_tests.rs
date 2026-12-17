@@ -133,7 +133,7 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
 }
 
 fn settings() -> ServerSettings {
-    let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, ..Default::default() };
+    let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, link_days: 14, ..Default::default() };
     s.helpers.insert("ffmpeg".into(), false);
     s.start.grid = true;
     s
@@ -268,6 +268,9 @@ fn the_env_file_read_back_gives_the_same_settings() {
     let (x, y) = (&a.meaning, &b.meaning);
     assert_eq!((y.enabled, &y.url, &y.model, &y.query_prefix, &y.text_prefix, y.encrypted), (x.enabled, &x.url, &x.model, &x.query_prefix, &x.text_prefix, x.encrypted));
     assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own), (true, true, true));
+    assert_eq!(b.env.link_days, Some(14), "the days new links work");
+    // (The environment's days stand over the control panel's.)
+    assert!(env_file(&b, &ServerSettings::default(), &Outside::default()).contains("FILEFLOP_LINK_DAYS=14"));
 
     let names = |acc: &Accounts, gs: &[SectionGroup]| gs.iter().map(|g| (acc.group(&g.id).unwrap().name.clone(), g.writable)).collect::<Vec<_>>();
     assert_eq!(b.sections.len(), 3);
@@ -316,6 +319,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["server"]["name"], "Example files");
     assert_eq!(v["server"]["own_picture"], true);
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
+    assert_eq!(v["features"]["new_links_work_days"], 14);
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");

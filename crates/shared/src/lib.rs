@@ -10,6 +10,7 @@ pub mod fields;
 pub mod logo;
 pub mod meta;
 pub mod model;
+pub mod opening;
 pub mod order;
 pub mod pad;
 pub mod search;

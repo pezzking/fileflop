@@ -391,7 +391,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         remotes,
         prefs: user.map(|u| store::prefs_for(&u.id, &app.settings.lock().unwrap().start)).unwrap_or_default(),
         // (Before signing in: none of the settings; the name and looks are in `looks`.)
-        server: if user.is_some() { app.settings.lock().unwrap().clone() } else { ServerSettings::default() },
+        server: if user.is_some() { crate::control::settings_shown(app) } else { ServerSettings::default() },
         helpers: app.found.list().into_iter().map(|(key, name, what, found)| HelperInfo { key: key.into(), name: name.into(), what: what.into(), found: found.is_some() }).collect(),
         thumb_kinds: all.into_iter().filter(|k| thumbs::can_thumbnail(*k, &allowed)).collect(),
         provider,
@@ -589,6 +589,9 @@ fn detail(req: Request, app: &App, user: &User) {
 struct Text {
     text: String,
     cut: bool,
+    /// Its start looks like something other than text (`opening::looks_binary`): the page downloads a file
+    /// of no known kind instead of showing it.
+    binary: bool,
 }
 
 fn text(req: Request, app: &App, user: &User) {
@@ -599,7 +602,8 @@ fn text(req: Request, app: &App, user: &User) {
         f.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| bad(format!("This file couldn't be read: {e}")))?;
         let cut = bytes.len() > TEXT_BYTES;
         bytes.truncate(TEXT_BYTES);
-        Ok(Text { text: String::from_utf8_lossy(&bytes).replace('\t', "    "), cut })
+        let binary = fileflop_shared::opening::looks_binary(&bytes[..bytes.len().min(model::HEAD_BYTES)]);
+        Ok(Text { text: String::from_utf8_lossy(&bytes).replace('\t', "    "), cut, binary })
     })();
     reply(req, r);
 }
@@ -2095,7 +2099,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 a.members_add_storage = on;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
-            AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}
+            AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } | AdminOp::SetLinkDays { .. } => {}
             AdminOp::SaveFieldSet(_) | AdminOp::RemoveFieldSet { .. } => {}
             AdminOp::SetSearch { .. } | AdminOp::RebuildSearch | AdminOp::Encryption(_) => {}
         }
@@ -2280,7 +2284,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("pad/version", false) => {
             let r = pad_access(app, &user, &q(&req, "pad")).and_then(|a| {
                 a.owners_only().map_err(no)?;
-                app.pads.version_text(&a.owner, &q(&req, "pad"), &q(&req, "version")).map(|text| Text { text, cut: false }).map_err(no)
+                app.pads.version_text(&a.owner, &q(&req, "pad"), &q(&req, "version")).map(|text| Text { text, cut: false, binary: false }).map_err(no)
             });
             reply(req, r)
         }

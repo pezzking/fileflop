@@ -265,6 +265,7 @@ pub fn kind_color(kind: Kind) -> Color32 {
         Kind::Code => Color32::from_rgb(20, 184, 212),
         Kind::Archive => Color32::from_rgb(226, 170, 40),
         Kind::Model3d => Color32::from_rgb(78, 124, 255),
+        Kind::Program => Color32::from_rgb(92, 104, 140),
         Kind::Other => Color32::from_rgb(130, 138, 158),
     }
 }
@@ -356,9 +357,17 @@ pub fn file_art(p: &egui::Painter, rect: Rect, kind: Kind, ext: &str, pal: &Pal)
         blend(paper, color, 0.45),
         Stroke::NONE,
     ));
-    // Lines of "text".
+    // Lines of "text"; on a program, a small window with its title bar instead.
     let line = if pal.dark { Color32::from_rgb(84, 91, 114) } else { Color32::from_rgb(226, 230, 240) };
-    for i in 0..3 {
+    if kind == Kind::Program {
+        let win = Rect::from_min_max(Pos2::new(r.min.x + w * 0.16, r.min.y + h * 0.3), Pos2::new(r.max.x - w * 0.16, r.min.y + h * 0.6));
+        let round = CornerRadius::same((h * 0.03).max(1.0) as u8);
+        let stroke = Stroke::new((h * 0.025).max(1.0), blend(line, color, 0.5));
+        p.rect(win, round, Color32::TRANSPARENT, stroke, egui::StrokeKind::Inside);
+        let bar = Rect::from_min_max(win.min, Pos2::new(win.max.x, win.min.y + win.height() * 0.3));
+        p.rect_filled(bar, round, blend(line, color, 0.6));
+    }
+    for i in (0..3).filter(|_| kind != Kind::Program) {
         let y = r.min.y + h * (0.42 + i as f32 * 0.085);
         let x1 = r.max.x - w * (0.16 + if i == 2 { 0.22 } else { 0.0 });
         p.line_segment([Pos2::new(r.min.x + w * 0.16, y), Pos2::new(x1, y)], Stroke::new((h * 0.03).max(1.0), line));

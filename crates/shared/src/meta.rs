@@ -182,17 +182,35 @@ pub struct ServerSettings {
     pub search: bool,
     /// How files are shown to people who haven't chosen it themselves.
     pub start: crate::start::Start,
+    /// How many days a new sharing link works (the Share dialog starts with it, the quick share uses it);
+    /// 0: new links don't end. At most `MOST_LINK_DAYS`. Links made before keep their own last day.
+    #[serde(default = "default_link_days")]
+    pub link_days: u64,
+}
+
+/// The days a new sharing link works, unless an admin chose otherwise.
+pub const DEFAULT_LINK_DAYS: u64 = 30;
+/// The most days a sharing link can be made to work (about ten years).
+pub const MOST_LINK_DAYS: u64 = 3650;
+
+fn default_link_days() -> u64 {
+    DEFAULT_LINK_DAYS
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default() }
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS }
     }
 }
 
 impl ServerSettings {
     pub fn helper_allowed(&self, name: &str) -> bool {
         self.helpers.get(name).copied().unwrap_or(true)
+    }
+
+    /// How long a new link works: None, it doesn't end.
+    pub fn new_link_days(&self) -> Option<u64> {
+        (self.link_days > 0).then_some(self.link_days.min(MOST_LINK_DAYS))
     }
 
     /// The name shown.
@@ -470,6 +488,17 @@ mod tests {
         assert!(!s.sharing && !s.helper_allowed("ffmpeg"));
         assert!(s.pads && s.comments && s.folder_uploads && s.editing && s.updates, "a switch that wasn't kept is on");
         assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), (DEFAULT_NAME, "", 0));
+    }
+
+    #[test]
+    fn settings_kept_before_the_link_days_still_load_with_thirty() {
+        let old = r#"{"sharing":true,"helpers":{},"pads":true,"comments":true,"folder_uploads":true,"editing":true,"updates":true,"name":"Team","theme":"","picture":0,"field_sets":[],"search":true}"#;
+        let s: ServerSettings = serde_json::from_str(old).unwrap();
+        assert_eq!((s.link_days, s.new_link_days(), s.shown_name()), (30, Some(30), "Team"));
+        let never = ServerSettings { link_days: 0, ..ServerSettings::default() };
+        assert_eq!(never.new_link_days(), None);
+        let far = ServerSettings { link_days: 99_999, ..ServerSettings::default() };
+        assert_eq!(far.new_link_days(), Some(MOST_LINK_DAYS));
     }
 
     #[test]

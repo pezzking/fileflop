@@ -162,7 +162,7 @@ impl FileflopApp {
                 true
             }
             // Changing files is done where they are (the server would refuse it here anyway).
-            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Star(_) | Action::AskShare(_) | Action::AskShareWith(_) | Action::SendTo(..) => {
+            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Star(_) | Action::AskShare(_) | Action::QuickShare(_) | Action::AskShareWith(_) | Action::SendTo(..) => {
                 self.oops("Open its folder to change it: right-click it and choose \"Go to its folder\".");
                 true
             }
@@ -310,7 +310,7 @@ impl FileflopApp {
                 if soft_button(ui, "Go to its folder", Some(Icon::Folder), &pal, false).clicked() {
                     self.go_where(&item.root, &parent);
                 }
-                if !e.is_dir && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if self.may_tab(e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
             });
