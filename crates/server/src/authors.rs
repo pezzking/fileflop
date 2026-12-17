@@ -259,7 +259,9 @@ fn last_change(a: &Author, is_dir: bool, time: u64) -> Option<&Did> {
 
 /// What the list's columns "Created", "Created by" and "Changed by" show for the things of one folder, as
 /// listed (`entries`, real paths): the book is read once and the accounts are asked once, whatever the
-/// number of things. The rules are those of the details panel (`detail`), so the two never disagree.
+/// number of things. Who made and changed it follows the rules of the details panel (`detail`); when it was
+/// made is the time noted when it was made here, else the file system's own whenever it gives one (the details
+/// panel is stricter: it leaves that out when it isn't clearly older than the last change).
 pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<fileflop_shared::columns::About> {
     let b = open(&p.base);
     let (authors, mut names): (Vec<Author>, HashMap<String, Option<String>>) = {
@@ -284,7 +286,7 @@ pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<filef
         .zip(authors)
         .map(|(e, a)| fileflop_shared::columns::About {
             path: p.entry(model::Entry { path: e.path.clone(), ..e.clone() }).path,
-            created: made_at(&a, std::fs::metadata(&e.path).ok().as_ref(), e.modified).unwrap_or(0),
+            created: a.made.as_ref().map(|d| d.at).or_else(|| std::fs::metadata(&e.path).ok().map(|m| seconds(m.created())).filter(|b| *b > 0)).unwrap_or(0),
             made_by: a.made.as_ref().and_then(name),
             changed_by: last_change(&a, e.is_dir, e.modified).and_then(name),
         })

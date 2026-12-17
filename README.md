@@ -172,9 +172,9 @@ list's heading selects everything or nothing. The buttons above the files choose
 ending, rating, changed, created, created by, changed by, tags, fields of one's own; kept for each person; a narrow window
 still leaves some out) and read the folder again. Pull the line between two column heads to make the column at its
 right wider or narrower (the name takes the rest; a double click puts it back). The columns view's columns and the
-details panel's left edge are pulled the same way, and each person keeps their widths. "Created", "Created by" and
-"Changed by" say what the details panel says: only what went through Fileflop names someone, and "not known" when it
-isn't. Without the
+details panel's left edge are pulled the same way, and each person keeps their widths. "Created by" and "Changed by"
+name only what went through Fileflop; "Created" is when it was put in through Fileflop, else the date the file system
+gives, or "Not known". Without the
 type column, names get a small badge with the ending (MD, PNG). Text files show their first lines as their picture,
 and a small dot marks files changed in the last day. The last part of the path at the top opens the folder's menu.
 

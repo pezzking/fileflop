@@ -100,8 +100,8 @@ pub fn details_in(w: f32, room: f32, leaves: f32) -> f32 {
 pub struct About {
     /// As the listing names it.
     pub path: PathBuf,
-    /// When it was made (seconds since 1970), as the details panel says it: noted when it was made through
-    /// Fileflop, else the file system's own time when it is clearly older than the last change; 0: not known.
+    /// When it was made (seconds since 1970): noted when it was made through Fileflop, else the file system's
+    /// own time; 0: not known.
     #[serde(default)]
     pub created: u64,
     /// Who made it and who changed it last, through Fileflop (`authors.rs`); None: not known.

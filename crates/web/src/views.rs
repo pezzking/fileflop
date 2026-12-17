@@ -1565,7 +1565,7 @@ impl FileflopApp {
         let w_tick = crate::listcols::TICK;
         let field_cols = self.field_columns();
         let field_names: Vec<(String, String)> = field_cols.iter().map(|(id, f)| (id.clone(), f.name.clone())).collect();
-        let laid = crate::listcols::lay_out(width, &self.settings, &field_names);
+        let laid = crate::listcols::lay_out(width, &self.settings, &field_names, in_folder);
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(LEFT_OUT), laid.left_out.join(", ")));
         let badges = !laid.cols.iter().any(|c| c.what == crate::listcols::What::Kind);
         let w_name = laid.name;

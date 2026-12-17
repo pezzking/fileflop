@@ -76,10 +76,11 @@ pub struct Laid {
 }
 
 /// Which columns a list `width` wide shows, and how wide: the person's choices `s`, and their fields of
-/// their own (`fields`: id and name). The name takes the rest. A narrow window leaves out the fields (the
+/// their own (`fields`: id and name); `in_folder`: a folder is shown, not search or a collection. The name
+/// takes the rest. A narrow window leaves out the fields (the
 /// last first), then the newer columns, the rating and the type, while the name has less than
 /// `NAME_LEAST`; then the size, while it has less than `NAME_LAST`. Changed stays.
-pub fn lay_out(width: f32, s: &Prefs, fields: &[(String, String)]) -> Laid {
+pub fn lay_out(width: f32, s: &Prefs, fields: &[(String, String)], in_folder: bool) -> Laid {
     let w = |id: &str| cols::width_of(&s.list_widths, id);
     let mut wanted: Vec<Col> = Vec::new();
     let mut want = |on: bool, id: &str, label: &str, what: What| {
@@ -92,9 +93,10 @@ pub fn lay_out(width: f32, s: &Prefs, fields: &[(String, String)]) -> Laid {
     want(s.col_ending, cols::ENDING, "Ending", What::Ending);
     want(s.col_rating, cols::RATING, "Rating", What::Rating);
     want(s.col_changed, cols::CHANGED, "Changed", What::Changed);
-    want(s.col_created, cols::CREATED, "Created", What::Created);
-    want(s.col_made_by, cols::MADE_BY, "Created by", What::MadeBy);
-    want(s.col_changed_by, cols::CHANGED_BY, "Changed by", What::ChangedBy);
+    // (Known only of the things of a folder: elsewhere these aren't shown, nor said to be left out.)
+    want(s.col_created && in_folder, cols::CREATED, "Created", What::Created);
+    want(s.col_made_by && in_folder, cols::MADE_BY, "Created by", What::MadeBy);
+    want(s.col_changed_by && in_folder, cols::CHANGED_BY, "Changed by", What::ChangedBy);
     want(s.col_tags, cols::TAGS, "Tags", What::Tags);
     for (i, (id, name)) in fields.iter().enumerate() {
         wanted.push(Col { id: id.clone(), label: name.clone(), what: What::Field(i), w: w(id) });
@@ -166,6 +168,23 @@ impl AboutState {
     pub fn listed(&mut self) {
         self.listed += 1;
     }
+
+    /// Whether to ask now for the folder `of`: once for each of its listings, and not while one is on its way
+    /// (`listing`): its arrival asks.
+    fn to_ask(&mut self, of: (String, PathBuf), listing: bool) -> bool {
+        if self.of.as_ref() != Some(&of) {
+            self.of = Some(of);
+            self.by_path.clear();
+            self.asked = 0;
+            self.asking = false;
+        }
+        if listing || self.asking || self.asked == self.listed {
+            return false;
+        }
+        self.asking = true;
+        self.asked = self.listed;
+        true
+    }
 }
 
 impl FileflopApp {
@@ -182,18 +201,9 @@ impl FileflopApp {
         }
         let Place::Files(dir) = self.place.clone() else { return };
         let of = (self.root_id(), dir.clone());
-        if self.about.of.as_ref() != Some(&of) {
-            self.about.of = Some(of.clone());
-            self.about.by_path.clear();
-            self.about.asked = 0;
-            self.about.asking = false;
-        }
-        if self.about.asking || self.about.asked == self.about.listed {
+        if !self.about.to_ask(of.clone(), self.listing) {
             return;
         }
-        self.about.asking = true;
-        let listed = self.about.listed;
-        self.about.asked = listed;
         let hidden = if self.settings.show_hidden { "1" } else { "0" };
         let url = net::url("/api/list/about", &[("root", &of.0), ("path", &dir.to_string_lossy()), ("hidden", hidden)]);
         self.get(url, move |app, r: Result<Vec<About>, String>| {
@@ -256,7 +266,7 @@ impl FileflopApp {
             What::Changed => model::human_time(e.modified),
             What::Created => match about() {
                 Some(a) if a.created > 0 => model::human_time(a.created),
-                Some(_) => "Not known".into(),
+                Some(_) => "Not known".to_string(),
                 None => String::new(),
             },
             What::MadeBy => about().and_then(|a| a.made_by.clone()).unwrap_or_default(),
@@ -272,7 +282,8 @@ impl FileflopApp {
         for c in &laid.cols {
             match self.cell_text(e, rel, c, fields) {
                 Some(text) if !text.is_empty() => {
-                    let ink = if c.what == What::Created && text == "Not known" { pal.faint } else { pal.subtle };
+                    let unknown = c.what == What::Created && self.about_of(&e.path).is_some_and(|a| a.created == 0);
+                    let ink = if unknown { pal.faint } else { pal.subtle };
                     let g = elided(p, &text, font(13.0), ink, c.w - 10.0);
                     p.galley(Pos2::new(x, y - g.size().y / 2.0), g, ink);
                 }
@@ -308,7 +319,8 @@ impl FileflopApp {
             let id = egui::Id::unique(("list: pull", &c.id));
             let resp = ui.interact(line, id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
             if resp.drag_started() {
-                if let Some(p) = resp.interact_pointer_pos() {
+                // (From where it was pressed: the drag starts only a few points further.)
+                if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
                     ui.ctx().data_mut(|d| d.insert_temp(id, (c.w, p.x)));
                 }
             }
@@ -394,25 +406,25 @@ mod tests {
     fn nothing_pulled_is_as_before() {
         let p = Prefs::default();
         // A wide list: size, type, changed at their old widths; the name takes the rest.
-        let l = lay_out(1200.0, &p, &[]);
+        let l = lay_out(1200.0, &p, &[], true);
         assert_eq!(names(&l), ["Size", "Type", "Changed"]);
         assert_eq!(l.cols.iter().map(|c| c.w).collect::<Vec<_>>(), [92.0, 150.0, 150.0]);
         assert_eq!(l.name, 1200.0 - 30.0 - 92.0 - 150.0 - 150.0);
         // Not wider than 760: no type, and it is said.
-        let l = lay_out(700.0, &p, &[]);
+        let l = lay_out(700.0, &p, &[], true);
         assert_eq!(names(&l), ["Size", "Changed"]);
         assert_eq!(l.left_out, ["Type"]);
         // Rating: left out when the name would get less than 220.
         let r = Prefs { col_rating: true, ..Prefs::default() };
-        assert_eq!(names(&lay_out(800.0, &r, &[])), ["Size", "Type", "Rating", "Changed"]);
-        assert_eq!(names(&lay_out(700.0, &r, &[])), ["Size", "Rating", "Changed"]);
-        assert_eq!(lay_out(500.0, &r, &[]).left_out, ["Type", "Rating"]);
+        assert_eq!(names(&lay_out(800.0, &r, &[], true)), ["Size", "Type", "Rating", "Changed"]);
+        assert_eq!(names(&lay_out(700.0, &r, &[], true)), ["Size", "Rating", "Changed"]);
+        assert_eq!(lay_out(500.0, &r, &[], true).left_out, ["Type", "Rating"]);
         // The size, only when the name would get less than 160.
-        assert_eq!(names(&lay_out(440.0, &p, &[])), ["Size", "Changed"]);
-        assert_eq!(names(&lay_out(430.0, &p, &[])), ["Changed"]);
+        assert_eq!(names(&lay_out(440.0, &p, &[], true)), ["Size", "Changed"]);
+        assert_eq!(names(&lay_out(430.0, &p, &[], true)), ["Changed"]);
         // Fields go first, the last first.
         let f = vec![("a/1".to_string(), "Number".to_string()), ("a/2".to_string(), "Client".to_string())];
-        let l = lay_out(960.0, &r, &f);
+        let l = lay_out(960.0, &r, &f, true);
         assert_eq!(names(&l), ["Size", "Type", "Rating", "Changed", "Number"]);
         assert_eq!(l.left_out, ["Client"]);
     }
@@ -423,18 +435,52 @@ mod tests {
         p.list_widths.insert("size".into(), 300.0);
         p.list_widths.insert("changed".into(), 9000.0);
         p.list_widths.insert("tags".into(), f32::NAN);
-        let l = lay_out(3000.0, &p, &[]);
+        let l = lay_out(3000.0, &p, &[], true);
         assert_eq!(names(&l), ["Size", "Type", "Ending", "Changed", "Created", "Created by", "Changed by", "Tags"]);
         let w: HashMap<&str, f32> = l.cols.iter().map(|c| (c.id.as_str(), c.w)).collect();
         assert_eq!((w["size"], w["changed"], w["tags"]), (300.0, cols::LIST_MOST, 150.0), "clamped; no number: the usual");
         // A small window: the newer ones go first, the last first, and it is said.
-        let l = lay_out(640.0, &p, &[]);
+        let l = lay_out(640.0, &p, &[], true);
         assert_eq!(names(&l), ["Changed"]);
         assert!(l.name >= NAME_LAST || l.cols.len() == 1);
         assert_eq!(l.left_out, ["Size", "Type", "Ending", "Created", "Created by", "Changed by", "Tags"]);
-        let l = lay_out(1100.0, &p, &[]);
+        let l = lay_out(1100.0, &p, &[], true);
         assert_eq!(names(&l), ["Size", "Changed"]);
         assert_eq!(l.name, 1100.0 - 30.0 - 300.0 - 420.0);
+    }
+
+    #[test]
+    fn outside_a_folder_what_only_a_folder_tells_is_left_out_quietly() {
+        let p = Prefs { col_created: true, col_made_by: true, col_changed_by: true, col_tags: true, ..Prefs::default() };
+        let l = lay_out(3000.0, &p, &[], false);
+        assert_eq!(names(&l), ["Size", "Type", "Changed", "Tags"]);
+        assert!(l.left_out.is_empty());
+    }
+
+    #[test]
+    fn a_folder_is_asked_about_once_for_each_listing() {
+        let mut a = AboutState::default();
+        let home = ("home".to_string(), PathBuf::from("/"));
+        let docs = ("home".to_string(), PathBuf::from("/Docs"));
+        // The first folder: its listing is on its way, then here.
+        assert!(!a.to_ask(home.clone(), true));
+        a.listed();
+        assert!(a.to_ask(home.clone(), false));
+        assert!(!a.to_ask(home.clone(), false), "asking already");
+        a.asking = false;
+        assert!(!a.to_ask(home.clone(), false), "asked for this listing");
+        // Another folder: nothing while its listing is on its way; when it is here, one ask.
+        assert!(!a.to_ask(docs.clone(), true));
+        assert!(!a.to_ask(docs.clone(), true));
+        a.listed();
+        assert!(a.to_ask(docs.clone(), false));
+        a.asking = false;
+        assert!(!a.to_ask(docs.clone(), false));
+        // Read again: asked again. Columns switched on later (nothing asked yet for this folder): asked.
+        a.listed();
+        assert!(a.to_ask(docs.clone(), false));
+        a.asking = false;
+        assert!(a.to_ask(home.clone(), false), "back in the first folder with its listing kept: asked, once");
     }
 
     #[test]
