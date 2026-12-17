@@ -9,7 +9,7 @@ use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align2, CornerRadius, Margin, Pos2, Rect, RichText, Sense, Stroke, Ui};
 use fileflop_shared::api::{AdminOp, UserView};
-use fileflop_shared::env::{HOME_TEMPLATE, LDAP_SYNC_HOURS};
+use fileflop_shared::env::{HOME_QUOTA_MB, HOME_TEMPLATE, LDAP_SYNC_HOURS};
 use std::cmp::Ordering;
 
 pub const PAGE: super::Page = super::Page {
@@ -18,9 +18,10 @@ pub const PAGE: super::Page = super::Page {
     words: &[
         ("", &["Find a user", "New user", "Username", "Full name", "Admin: can open the control panel", "E-mail", "Company", "Account expires", "Note", "Set password", "Make admin", "Disable", "Linked sign-in", "Delete account", "Choose a folder…", "Back to the default"]),
         ("Where new users' files go", &["Fileflop's own storage", "Folder for each user, inside it"]),
+        ("Storage quota for everyone's files", &["Limit how much each user's files may hold"]),
         ("Accounts from the directory", &["Sync users now"]),
     ],
-    env: &[("Where new users' files go", &[HOME_TEMPLATE]), ("Accounts from the directory", &[LDAP_SYNC_HOURS])],
+    env: &[("Where new users' files go", &[HOME_TEMPLATE]), ("Storage quota for everyone's files", &[HOME_QUOTA_MB]), ("Accounts from the directory", &[LDAP_SYNC_HOURS])],
     tag: None,
     unsaved: Some(super::Unsaved { dirty: FileflopApp::people_dirty, failed: FileflopApp::people_failed, save: FileflopApp::save_people, discard: FileflopApp::discard_people }),
 };
@@ -558,13 +559,13 @@ impl FileflopApp {
     fn people_dirty(&self) -> bool {
         let p = &self.forms.people;
         let users: Vec<&str> = self.admin.users.iter().map(|u| u.id.as_str()).collect();
-        p.open.iter().chain(p.kept.iter()).any(|f| f.dirty() && users.contains(&f.id.as_str())) || self.forms.groups.rights.iter().any(|d| users.contains(&d.id.as_str()) && d.dirty())
+        p.open.iter().chain(p.kept.iter()).any(|f| f.dirty() && users.contains(&f.id.as_str())) || self.forms.groups.rights.iter().any(|d| users.contains(&d.id.as_str()) && d.dirty()) || self.forms.quotas.dirty(&[super::quota::HOMES])
     }
 
     fn people_failed(&self) -> bool {
         let p = &self.forms.people;
         let users: Vec<&str> = self.admin.users.iter().map(|u| u.id.as_str()).collect();
-        p.open.iter().chain(p.kept.iter()).any(|f| f.dirty() && f.error.is_some() && users.contains(&f.id.as_str())) || self.forms.groups.rights.iter().any(|d| users.contains(&d.id.as_str()) && d.dirty() && d.error.is_some())
+        p.open.iter().chain(p.kept.iter()).any(|f| f.dirty() && f.error.is_some() && users.contains(&f.id.as_str())) || self.forms.groups.rights.iter().any(|d| users.contains(&d.id.as_str()) && d.dirty() && d.error.is_some()) || self.forms.quotas.failed(&[super::quota::HOMES])
     }
 
     /// Saves what is typed for people: the details, then the rights, of each one changed.
@@ -578,6 +579,9 @@ impl FileflopApp {
             if self.forms.groups.rights_dirty(&u.id) {
                 self.save_rights(&u.id, false);
             }
+        }
+        if self.forms.quotas.dirty(&[super::quota::HOMES]) {
+            self.save_quota(super::quota::HOMES);
         }
     }
 
@@ -593,6 +597,7 @@ impl FileflopApp {
             d.discard();
             d.error = None;
         }
+        self.forms.quotas.discard(&[super::quota::HOMES]);
     }
 
     /// A person's account: a password, the role, disabled or not, their linked sign-in, and deleting it.

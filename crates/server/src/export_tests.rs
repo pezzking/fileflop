@@ -29,7 +29,7 @@ fn asked_secrets(text: &str) -> Vec<String> {
 
 #[allow(clippy::too_many_arguments)]
 fn section(id: &str, name: &str, folder: PathBuf, writable: bool, everyone: bool, groups: Vec<SectionGroup>, encrypt: bool, sealed: bool) -> Section {
-    Section { id: id.into(), name: name.into(), folder, encrypt, sealed, writable, everyone, groups }
+    Section { id: id.into(), name: name.into(), folder, encrypt, sealed, writable, everyone, groups, quota_mb: 0 }
 }
 
 fn mount(id: &str, name: &str, kind: MountKind) -> Mount {
@@ -95,6 +95,7 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     e.encrypted = true;
     a.no_member_homes = true;
     a.members_add_storage = true;
+    a.home_quota_mb = 20_000;
     a.encrypt_own = true;
     a.sealed_own = true;
     // The places.
@@ -104,6 +105,7 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     let team = d.join("team").canonicalize().unwrap();
     let archive = store::sections_dir().join("Archive").canonicalize().unwrap();
     a.sections.push(section("s1", "Team", team, true, false, vec![SectionGroup { id: staff.clone(), writable: true }], true, true));
+    a.sections[0].quota_mb = 50_000;
     a.sections.push(section("s2", "Archive", archive, false, true, Vec::new(), false, false));
     // Renamed since it was made: its folder keeps the old name.
     std::fs::create_dir_all(store::sections_dir().join("Old name")).unwrap();
@@ -267,13 +269,13 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert_eq!((y.enabled, &y.host, y.port, y.security, &y.user, &y.from_address, &y.from_name, &y.public_url), (x.enabled, &x.host, x.port, x.security, &x.user, &x.from_address, &x.from_name, &x.public_url));
     let (x, y) = (&a.meaning, &b.meaning);
     assert_eq!((y.enabled, &y.url, &y.model, &y.query_prefix, &y.text_prefix, y.encrypted), (x.enabled, &x.url, &x.model, &x.query_prefix, &x.text_prefix, x.encrypted));
-    assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own), (true, true, true));
+    assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own, b.home_quota_mb), (true, true, true, 20_000));
 
     let names = |acc: &Accounts, gs: &[SectionGroup]| gs.iter().map(|g| (acc.group(&g.id).unwrap().name.clone(), g.writable)).collect::<Vec<_>>();
     assert_eq!(b.sections.len(), 3);
     for s in &a.sections {
         let t = b.sections.iter().find(|t| t.name == s.name).unwrap_or_else(|| panic!("{} is there", s.name));
-        assert_eq!((&t.folder, t.writable, t.everyone, t.encrypt, t.sealed), (&s.folder, s.writable, s.everyone, s.encrypt, s.sealed), "{}", s.name);
+        assert_eq!((&t.folder, t.writable, t.everyone, t.encrypt, t.sealed, t.quota_mb), (&s.folder, s.writable, s.everyone, s.encrypt, s.sealed, s.quota_mb), "{}", s.name);
         assert_eq!(names(&b, &t.groups), names(&a, &s.groups), "{}", s.name);
     }
     assert_eq!(b.mounts.len(), 5);
@@ -320,6 +322,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");
     assert_eq!(v["people_files"]["new_users_files_in"], "Media/users/{name}");
+    assert_eq!((v["people_files"]["quota_mb"].as_u64(), v["sections"][0]["quota_mb"].as_u64()), (Some(20_000), Some(50_000)));
     assert_eq!(v["secrets_not_included"].as_array().unwrap().len(), 7);
     store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
 }

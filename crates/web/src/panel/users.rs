@@ -92,10 +92,26 @@ impl FileflopApp {
         let Some(v) = self.forms.people.users.view.clone() else { return };
         ui.add_space(10.0);
         if self.admin.directory.settings.enabled {
-            super::panel_cards(ui, self, |app, ui| app.default_home_card(ui, &v), |app, ui| app.sync_card(ui, &v));
+            super::panel_cards(
+                ui,
+                self,
+                |app, ui| {
+                    app.default_home_card(ui, &v);
+                    ui.add_space(10.0);
+                    app.home_quota_card(ui);
+                },
+                |app, ui| app.sync_card(ui, &v),
+            );
         } else {
-            super::one_card(ui, |ui| self.default_home_card(ui, &v));
+            super::panel_cards(ui, self, |app, ui| app.default_home_card(ui, &v), |app, ui| app.home_quota_card(ui));
         }
+    }
+
+    /// The storage quota of everyone's own files, for people without one of their own or of a group.
+    fn home_quota_card(&mut self, ui: &mut Ui) {
+        let locked = set_var(&self.admin.env, fileflop_shared::env::HOME_QUOTA_MB);
+        let lines = ["For users with no quota of their own or of a group (those come first). Admins have none.", "Uploads, copies, unzips and saves past it are refused. The trash counts too."];
+        self.quota_card(ui, super::quota::HOMES, self.admin.home_quota_mb, "Storage quota for everyone's files", "Limit how much each user's files may hold", &lines, locked);
     }
 
     fn sync_card(&mut self, ui: &mut Ui, v: &UsersView) {

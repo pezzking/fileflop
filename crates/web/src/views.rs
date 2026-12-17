@@ -373,7 +373,7 @@ impl FileflopApp {
 
         let at_home = matches!(&self.place, Place::Files(_));
         // Everything between the button and the bottom lines scrolls together, however many places there are.
-        let bottom = 84.0 + if self.is_admin() { 36.0 } else { 0.0 };
+        let bottom = 84.0 + (crate::room::HEIGHT - 30.0) + if self.is_admin() { 36.0 } else { 0.0 };
         let scrolled = ScrollArea::vertical().id_salt("side").max_height((ui.available_height() - bottom).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         // The person's places and the fixed rows, then the folders other people shared with them, the collections and
@@ -398,7 +398,11 @@ impl FileflopApp {
 
         ui.add_space(8.0);
         if !self.no_places() {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
+        // How full the place shown is and whether it is encrypted (room.rs); while that isn't known, how many files
+        // it holds.
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), crate::room::HEIGHT), Sense::hover());
+        if !self.side_room(ui, rect) {
+        let rect = Rect::from_min_size(rect.min + egui::vec2(0.0, 6.0), egui::vec2(rect.width(), 30.0));
         let away = self.roots.get(self.root).is_some_and(|r| !r.away.is_empty());
         let (files, bytes, pictures) = self.index_numbers();
         let line = if away { "Can't be reached right now".to_string() } else if self.index_ready { format!("{} {} · {}", files, if files == 1 { "file" } else { "files" }, model::human_size(bytes)) } else { "Reading your files…".to_string() };
@@ -409,6 +413,7 @@ impl FileflopApp {
         let share = if bytes > 0 { pictures as f32 / bytes as f32 } else { 0.0 };
         if share > 0.0 {
             gradient_rect(ui.painter(), Rect::from_min_size(bar.min, egui::vec2((bar.width() * share).max(6.0), 4.0)), 2.0, 1.0);
+        }
         }
         }
         ui.add_space(6.0);

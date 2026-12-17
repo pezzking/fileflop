@@ -47,8 +47,8 @@ fn world(tag: &str, keys: Keys) -> World {
     for s in ["plain", "was"] {
         std::fs::create_dir_all(d.join(s)).unwrap();
     }
-    a.sections.push(Section { id: "plain".into(), name: "Plain".into(), folder: d.join("plain"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
-    a.sections.push(Section { id: "was".into(), name: "Was".into(), folder: d.join("was"), encrypt: false, sealed: true, writable: true, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "plain".into(), name: "Plain".into(), folder: d.join("plain"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
+    a.sections.push(Section { id: "was".into(), name: "Was".into(), folder: d.join("was"), encrypt: false, sealed: true, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     // (Each test is a server of its own to the naming of files: they run side by side.)
     let owner = {
         use std::hash::{Hash, Hasher};
@@ -499,7 +499,7 @@ fn server(tag: &str) -> (PathBuf, App, User) {
     let alice = a.add_user("alice", "Alice", None, Role::Admin, None, &crate::store::homes_dir()).unwrap();
     std::fs::create_dir_all(&alice.home).unwrap();
     std::fs::create_dir_all(d.join("archive/sub")).unwrap();
-    a.sections.push(Section { id: "arch".into(), name: "Archive".into(), folder: d.join("archive"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "arch".into(), name: "Archive".into(), folder: d.join("archive"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     (a.encrypt_own, a.sealed_own) = (true, true);
     a.save().unwrap();
     let app = App {
@@ -564,7 +564,7 @@ fn a_new_key_takes_over_every_file_and_the_key_of_before_is_needed_until_then() 
     assert_eq!(content(&a), "first", "still opened with the key of before");
 
     // A place that can't be reached: the work is done, but nobody is told the key of before can go.
-    app.accounts.lock().unwrap().sections.push(Section { id: "gone".into(), name: "Gone".into(), folder: d.join("not-there"), encrypt: true, sealed: true, writable: true, everyone: true, groups: Vec::new() });
+    app.accounts.lock().unwrap().sections.push(Section { id: "gone".into(), name: "Gone".into(), folder: d.join("not-there"), encrypt: true, sealed: true, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     assert_eq!(ask(&app, EncOp::NewKey), Ok(()));
     let i = crate::convert::info(&app);
     assert!(i.said.starts_with("4 files moved"), "{}", i.said);
@@ -685,7 +685,7 @@ fn what_is_in_a_place_is_encrypted_and_decrypted_file_by_file() {
 
 #[test]
 fn a_place_that_held_encrypted_files_is_remembered_when_its_switch_goes() {
-    let section = |sealed: bool| Section { id: "env1".into(), name: "Team".into(), folder: PathBuf::from("/nowhere/team"), encrypt: sealed, sealed, writable: true, everyone: true, groups: Vec::new() };
+    let section = |sealed: bool| Section { id: "env1".into(), name: "Team".into(), folder: PathBuf::from("/nowhere/team"), encrypt: sealed, sealed, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 };
     // A start with the switch on: noted, to be saved.
     let mut a = Accounts::default();
     a.sections.push(section(true));
@@ -765,7 +765,7 @@ fn a_place_of_the_environment_is_switched_on_the_page_unless_the_environment_say
     let id = {
         let mut a = app.accounts.lock().unwrap();
         apply(&mut a, &mount(&[]));
-        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: share.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "team".into(), name: "Team".into(), folder: share.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
         a.mounts.iter().find(|m| m.name == "Share").expect("the mount is made").id.clone()
     };
     let place = |app: &App, id: &str| crate::convert::info(app).places.into_iter().find(|p| p.id == id).unwrap();

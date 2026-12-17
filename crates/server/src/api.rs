@@ -59,76 +59,89 @@ pub(crate) fn need(ok: bool, text: &str) -> Result<(), Answer> {
     }
 }
 
-/// How much room is left in the home a place lies in (the person's own, or the owner's for a folder shared
-/// with them), when that home has a space limit; None: no limit (sections, mounts, admins' homes).
-/// Fileflop's own folder (the trash) counts too.
-pub(crate) fn room_left(app: &App, p: &Place) -> Result<Option<(u64, u64)>, Answer> {
-    if p.root.owner.is_empty() {
-        return Ok(None);
-    }
-    let limit = app.accounts.lock().unwrap().rights_of(&p.root.owner).space_mb;
-    if limit == 0 {
-        return Ok(None);
-    }
-    let limit = limit.saturating_mul(1_000_000);
-    let files = ops::folder_size(&p.base, SIZE_TIME, SIZE_ITEMS);
-    let own = ops::folder_size(&p.base.join(OWN_DIR), SIZE_TIME, SIZE_ITEMS);
-    if !files.complete || !own.complete {
-        return Err(problem(403, "There are too many files here to count them against the space limit. Ask an admin."));
-    }
-    Ok(Some((limit.saturating_sub(files.bytes + own.bytes), limit)))
+/// The storage quota of a place, in bytes, when it has one: a person's own files (theirs, their groups', or the
+/// one for everyone's; also for a folder of them shared with someone) or a shared section. Mounts have none.
+pub(crate) fn quota_of(app: &App, p: &Place) -> Option<u64> {
+    let a = app.accounts.lock().unwrap();
+    let mb = match p.root.kind {
+        accounts::RootKind::Home | accounts::RootKind::Shared if !p.root.owner.is_empty() => a.space_of(&p.root.owner),
+        accounts::RootKind::Section => a.sections.iter().find(|s| s.id == p.root.id).map(|s| s.quota_mb).unwrap_or(0),
+        _ => 0,
+    };
+    (mb > 0).then(|| mb.saturating_mul(1_000_000))
 }
 
-/// How long what a home was counted to hold is used for the next uploads into it.
+/// How much room is left in a place with a quota (for a folder shared with the person: the owner's files), and
+/// the quota; None: no quota, or the place is too big to count now and isn't counted yet (room.rs), so nothing
+/// is refused for it. Fileflop's own folder (the trash) counts too.
+pub(crate) fn room_left(app: &App, p: &Place) -> Result<Option<(u64, u64)>, Answer> {
+    Ok(room_within(app, p, std::time::Duration::ZERO))
+}
+
+/// The same, with a figure younger than `fresh` used as it is.
+fn room_within(app: &App, p: &Place, fresh: std::time::Duration) -> Option<(u64, u64)> {
+    let limit = quota_of(app, p)?;
+    match crate::room::used(&p.base, fresh) {
+        crate::room::Used::Known(used) => Some((limit.saturating_sub(used), limit)),
+        crate::room::Used::NotYet => None,
+    }
+}
+
+/// How long what a place was counted to hold is used for the next uploads into it.
 const COUNTED: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// What was left in a home when it was counted, less what came in since.
-static LEFT: std::sync::Mutex<Vec<(PathBuf, std::time::Instant, u64, u64)>> = std::sync::Mutex::new(Vec::new());
-
-/// The same for an upload, of which many come one after the other: the home is counted once in a while, not for
-/// every file. Counted anew when something else changed there (`uncounted`), and before saying there is no room.
+/// The same for an upload, of which many come one after the other: the place is counted once in a while, not for
+/// every file (counted anew when something else changed there, and before saying there is no room).
 fn room_for_upload(app: &App, p: &Place, adding: Option<u64>) -> Result<Option<(u64, u64)>, Answer> {
-    let limit = if p.root.owner.is_empty() { 0 } else { app.accounts.lock().unwrap().rights_of(&p.root.owner).space_mb.saturating_mul(1_000_000) };
-    if limit == 0 {
-        return Ok(None);
-    }
-    let known = LEFT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(home, at, _, of)| *home == p.base && at.elapsed() < COUNTED && *of == limit).map(|k| k.2);
     // (An upload that doesn't say how big it is may take all there is, so for that one it is counted.)
-    if let Some(left) = known.filter(|left| adding.is_some_and(|n| n <= *left)) {
-        return Ok(Some((left, limit)));
-    }
-    let room = room_left(app, p)?;
-    if let Some((left, of)) = room {
-        let mut all = LEFT.lock().unwrap_or_else(|e| e.into_inner());
-        all.retain(|(home, at, _, _)| *home != p.base && at.elapsed() < COUNTED);
-        all.push((p.base.clone(), std::time::Instant::now(), left, of));
+    let fresh = if adding.is_some() { COUNTED } else { std::time::Duration::ZERO };
+    let room = room_within(app, p, fresh);
+    if let Some((left, _)) = room {
+        if adding.is_some_and(|n| n > left) {
+            return Ok(room_within(app, p, std::time::Duration::ZERO));
+        }
     }
     Ok(room)
 }
 
-/// An upload of `n` bytes came into this home.
-fn came_in(home: &Path, n: u64) {
-    for known in LEFT.lock().unwrap_or_else(|e| e.into_inner()).iter_mut().filter(|k| k.0 == home) {
-        known.2 = known.2.saturating_sub(n);
-    }
-}
-
-/// Something other than an upload changed files: every home is counted anew for the next upload.
-pub(crate) fn uncounted() {
-    LEFT.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-/// The words for a place that has no room for `adding` bytes.
+/// The words for a place that has no room for what comes: whose files or which section, what it may hold and
+/// what is left.
 pub(crate) fn no_room(p: &Place, left: u64, limit: u64) -> Answer {
-    let whose = if p.shared() { format!("{}'s files", p.root.owner_name) } else { "Your files".to_string() };
-    problem(403, &format!("That doesn't fit. {whose} may hold {}, and {} is left.", model::human_size(limit), model::human_size(left)))
+    let (limit, left) = (model::human_size(limit), model::human_size(left));
+    let text = match p.root.kind {
+        accounts::RootKind::Shared => format!("That doesn't fit. {}'s files may hold {limit}, and {left} is left.", p.root.owner_name),
+        accounts::RootKind::Section => format!("That doesn't fit. \"{}\" may hold {limit}, and {left} is left.", p.root.name),
+        _ => format!("That doesn't fit. Your files may hold {limit}, and {left} is left."),
+    };
+    problem(403, &text)
 }
 
-/// Refuses when `adding` bytes don't fit in the home of this place.
+/// Refuses when `adding` bytes don't fit in the place.
 fn fits(app: &App, p: &Place, adding: u64) -> Result<(), Answer> {
     match room_left(app, p)? {
         Some((left, limit)) if adding > left => Err(no_room(p, left, limit)),
         _ => Ok(()),
+    }
+}
+
+/// Refuses when these files and folders don't fit in the place; gives what they hold when it was counted (only
+/// where there is a quota), to be added to the place's figure once they are there.
+fn fits_paths(app: &App, p: &Place, paths: &[PathBuf]) -> Result<Option<u64>, Answer> {
+    let Some((left, limit)) = room_left(app, p)? else { return Ok(None) };
+    let adding = size_of(paths)?;
+    if adding > left {
+        return Err(no_room(p, left, limit));
+    }
+    Ok(Some(adding))
+}
+
+/// What was counted to come into a place came in: added to its figure (all of it went through), or the place
+/// is counted again (some of it didn't).
+fn added(p: &Place, adding: Option<u64>, all: bool) {
+    match adding {
+        Some(n) if all => crate::room::came_in(&p.base, n),
+        Some(_) => crate::room::changed(&p.base),
+        None => {}
     }
 }
 
@@ -140,7 +153,7 @@ fn size_of(paths: &[PathBuf]) -> Result<u64, Answer> {
         if md.is_dir() {
             let s = ops::folder_size(path, SIZE_TIME, SIZE_ITEMS);
             if !s.complete {
-                return Err(problem(403, "That is too much to count against the space limit. Ask an admin."));
+                return Err(problem(403, "That is too much to count against the storage quota. Ask an admin."));
             }
             total += s.bytes;
         } else {
@@ -148,6 +161,33 @@ fn size_of(paths: &[PathBuf]) -> Result<u64, Answer> {
         }
     }
     Ok(total)
+}
+
+/// How full a place of the person is and whether new files there are encrypted (`GET /api/room?root=`), for the
+/// foot of the side list. A place too big to count now isn't waited for (room.rs), nor a disk that doesn't answer.
+fn room(req: Request, app: &App, user: &User) {
+    let r = place_of(&req, app, user).map(|p| {
+        let limit = quota_of(app, &p);
+        let used = limit.and_then(|_| match crate::room::used(&p.base, COUNTED) {
+            crate::room::Used::Known(n) => Some(n),
+            crate::room::Used::NotYet => None,
+        });
+        let whose = match p.root.kind {
+            accounts::RootKind::Shared if limit.is_some() => format!("{}'s files", p.root.owner_name),
+            accounts::RootKind::Section => p.root.name.clone(),
+            _ => String::new(),
+        };
+        let encrypted = model::sealing_of(&p.folder) == Some(true);
+        let (spot, folders) = match p.root.kind {
+            accounts::RootKind::Section => (format!("s:{}", p.root.id), Vec::new()),
+            accounts::RootKind::Mount => (format!("m:{}", p.root.id), Vec::new()),
+            _ => (crate::convert::PEOPLE.to_string(), vec![p.base.clone(), p.root.owner_home.clone()]),
+        };
+        let in_own = p.base.starts_with(store::homes_dir().canonicalize().unwrap_or_else(|_| store::homes_dir()));
+        let encryption_note = crate::convert::note_for(app, &spot, &folders, in_own, encrypted);
+        Room { limit, used, whose, disk: crate::room::disk(&p.folder), encrypted, encryption_note }
+    });
+    reply(req, r);
 }
 
 fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>) {
@@ -754,7 +794,8 @@ pub(crate) fn run_op(app: &App, user: &User, body: OpRequest, page: &str) -> Res
     let noted = crate::log::of_op(app, user, &root, &body.op);
     let mut follow = crate::sharing::Follow::default();
     let r = do_op(app, user, body, &mut follow);
-    uncounted();
+    // (What the places hold is counted again before it is used next, as far as that is cheap: room.rs.)
+    crate::room::touched();
     if r.is_ok() {
         tell(app, user, &root, &touched, page);
         crate::log::done_op(noted, r.as_ref().map(|o| o.problems.len()).unwrap_or(0));
@@ -904,7 +945,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             if !target.is_dir() {
                 return Err(gone());
             }
-            fits(app, &p, size_of(&paths)?)?;
+            let adding = fits_paths(app, &p, &paths)?;
             let mut n = 0;
             for path in &paths {
                 match ops::copy_into(path, &target, &p.folder) {
@@ -915,13 +956,14 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     Err(e) => problems.push(e),
                 }
             }
+            added(&p, adding, problems.is_empty());
             format!("Copied {} to \"{}\"", count_words(n), if target == p.folder { p.root.name.clone() } else { file_name(&target) })
         }
         Op::Duplicate { paths } => {
             p.writable()?;
             need(may.upload, NO_UPLOAD)?;
             let paths = find_all(&paths)?;
-            fits(app, &p, size_of(&paths)?)?;
+            let adding = fits_paths(app, &p, &paths)?;
             for path in &paths {
                 match path.parent().map(|dir| ops::copy_into(path, dir, &p.folder)) {
                     Some(Ok(new)) => {
@@ -932,6 +974,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     None => {}
                 }
             }
+            added(&p, adding, problems.is_empty());
             format!("Made a copy of {}", count_words(select.len()))
         }
         Op::Zip { paths, name } => {
@@ -940,11 +983,12 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             ops::valid_name(&name).map_err(bad)?;
             let paths = find_all(&paths)?;
             // (A zip file is at most about as big as what goes in it.)
-            fits(app, &p, size_of(&paths)?)?;
+            fits_paths(app, &p, &paths)?;
             let dir = paths.first().and_then(|x| x.parent()).ok_or_else(|| bad("Nothing to zip."))?.to_path_buf();
             let name = if name.to_lowercase().ends_with(".zip") { name.trim().to_string() } else { format!("{}.zip", name.trim()) };
             let dest = ops::claim_target(&dir, &name).map_err(bad)?;
             ops::zip_paths(&paths, &dest, &p.folder).map_err(|e| problem(500, &e))?;
+            crate::room::came_in(&p.base, std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0));
             crate::authors::made(&p.base, user, &dest);
             select.push(p.virt(&dest));
             format!("Made \"{}\"", file_name(&dest))
@@ -958,6 +1002,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 Some((left, limit)) if e == ops::TOO_BIG => no_room(&p, left, limit),
                 _ => bad(e),
             })?;
+            crate::room::changed(&p.base);
             crate::authors::made(&p.base, user, &dir);
             select.push(p.virt(&dir));
             format!("Unzipped into \"{}\"", file_name(&dir))
@@ -999,6 +1044,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
+            crate::room::changed(&p.base);
             ops::purge_all(&p.base, Some(&[id]), &mut problems).map_err(|e| problem(500, &e))?;
             if !problems.is_empty() {
                 return Err(bad(problems.join(" ")));
@@ -1009,6 +1055,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             p.writable()?;
             p.owners_only()?;
             need(may.empty_trash, NO_PURGE)?;
+            crate::room::changed(&p.base);
             ops::purge_all(&p.base, None, &mut problems).map_err(|e| problem(500, &e))?;
             "The trash is empty".into()
         }
@@ -1023,6 +1070,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let paths = find_all(&paths)?;
             crate::notes_readable(&p.base).map_err(|e| problem(500, &e))?;
             // (Deleting can take long: the notes aren't held meanwhile, only to note it afterwards.)
+            crate::room::changed(&p.base);
             let mut gone = Vec::new();
             for path in &paths {
                 let rel = p.noted(path);
@@ -1054,7 +1102,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let other = place(app, user, &to)?;
             other.writable()?;
             need(may.upload, NO_UPLOAD)?;
-            fits(app, &other, size_of(&paths)?)?;
+            let adding = fits_paths(app, &other, &paths)?;
             let mut n = 0;
             for path in &paths {
                 match ops::copy_into(path, &other.folder, &p.folder) {
@@ -1065,6 +1113,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                     Err(e) => problems.push(e),
                 }
             }
+            added(&other, adding, problems.is_empty());
             format!("Copied {} to \"{}\"", count_words(n), other.root.name)
         }
         Op::Link { path, days } => {
@@ -1183,7 +1232,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
             return Err(no_room(&p, left, limit));
         }
         whole(&req, n)?;
-        came_in(&p.base, n);
+        crate::room::came_in(&p.base, n);
         let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
         crate::authors::made(&p.base, user, &made);
         app.hub.changed(&app.accounts.lock().unwrap(), &[top.clone(), dir.clone()], None, &http::page_of(&req));
@@ -1346,6 +1395,7 @@ fn pad_to_file(mut req: Request, app: &App, user: &User) {
         let dir = wanted.parent().ok_or_else(gone)?.to_path_buf();
         let name = wanted.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let made = sealed::write(&ops::free_path(&dir, &name), text.as_bytes()).map_err(|e| problem(500, &format!("The file couldn't be written: {e}")))?;
+        crate::room::came_in(&p.base, text.len() as u64);
         crate::authors::made(&p.base, user, &made);
         app.hub.changed(&app.accounts.lock().unwrap(), &[dir], None, &page);
         Ok(OpResult { text: format!("Saved a copy as \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
@@ -1490,6 +1540,7 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
                 std::io::copy(&mut from, &mut w).map_err(|e| problem(409, &e.to_string()))?;
                 w.finish().map_err(|e| room(e.to_string()))?;
                 let to = ops::place_written(&written, &top, &name).map_err(|e| problem(500, &e))?;
+                crate::room::came_in(&home.base, len);
                 crate::authors::made(&home.base, user, &to);
                 format!("Saved \"{}\" to My files", file_name(&to))
             }
@@ -1601,9 +1652,9 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                 Some(if admin {
                     // (Its own switch, or the one of Fileflop's storage it is kept in.)
                     let sealing = s.folder.canonicalize().ok().and_then(|f| model::sealing_of(&f));
-                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: s.folder.display().to_string(), writable: s.writable, everyone: s.everyone, groups: s.groups.clone(), encrypt: sealing == Some(true), opens_encrypted: sealing == Some(false) }
+                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: s.folder.display().to_string(), writable: s.writable, everyone: s.everyone, groups: s.groups.clone(), encrypt: sealing == Some(true), opens_encrypted: sealing == Some(false), quota_mb: s.quota_mb }
                 } else {
-                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: String::new(), writable, everyone: true, groups: Vec::new(), encrypt: false, opens_encrypted: false }
+                    SectionView { id: s.id.clone(), name: s.name.clone(), folder: String::new(), writable, everyone: true, groups: Vec::new(), encrypt: false, opens_encrypted: false, quota_mb: 0 }
                 })
             })
             .collect(),
@@ -1658,6 +1709,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         env: if admin { a.env.view() } else { Default::default() },
         no_member_homes: admin && a.no_member_homes,
         members_add_storage: a.members_add_storage,
+        home_quota_mb: if admin { a.home_quota_mb } else { 0 },
     }
 }
 
@@ -1866,7 +1918,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let groups = section_groups(&a, groups)?;
                 // No folder given: one of its own, in Fileflop's storage.
                 let folder = if folder.trim().is_empty() { folder_of_its_own(&a, &name) } else { free_folder(&a, &folder) }.map_err(bad)?;
-                a.sections.push(Section { id: accounts::new_id("s"), name, folder, encrypt: false, sealed: false, writable, everyone, groups });
+                a.sections.push(Section { id: accounts::new_id("s"), name, folder, encrypt: false, sealed: false, writable, everyone, groups, quota_mb: 0 });
             }
             AdminOp::AddMount(n) => {
                 // A member's own FTP, S3 or SMB makes the server connect where they say: only when an admin allows it.
@@ -2054,7 +2106,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
             }
             AdminOp::SetRights { id, group, rights } => {
                 only_admin()?;
-                if rights.space_mb > 1_000_000_000 {
+                if rights.space_mb > MOST_QUOTA_MB {
                     return Err(bad("That space limit is too big."));
                 }
                 if group {
@@ -2093,6 +2145,22 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 only_admin()?;
                 crate::env::not_set_by_it(&a, fileflop_shared::env::MEMBERS_ADD_STORAGE).map_err(bad)?;
                 a.members_add_storage = on;
+            }
+            AdminOp::SetHomeQuota { mb } => {
+                only_admin()?;
+                crate::env::not_set_by_it(&a, fileflop_shared::env::HOME_QUOTA_MB).map_err(bad)?;
+                if mb > MOST_QUOTA_MB {
+                    return Err(bad("That quota is too big."));
+                }
+                a.home_quota_mb = mb;
+            }
+            AdminOp::SetSectionQuota { id, mb } => {
+                only_admin()?;
+                crate::env::not_a_place_of_it(&a, &id).map_err(bad)?;
+                if mb > MOST_QUOTA_MB {
+                    return Err(bad("That quota is too big."));
+                }
+                a.sections.iter_mut().find(|s| s.id == id).ok_or_else(gone)?.quota_mb = mb;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
             AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}
@@ -2223,6 +2291,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("index", false) => index(req, app, &user),
         ("meta", false) => meta(req, app, &user),
         ("size", false) => size(req, app, &user),
+        ("room", false) => room(req, app, &user),
         ("thumb", false) => picture(req, app, &user, thumbs::THUMB_EDGE),
         ("preview", false) => picture(req, app, &user, thumbs::PREVIEW_EDGE),
         ("detail", false) => detail(req, app, &user),

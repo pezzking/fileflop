@@ -483,7 +483,7 @@ pub(crate) mod tests {
         let alice = a.add_user("alice", "", None, Role::Admin, None, &d.join("homes")).unwrap();
         let riley = a.add_user("riley", "", None, Role::Member, None, &d.join("homes")).unwrap();
         let team = d.join("team");
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: team.clone(), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: team.clone(), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
         for f in [&alice.home, &riley.home, &team] {
             std::fs::create_dir_all(f).unwrap();
         }

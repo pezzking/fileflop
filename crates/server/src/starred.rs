@@ -263,8 +263,8 @@ mod tests {
         std::fs::write(d.join("team/Builds/app-1.0.zip"), "ZIP").unwrap();
         std::fs::write(d.join("board/minutes.txt"), "MINUTES").unwrap();
         // "Team" for everyone; "Board" only for admins (no groups).
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
-        a.sections.push(Section { id: "s2".into(), name: "Board".into(), folder: d.join("board"), encrypt: false, sealed: false, writable: true, everyone: false, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
+        a.sections.push(Section { id: "s2".into(), name: "Board".into(), folder: d.join("board"), encrypt: false, sealed: false, writable: true, everyone: false, groups: Vec::new(), quota_mb: 0 });
         let share = a.give(&alice.id, "Projects", &riley.id, true).unwrap().id;
         let (home, riley_home) = (format!("home-{}", alice.id), format!("home-{}", riley.id));
         World { _keep: keep, d, app: app_with(a), alice, riley, home, riley_home, share }

@@ -158,6 +158,8 @@ pub struct State {
     file_home_template: crate::homes::Template,
     /// Whether members may add external storage, as the accounts file has it (the same).
     file_members_add_storage: bool,
+    /// The quota of everyone's own files, as the accounts file has it (the same: `FILEFLOP_HOME_QUOTA_MB`).
+    file_home_quota_mb: u64,
     pub places: Vec<Place>,
     /// Sections and mounts made in the control panel that have the name of one of the environment's:
     /// set aside while it is there, written back as they were (with where they were in the list).
@@ -198,6 +200,14 @@ pub fn members_storage_private(env: &Env) -> bool {
             eprintln!("fileflop: {e}");
             false
         }
+    }
+}
+
+/// A storage quota in MB, as a variable gives it: a whole number, 0 for none.
+fn quota_of(v: &str) -> Result<u64, String> {
+    match v.trim().parse::<u64>() {
+        Ok(mb) if mb <= fileflop_shared::api::MOST_QUOTA_MB => Ok(mb),
+        _ => Err("is a whole number of MB (1 MB = 1,000,000 bytes), like 50000 for 50 GB; 0 for no quota.".into()),
     }
 }
 
@@ -446,6 +456,20 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             out.push("Whether members may add external storage stays as it was.".into());
         }
     }
+    // The quota of everyone's own files: a number of MB, 0 for none.
+    match env.value(HOME_QUOTA_MB).and_then(|v| v.map(|v| quota_of(&v).map_err(|e| format!("{HOME_QUOTA_MB} {e}"))).transpose()) {
+        Ok(Some(mb)) => {
+            state.file_home_quota_mb = a.home_quota_mb;
+            a.home_quota_mb = mb;
+            state.set.push(HOME_QUOTA_MB.to_string());
+            used.push(if mb > 0 { "a quota for everyone's own files" } else { "no quota for everyone's own files" });
+        }
+        Ok(None) => {}
+        Err(e) => {
+            out.push(e);
+            out.push("The quota of everyone's own files stays as it was.".into());
+        }
+    }
     let tried_sections = sections(a, env, &mut state, &mut out);
     let tried_mounts = mounts(a, env, &mut state, &mut out);
     // Where new users' files are made: after the mounts, whose names it gives.
@@ -604,7 +628,11 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
                 }
             }
         };
-        let (name, folder, writable, everyone, groups, encrypting) = (get("NAME"), get("FOLDER"), get("WRITABLE"), get("EVERYONE"), get("GROUPS"), get("ENCRYPT"));
+        let (name, folder, writable, everyone, groups, encrypting, quota) = (get("NAME"), get("FOLDER"), get("WRITABLE"), get("EVERYONE"), get("GROUPS"), get("ENCRYPT"), get("QUOTA_MB"));
+        let quota_mb = quota.map(|q| quota_of(&q).unwrap_or_else(|e| {
+            wrong.push(format!("{p}_QUOTA_MB {e}"));
+            0
+        })).unwrap_or(0);
         let mut flag_of = |field: &str, v: Option<String>| v.and_then(|v| flag(&v).map_err(|e| wrong.push(format!("{p}_{field} {e}"))).ok());
         let (writable, everyone) = (flag_of("WRITABLE", writable).unwrap_or(false), flag_of("EVERYONE", everyone));
         let Some(name) = name else {
@@ -651,7 +679,7 @@ fn sections(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<String
             }
             Ok(folder) => {
                 let id = covered.as_ref().map(|(_, s)| s.id.clone()).unwrap_or(derived);
-                let section = Section { id: id.clone(), name: name.clone(), folder, encrypt, sealed, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen };
+                let section = Section { id: id.clone(), name: name.clone(), folder, encrypt, sealed, writable, everyone: everyone.unwrap_or(chosen.is_empty()), groups: chosen, quota_mb };
                 match covered {
                     Some((i, old)) => {
                         out.push(format!("{p}_NAME: the section of that name made in the control panel is set aside while this one is set (it comes back when the variable goes; its folder is untouched)."));
@@ -886,6 +914,9 @@ pub fn for_disk(a: &Accounts) -> Accounts {
     }
     if s.locked(MEMBERS_ADD_STORAGE) {
         d.members_add_storage = s.file_members_add_storage;
+    }
+    if s.locked(HOME_QUOTA_MB) {
+        d.home_quota_mb = s.file_home_quota_mb;
     }
     d.sections.retain(|x| s.place(&x.id).is_none());
     d.mounts.retain(|x| s.place(&x.id).is_none());
@@ -1261,7 +1292,7 @@ mod tests {
             ("FILEFLOP_MOUNT_4_FTP_HOST", "files.example.com"),
             ("FILEFLOP_MOUNT_4_FTP_PASSWORD", SECRET),
         ]);
-        a.sections.push(Section { id: "s1".into(), name: "Panel".into(), folder: d.join("panel"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Panel".into(), folder: d.join("panel"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
         let r = apply(&mut a, &env);
         assert!(r.save, "a new list of places is written");
         let s = a.sections.iter().find(|s| s.name == "Handbook").expect("made");
@@ -1521,8 +1552,8 @@ mod tests {
         for f in ["team-old", "team-new", "taken"] {
             std::fs::create_dir_all(d.join(f)).unwrap();
         }
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team-old"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
-        a.sections.push(Section { id: "s2".into(), name: "Taken".into(), folder: d.join("taken"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team-old"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
+        a.sections.push(Section { id: "s2".into(), name: "Taken".into(), folder: d.join("taken"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
         a.save().unwrap();
         let team_new = d.join("team-new").to_string_lossy().to_string();
         let taken = d.join("taken").to_string_lossy().to_string();

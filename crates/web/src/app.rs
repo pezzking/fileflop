@@ -347,6 +347,8 @@ pub struct Forms {
     pub directory: crate::panel::DirectoryForm,
     pub people: crate::panel::PeopleForm,
     pub groups: crate::panel::GroupsForm,
+    /// Storage quotas typed (panel/quota.rs).
+    pub quotas: crate::panel::QuotaForms,
     pub mail: crate::panel::MailForm,
     pub meaning: crate::panel::MeaningForm,
     pub field_sets: crate::panel::FieldSetsForm,
@@ -396,6 +398,7 @@ impl Default for Forms {
             directory: Default::default(),
             people: Default::default(),
             groups: Default::default(),
+            quotas: Default::default(),
             mail: Default::default(),
             meaning: Default::default(),
             field_sets: Default::default(),
@@ -717,6 +720,8 @@ pub struct FileflopApp {
     pub index: Tracked<Vec<Entry>>,
     pub index_ready: bool,
     index_state: IndexState,
+    /// How full the place shown is (room.rs).
+    pub(crate) room_state: crate::room::RoomState,
     pub tree_open: Tracked<BTreeSet<PathBuf>>,
     tree_cache: Tracked<HashMap<PathBuf, Vec<(PathBuf, String)>>>,
     /// The rows of the tree as last worked out, and from what (`tree_rows`).
@@ -845,6 +850,7 @@ impl FileflopApp {
             index: Tracked::default(),
             index_ready: false,
             index_state: IndexState::default(),
+            room_state: Default::default(),
             tree_open: Tracked::default(),
             tree_cache: Tracked::default(),
             tree_rows: Default::default(),
@@ -1896,6 +1902,7 @@ impl FileflopApp {
     /// Something may have changed that the index doesn't know yet.
     pub(crate) fn index_behind(&mut self) {
         self.index_state.behind.get_or_insert(Instant::now());
+        self.room_behind();
     }
 
     /// The person asked to read everything again: the index too, as soon as something needs it.
@@ -3567,6 +3574,7 @@ impl FileflopApp {
         self.drag_frame(&ctx);
         self.apply_actions();
         self.keep_index(&ctx);
+        self.keep_room(&ctx);
     }
 }
 

@@ -935,3 +935,35 @@ pub(crate) fn admin(app: &App, op: &EncOp) -> Result<(), Answer> {
     c.wake.notify_all();
     Ok(())
 }
+
+/// One sentence for the foot of the side list about encryption in a person's place (`GET /api/room`): work on it
+/// going on now, or, where new files are encrypted, files of before that the last check found readable there.
+/// Empty: nothing more to say. `spot`: the place of this page it belongs to ("s:<id>", "m:<id>", or people's own
+/// files); `folders`: the folder of a person's own files, as the check may name it. Never walks anything.
+pub fn note_for(app: &App, spot: &str, folders: &[PathBuf], in_own: bool, encrypted: bool) -> String {
+    let s = app.convert.state.lock().unwrap();
+    let mine = spot == USERS;
+    if let Some(j) = &s.job {
+        if j.place == spot || (mine && in_own && j.place == "own") {
+            let of = if j.total > 0 { format!(" ({} of {} done)", j.done, j.total) } else { String::new() };
+            match j.work {
+                EncWork::Encrypt => return format!("The files that were here before are being encrypted now{of}."),
+                EncWork::Decrypt => return format!("The files here are being decrypted now{of}."),
+                EncWork::NewKey => return format!("The files here are being moved to a new key now{of}."),
+                EncWork::Check => {}
+            }
+        }
+    }
+    if !encrypted {
+        return String::new();
+    }
+    let readable = if mine { folders.iter().find_map(|f| s.parts.get(f)).map(|c| c.readable) } else { s.found.get(spot).map(|f| f.0.readable) }.unwrap_or(0);
+    match readable {
+        0 => String::new(),
+        1 => "New files are encrypted, but 1 file that was here before isn't yet.".into(),
+        n => format!("New files are encrypted, but {n} files that were here before aren't yet."),
+    }
+}
+
+/// The id of people's own files on the Encryption page.
+pub const PEOPLE: &str = USERS;

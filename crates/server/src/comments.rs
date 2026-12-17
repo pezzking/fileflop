@@ -305,7 +305,7 @@ pub(crate) mod tests {
         std::os::unix::fs::symlink(alice.home.join("Private/secret.txt"), alice.home.join("Projects/sneaky.txt")).unwrap();
         std::fs::create_dir_all(d.join("team")).unwrap();
         std::fs::write(d.join("team/notes.txt"), "NOTES").unwrap();
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
         let share = a.give(&alice.id, "Projects", &riley.id, false).unwrap().id;
         let app = app_with(a);
         let (home, riley_home) = (format!("home-{}", alice.id), format!("home-{}", riley.id));

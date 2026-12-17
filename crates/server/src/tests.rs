@@ -396,7 +396,7 @@ fn a_sharing_link_works_only_while_its_maker_may_hand_it_out() {
     let g = a.add_group("Design").unwrap();
     a.groups.iter_mut().find(|x| x.id == g.id).unwrap().members.push(alice.id.clone());
     std::fs::create_dir_all(d.join("design")).unwrap();
-    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: true }] });
+    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: true }], quota_mb: 0 });
     let link = |by: &str| Link { token: token('a'), path: "x.txt".into(), created: 0, expires: None, downloads: 0, by: by.into() };
     let (home, section) = (alice.home.clone(), d.join("design"));
     assert!(link_works(&a, &home, &link(&alice.id)) && link_works(&a, &home, &link("")), "in her home, also a link of before");
@@ -538,7 +538,7 @@ fn people_see_only_their_own_folders() {
     assert_eq!(a.check_password("riley", "wrong").unwrap_err(), a.check_password("nobody", "wrong").unwrap_err());
     assert!(a.check_password("sam", "").is_err());
 
-    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: false, everyone: true, groups: Vec::new(), quota_mb: 0 });
     a.mounts.push(Mount { id: "m1".into(), name: "Archive".into(), kind: MountKind::Folder, folder: d.join("archive"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: false, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
     a.mounts.push(Mount { id: "m2".into(), name: "Sam only".into(), kind: MountKind::Folder, folder: d.join("private-mount"), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone: false, owner: sam.id.clone(), groups: Vec::new() });
     a.mounts.push(Mount { id: "m3".into(), name: "Server".into(), kind: MountKind::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone: true, owner: sam.id.clone(), groups: Vec::new() });
@@ -620,7 +620,7 @@ fn accounts_survive_a_restart() {
     assert!(Accounts::load().users.is_empty());
     let mut a = Accounts::default();
     a.add_user("sam", "Sam", Some("a long password"), Role::Admin, None, &root.join("homes")).unwrap();
-    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: root.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+    a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: root.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
     a.provider.config.client_secret = "provider-secret".into();
     a.save().unwrap();
     let text = std::fs::read_to_string(accounts_path().unwrap()).unwrap();
@@ -732,7 +732,7 @@ fn groups_give_sections_shares_and_rights() {
     assert_eq!(a.group(&g.id).unwrap().members, [riley.id.clone()]);
 
     // A section only for the group: riley looks, casey doesn't see it, the admin changes.
-    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: false }] });
+    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: false }], quota_mb: 0 });
     let has = |a: &Accounts, u: &crate::accounts::User| a.roots_for(u).into_iter().find(|r| r.id == "s1").map(|r| r.writable);
     assert_eq!(has(&a, &riley), Some(false));
     assert_eq!(has(&a, &casey), None);
@@ -2219,6 +2219,8 @@ fn the_server_lets_in_only_who_signed_in() {
     crate::editors::tests::text_editing_holds(port, &root, home_id, &session, &member);
 
     groups_and_rights_hold(port, &root, home_id, &session, &member);
+
+    crate::room_tests::quotas_hold(port, &root, home_id, &session, &member);
 
     crate::control::tests::the_control_panel_holds(port, home_id, &session, &member);
 

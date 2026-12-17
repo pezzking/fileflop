@@ -29,6 +29,7 @@ mod pads;
 mod pages;
 mod pixels;
 mod places;
+mod room;
 mod panel;
 mod scene;
 mod starred;

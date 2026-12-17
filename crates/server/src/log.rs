@@ -464,6 +464,10 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         }
         AdminOp::SetMemberHomes { on } => (LogKind::Settings, String::new(), if *on { "Switched My files on for members".into() } else { "Switched My files off for members".into() }),
         AdminOp::SetMembersAddStorage { on } => (LogKind::Settings, String::new(), if *on { "Members may add external storage".into() } else { "Only admins add external storage".into() }),
+        AdminOp::SetHomeQuota { mb: 0 } => (LogKind::Settings, String::new(), "Took away the storage quota of everyone's own files".into()),
+        AdminOp::SetHomeQuota { mb } => (LogKind::Settings, String::new(), format!("Set the storage quota of everyone's own files to {}", crate::model::human_size(mb.saturating_mul(1_000_000)))),
+        AdminOp::SetSectionQuota { id, mb: 0 } => (LogKind::Settings, place(id), "Took away a shared section's storage quota".into()),
+        AdminOp::SetSectionQuota { id, mb } => (LogKind::Settings, place(id), format!("Set a shared section's storage quota to {}", crate::model::human_size(mb.saturating_mul(1_000_000)))),
     };
     let mut e = by(kind, user);
     e.to = to;

@@ -13,7 +13,7 @@ use fileflop_shared::api::{AdminOp, MountKind, MountView, NewMount, S3Form, Sect
 pub const PAGE: super::Page = super::Page {
     id: "sections", title: "Shared sections", line: "Folders in the sidebar of everyone, or of chosen groups.", icon: Icon::Folder, draw: FileflopApp::shared_sections,
     kind: super::Kind::List,
-    words: &[("", &["Who sees it", "Where it is", "Remove section", "Chosen groups", "Rename"]), (NEW_SECTION, &["Existing server folder", "Fileflop storage", "Allow editing (admins always can)"])],
+    words: &[("", &["Who sees it", "Where it is", "Remove section", "Chosen groups", "Rename", "Storage quota", "Limit how much it may hold"]), (NEW_SECTION, &["Existing server folder", "Fileflop storage", "Allow editing (admins always can)"])],
     env: &[("", super::finding::SECTION_ENV)],
     tag: None,
     unsaved: Some(super::Unsaved { dirty: FileflopApp::sections_dirty, failed: FileflopApp::sections_failed, save: FileflopApp::save_sections, discard: FileflopApp::discard_sections }),
@@ -282,8 +282,11 @@ impl FileflopApp {
                     }
                     let enc = if s.encrypt { "On" } else if s.opens_encrypted { "Off; what was encrypted still opens" } else { "Off" };
                     go_encryption = fact_row(ui, "Encryption", enc, Some("Encryption page"), &pal);
-                    let _ = app;
                 });
+                ui.add_space(10.0);
+                let var = from_env.then(|| format!("{}_QUOTA_MB", env.place_var(&s.id).unwrap_or("FILEFLOP_SECTION_<n>")));
+                let lines = ["The most this section may hold, its trash too. Uploads, copies, unzips and saves past it are refused."];
+                app.quota_card(ui, &s.id, s.quota_mb, "Storage quota", "Limit how much it may hold", &lines, var.as_deref());
             },
         );
         if go_encryption {
@@ -358,17 +361,28 @@ impl FileflopApp {
             d.error = None;
         }
     }
+    fn section_ids(&self) -> Vec<String> {
+        self.admin.sections.iter().map(|s| s.id.clone()).collect()
+    }
     fn sections_dirty(&self) -> bool {
-        self.access_dirty(false)
+        let ids = self.section_ids();
+        self.access_dirty(false) || self.forms.quotas.dirty(&ids.iter().map(String::as_str).collect::<Vec<_>>())
     }
     fn sections_failed(&self) -> bool {
-        self.access_failed(false)
+        let ids = self.section_ids();
+        self.access_failed(false) || self.forms.quotas.failed(&ids.iter().map(String::as_str).collect::<Vec<_>>())
     }
     fn save_sections(&mut self) {
-        self.access_save_all(false)
+        self.access_save_all(false);
+        let ids = self.section_ids();
+        for id in self.forms.quotas.unsaved(&ids.iter().map(String::as_str).collect::<Vec<_>>()) {
+            self.save_quota(&id);
+        }
     }
     fn discard_sections(&mut self) {
-        self.access_discard_all(false)
+        self.access_discard_all(false);
+        let ids = self.section_ids();
+        self.forms.quotas.discard(&ids.iter().map(String::as_str).collect::<Vec<_>>());
     }
     fn mounts_dirty(&self) -> bool {
         self.access_dirty(true)

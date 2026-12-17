@@ -539,7 +539,7 @@ mod tests {
         std::fs::write(riley.home.join("Mine/r.txt"), "R").unwrap();
         std::fs::create_dir_all(d.join("team")).unwrap();
         std::fs::write(d.join("team/notes.txt"), "NOTES").unwrap();
-        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
+        a.sections.push(Section { id: "s1".into(), name: "Team".into(), folder: d.join("team"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new(), quota_mb: 0 });
         let share = a.give(&alice.id, "Projects", &riley.id, true).unwrap().id;
         let (home, riley_home) = (format!("home-{}", alice.id), format!("home-{}", riley.id));
         World { _keep: keep, d, app: app_with(a), alice, riley, home, riley_home, share }

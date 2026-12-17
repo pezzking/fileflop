@@ -878,6 +878,10 @@ pub fn save(mut req: Request, app: &App, user: &User) {
         drop(incoming);
         drop(_one);
         let md = std::fs::metadata(&made).map_err(|_| problem(500, "The file was saved but can't be read back."))?;
+        // (What the place holds: the new file came in; a save over the old one freed what that held. An old file
+        // put in the trash still counts.)
+        crate::room::came_in(&p.base, md.len());
+        crate::room::went_out(&p.base, freed);
         let virt = p.virt(&made);
         let made_name = model::shown_name(&made);
         if matches!(how, How::Save | How::Overwrite) && there.is_some() {
@@ -1041,6 +1045,11 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     }
     std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
     crate::sealed::settle(&fresh);
+    // (What the place holds: the new text in place of the old file's, or beside it when that went to the trash.)
+    crate::room::came_in(&p.base, s.text.len() as u64);
+    if how == How::Save && !copy {
+        crate::room::went_out(&p.base, there.as_ref().map(|m| m.len()).unwrap_or(0));
+    }
     let target = fresh;
     incoming.done = true;
     drop(incoming);
