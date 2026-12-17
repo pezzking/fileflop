@@ -17,6 +17,7 @@ mod users;
 mod search;
 mod sections;
 mod sign_in;
+mod starts;
 // Plan 022: switches, name and looks, every sharing link.
 mod features;
 mod links;
@@ -118,7 +119,7 @@ pub const GROUPS: &[(&str, &[Page])] = &[
     ("People", &[people::PAGE, groups::PAGE, sign_in::PAGE, keys::PAGE]),
     ("Files", &[sections::PAGE, sections::MOUNTS, links::PAGE, encryption::PAGE]),
     ("Features", &[features::PAGE, search::PAGE, field_sets::PAGE, files::PAGE]),
-    ("This server", &[looks::PAGE, mail::PAGE, log::PAGE]),
+    ("This server", &[looks::PAGE, starts::PAGE, mail::PAGE, log::PAGE]),
 ];
 
 /// Every page, in the order of the list.
@@ -512,10 +513,10 @@ mod tests {
     #[test]
     fn page_ids_stay_as_pictures_know_them() {
         let ids: Vec<&str> = pages().map(|p| p.id).collect();
-        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "looks", "mail", "log"] {
+        for id in ["people", "groups", "sign-in", "keys", "sections", "mounts", "links", "encryption", "features", "search", "fields", "files", "looks", "starts", "mail", "log"] {
             assert!(ids.contains(&id), "{id}");
         }
-        assert_eq!(ids.len(), 15);
+        assert_eq!(ids.len(), 16);
         assert_eq!(page_of("editors").id, "files", "the old page's name opens the merged one");
         assert_eq!(PanelState::default().page, "start");
         assert_eq!(page_of("start").title, "Overview");
@@ -550,6 +551,7 @@ mod tests {
                 // (The names of the programs and the editors come from the server.)
                 "files" => vec![include_str!("files.rs"), include_str!("editors.rs"), include_str!("features.rs"), include_str!("../../../server/src/thumbs.rs"), include_str!("../../../server/src/editor_names.rs")],
                 "looks" => vec![include_str!("looks.rs")],
+                "starts" => vec![include_str!("starts.rs")],
                 "mail" => vec![include_str!("mail.rs")],
                 "log" => vec![include_str!("log.rs")],
                 _ => vec![],

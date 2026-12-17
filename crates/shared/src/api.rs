@@ -301,6 +301,14 @@ pub struct Detail {
     pub size: Option<(u32, u32)>,
     pub photo: Vec<(String, String)>,
     pub model: Option<(usize, [f32; 3])>,
+    /// When it was made here and by whom, and who changed it last (see the server's authors.rs). None: not
+    /// known (it was there before Fileflop noted this, or it came or was changed outside Fileflop).
+    #[serde(default)]
+    pub made: Option<u64>,
+    #[serde(default)]
+    pub made_by: Option<String>,
+    #[serde(default)]
+    pub changed_by: Option<String>,
 }
 
 /// How much a folder holds (`/api/size`), links not followed. `complete` false: the server stopped
@@ -698,6 +706,9 @@ pub enum AdminOp {
     SetFeatures(Features),
     /// This Fileflop's name (empty: "Fileflop") and the theme of people who haven't chosen one (empty: like the system).
     SetLooks { name: String, theme: String },
+    /// How files are shown to people who haven't chosen it themselves; `everyone`: what people chose for
+    /// themselves is forgotten too, so all follow it from now.
+    SetStart { start: crate::start::Start, everyone: bool },
     /// A picture of its own: a PNG or JPEG file as it is, at most `MOST_PICTURE` bytes.
     SetPicture { bytes: Vec<u8> },
     /// Back to Fileflop's own logo.

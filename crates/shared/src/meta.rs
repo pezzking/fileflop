@@ -69,6 +69,9 @@ pub struct Prefs {
     /// The order the person put the rows of their side list in: ids of places, collections and the fixed
     /// rows (see `crate::order`). What isn't named keeps its usual place after the rows that are.
     pub side_order: Vec<String>,
+    /// Which of the settings an admin has defaults for the person chose themselves (see `start.rs`). None:
+    /// kept before this was noted.
+    pub own: Option<BTreeSet<String>>,
 }
 
 /// When a person's downloads are encrypted: delivered as a zip file whose files are AES-256 encrypted.
@@ -117,7 +120,7 @@ pub fn zoom_step(z: f32, up: bool) -> f32 {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), text_wide: false, text_wrap: 0, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, starred_open: true, side_order: Vec::new() }
+        Self { theme: "auto".into(), grid: false, columns: false, sort_key: SortKey::Name, sort_ascending: true, details_auto: true, show_hidden: false, details: true, side: true, pads_list: true, pads_split: false, pads_split_width: 480.0, pad_colors: Default::default(), text_wide: false, text_wrap: 0, pads_wrap: true, pads_size: 1, pads_preview: false, zoom: 1.0, col_size: true, col_kind: true, col_changed: true, col_rating: false, mail_shared: true, mail_comments: true, mail_ending: true, col_fields: Vec::new(), encrypt: EncryptDownloads::Never, zip_password_set: false, starred_open: true, side_order: Vec::new(), own: None }
     }
 }
 
@@ -177,11 +180,13 @@ pub struct ServerSettings {
     pub field_sets: Vec<crate::fields::FieldSet>,
     /// Searching inside files (an index of their text, kept in the data folder).
     pub search: bool,
+    /// How files are shown to people who haven't chosen it themselves.
+    pub start: crate::start::Start,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true }
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default() }
     }
 }
 

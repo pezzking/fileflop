@@ -59,6 +59,8 @@ pub enum Dialog {
     RemoveGroup { id: String, name: String },
     /// Deleting a field set and its values on every file.
     RemoveFieldSet { id: String, name: String },
+    /// The view defaults replace what everyone chose themselves.
+    StartForEveryone,
     NewFolder { name: String },
     /// A new folder in the folder shown, with the selected files and folders moved into it.
     NewFolderWith { name: String, paths: Vec<PathBuf> },
@@ -249,6 +251,10 @@ pub struct Toast {
 /// What the details panel shows about the one selected thing.
 pub struct Detail {
     pub path: PathBuf,
+    /// When the file was last changed, as the list had it: another time asks again.
+    pub modified: u64,
+    /// When and by whom it was made, and who changed it last; None while the server is asked.
+    pub who: Option<(Option<u64>, Option<String>, Option<String>)>,
     pub size: Option<(u32, u32)>,
     pub photo: Vec<(String, String)>,
     pub model: Option<(usize, [f32; 3])>,
@@ -655,6 +661,8 @@ pub struct FileflopApp {
     /// Bumps when another folder is shown, so late answers about the old one are dropped.
     generation: u64,
     pub settings: Prefs,
+    /// The same as the server last handed them: what differs since is the person's own choice (`start::chosen`).
+    given: Prefs,
     pub pal: Pal,
     system_dark: bool,
     /// The zoom Fileflop last asked the drawing library for.
@@ -797,6 +805,7 @@ impl FileflopApp {
             inbox: Rc::new(RefCell::new(Vec::new())),
             generation: 0,
             settings: Prefs::default(),
+            given: Prefs::default(),
             pal: Pal::dark(),
             system_dark: dark,
             zoom_asked: 1.0,
@@ -1007,6 +1016,7 @@ impl FileflopApp {
         self.remotes = s.remotes.clone();
         if s.me.is_some() {
             self.settings = s.prefs.clone();
+            self.given = s.prefs.clone();
             let ctx = self.ctx.clone();
             self.apply_theme(&ctx);
             self.listen();
@@ -1299,7 +1309,7 @@ impl FileflopApp {
     /// Keeps the person's choices on the server, so they follow them to any browser.
     pub fn save_settings(&self) {
         if self.user.is_some() {
-            self.post("/api/prefs", &self.settings, |app, r: Result<Prefs, String>| {
+            self.post("/api/prefs", &fileflop_shared::start::chosen(&self.settings, &self.given), |app, r: Result<Prefs, String>| {
                 if let Err(e) = r {
                     app.oops(format!("Your choices couldn't be kept: {e}"));
                 }
@@ -2452,22 +2462,36 @@ impl FileflopApp {
         self.picked().single.and_then(|i| self.items.get(i))
     }
 
+    /// "Created", "Created by", "Changed" and "Changed by" of the details panel. A folder has no "Changed by".
+    pub fn who_and_when(&mut self, e: &Entry) -> Vec<(String, String)> {
+        let who = self.detail_for(e).who.clone();
+        let asked = who.is_none();
+        let (made, made_by, changed_by) = who.unwrap_or_default();
+        let or = |v: Option<String>| v.unwrap_or_else(|| if asked { "…" } else { "Not known" }.into());
+        let mut v = vec![("Created".into(), or(made.map(model::full_time))), ("Created by".into(), or(made_by)), ("Changed".into(), model::full_time(e.modified))];
+        if !e.is_dir {
+            v.push(("Changed by".into(), or(changed_by)));
+        }
+        v
+    }
+
     /// What the details panel needs to know about the one selected thing.
     pub fn detail_for(&mut self, e: &Entry) -> &Detail {
-        if self.detail.as_ref().map(|d| d.path != e.path).unwrap_or(true) {
-            let d = Detail { path: e.path.clone(), size: None, photo: Vec::new(), model: None };
-            if matches!(e.kind, Kind::Image | Kind::Model3d) {
-                let path = e.path.clone();
-                let (root, at) = self.read_at(&path);
-                let url = net::url("/api/detail", &[("root", &root), ("path", &at)]);
-                self.get(url, move |app, r: Result<fileflop_shared::api::Detail, String>| {
-                    if let (Some(d), Ok(got)) = (app.detail.as_mut().filter(|d| d.path == path), r) {
-                        d.size = got.size;
-                        d.photo = got.photo;
-                        d.model = got.model;
-                    }
-                });
-            }
+        if self.detail.as_ref().map(|d| d.path != e.path || d.modified != e.modified).unwrap_or(true) {
+            let d = Detail { path: e.path.clone(), modified: e.modified, who: None, size: None, photo: Vec::new(), model: None };
+            let (path, modified) = (e.path.clone(), e.modified);
+            let (root, at) = self.read_at(&path);
+            let url = net::url("/api/detail", &[("root", &root), ("path", &at)]);
+            self.get(url, move |app, r: Result<fileflop_shared::api::Detail, String>| {
+                if let Some(d) = app.detail.as_mut().filter(|d| d.path == path && d.modified == modified) {
+                    // (Not answered: nothing is known, rather than waiting on.)
+                    let got = r.unwrap_or_default();
+                    d.size = got.size;
+                    d.photo = got.photo;
+                    d.model = got.model;
+                    d.who = Some((got.made, got.made_by, got.changed_by));
+                }
+            });
             self.detail = Some(d);
         }
         self.detail.as_ref().unwrap()

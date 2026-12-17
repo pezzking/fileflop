@@ -340,6 +340,17 @@ pub fn admin_op(app: &App, user: &User, op: &AdminOp) -> Option<Result<(), Answe
                 s.updates = f.updates;
             })
         }),
+        AdminOp::SetStart { start, everyone } => only_admin().and_then(|_| {
+            change_settings(app, |s| s.start = start.clone())?;
+            if *everyone {
+                let people: Vec<String> = app.accounts.lock().unwrap().users.iter().map(|u| u.id.clone()).collect();
+                match crate::store::forget_own(&people) {
+                    0 => {}
+                    n => return Err(problem(500, &format!("The defaults are saved, but the choices of {n} of {} people couldn't be changed.", people.len()))),
+                }
+            }
+            Ok(())
+        }),
         AdminOp::SetLooks { name, theme } => only_admin().and_then(|_| {
             let name = if name.trim().is_empty() { String::new() } else { valid_name(name).map_err(|e| problem(400, &e))? };
             let theme = theme.trim();
@@ -392,6 +403,7 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
                 on_off(*updates)
             );
         }
+        AdminOp::SetStart { everyone, .. } => e.detail = if *everyone { "Set the view defaults, for everyone at once" } else { "Set the view defaults" }.into(),
         AdminOp::SetLooks { name, theme } => {
             let name = if name.trim().is_empty() { fileflop_shared::meta::DEFAULT_NAME.to_string() } else { name.trim().chars().take(fileflop_shared::meta::MOST_NAME).collect() };
             let theme = if theme.trim().is_empty() || theme == "auto" { "match system" } else { theme.trim() };
@@ -537,7 +549,7 @@ pub(crate) mod tests {
         let picture_op = |bytes: &[u8]| format!(r#"{{"SetPicture":{{"bytes":{}}}}}"#, serde_json::to_string(bytes).unwrap());
 
         // None of it for a member.
-        for op in [features(false, false, false, false), r#"{"SetLooks":{"name":"Mine","theme":"moss"}}"#.into(), picture_op(&png(8, 8)), r#""RemovePicture""#.into(), r#"{"EndLink":{"id":"x"}}"#.into()] {
+        for op in [features(false, false, false, false), r#"{"SetLooks":{"name":"Mine","theme":"moss"}}"#.into(), picture_op(&png(8, 8)), r#""RemovePicture""#.into(), r#"{"SetStart":{"start":{},"everyone":true}}"#.into(), r#"{"EndLink":{"id":"x"}}"#.into()] {
             assert_eq!(ask(port, "POST", "/api/admin", &riley, op.as_bytes()).0, 403, "{op}");
         }
         assert_eq!(ask(port, "GET", "/api/links/all", &[("Cookie", member)], b"").0, 403);
@@ -580,9 +592,34 @@ pub(crate) mod tests {
         assert_eq!(admin_op(r#"{"SetLooks":{"name":"","theme":""}}"#).0, 200);
         assert_eq!(looks()["name"].as_str(), Some("Fileflop"));
 
+        // How files are shown: people follow the admin's defaults until they choose themselves.
+        let prefs = |who: &str| serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", who)], b"").2).unwrap().prefs;
+        let start = |details: bool, everyone: bool| {
+            let start = fileflop_shared::start::Start { details, show_hidden: true, ..Default::default() };
+            assert_eq!(admin_op(&serde_json::to_string(&AdminOp::SetStart { start, everyone }).unwrap()).0, 200);
+        };
+        let given = prefs(member);
+        assert!(given.details && !given.show_hidden);
+        start(false, false);
+        assert!(!prefs(member).details && prefs(member).show_hidden && !prefs(session).details);
+        let mine = fileflop_shared::start::chosen(&fileflop_shared::meta::Prefs { details: true, ..prefs(member) }, &prefs(member));
+        assert_eq!(ask(port, "POST", "/api/prefs", &riley, &serde_json::to_vec(&mine).unwrap()).0, 200);
+        assert!(prefs(member).details && prefs(member).show_hidden, "riley's own, and the default for the rest");
+        start(false, true);
+        assert!(!prefs(member).details, "everyone at once");
+        assert_eq!(admin_op(r#"{"SetStart":{"start":{},"everyone":true}}"#).0, 200);
+
         // A file and a sharing link to it.
         let up = |name: &str, sub: &str, who: &[(&str, &str)]| ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name={name}&sub={sub}"), who, b"SHARED BYTES");
         assert_eq!(up("cp.txt", "", &admin).0, 200);
+        // Who made and changed it is known to the details panel, and stays with it under a new name.
+        let detail = |name: &str| serde_json::from_slice::<fileflop_shared::api::Detail>(&ask(port, "GET", &format!("/api/detail?root={home}&path=/{name}"), &me, b"").2).unwrap();
+        let d = detail("cp.txt");
+        assert!(d.made.is_some_and(|t| t + 60 > model::now()) && d.made_by.is_some() && d.made_by == d.changed_by, "{d:?}");
+        let rename = |from: &str, to: &str| ask(port, "POST", "/api/op", &admin, format!(r#"{{"root":"{home}","op":{{"Rename":{{"path":"/{from}","name":"{to}"}}}}}}"#).as_bytes()).0;
+        assert_eq!(rename("cp.txt", "cp2.txt"), 200);
+        assert_eq!(detail("cp2.txt").made_by, d.made_by);
+        assert_eq!(rename("cp2.txt", "cp.txt"), 200);
         let link = format!(r#"{{"root":"{home}","op":{{"Link":{{"path":"/cp.txt","days":null}}}}}}"#);
         assert_eq!(ask(port, "POST", "/api/op", &admin, link.as_bytes()).0, 200);
         let meta: Meta = serde_json::from_slice(&ask(port, "GET", &format!("/api/meta?root={home}"), &me, b"").2).unwrap();

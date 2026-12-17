@@ -68,11 +68,13 @@ pub fn parked(trash_id: &str) -> String {
     format!("{OWN_DIR}/trash/{trash_id}")
 }
 
-/// A file or folder of the place at `base` got a new path: its comments follow, and those of what is inside.
+/// A file or folder of the place at `base` got a new path: its comments follow, and those of what is inside;
+/// so does who made and changed it (authors.rs).
 pub fn moved(base: &Path, from: &str, to: &str) {
     if from == to || from.is_empty() {
         return;
     }
+    crate::authors::moved(base, from, to);
     let r = with(base, |book| {
         let keys: Vec<String> = book.keys().filter(|k| within(k, from)).cloned().collect();
         for k in &keys {
@@ -89,8 +91,9 @@ pub fn moved(base: &Path, from: &str, to: &str) {
     }
 }
 
-/// A file or folder is gone for good: so are its comments, and those of what was inside.
+/// A file or folder is gone for good: so are its comments, and those of what was inside (and who made it).
 pub fn removed(base: &Path, rel: &str) {
+    crate::authors::removed(base, rel);
     let r = with(base, |book| {
         let before = book.len();
         book.retain(|k, _| !within(k, rel));

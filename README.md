@@ -20,6 +20,14 @@ folders you share (each with "End it") and your sharing links (each with "Revoke
 keeps it shared; putting it in the trash ends the sharing. When an account is disabled its shares sleep;
 when it is removed they end.
 
+**Who made it, who changed it.** The details panel says when a file was made and changed, and by whom. Fileflop notes
+this from version 0.5.0 on, for what goes through it; for older files, and for changes made outside Fileflop (on a network
+share, say), it says "Not known".
+
+**How files are shown at first.** In the control panel, "View defaults" sets for everyone whether the details panel is
+shown, list, tiles or columns, the order, the list's columns, hidden files and the sidebar. People follow each default
+until they change that setting themselves; "Use for everyone now" puts all on the defaults at once.
+
 **Comments.** The details panel has two tabs, Details and Comments. Comments are on one file or folder (or, with
 nothing selected, the folder you are in); Ctrl+Enter (Cmd+Enter on a Mac) sends. Who can see the thing can read and
 write them: in your own files only you; in a shared section or mount everyone who has it, also people who may only

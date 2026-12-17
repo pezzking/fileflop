@@ -429,12 +429,12 @@ impl FileflopApp {
             if e.is_dir {
                 self.size_line(ui, &e.path, 80.0);
             }
-            let mut facts: Vec<(&str, String)> = Vec::new();
+            let mut facts: Vec<(String, String)> = Vec::new();
             if !e.is_dir {
-                facts.push(("Size", model::human_size(e.size)));
+                facts.push(("Size".into(), model::human_size(e.size)));
             }
-            facts.push(("Changed", model::full_time(e.modified)));
-            facts.push(("Where", item.place.clone()));
+            facts.extend(self.who_and_when(e));
+            facts.push(("Where".into(), item.place.clone()));
             for (label, value) in facts {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;

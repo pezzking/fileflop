@@ -880,6 +880,11 @@ pub fn save(mut req: Request, app: &App, user: &User) {
         let md = std::fs::metadata(&made).map_err(|_| problem(500, "The file was saved but can't be read back."))?;
         let virt = p.virt(&made);
         let made_name = model::shown_name(&made);
+        if matches!(how, How::Save | How::Overwrite) && there.is_some() {
+            crate::authors::changed(&p.base, user, &made);
+        } else {
+            crate::authors::made(&p.base, user, &made);
+        }
         crate::log::saved_in_editor(user, &crate::log::shown_place(&p.root), &virt.to_string_lossy(), &format!("in {}", editor.name));
         app.hub.changed(&app.accounts.lock().unwrap(), &[dir.clone()], None, &page);
         let text = match how {
@@ -1041,6 +1046,11 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     drop(incoming);
     drop(_one);
     let md = std::fs::metadata(&target).map_err(|_| problem(500, "The file was saved but can't be read back."))?;
+    if there.is_some() {
+        crate::authors::changed(&p.base, user, &target);
+    } else {
+        crate::authors::made(&p.base, user, &target);
+    }
     crate::log::saved_in_editor(user, &crate::log::shown_place(&p.root), &p.virt(&target).to_string_lossy(), by);
     app.hub.changed(&app.accounts.lock().unwrap(), &[dir], None, page);
     Ok(fileflop_shared::api::TextSaved { stamp: stamp_of(&md), text: format!("Saved \"{name}\"") })

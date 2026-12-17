@@ -1888,7 +1888,7 @@ impl FileflopApp {
                 facts.push(("Model".into(), format!("{tris} triangles")));
                 facts.push(("Measures".into(), format!("{:.1} × {:.1} × {:.1}", b[0], b[1], b[2])));
             }
-            facts.push(("Changed".into(), model::full_time(e.modified)));
+            facts.extend(self.who_and_when(&e));
             let folder = e.path.parent().map(|d| model::rel(&self.home, d)).unwrap_or_default();
             facts.push(("Where".into(), if folder.is_empty() { self.root_name() } else { format!("{} / {}", self.root_name(), folder.replace('/', " / ")) }));
             facts.extend(detail.2);

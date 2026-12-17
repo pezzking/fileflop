@@ -389,7 +389,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         me: user.map(me),
         roots,
         remotes,
-        prefs: user.map(|u| store::load_prefs(&u.id)).unwrap_or_default(),
+        prefs: user.map(|u| store::prefs_for(&u.id, &app.settings.lock().unwrap().start)).unwrap_or_default(),
         // (Before signing in: none of the settings; the name and looks are in `looks`.)
         server: if user.is_some() { app.settings.lock().unwrap().clone() } else { ServerSettings::default() },
         helpers: app.found.list().into_iter().map(|(key, name, what, found)| HelperInfo { key: key.into(), name: name.into(), what: what.into(), found: found.is_some() }).collect(),
@@ -565,9 +565,9 @@ fn picture(req: Request, app: &App, user: &User, edge: u32) {
 
 fn detail(req: Request, app: &App, user: &User) {
     let r = (|| {
-        let (_, path) = item_of(&req, app, user)?;
+        let (p, path) = item_of(&req, app, user)?;
         let name = model::shown_name(&path);
-        let mut d = Detail::default();
+        let mut d = crate::authors::detail(app, &p, &path);
         match model::kind_of(&name, path.is_dir()) {
             Kind::Image => {
                 d.size = thumbs::dimensions(&path);
@@ -908,7 +908,10 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let mut n = 0;
             for path in &paths {
                 match ops::copy_into(path, &target, &p.folder) {
-                    Ok(_) => n += 1,
+                    Ok(new) => {
+                        crate::authors::made(&p.base, user, &new);
+                        n += 1;
+                    }
                     Err(e) => problems.push(e),
                 }
             }
@@ -921,7 +924,10 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             fits(app, &p, size_of(&paths)?)?;
             for path in &paths {
                 match path.parent().map(|dir| ops::copy_into(path, dir, &p.folder)) {
-                    Some(Ok(new)) => select.push(p.virt(&new)),
+                    Some(Ok(new)) => {
+                        crate::authors::made(&p.base, user, &new);
+                        select.push(p.virt(&new));
+                    }
                     Some(Err(e)) => problems.push(e),
                     None => {}
                 }
@@ -939,6 +945,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let name = if name.to_lowercase().ends_with(".zip") { name.trim().to_string() } else { format!("{}.zip", name.trim()) };
             let dest = ops::claim_target(&dir, &name).map_err(bad)?;
             ops::zip_paths(&paths, &dest, &p.folder).map_err(|e| problem(500, &e))?;
+            crate::authors::made(&p.base, user, &dest);
             select.push(p.virt(&dest));
             format!("Made \"{}\"", file_name(&dest))
         }
@@ -951,6 +958,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 Some((left, limit)) if e == ops::TOO_BIG => no_room(&p, left, limit),
                 _ => bad(e),
             })?;
+            crate::authors::made(&p.base, user, &dir);
             select.push(p.virt(&dir));
             format!("Unzipped into \"{}\"", file_name(&dir))
         }
@@ -963,6 +971,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 return Err(bad(format!("\"{}\" already exists here.", name.trim())));
             }
             std::fs::create_dir(&path).map_err(|e| problem(500, &e.to_string()))?;
+            crate::authors::made(&p.base, user, &path);
             select.push(p.virt(&path));
             String::new()
         }
@@ -975,6 +984,7 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
                 return Err(bad(format!("\"{name}\" already exists here.")));
             }
             let path = sealed::write(&path, b"").map_err(bad)?;
+            crate::authors::made(&p.base, user, &path);
             select.push(p.virt(&path));
             String::new()
         }
@@ -1048,7 +1058,10 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let mut n = 0;
             for path in &paths {
                 match ops::copy_into(path, &other.folder, &p.folder) {
-                    Ok(_) => n += 1,
+                    Ok(new) => {
+                        crate::authors::made(&other.base, user, &new);
+                        n += 1;
+                    }
                     Err(e) => problems.push(e),
                 }
             }
@@ -1148,7 +1161,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
         } else {
             q(&req, "sub")
         };
-        let dir = folders_in(&p, &top, &sub)?;
+        let dir = folders_in(&p, user, &top, &sub)?;
         // Where files are encrypted, the upload is sealed as it arrives: it is never on the disk readable. (Asked
         // before anything is read: a name that can't be here, or no key to seal with.)
         let like = sealed::target(&dir.join(name.trim())).map_err(bad)?;
@@ -1172,6 +1185,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
         whole(&req, n)?;
         came_in(&p.base, n);
         let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
+        crate::authors::made(&p.base, user, &made);
         app.hub.changed(&app.accounts.lock().unwrap(), &[top.clone(), dir.clone()], None, &http::page_of(&req));
         crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(&made).to_string_lossy());
         Ok(OpResult { text: format!("Added \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
@@ -1181,7 +1195,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
 
 /// The folder `sub` ("Trip/Day 1") inside `top`, made where it isn't there yet: each name checked, each
 /// step checked to be inside the place after links are followed. Empty `sub`: `top` itself.
-fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
+fn folders_in(p: &Place, user: &User, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
     // (Every name first: a refused one further on leaves no folders behind.)
     for part in sub.split('/').filter(|s| !s.trim().is_empty()) {
         ops::valid_name(part).map_err(bad)?;
@@ -1194,6 +1208,7 @@ fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
             // (The files of one folder arrive side by side: another of them may have made it just now.)
             match std::fs::create_dir(&next) {
                 Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(problem(500, &format!("The folder \"{}\" couldn't be made: {e}", part.trim()))),
+                Ok(()) => crate::authors::made(&p.base, user, &next),
                 _ => {}
             }
         }
@@ -1202,23 +1217,28 @@ fn folders_in(p: &Place, top: &Path, sub: &str) -> Result<PathBuf, Answer> {
     Ok(dir)
 }
 
-fn prefs(mut req: Request, user: &User) {
+fn prefs(mut req: Request, app: &App, user: &User) {
+    let start = app.settings.lock().unwrap().start.clone();
     let r = read_json::<Prefs>(&mut req).and_then(|mut p| {
         p.side_order = fileflop_shared::order::cleaned(&p.side_order);
-        store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| store::load_prefs(&user.id))
+        // (A page of before doesn't say what the person chose: what differs from what they were handed.)
+        if p.own.is_none() {
+            p = fileflop_shared::start::chosen(&p, &store::prefs_for(&user.id, &start));
+        }
+        store::save_prefs(&user.id, &p).map_err(|e| problem(500, &e)).map(|_| store::prefs_for(&user.id, &start))
     });
     reply(req, r);
 }
 
 /// Sets or removes the person's default password for encrypted downloads. The answer says only whether
 /// one is set; no answer, log line or error holds the password.
-fn zip_password(mut req: Request, user: &User) {
+fn zip_password(mut req: Request, app: &App, user: &User) {
     let r = read_json::<ZipPasswordSet>(&mut req).and_then(|s| {
         if let Some(p) = &s.password {
             crate::download::check_password(p).map_err(bad)?;
         }
         store::set_zip_password(&user.id, s.password.as_deref()).map_err(|e| problem(500, &e))?;
-        Ok(store::load_prefs(&user.id))
+        Ok(store::prefs_for(&user.id, &app.settings.lock().unwrap().start))
     });
     reply(req, r);
 }
@@ -1326,6 +1346,7 @@ fn pad_to_file(mut req: Request, app: &App, user: &User) {
         let dir = wanted.parent().ok_or_else(gone)?.to_path_buf();
         let name = wanted.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let made = sealed::write(&ops::free_path(&dir, &name), text.as_bytes()).map_err(|e| problem(500, &format!("The file couldn't be written: {e}")))?;
+        crate::authors::made(&p.base, user, &made);
         app.hub.changed(&app.accounts.lock().unwrap(), &[dir], None, &page);
         Ok(OpResult { text: format!("Saved a copy as \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta: p.meta() })
     });
@@ -1469,6 +1490,7 @@ fn remote_op(mut req: Request, app: &App, user: &User) {
                 std::io::copy(&mut from, &mut w).map_err(|e| problem(409, &e.to_string()))?;
                 w.finish().map_err(|e| room(e.to_string()))?;
                 let to = ops::place_written(&written, &top, &name).map_err(|e| problem(500, &e))?;
+                crate::authors::made(&home.base, user, &to);
                 format!("Saved \"{}\" to My files", file_name(&to))
             }
         };
@@ -2073,7 +2095,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 a.members_add_storage = on;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
-            AdminOp::SetFeatures(_) | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}
+            AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } => {}
             AdminOp::SaveFieldSet(_) | AdminOp::RemoveFieldSet { .. } => {}
             AdminOp::SetSearch { .. } | AdminOp::RebuildSearch | AdminOp::Encryption(_) => {}
         }
@@ -2213,8 +2235,8 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("file", false) => file(req, app, &user),
         ("op", true) => op(req, app, &user),
         ("upload", true) => upload(req, app, &user),
-        ("prefs", true) => prefs(req, &user),
-        ("prefs/zip-password", true) => zip_password(req, &user),
+        ("prefs", true) => prefs(req, app, &user),
+        ("prefs/zip-password", true) => zip_password(req, app, &user),
         ("download", true) => crate::download::prepare(req, app, &user),
         (r, false) if r.starts_with("ticket/") => {
             let id = r.trim_start_matches("ticket/").to_string();

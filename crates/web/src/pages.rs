@@ -1406,6 +1406,17 @@ impl FileflopApp {
                     }
                     keep &= !cancel;
                 }
+                Dialog::StartForEveryone => {
+                    title(ui, "Use these defaults for everyone now?");
+                    body(ui, "What people chose for the details panel, list or tiles, sorting, columns, hidden files and the sidebar is replaced, yours too. They can change it again. This can't be undone.");
+                    let (ok, cancel) = buttons(ui, "Use for everyone", true);
+                    if ok {
+                        let start = self.server_settings().start;
+                        self.set_start(start, true);
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
                 Dialog::RemovePlace { id, name, section } => {
                     title(ui, if *section { "Remove this shared section?" } else { "Remove external storage?" });
                     body(ui, &format!("\"{name}\" leaves the sidebar for everyone who saw it. Its files are kept."));

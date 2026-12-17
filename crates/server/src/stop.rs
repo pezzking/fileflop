@@ -81,6 +81,7 @@ pub fn watch(app: std::sync::Arc<crate::http::App>) {
             eprintln!("fileflop: writing the pads took longer than {} seconds; stopping without it", MOST.as_secs());
             std::process::exit(1);
         });
+        crate::authors::write_all();
         // (Held until the end: no edit is taken after what is written.)
         app.pads.write_all_then(|written, failed| {
             if failed > 0 {

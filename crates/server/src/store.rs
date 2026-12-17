@@ -271,6 +271,17 @@ pub fn load_prefs(user: &str) -> Prefs {
     p
 }
 
+/// The same as the person sees them: the admin's defaults where they haven't chosen themselves.
+pub fn prefs_for(user: &str, start: &fileflop_shared::start::Start) -> Prefs {
+    fileflop_shared::start::with_start(load_prefs(user), start)
+}
+
+/// Everyone of `users` follows the admin's defaults again. Gives how many choices couldn't be changed.
+pub fn forget_own(users: &[String]) -> usize {
+    let one = |u: &String| if prefs_path(u).exists() { save_prefs(u, &Prefs { own: Some(Default::default()), ..load_prefs(u) }) } else { Ok(()) };
+    users.iter().filter(|u| one(u).is_err()).count()
+}
+
 /// Keeps a person's choices as the page sent them; the default password is not among them and stays.
 pub fn save_prefs(user: &str, p: &Prefs) -> Result<(), String> {
     write(&prefs_path(user), &Prefs { zip_password_set: false, ..p.clone() })

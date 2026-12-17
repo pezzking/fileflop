@@ -160,7 +160,7 @@ pub fn own_files(a: &Accounts) -> (Vec<PathBuf>, Vec<PathBuf>) {
     }
     let places = a.users.iter().map(|u| u.home.clone()).chain(a.sections.iter().map(|s| s.folder.clone())).chain(a.mounts.iter().filter(|m| matches!(m.kind, MountKind::Folder | MountKind::Nfs)).map(|m| m.folder.clone()));
     for place in places {
-        files.extend(["meta.json", "comments.json", "collections.json"].map(|f| place.join(OWN_DIR).join(f)));
+        files.extend(["meta.json", "comments.json", "collections.json", "authors.json"].map(|f| place.join(OWN_DIR).join(f)));
     }
     (files, vec![store::pads_dir()].into_iter().chain(store::cache_path()).chain([store::index_dir()]).collect())
 }
