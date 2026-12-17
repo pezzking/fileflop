@@ -83,7 +83,10 @@ in your pads.
 or vLLM. Search then also finds files and pads about the same thing in other words or another language: at most ten,
 below the others and marked "By meaning". The text of files and pads, and what people search for, is sent to that
 server; Fileflop keeps only numbers made from it (at most 256 MB, in `/data/index`). Encrypted places, and pads when the
-server has an encryption key, are left out unless the admin ticks them. It needs full-text search.
+server has an encryption key, are left out unless the admin ticks them. It needs full-text search. If a private CA made the
+embedding server's certificate, give that CA's certificate (PEM, a file in `/data`; `FILEFLOP_EMBEDDINGS_CA_CERT`): the public CAs
+stay trusted and it is added. With none set there, the CA files set for sign-in (`FILEFLOP_OIDC_CA_CERT`,
+`FILEFLOP_LDAP_CA_CERT`) are used, so setting your company's CA once is enough. The page says which are trusted.
 
 An embedding server of your own, beside Fileflop (made from the documentation of Text Embeddings Inference, not tried
 by us; take the current version from its page, and the `cpu-arm64-` image on arm64):
@@ -401,7 +404,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account of all logins of a person, at the provider and in the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_OIDC_USERNAME_CLAIM`, `FILEFLOP_LDAP_USERNAME_CLAIM` | What the people named under "Who may sign in" are compared with: a claim of the provider (`preferred_username`) and an attribute of the directory (the one in `_FILTER`). Only set here; they switch nothing on |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
-| `FILEFLOP_EMBEDDINGS_URL`, `_MODEL`, `_KEY`, `_QUERY_PREFIX`, `_TEXT_PREFIX`, `_ENCRYPTED` (1: also what is kept encrypted), `_ENABLED` | Search by meaning: the embedding server |
+| `FILEFLOP_EMBEDDINGS_URL`, `_MODEL`, `_KEY`, `_QUERY_PREFIX`, `_TEXT_PREFIX`, `_ENCRYPTED` (1: also what is kept encrypted), `_CA_CERT` (a private CA's certificate, a file in `/data`, trusted besides the public CAs; not set: the CA files of sign-in), `_ENABLED` | Search by meaning: the embedding server |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `0`: people who are not admins have no "My files" (their files stay where they are); `1` or not set: they do |
 | `FILEFLOP_HOME_TEMPLATE` | Where new users' "My files" are made: `<mounted source's name>/users/{name}` (`{name}`: the sign-in name before the "@"; `{login}`: all of it); not set: Fileflop's own storage |
 | `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
@@ -529,7 +532,7 @@ by itself every half minute. Fileflop runs as one server: two copies behind one 
 **The audit log** (control panel, Audit log) lists who signed in and from which address, refused sign-ins,
 uploads, downloads (from Fileflop and through sharing links), renames, moves, copies, the trash, new folders and
 files, sharing links made and revoked, folders shared with people and ended, and changes to people and settings, newest first, by person, kind and day; "Find in the log" looks through all the days kept for words of an event (its sentence, file, person or address).
-Everyone sees their own last sign-ins in My settings. It is kept in `/data/log`, one file a day (days in UTC), for 90
+People are shown by their full names when they have one, with the sign-in name beside it, and "Find in the log" finds either. Everyone sees their own last sign-ins in My settings. It is kept in `/data/log`, one file a day (days in UTC), for 90
 days (`FILEFLOP_LOG_DAYS` changes that). Passwords, sign-in and link tokens, secrets and what is in files or pads
 are never written there; a name typed at a refused sign-in only when it is someone's. Five wrong passwords from
 one address in a minute make that address wait a minute. Behind a proxy, set `FILEFLOP_TRUST_PROXY=1` so the

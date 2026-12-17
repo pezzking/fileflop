@@ -2306,12 +2306,21 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("mail-log", false) if user.is_admin() => reply(req, Ok(crate::mail::log_for_admin(app))),
         ("mail-log", false) => respond(req, refused()),
         ("log", false) if user.is_admin() => {
-            let page = crate::log::for_admin(&req);
+            let page = {
+                let a = app.accounts.lock().unwrap();
+                crate::log::for_admin(&req, &a)
+            };
             reply(req, Ok(page))
         }
         ("log", false) => respond(req, refused()),
         ("export/env" | "export/json", false) => crate::export::answer(req, app, &user, route),
-        ("log/mine", false) => reply(req, Ok(crate::log::mine(&user))),
+        ("log/mine", false) => {
+            let page = {
+                let a = app.accounts.lock().unwrap();
+                crate::log::mine(&user, &a)
+            };
+            reply(req, Ok(page))
+        }
         ("people", false) => reply(req, Ok(crate::sharing::people(app, &user))),
         ("shares", false) => reply(req, Ok(crate::sharing::mine(app, &user))),
         ("share", true) => crate::sharing::change(req, app, &user),

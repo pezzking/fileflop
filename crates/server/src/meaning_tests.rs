@@ -102,7 +102,7 @@ fn world(tag: &str) -> World {
     std::fs::create_dir_all(root.join("vault")).unwrap();
     std::fs::write(root.join("vault/warm.txt"), "VAULTTEXT how warm the boiler is\n").unwrap();
     a.sections.push(Section { id: "vault".into(), name: "Vault".into(), folder: root.join("vault"), encrypt: false, sealed: false, writable: true, everyone: true, groups: Vec::new() });
-    a.meaning = Settings { enabled: true, url: e.url.clone(), model: "made-up".into(), key: SECRET.into(), query_prefix: "query:".into(), text_prefix: "passage:".into(), encrypted: false };
+    a.meaning = Settings { enabled: true, url: e.url.clone(), model: "made-up".into(), key: SECRET.into(), query_prefix: "query:".into(), text_prefix: "passage:".into(), encrypted: false, ..Default::default() };
     let app = App {
         accounts: crate::http::Lock::new(a),
         settings: crate::http::Lock::new(Default::default()),
@@ -347,4 +347,81 @@ fn a_server_that_fails_is_said_without_its_words() {
     assert!(w.read());
     let f = w.found(&w.alice, &me, "dinner");
     assert!(f.contains(&"/Food/long.txt".to_string()) && f.contains(&"/Food/mixed.txt".to_string()), "{f:?}");
+}
+
+// ───────────────────────── the CA certificate of the embedding server ─────────────────────────
+
+/// A TLS embedding server of a private CA, on this computer; gives the CA's PEM and the address to put in the settings.
+fn private_embedder() -> (String, String) {
+    let (pem, server) = crate::ca::tests::made_up("localhost");
+    let address = crate::ca::tests::serve_json(server, json!({ "data": [{ "index": 0, "embedding": [1.0, 0.0, 0.5] }] }).to_string());
+    (pem, format!("{address}v1"))
+}
+
+fn typed(url: &str, ca_file: &str) -> MeaningSettings {
+    MeaningSettings { enabled: true, url: url.into(), model: "made-up".into(), ca_file: ca_file.into(), ..Default::default() }
+}
+
+#[test]
+fn a_private_ca_is_trusted_for_the_embedding_server_through_its_own_setting_or_the_sign_in_ones() {
+    let w = world("ca");
+    let (pem, url) = private_embedder();
+    std::fs::write(store::data_dir().join("embeddings-ca.pem"), &pem).unwrap();
+    std::fs::write(store::data_dir().join("other-ca.pem"), crate::ca::tests::made_up("localhost").0).unwrap();
+    let sees = |ca: &str| try_it(&w.app, typed(&url, ca));
+    // Refused without the CA, in plain words, and with another CA's certificate.
+    assert!(sees("").unwrap_err().contains("isn't trusted"), "{:?}", sees(""));
+    assert!(sees("other-ca.pem").unwrap_err().contains("isn't trusted"));
+    // Its own setting.
+    assert!(sees("embeddings-ca.pem").unwrap().starts_with("It works"), "{:?}", sees("embeddings-ca.pem"));
+    // The sign-in settings, when it has none of its own: the provider's, and the directory's.
+    w.app.accounts.lock().unwrap().provider.config.ca_file = "embeddings-ca.pem".into();
+    assert!(sees("").unwrap().starts_with("It works"), "{:?}", sees(""));
+    {
+        let mut a = w.app.accounts.lock().unwrap();
+        a.provider.config.ca_file = String::new();
+        a.ldap.ca_file = "embeddings-ca.pem".into();
+    }
+    assert!(sees("").unwrap().starts_with("It works"));
+    // Its own wins over the sign-in ones.
+    assert!(sees("other-ca.pem").unwrap_err().contains("isn't trusted"));
+    // A file that isn't there, isn't inside the data folder, or holds no certificate.
+    assert!(sees("no-such-ca.pem").unwrap_err().contains("isn't there"));
+    assert!(sees("/etc/hosts").unwrap_err().contains("inside Fileflop's data folder"));
+    std::fs::write(store::data_dir().join("empty-ca.pem"), "nothing").unwrap();
+    assert!(sees("empty-ca.pem").unwrap_err().contains("holds no certificate"));
+    // Saved with an address and a CA that works: it is on; the page says which CAs it trusts.
+    w.app.accounts.lock().unwrap().meaning = merged(&Settings::default(), typed(&url, "embeddings-ca.pem"));
+    assert_eq!(view(&w.app.accounts.lock().unwrap().meaning).settings.ca_file, "embeddings-ca.pem");
+    let info = w.app.search.meaning.info(&w.app);
+    assert!(info.on && info.trust == "Trusts the public CAs and the CA certificate in embeddings-ca.pem.", "{info:?}");
+    // From the sign-in settings: said so.
+    w.app.accounts.lock().unwrap().meaning.ca_file = String::new();
+    assert_eq!(w.app.search.meaning.info(&w.app).trust, "Trusts the public CAs and the CA certificate in embeddings-ca.pem (set for sign-in).");
+}
+
+#[test]
+fn a_ca_file_that_cant_be_used_keeps_search_by_meaning_off_and_says_so() {
+    let w = world("ca-off");
+    assert!(w.app.search.meaning.info(&w.app).on);
+    w.set(|s| s.ca_file = "no-such-ca.pem".into());
+    let info = w.app.search.meaning.info(&w.app);
+    assert!(!info.on && info.trouble.contains("isn't there"), "{info:?}");
+    assert!(check(&w.app.accounts.lock().unwrap().meaning).unwrap_err().contains("isn't there"));
+    // The same when it is the one set for sign-in that is wrong.
+    w.set(|s| s.ca_file = String::new());
+    assert!(w.app.search.meaning.info(&w.app).on);
+    w.app.accounts.lock().unwrap().ldap.ca_file = "no-such-ca.pem".into();
+    let info = w.app.search.meaning.info(&w.app);
+    assert!(!info.on && info.trouble.contains("isn't there"), "{info:?}");
+    assert!(info.trust.contains("no-such-ca.pem"));
+}
+
+#[test]
+fn settings_kept_before_the_ca_certificate_still_load() {
+    let old = r#"{"enabled":true,"url":"https://api.example.com/v1","model":"m","key":"","query_prefix":"","text_prefix":"","encrypted":false}"#;
+    let s: Settings = serde_json::from_str(old).unwrap();
+    assert!(s.enabled && s.ca_file.is_empty() && s.inherited_ca.is_empty());
+    let back = serde_json::to_string(&s).unwrap();
+    assert!(!back.contains("inherited_ca"), "what is taken from the sign-in settings is never kept");
 }

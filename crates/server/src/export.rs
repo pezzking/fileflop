@@ -443,6 +443,7 @@ pub fn env_file(a: &Accounts, _s: &ServerSettings, outside: &Outside) -> String 
         g.text(EMBEDDINGS_QUERY_PREFIX, &e.query_prefix, env(EMBEDDINGS_QUERY_PREFIX));
         g.text(EMBEDDINGS_TEXT_PREFIX, &e.text_prefix, env(EMBEDDINGS_TEXT_PREFIX));
         g.var(EMBEDDINGS_ENCRYPTED, flag(e.encrypted), env(EMBEDDINGS_ENCRYPTED));
+        g.text(EMBEDDINGS_CA_CERT, &e.ca_file, env(EMBEDDINGS_CA_CERT));
     } else {
         g.note("Not set up.");
     }
@@ -720,6 +721,7 @@ struct MeaningOut {
     query_prefix: String,
     text_prefix: String,
     encrypted: bool,
+    ca_cert: String,
 }
 
 #[derive(Serialize)]
@@ -941,7 +943,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
         mail: MailOut { enabled: m.enabled, host: no_login(&m.host), port: m.port, security: security_word(m.security), user: m.user.clone(), from_address: m.from_address.clone(), from_name: m.from_name.clone(), public_url: no_login(&m.public_url) },
         search: SearchOut {
             inside_files: s.search,
-            by_meaning: MeaningOut { enabled: e.enabled, url: no_login(&e.url), model: e.model.clone(), query_prefix: e.query_prefix.clone(), text_prefix: e.text_prefix.clone(), encrypted: e.encrypted },
+            by_meaning: MeaningOut { enabled: e.enabled, url: no_login(&e.url), model: e.model.clone(), query_prefix: e.query_prefix.clone(), text_prefix: e.text_prefix.clone(), encrypted: e.encrypted, ca_cert: e.ca_file.clone() },
         },
         fields_on_files: s
             .field_sets

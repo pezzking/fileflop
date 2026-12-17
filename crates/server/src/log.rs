@@ -485,6 +485,8 @@ pub struct Filter {
     /// Words to find, lowercase; each must be in the event (its sentence, what it was done to, the person
     /// or the address). Plain text, never a pattern.
     pub words: Vec<String>,
+    /// The accounts there are now, to show people by their full names: (id, sign-in name, full name).
+    pub people: Vec<(String, String, String)>,
 }
 
 /// The longest search kept, in characters; the rest is cut off.
@@ -497,6 +499,34 @@ pub fn find_words(typed: &str) -> Vec<String> {
 }
 
 impl Filter {
+    /// The accounts of these, for reading (worked out when the log is read; the log files keep what they have).
+    pub fn knowing(mut self, a: &Accounts) -> Filter {
+        self.people = a.users.iter().map(|u| (u.id.clone(), u.name.clone(), u.display.trim().to_string())).collect();
+        self
+    }
+
+    /// Fills in the full names of the person and of the one it was done to, from the accounts there are now.
+    fn name(&self, e: &mut LogEvent) {
+        let full = |p: &(String, String, String)| (!p.2.is_empty() && p.2 != p.1).then(|| p.2.clone());
+        if !e.who_id.is_empty() {
+            if let Some(p) = self.people.iter().find(|p| p.0 == e.who_id) {
+                e.who_name = full(p).unwrap_or_default();
+            }
+        }
+        // (`to` names an account in a change of a person, and where something was shared; a group's change
+        // names a group.)
+        let about_an_account = match e.kind {
+            LogKind::People => !e.detail.to_lowercase().contains("group"),
+            LogKind::Shared | LogKind::ShareEnded => true,
+            _ => false,
+        };
+        if about_an_account && !e.to.is_empty() {
+            if let Some(p) = self.people.iter().find(|p| p.1.eq_ignore_ascii_case(&e.to)) {
+                e.to_name = full(p).unwrap_or_default();
+            }
+        }
+    }
+
     fn takes(&self, e: &LogEvent) -> bool {
         (self.who.is_empty() || e.who_id == self.who) && self.group.map(|g| e.kind.group() == g).unwrap_or(true) && e.at >= self.from && (self.until == 0 || e.at < self.until) && self.has_words(e)
     }
@@ -506,7 +536,8 @@ impl Filter {
             return true;
         }
         // (Its sentence and what it was done to; the details and the "to" as they are too, whatever the kind.)
-        let text = format!("{}\n{}\n{}\n{}\n{}\n{}", e.who, e.sentence(), e.object(), e.detail, e.to, e.from).to_lowercase();
+        // (The sign-in name and the full name both find it.)
+        let text = format!("{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}", e.who, e.who_name, e.sentence(), e.object(), e.detail, e.to, e.to_name, e.from).to_lowercase();
         self.words.iter().all(|w| text.contains(w.as_str()))
     }
 
@@ -547,7 +578,8 @@ pub fn read(f: &Filter, before: Option<&str>, n: usize) -> LogPage {
         };
         for i in (0..end).rev() {
             // (A line that can't be read, from a broken write or a newer Fileflop, is passed over.)
-            let Ok(e) = serde_json::from_str::<LogEvent>(lines[i]) else { continue };
+            let Ok(mut e) = serde_json::from_str::<LogEvent>(lines[i]) else { continue };
+            f.name(&mut e);
             if !f.takes(&e) {
                 continue;
             }
@@ -563,16 +595,16 @@ pub fn read(f: &Filter, before: Option<&str>, n: usize) -> LogPage {
 
 /// `GET /api/log` (admins): `who` (an id), `kind` (a group), `from` and `until` (seconds), `q` (words to
 /// find), `before` (from `next`).
-pub fn for_admin(req: &Request) -> LogPage {
+pub fn for_admin(req: &Request, accounts: &Accounts) -> LogPage {
     let q = |name: &str| crate::http::query(req, name).unwrap_or_default();
-    let f = Filter { who: q("who"), group: LogGroup::from_key(&q("kind")), from: q("from").parse().unwrap_or(0), until: q("until").parse().unwrap_or(0), words: find_words(&q("q")) };
+    let f = Filter { who: q("who"), group: LogGroup::from_key(&q("kind")), from: q("from").parse().unwrap_or(0), until: q("until").parse().unwrap_or(0), words: find_words(&q("q")), people: Vec::new() }.knowing(accounts);
     let before = q("before");
     read(&f, (!before.is_empty()).then_some(before.as_str()), PAGE)
 }
 
 /// `GET /api/log/mine`: the person's own last sign-ins, and the refused ones with their name.
-pub fn mine(user: &User) -> LogPage {
-    let mut page = read(&Filter { who: user.id.clone(), group: Some(LogGroup::SignIns), ..Default::default() }, None, MINE * 2);
+pub fn mine(user: &User, accounts: &Accounts) -> LogPage {
+    let mut page = read(&Filter { who: user.id.clone(), group: Some(LogGroup::SignIns), ..Default::default() }.knowing(accounts), None, MINE * 2);
     page.events.retain(|e| matches!(e.kind, LogKind::SignIn | LogKind::SignInFailed | LogKind::KeyRefused));
     page.events.truncate(MINE);
     page.next = None;
@@ -650,6 +682,8 @@ pub fn samples() {
         to: to.into(),
         detail: detail.into(),
         from: from.into(),
+        who_name: String::new(),
+        to_name: String::new(),
     };
     let h = 3600;
     let mut all = vec![
@@ -675,7 +709,17 @@ pub fn samples() {
         all.push(ev(6 * 24 * h + i * 60, "riley", LogKind::Download, "Team", &["/Reports/week.pdf"], "", "", ""));
     }
     all.sort_by_key(|e| e.at);
-    for e in &all {
+    // (As reading the log would add them, for people who have full names.)
+    let full = |n: &str| match n {
+        "alice" => "Alice Example",
+        "riley" => "Riley Example",
+        _ => "",
+    };
+    for e in &mut all {
+        e.who_name = full(&e.who).into();
+        if e.kind == LogKind::People {
+            e.to_name = full(&e.to).into();
+        }
         write(e);
     }
 }
@@ -792,6 +836,62 @@ mod tests {
         let f = Filter { from: now - 3 * 86400, until: now - 86400, ..Default::default() };
         assert_eq!(read(&f, None, 100).events.len(), 1, "one day");
         assert!(read(&Filter::default(), Some("../../x:1"), 100).events.len() == 8, "a cursor that isn't one is no cursor");
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn people_are_shown_by_their_full_names_when_the_log_is_read_and_found_by_either_name() {
+        let root = std::env::temp_dir().join(format!("fileflop-test-log-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(root.clone()));
+        std::fs::create_dir_all(store::homes_dir()).unwrap();
+        let mut a = Accounts::default();
+        let alice = a.add_user("alice@example.com", "Alice Example", None, crate::accounts::Role::Admin, None, &store::homes_dir()).unwrap();
+        let riley = a.add_user("riley", "", None, crate::accounts::Role::Member, None, &store::homes_dir()).unwrap();
+        let sam = a.add_user("sam@example.com", "Samuel Quill", None, crate::accounts::Role::Member, None, &store::homes_dir()).unwrap();
+        let ev = |who: &User, kind: LogKind, to: &str, detail: &str| {
+            let mut e = by(kind, who);
+            e.to = to.into();
+            e.detail = detail.into();
+            e.paths = vec!["/plan.txt".into()];
+            write(&e);
+        };
+        ev(&alice, LogKind::Upload, "", "");
+        ev(&riley, LogKind::Upload, "", "");
+        ev(&alice, LogKind::People, "sam@example.com", "Made admin");
+        ev(&alice, LogKind::Shared, "sam@example.com", "can view");
+        ev(&alice, LogKind::Settings, "sam@example.com", "A setting");
+        // A group named like a person's sign-in name isn't that person.
+        ev(&alice, LogKind::People, "sam@example.com", "Removed a group");
+        // The file holds what was written then: no full names.
+        let on_disk: String = days().iter().map(|d| std::fs::read_to_string(dir().join(format!("{d}.jsonl"))).unwrap()).collect();
+        assert!(!on_disk.contains("Alice Example") && !on_disk.contains("who_name") && on_disk.contains("alice@example.com"), "{on_disk}");
+        let read_all = |f: Filter| read(&f.knowing(&a), None, 100).events;
+        let all = read_all(Filter::default());
+        let upload = |who: &str| all.iter().find(|e| e.kind == LogKind::Upload && e.who == who).unwrap();
+        assert_eq!((upload("alice@example.com").who_shown(), upload("alice@example.com").who_name.as_str()), ("Alice Example", "Alice Example"));
+        assert_eq!(upload("riley").who_shown(), "riley", "no full name: the sign-in name");
+        let made = all.iter().find(|e| e.detail == "Made admin").unwrap();
+        assert_eq!((made.to.as_str(), made.to_name.as_str()), ("sam@example.com", "Samuel Quill"));
+        assert_eq!(made.sentence(), "Made admin: Samuel Quill");
+        assert!(all.iter().find(|e| e.kind == LogKind::Shared).unwrap().object().ends_with("with Samuel Quill"));
+        assert!(all.iter().find(|e| e.detail == "A setting").unwrap().to_name.is_empty());
+        assert!(all.iter().find(|e| e.detail == "Removed a group").unwrap().to_name.is_empty());
+        // Found by either name, also together, and by the one it was done to.
+        let found = |typed: &str| read_all(Filter { words: find_words(typed), ..Default::default() }).len();
+        assert_eq!(found("alice@example.com"), 5);
+        assert_eq!(found("Alice Example"), 5);
+        assert_eq!(found("alice@example.com plan"), 5);
+        assert_eq!(found("sam@example.com"), 4, "the sign-in name of the one it was done to");
+        assert_eq!(found("quill"), 2, "and the full name of the one it was done to");
+        // Without the accounts (or one that is gone) the log shows what it holds.
+        let gone = read(&Filter::default(), None, 100).events;
+        assert!(gone.iter().all(|e| e.who_name.is_empty() && e.to_name.is_empty()));
+        // The person's own sign-ins.
+        ev(&alice, LogKind::SignIn, "", "");
+        assert!(mine(&alice, &a).events.iter().all(|e| e.who_shown() == "Alice Example"));
+        let _ = sam;
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

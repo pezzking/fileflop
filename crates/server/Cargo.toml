@@ -52,6 +52,8 @@ ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 # Sign-in through an LDAP directory: its blocking connection, TLS by rustls with ring (as ureq), no OpenSSL.
 ldap3 = { version = "0.12", default-features = false, features = ["sync", "tls-rustls-ring"] }
 # The TLS settings for a directory with its own CA certificate.
+# The public CAs, as ureq trusts them (for the embedding server, which may be a public service).
+webpki-roots = "0.26"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 # Mail (notifications): lettre's blocking SMTP client, TLS by rustls with ring (as above), no async runtime.
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls", "ring", "webpki-roots"] }

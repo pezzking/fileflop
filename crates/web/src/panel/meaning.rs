@@ -104,6 +104,8 @@ impl FileflopApp {
                 ("Needs full-text search", pal.danger)
             } else if info.on && !info.trouble.is_empty() {
                 ("Failing", pal.danger)
+            } else if !info.trouble.is_empty() {
+                ("Failing", pal.danger)
             } else if info.on {
                 ("On", pal.good)
             } else {
@@ -120,6 +122,10 @@ impl FileflopApp {
             }
             ui.add_space(6.0);
             env_check(ui, &env, EMBEDDINGS_ENABLED, &mut f.settings.enabled, "Search by meaning", &pal);
+            if !info.on && !info.trouble.is_empty() {
+                ui.add_space(2.0);
+                note(ui, &format!("{} Search by meaning stays off until that is fixed.", info.trouble), true, &pal);
+            }
             if info.on {
                 ui.add_space(2.0);
                 let have = both(info.files, info.pads).unwrap_or_else(|| "Nothing yet".into());
@@ -160,6 +166,11 @@ impl FileflopApp {
             pair(ui, (EMBEDDINGS_MODEL, "Model", &mut s.model, false, "intfloat/multilingual-e5-base"), (EMBEDDINGS_KEY, "Key", key, true, key_hint));
             pair(ui, (EMBEDDINGS_QUERY_PREFIX, "Before a question", &mut s.query_prefix, false, "query:"), (EMBEDDINGS_TEXT_PREFIX, "Before a text", &mut s.text_prefix, false, "passage:"));
             small(ui, "Some models want words in front, as their page says: E5 models \"query:\" and \"passage:\". Empty for the others.", &pal);
+            ui.add_space(4.0);
+            env_field(ui, &env, EMBEDDINGS_CA_CERT, "CA certificate, a file in the data folder (empty: the one for sign-in, if any)", &mut s.ca_file, false, "embeddings-ca.pem", &pal);
+            if !info.trust.is_empty() {
+                small(ui, &info.trust, &pal);
+            }
             ui.add_space(6.0);
             env_check(ui, &env, EMBEDDINGS_ENCRYPTED, &mut s.encrypted, "Also what is kept encrypted", &pal);
             small(ui, "Encrypted places, and pads when this server has an encryption key. Their text then goes to the embedding server readable.", &pal);

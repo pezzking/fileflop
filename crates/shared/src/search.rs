@@ -69,6 +69,9 @@ pub struct MeaningSettings {
     pub text_prefix: String,
     /// What is kept encrypted is sent too: files of encrypted places and, with a server key, pads.
     pub encrypted: bool,
+    /// A private CA's certificate (PEM, a file in the data folder), trusted besides the public CAs; empty: the
+    /// ones set for sign-in, if any.
+    pub ca_file: String,
 }
 
 /// The same as the page gets them: the key only as "set" or "not set".
@@ -95,6 +98,8 @@ pub struct MeaningInfo {
     /// Why nothing is sent now, as a sentence; empty: nothing is wrong.
     pub trouble: String,
     pub notes: Vec<String>,
+    /// Which CAs the embedding server's certificate is checked against now, as a sentence.
+    pub trust: String,
 }
 
 /// The control panel's page.

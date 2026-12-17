@@ -76,6 +76,11 @@ pub struct Settings {
     pub query_prefix: String,
     pub text_prefix: String,
     pub encrypted: bool,
+    /// A private CA's certificate, a file in the data folder, trusted besides the public CAs.
+    pub ca_file: String,
+    /// The CA files set for sign-in, used when `ca_file` is empty. Not kept: made when the settings are used.
+    #[serde(skip)]
+    pub inherited_ca: Vec<String>,
 }
 
 /// Without the key.
@@ -115,12 +120,43 @@ pub fn check(s: &Settings) -> Result<(), String> {
     if !s.key.is_empty() && !s.key.chars().all(|c| c.is_ascii_graphic()) {
         return Err("The key holds a letter that can't be sent. Type it again.".into());
     }
-    Ok(())
+    crate::ca::tls_config_with_public(&ca_files(s)).map(|_| ())
+}
+
+/// The private CAs trusted for the embedding server besides the public ones: its own file, or when it has none
+/// the ones set for sign-in.
+fn ca_files(s: &Settings) -> Vec<String> {
+    if s.ca_file.trim().is_empty() {
+        s.inherited_ca.clone()
+    } else {
+        vec![s.ca_file.trim().to_string()]
+    }
+}
+
+/// The settings with the sign-in CA files filled in, as they are used.
+fn with_inherited(mut s: Settings, a: &crate::accounts::Accounts) -> Settings {
+    for f in [&a.provider.config.ca_file, &a.ldap.ca_file] {
+        let f = f.trim();
+        if !f.is_empty() && !s.inherited_ca.iter().any(|x| x == f) {
+            s.inherited_ca.push(f.to_string());
+        }
+    }
+    s
+}
+
+/// Which certificates are trusted for the embedding server now, as a sentence.
+fn trust_sentence(s: &Settings) -> String {
+    let own = !s.ca_file.trim().is_empty();
+    let files = ca_files(s);
+    if files.is_empty() {
+        return "Trusts the public CAs only.".into();
+    }
+    format!("Trusts the public CAs and the CA certificate in {}{}.", files.join(" and "), if own { "" } else { " (set for sign-in)" })
 }
 
 pub fn view(s: &Settings) -> MeaningView {
     MeaningView {
-        settings: MeaningSettings { enabled: s.enabled, url: s.url.clone(), model: s.model.clone(), key: None, query_prefix: s.query_prefix.clone(), text_prefix: s.text_prefix.clone(), encrypted: s.encrypted },
+        settings: MeaningSettings { enabled: s.enabled, url: s.url.clone(), model: s.model.clone(), key: None, query_prefix: s.query_prefix.clone(), text_prefix: s.text_prefix.clone(), encrypted: s.encrypted, ca_file: s.ca_file.clone() },
         has_key: !s.key.is_empty(),
     }
 }
@@ -134,7 +170,7 @@ pub fn merged(old: &Settings, n: MeaningSettings) -> Settings {
         _ if endpoint(&url).is_ok() && endpoint(&url) == endpoint(&old.url) => old.key.clone(),
         _ => String::new(),
     };
-    Settings { enabled: n.enabled, url, model: n.model.trim().to_string(), key, query_prefix: n.query_prefix.trim().to_string(), text_prefix: n.text_prefix.trim().to_string(), encrypted: n.encrypted }
+    Settings { enabled: n.enabled, url, model: n.model.trim().to_string(), key, query_prefix: n.query_prefix.trim().to_string(), text_prefix: n.text_prefix.trim().to_string(), encrypted: n.encrypted, ca_file: n.ca_file.trim().to_string(), inherited_ca: Vec::new() }
 }
 
 /// What the kept numbers depend on: with another model, or other words before a text, they are made anew.
@@ -164,8 +200,14 @@ fn used(app: &App) -> Option<Settings> {
     if !crate::search::on(app) {
         return None;
     }
-    let s = app.accounts.lock().unwrap().meaning.clone();
+    let s = settings_in_use(app);
     (s.enabled && check(&s).is_ok()).then_some(s)
+}
+
+/// The saved settings with the sign-in CA files filled in.
+fn settings_in_use(app: &App) -> Settings {
+    let a = app.accounts.lock().unwrap();
+    with_inherited(a.meaning.clone(), &a)
 }
 
 pub fn on(app: &App) -> bool {
@@ -208,7 +250,11 @@ fn embed(s: &Settings, texts: &[String], limit: Duration) -> Result<Vec<Vec<f32>
     let strange = || Fail::Refused("What answers at that address isn't an embedding server as OpenAI's: its answer couldn't be read.".into());
     let url = endpoint(&s.url).map_err(Fail::Refused)?;
     // (A redirect is never followed: the texts and the key go to the address that was set, nowhere else.)
-    let agent = ureq::AgentBuilder::new().timeout_connect(limit.min(Duration::from_secs(10))).timeout(limit).redirects(0).user_agent("Fileflop").build();
+    let mut agent = ureq::AgentBuilder::new().timeout_connect(limit.min(Duration::from_secs(10))).timeout(limit).redirects(0).user_agent("Fileflop");
+    if let Some(tls) = crate::ca::tls_config_with_public(&ca_files(s)).map_err(Fail::Refused)? {
+        agent = agent.tls_config(tls);
+    }
+    let agent = agent.build();
     let mut req = agent.post(&url);
     if !s.key.is_empty() {
         req = req.set("Authorization", &format!("Bearer {}", s.key));
@@ -226,6 +272,9 @@ fn embed(s: &Settings, texts: &[String], limit: Duration) -> Result<Vec<Vec<f32>
             })
         }
         Err(ureq::Error::Transport(t)) => {
+            if let Some(fault) = crate::ca::certificate_fault(&t) {
+                return Err(Fail::Refused(crate::ca::refused("The embedding server's", &fault)));
+            }
             return Err(Fail::Away(match t.kind() {
                 ureq::ErrorKind::Dns => "The embedding server's name isn't known to this server.".into(),
                 ureq::ErrorKind::ConnectionFailed => "The embedding server can't be reached.".into(),
@@ -291,7 +340,10 @@ fn embed_pieces(s: &Settings, texts: &[String]) -> Result<Vec<Option<Vec<f32>>>,
 
 /// "Test": asks the embedding server with the settings as typed; a sentence.
 pub fn try_it(app: &App, n: MeaningSettings) -> Result<String, String> {
-    let s = merged(&app.accounts.lock().unwrap().meaning.clone(), n);
+    let s = {
+        let a = app.accounts.lock().unwrap();
+        with_inherited(merged(&a.meaning, n), &a)
+    };
     check(&s)?;
     let start = Instant::now();
     let v = embed(&s, &["A short test.".to_string()], Duration::from_secs(20)).map_err(|e| e.sentence())?;
@@ -523,12 +575,16 @@ impl Meaning {
 
     pub fn info(&self, app: &App) -> MeaningInfo {
         let on = on(app);
+        let in_use = settings_in_use(app);
+        let trust = trust_sentence(&in_use);
         let k = self.kept.lock().unwrap();
         if !on {
-            return MeaningInfo::default();
+            // Switched on but not usable: say why (a CA file that can't be read, for one).
+            let trouble = if in_use.enabled && crate::search::on(app) { check(&in_use).err().unwrap_or_default() } else { String::new() };
+            return MeaningInfo { trouble, trust, ..Default::default() };
         }
         let files = k.docs.keys().filter(|w| matches!(w, What::File(_))).count() as u64;
-        let mut i = MeaningInfo { on, files, pads: k.docs.len() as u64 - files, waiting: k.waiting, left_files: k.left_files, left_pads: k.left_pads, bytes: k.bytes, trouble: k.trouble.clone(), notes: Vec::new() };
+        let mut i = MeaningInfo { on, files, pads: k.docs.len() as u64 - files, waiting: k.waiting, left_files: k.left_files, left_pads: k.left_pads, bytes: k.bytes, trouble: k.trouble.clone(), notes: Vec::new(), trust };
         if k.full {
             i.notes.push(format!("Full: it keeps at most {} of numbers. The oldest files are left out.", model::human_size(MOST_BYTES)));
         }

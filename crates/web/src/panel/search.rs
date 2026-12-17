@@ -18,7 +18,7 @@ pub const PAGE: super::Page = super::Page {
     kind: super::Kind::Cards,
     words: &[
         ("", &["Full-text search", "Rebuild index"]),
-        ("Search by meaning", &["Address of the embedding server", "Model", "Before a question", "Before a text", "Also what is kept encrypted"]),
+        ("Search by meaning", &["Address of the embedding server", "Model", "Before a question", "Before a text", "CA certificate, a file in the data folder (empty: the one for sign-in, if any)", "Also what is kept encrypted"]),
     ],
     env: &[("Search by meaning", EMBEDDINGS)],
     tag: None,
