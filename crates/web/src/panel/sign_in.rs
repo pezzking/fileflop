@@ -17,7 +17,7 @@ pub const PAGE: super::Page = super::Page {
         (super::access::SCREEN_CAPTION, &["SSO first", "Password first"]),
         (super::access::WHO_CAPTION, &["OIDC groups", "LDAP groups", "People", "Usernames"]),
         (OIDC_CAPTION, &["OpenID Connect", "OIDC sign-in", "Issuer URL", "Client ID", "Client secret", "Redirect URI", "Create an account on first sign-in", "\"groups\" scope", "CA certificate"]),
-        (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Existing accounts", "Match existing accounts by username", "Link OIDC and LDAP accounts", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
+        (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Existing accounts", "Match existing accounts by username", "Link the accounts of one person", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
     ],
     env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
     tag: Some(FileflopApp::sign_in_tag),
@@ -352,9 +352,9 @@ impl FileflopApp {
                 env_check(ui, &env, LDAP_JOIN_BY_NAME, &mut f.settings.join_by_name, "Match existing accounts by username", &pal);
                 small(ui, "Without this, \"alice\" of the directory gets her own account (\"alice2\") when Fileflop already has an \"alice\". Only switch it on when the names mean the same people.", &pal);
                 ui.add_space(2.0);
-                env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, "Link OIDC and LDAP accounts", &pal);
+                env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, "Link the accounts of one person", &pal);
                 // (The risk of it, always seen and in red: the rest of what it does is under the fields.)
-                note(ui, "Only switch it on when your OIDC provider signs people in from this same directory, or someone could get into another person's account.", true, &pal);
+                note(ui, "Only switch it on when the claim and the attribute name one person, and people can't change them themselves. Otherwise someone could get into another person's account.", true, &pal);
                 // (The claim and attribute only while linking is on, or set.)
                 if f.settings.join_provider || env.any(&[LDAP_JOIN_CLAIM, LDAP_JOIN_ATTRIBUTE]) {
                     field_pair(
@@ -365,7 +365,7 @@ impl FileflopApp {
                 }
                 more_about(ui, "ldap-existing", &pal, |ui| {
                     small(ui, "Matching by username: with it, someone of the directory gets into the Fileflop account of the same name, unless that account has a Fileflop password of its own. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
-                    small(ui, "Linking: people who sign in both ways share the account of the directory entry whose attribute holds their claim. Accounts with a Fileflop password are never joined. Active Directory: userPrincipalName.", &pal);
+                    small(ui, "Linking: every OIDC and LDAP login with the same value (the claim, the attribute) opens one account, with the groups and admin rights of all of them. For people with several logins, use what those share: the claim email and the attribute mail. Accounts with a Fileflop password are never linked.", &pal);
                 });
             }
             if let Some((text, bad)) = &f.note {

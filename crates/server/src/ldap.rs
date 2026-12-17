@@ -18,6 +18,8 @@ use std::time::Duration;
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The attribute an entry's e-mail address is read from (the same in OpenLDAP and Active Directory).
 const MAIL: &str = "mail";
+/// Attributes that hold the company, the first one with a value counts.
+const COMPANY: [&str; 2] = ["company", "o"];
 /// What the join with the provider compares when nothing else is set: the provider's claim and the
 /// directory's attribute (Active Directory: `userPrincipalName`).
 pub const JOIN_CLAIM: &str = "preferred_username";
@@ -120,6 +122,8 @@ pub struct Person {
     pub display: String,
     /// The entry's `mail`, when it has one (only ever kept with the account, never written out).
     pub email: String,
+    /// The entry's `company` (Active Directory) or `o`, when it has one.
+    pub company: String,
     /// In the admin group, when one is set. None: no admin group.
     pub admin: Option<bool>,
     /// The names (`cn`) of the directory's groups the person is in, when they were asked for (some
@@ -426,7 +430,7 @@ impl Directory {
 
     /// The entry `filter` finds under the base: one, nobody, or more than one.
     fn search_one(&mut self, s: &Settings, filter: &str) -> Result<Found, Failure> {
-        let mut attrs = vec![s.id_attribute.trim(), s.name_attribute.trim(), MAIL];
+        let mut attrs = vec![s.id_attribute.trim(), s.name_attribute.trim(), MAIL, COMPANY[0], COMPANY[1]];
         if s.join_provider && !s.join_attribute.trim().is_empty() {
             attrs.push(s.join_attribute.trim());
         }
@@ -470,8 +474,9 @@ impl Directory {
         // (Text only, as a claim's value is.)
         let text = |a: &str| entry.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(a)).and_then(|(_, v)| v.first()).map(|v| v.trim().to_string()).unwrap_or_default();
         let join_value = if s.join_provider { text(s.join_attribute.trim()) } else { String::new() };
+        let company = COMPANY.iter().map(|a| text(a)).find(|v| !v.is_empty()).unwrap_or_default();
         let username = username_attribute.as_deref().map(text).unwrap_or_default();
-        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, admin: None, groups: None, join_value, username }))
+        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, company, admin: None, groups: None, join_value, username }))
     }
 
     /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`. An empty `name`:
@@ -657,6 +662,48 @@ pub fn find_for_join(s: &Settings, value: &str) -> Result<Found, Failure> {
     result
 }
 
+/// The directory's entry of someone the provider vouched for, for their name, e-mail and company: the one whose
+/// username is the provider's (the two the list of people is compared with), else the one with their e-mail
+/// address. None when there is none, or several. It gives no way in and no rights (`Accounts::take_details`).
+pub fn find_details(s: &Settings, identity: &crate::oidc::Identity) -> Result<Option<Person>, Failure> {
+    let username = s.username_attribute_used().filter(|a| valid_attribute(a)).zip(identity.username.clone());
+    let email = Some(MAIL.to_string()).zip(Some(identity.email.trim().to_string()).filter(|e| !e.is_empty() && !identity.email_unchecked));
+    let mut d = Directory::open(s)?;
+    let result = (|| {
+        d.service_bind(s)?;
+        for (attribute, value) in [username, email].into_iter().flatten() {
+            if let Found::One(p) = d.search_one(s, &join_filter(&attribute, &value))? {
+                return Ok(Some(p));
+            }
+        }
+        Ok(None)
+    })();
+    d.close();
+    result
+}
+
+/// Brings the details of someone who signed in through the provider up to date from the directory, whenever
+/// it is set up. The directory is asked without holding the accounts. Never fails: a directory that can't
+/// answer is said on the server's output, and the details stay as they were.
+pub fn refresh_details(accounts: &crate::http::Lock<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: &dyn Fn(&Settings, &crate::oidc::Identity) -> Result<Option<Person>, Failure>) {
+    let s = accounts.lock().unwrap().ldap.clone();
+    if !s.enabled {
+        return;
+    }
+    match look(&s, identity) {
+        Ok(Some(p)) => {
+            let mut a = accounts.lock().unwrap();
+            if a.take_details(identity, &p) {
+                if let Err(e) = a.save() {
+                    eprintln!("fileflop: a person's details from the directory couldn't be saved: {e}");
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(f) => eprintln!("fileflop: a person's details couldn't be read from the directory: {}", f.for_admin()),
+    }
+}
+
 /// How the directory is asked for the join (`find_for_join`; tests give a made-up directory).
 pub type JoinLookup<'a> = &'a dyn Fn(&Settings, &str) -> Result<Found, Failure>;
 
@@ -671,7 +718,7 @@ pub fn entry_for_provider(accounts: &crate::http::Lock<crate::accounts::Accounts
         Ok(Found::One(p)) => Some(p),
         Ok(Found::Nobody) | Ok(Found::NotMember) => None,
         Ok(Found::Many) => {
-            eprintln!("fileflop: joining a sign-in through the organisation with the directory: more than one entry of the directory has that value, so no join was made.");
+            eprintln!("fileflop: joining a sign-in through the organisation with the directory: more than one entry of the directory has that value, so none was linked now. Each is linked when the person signs in with its name and password.");
             None
         }
         Err(f) => {
@@ -998,6 +1045,7 @@ pub fn try_it(app: &crate::http::App, t: fileflop_shared::api::DirectoryTry) -> 
             // What would happen, on a copy of the accounts.
             let mut a = app.accounts.lock().unwrap().clone();
             a.ldap = s;
+            a.trying = true;
             let scratch = std::env::temp_dir().join("fileflop-ldap-try-unused");
             let how = if t.password.is_empty() { "Found (the password wasn't tried)" } else { "The password is right" };
             let shown = if p.display.is_empty() { p.dn.clone() } else { format!("{} ({})", p.display, p.dn) };
@@ -1080,7 +1128,7 @@ mod tests {
 
     #[test]
     fn people_named_or_in_a_group_may_sign_in() {
-        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), admin: None, groups: None, username: username.into(), join_value: String::new() };
+        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), company: String::new(), admin: None, groups: None, username: username.into(), join_value: String::new() };
         let in_staff = |g: &str| Ok(g == "staff");
         let nobody = |_: &str| Ok(false);
         let mut s = Settings::default();

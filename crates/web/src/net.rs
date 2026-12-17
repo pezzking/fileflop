@@ -16,10 +16,20 @@ pub enum Body {
 pub enum Signal {
     /// It is open (again).
     Open,
-    /// It broke; the browser tries again by itself.
+    /// It broke, or went silent; it is tried again by itself.
     Lost,
     /// One piece of news, as the server wrote it.
     News(String),
+}
+
+/// Whether the connection for the news is to be made anew: it isn't open 10 seconds after the last try (the browser
+/// gave up on it, or asked over a connection that had died too), or it is, and nothing was heard for more than
+/// twice as long as the server is ever silent.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn news_is_dead(open: bool, silent_ms: f64) -> bool {
+    let most = if open { fileflop_shared::api::NEWS_EVERY as f64 * 2.0 + 5.0 } else { 10.0 };
+    // (A clock that was set back counts as silence too.)
+    silent_ms > most * 1000.0 || silent_ms < -most * 1000.0
 }
 
 const UNREACHABLE: &str = "The server can't be reached. Check the connection and try again.";
@@ -151,7 +161,13 @@ mod browser {
             format!("p{n:x}{:x}", (js_sys::Math::random() * 1e15) as u64)
         };
         static NEWS: std::cell::RefCell<Option<web_sys::EventSource>> = const { std::cell::RefCell::new(None) };
+        /// What gets the news while the page listens, and when something was last heard (or it was last tried).
+        static TELL: std::cell::RefCell<Option<Tell>> = const { std::cell::RefCell::new(None) };
+        static HEARD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+        static WATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
+
+    type Tell = std::rc::Rc<dyn Fn(super::Signal)>;
 
     /// This open page's own name (made up when it starts), sent with every change so the server
     /// doesn't tell the page about what it did itself.
@@ -159,23 +175,62 @@ mod browser {
         PAGE.with(|p| p.clone())
     }
 
-    /// Opens the connection on which the server tells this page what changed. `on` gets what arrives.
+    /// Opens the connection on which the server tells this page what changed. `on` gets what arrives, until
+    /// `stop_listening`.
     pub fn listen(on: impl Fn(super::Signal) + 'static) {
-        stop_listening();
+        TELL.with(|t| *t.borrow_mut() = Some(std::rc::Rc::new(on)));
+        connect();
+        watch();
+    }
+
+    /// Looks every few seconds, and when the page is looked at again, whether the connection still lives. The
+    /// browser gives up for good when a tunnel or proxy answers with an error once, and doesn't notice a connection
+    /// that died while the computer slept. (Beside the drawing, which stands still in a hidden tab.)
+    fn watch() {
+        if WATCHED.with(|w| w.replace(true)) {
+            return;
+        }
+        let Some(w) = window() else { return };
+        let look = Closure::<dyn FnMut()>::new(|| {
+            let Some(on) = TELL.with(|t| t.borrow().clone()) else { return };
+            let open = NEWS.with(|n| n.borrow().as_ref().is_some_and(|s| s.ready_state() == web_sys::EventSource::OPEN));
+            if super::news_is_dead(open, js_sys::Date::now() - HEARD.with(|h| h.get())) {
+                on(super::Signal::Lost);
+                connect();
+            }
+        });
+        let f: &js_sys::Function = look.as_ref().unchecked_ref();
+        let _ = w.set_interval_with_callback_and_timeout_and_arguments_0(f, 5000);
+        for event in ["focus", "online", "pageshow"] {
+            let _ = w.add_event_listener_with_callback(event, f);
+        }
+        if let Some(doc) = w.document() {
+            let _ = doc.add_event_listener_with_callback("visibilitychange", f);
+        }
+        look.forget();
+    }
+
+    fn connect() {
+        close();
+        let Some(on) = TELL.with(|t| t.borrow().clone()) else { return };
+        HEARD.with(|h| h.set(js_sys::Date::now()));
         let Ok(source) = web_sys::EventSource::new(&super::url("/api/events", &[("me", &page_name())])) else { return };
-        let on = std::rc::Rc::new(on);
         let (a, b, c) = (on.clone(), on.clone(), on);
         let message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+            HEARD.with(|h| h.set(js_sys::Date::now()));
             if let Some(text) = e.data().as_string() {
                 a(super::Signal::News(text));
             }
         });
-        let open = Closure::<dyn FnMut()>::new(move || b(super::Signal::Open));
+        let open = Closure::<dyn FnMut()>::new(move || {
+            HEARD.with(|h| h.set(js_sys::Date::now()));
+            b(super::Signal::Open);
+        });
         let error = Closure::<dyn FnMut()>::new(move || c(super::Signal::Lost));
         source.set_onmessage(Some(message.as_ref().unchecked_ref()));
         source.set_onopen(Some(open.as_ref().unchecked_ref()));
         source.set_onerror(Some(error.as_ref().unchecked_ref()));
-        // (The closures live as long as the page: three small ones per sign-in.)
+        // (The closures live as long as the page: three small ones per connection.)
         message.forget();
         open.forget();
         error.forget();
@@ -183,6 +238,11 @@ mod browser {
     }
 
     pub fn stop_listening() {
+        TELL.with(|t| t.borrow_mut().take());
+        close();
+    }
+
+    fn close() {
         NEWS.with(|n| {
             if let Some(source) = n.borrow_mut().take() {
                 source.set_onmessage(None);
@@ -598,7 +658,17 @@ mod local {
 
 #[cfg(test)]
 mod tests {
+    use super::news_is_dead;
     use super::{encode, url};
+
+    #[test]
+    fn a_silent_connection_is_made_anew() {
+        assert!(!news_is_dead(true, 25_000.0), "one sign of life late");
+        assert!(news_is_dead(true, 46_000.0));
+        assert!(!news_is_dead(false, 5_000.0), "not again at once");
+        assert!(news_is_dead(false, 11_000.0));
+        assert!(news_is_dead(true, -3_600_000.0), "the clock was set back");
+    }
 
     #[test]
     fn values_in_addresses_are_encoded() {

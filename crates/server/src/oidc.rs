@@ -49,6 +49,8 @@ pub struct Identity {
     pub subject: String,
     pub name: String,
     pub email: String,
+    /// The provider says it didn't check the e-mail address.
+    pub email_unchecked: bool,
     /// The names in the `groups` claim; None when the provider sent none (groups are then left as they are).
     pub groups: Option<Vec<String>>,
     /// The value of the claim the join with the directory compares (`ldap::Settings::join_claim`), when it
@@ -562,15 +564,20 @@ fn identity_from_token(
             .filter(|v| !claim.trim().is_empty() && !v.is_empty() && v.chars().count() <= crate::ldap::MOST_JOIN_VALUE && !v.chars().any(char::is_control))
             .map(str::to_owned)
     };
-    let join_value = value_of(join_claim);
     // (An e-mail address the provider says it didn't check names nobody: anyone could have typed it.)
-    let unchecked = username_claim.trim() == "email" && matches!(claims.get("email_verified"), Some(Value::Bool(false)));
-    let username = if unchecked { None } else { value_of(username_claim) };
+    let unchecked = match claims.get("email_verified") {
+        Some(Value::Bool(checked)) => !checked,
+        Some(Value::String(checked)) => checked.trim().eq_ignore_ascii_case("false"),
+        _ => false,
+    };
+    let names_someone = |claim: &str| if unchecked && claim.trim() == "email" { None } else { value_of(claim) };
+    let (join_value, username) = (names_someone(join_claim), names_someone(username_claim));
     Ok(Identity {
         issuer: issuer.to_owned(),
         subject: subject.to_owned(),
         name: name.to_owned(),
         email: email.to_owned(),
+        email_unchecked: unchecked,
         groups,
         join_value,
         username,
@@ -981,6 +988,7 @@ mod tests {
                 subject: "user-42".to_owned(),
                 name: "Alice Example".to_owned(),
                 email: "alice@example.com".to_owned(),
+                email_unchecked: false,
                 groups: None,
                 join_value: None,
                 username: Some("alice".to_owned()),
@@ -1547,6 +1555,11 @@ mod tests {
         assert_eq!(read("upn", &[("upn", json!(["alice"]))]), None, "only text");
         assert_eq!(read("email", &[]).as_deref(), Some("alice@example.com"));
         assert_eq!(read("email", &[("email_verified", json!(false))]), None, "an address nobody checked names nobody");
+        assert_eq!(read("email", &[("email_verified", json!("false"))]), None, "written as text too");
+        // The same for the claim accounts are linked by.
+        let claims = json!({"iss": "https://login.example.org", "aud": CLIENT, "sub": "s", "exp": 2_000_000_000u64, "nonce": "n-1", "email": "alice@example.com", "email_verified": false});
+        let who = identity_from_token(&make_token(&claims, false), "https://login.example.org", CLIENT, "n-1", 1_900_000_000, "email", "sub").unwrap();
+        assert!(who.join_value.is_none() && who.email_unchecked);
     }
 
     #[test]

@@ -1570,7 +1570,7 @@ mod tests {
         let d = scratch("env-nobody");
         let mut a = Accounts::default();
         a.provider.create_accounts = true;
-        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), groups: None, username: None, join_value: None };
+        let who = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "abc".into(), name: "riley".into(), email: String::new(), email_unchecked: false, groups: None, username: None, join_value: None };
         assert!(first_admin_made(&a).unwrap_err().contains("no admin yet"));
         a.add_user("alice", "", Some("a long password"), Role::Admin, None, &d.join("homes")).unwrap();
         assert!(first_admin_made(&a).is_ok());

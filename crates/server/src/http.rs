@@ -519,7 +519,7 @@ fn remember(pending: &mut HashMap<String, Pending>, key: &str, p: Pending, now: 
     true
 }
 
-fn provider_back(req: Request, app: &App) {
+fn provider_back(req: Request, app: &Arc<App>) {
     let key = cookie(&req, PROVIDER_COOKIE).unwrap_or_default();
     let from = crate::log::address(&req);
     let query = req.url().split_once('?').map(|(_, q)| q.to_string()).unwrap_or_default();
@@ -535,7 +535,16 @@ fn provider_back(req: Request, app: &App) {
     let result = match started {
         None => Err("The sign-in took too long or was started elsewhere. Please try again.".to_string()),
         Some(p) => crate::oidc::finish(&config, &redirect_address(app), &query, &p.started, &join_claim, &username_claim).and_then(|identity| {
-            crate::ldap::provider_sign_in(&app.accounts, &identity, &crate::ldap::find_for_join, &store::homes_dir())
+            let user = crate::ldap::provider_sign_in(&app.accounts, &identity, &crate::ldap::find_for_join, &store::homes_dir())?;
+            // The directory knows more about people than the provider. Someone without a full name yet waits for it;
+            // else it is asked beside the sign-in, which then never waits for a directory that is away.
+            if crate::accounts::no_real_name(&user) {
+                crate::ldap::refresh_details(&app.accounts, &identity, &crate::ldap::find_details);
+            } else {
+                let app = app.clone();
+                std::thread::spawn(move || crate::ldap::refresh_details(&app.accounts, &identity, &crate::ldap::find_details));
+            }
+            Ok(user)
         }),
     };
     match result {

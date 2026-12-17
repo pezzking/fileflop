@@ -752,7 +752,12 @@ pub enum News {
     /// The server ends this connection (signed out, switched off, or the page fell behind): the page
     /// asks where it stands and connects again if it may.
     Closed,
+    /// Nothing happened: said now and then, so the page can tell a quiet connection from a dead one.
+    Here,
 }
+
+/// The server says `News::Here` after this many seconds without other news.
+pub const NEWS_EVERY: u64 = 20;
 
 // ───────────────────────── sign-in through an LDAP directory ─────────────────────────
 

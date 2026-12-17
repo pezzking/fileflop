@@ -72,7 +72,7 @@ pub fn run(app: &App, by: Option<&crate::accounts::User>) -> SyncReport {
         // (Taylor came from the directory once and has left its groups since.)
         let mut a = app.accounts.lock().unwrap();
         if let Some(u) = a.users.iter_mut().find(|u| u.name == "taylor" && !u.has_ldap()) {
-            u.links.push(Linked::Ldap { id: "taylor-left".into() });
+            u.links.push(Linked::ldap("taylor-left"));
         }
         drop(a);
         Ok(sample_people())
@@ -131,8 +131,9 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
         // Accounts of the directory whose person isn't let in any more (and still could come in).
         let ids: Vec<&str> = everyone.people.iter().map(|(_, p)| p.id.as_str()).collect();
         for u in a.users.iter().filter(|u| u.works()) {
-            let theirs = u.links.iter().find_map(|l| if let Linked::Ldap { id } = l { Some(id.as_str()) } else { None });
-            if theirs.is_some_and(|id| !ids.contains(&id)) {
+            // (Someone with several entries is gone when none of them is let in.)
+            let theirs: Vec<&str> = u.links.iter().filter_map(|l| if let Linked::Ldap { id, .. } = l { Some(id.as_str()) } else { None }).collect();
+            if !theirs.is_empty() && !theirs.iter().any(|id| ids.contains(id)) {
                 r.gone.push(SyncGone { id: u.id.clone(), name: u.name.clone(), shown: u.shown_name().to_string() });
             }
         }
@@ -161,7 +162,7 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
 fn sample_people() -> crate::ldap::Everyone {
     let one = |name: &str, display: &str, admin: bool| {
         let id = name.replace('@', "-at-");
-        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), admin: Some(admin), groups: None, username: String::new(), join_value: String::new() })
+        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: Some(admin), groups: None, username: String::new(), join_value: String::new() })
     };
     crate::ldap::Everyone { people: vec![one("robin@example.com", "Robin Example", true), one("quinn@example.com", "Quinn Example", false), one("quinn@example.org", "Quinn Other", false), one("drew@example.com", "Drew Example", false)], skipped: 1 }
 }
@@ -249,7 +250,7 @@ mod tests {
     }
 
     fn person(id: &str, display: &str, admin: bool) -> Person {
-        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), admin: Some(admin), groups: Some(vec!["staff".into()]), username: String::new(), join_value: format!("{id}@example.com") }
+        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), company: String::new(), admin: Some(admin), groups: Some(vec!["staff".into()]), username: String::new(), join_value: format!("{id}@example.com") }
     }
 
     /// A scratch data folder for the thread, a first admin, and a mounted source "NAS" with "users" in it.
@@ -326,7 +327,7 @@ mod tests {
             a.provider.config.issuer = "https://login.example.com".into();
             a.provider.create_accounts = true;
             a.ldap.join_provider = true;
-            let id = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "sub-riley".into(), name: "riley@example.com".into(), email: "riley@example.com".into(), groups: None, username: None, join_value: Some("riley@example.com".into()) };
+            let id = crate::oidc::Identity { issuer: "https://login.example.com".into(), subject: "sub-riley".into(), name: "riley@example.com".into(), email: "riley@example.com".into(), email_unchecked: false, groups: None, username: None, join_value: Some("riley@example.com".into()) };
             let (u, joined) = a.user_for_identity_joined(&id, Some(&person("riley", "Riley Reader", false)), &store::homes_dir()).unwrap();
             assert!(joined && u.id == riley_id);
             assert_eq!(a.users.len(), count, "no second account");

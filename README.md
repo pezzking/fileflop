@@ -235,14 +235,22 @@ usual screen; a Fileflop password is tried first, so an admin with one can alway
 account only when you allow it, and joins an existing account of the same name only when you switch that on, and
 never one that has a Fileflop password of its own (link those by hand under "Linked sign-in" on the Users page).
 
-**One account for both ways in.** Someone who signs in through the OpenID Connect provider and also with their
-directory name gets two accounts, unless you switch on "One account for the directory and your organisation's sign-in"
-on the directory's card (off by default). Fileflop then looks the provider's claim (`preferred_username`) up in the
-directory's attribute (`uid`; `userPrincipalName` in Active Directory), and both ways in lead to that entry's
-account, whichever comes first. Only switch it on when the provider signs people in from this same directory. It
-never joins an account that has a Fileflop password, is disabled, or already has that way in. Two accounts one
-person already has (one from each way in) become one at their next sign-in: the older is kept, with both ways in,
-the groups of both, and the other's files in a folder "From <its name>"; sharing links and API keys of the other end.
+**One account for all logins of one person.** Someone who signs in through the OpenID Connect provider and also with
+their directory name, or who has several logins at either, gets an account for each, unless you switch on "Link the
+accounts of one person" on the directory's card (off by default; both ways in must be set up). Then every login with
+the same value opens the same account, whichever comes first: the provider's claim (`preferred_username`) and the
+directory's attribute (`uid`) are compared, whatever the capitals. For people with several logins, use what those
+share: the claim `email` and the attribute `mail`. Only switch it on when the two name one person and people can't
+change them themselves; an address the provider says it didn't verify is never used. The account has the groups of all
+its logins, and is an admin when one of them is in the admin group, each as it was at that login's last sign-in.
+Accounts with a Fileflop password are never linked, and someone whose account is disabled stays out with their other
+logins too. Accounts a person already has become one once each login was used again: the oldest is kept, with the
+groups of all, and the others' files in a folder "From <its name>"; sharing links and API keys of the others end.
+
+**Names from the directory.** With a directory set up, Fileflop also asks it about people who sign in through the
+provider: their full name, e-mail address and company (`company` or `o`) come from there, and follow it when they
+change. The person is found by username (the claim and attribute under "Who may sign in"), else by e-mail address. What
+an admin typed stays. It gives no rights, and a directory that is away never keeps anyone out.
 
 **Only certain groups may sign in through the provider.** On the provider's card, "Only these groups may sign in"
 takes names with commas. Then only someone whose `groups` claim holds one of them (whatever the capitals) gets in;
@@ -256,7 +264,7 @@ this nor the directory's groups. A refused sign-in is noted in the activity log,
 person opens their page: where their files are, full name, e-mail, company, a note and an expiry date, besides the
 password, the role and the linked sign-in. After the expiry date (by the server's clock) the person can't sign in and pages they have open stop
 working. The time of their last sign-in is kept, whichever way they came in. The OpenID Connect provider and the directory
-(its `mail`) fill in a name and an e-mail address that are still empty, never over what an admin typed. E-mail
+fill in a name and an e-mail address, never over what an admin typed. E-mail
 addresses are shown only to admins and never written to the server's output.
 
 **Lists and their pages.** Groups, shared sections, external storage, API keys and sharing links are tables too. A
@@ -377,7 +385,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | Variables | What they set |
 |---|---|
 | `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE`, `_CA_CERT` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them, or who are named on the Sign-in page, may sign in there. The groups stay when the variable goes, and can then be changed on that page (`_MEMBER_GROUP` of LDAP too). `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups`. `_CA_CERT`: for a provider whose certificate a private CA made, that CA's certificate (PEM), a file in `/data`; then only that CA is trusted there |
-| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account for the provider and the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
+| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account of all logins of a person, at the provider and in the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_OIDC_USERNAME_CLAIM`, `FILEFLOP_LDAP_USERNAME_CLAIM` | What the people named under "Who may sign in" are compared with: a claim of the provider (`preferred_username`) and an attribute of the directory (the one in `_FILTER`). Only set here; they switch nothing on |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_EMBEDDINGS_URL`, `_MODEL`, `_KEY`, `_QUERY_PREFIX`, `_TEXT_PREFIX`, `_ENCRYPTED` (1: also what is kept encrypted), `_ENABLED` | Search by meaning: the embedding server |

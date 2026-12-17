@@ -680,6 +680,8 @@ pub struct FileflopApp {
     listening: bool,
     news_open: bool,
     news_lost: bool,
+    /// When the server was last asked whether the person is still signed in, because the news was away.
+    state_asked: Option<Instant>,
     /// When to quietly ask again for what is shown, because the server said it changed.
     refresh_at: Option<Instant>,
     /// While the news can't be had, the page looks again by itself now and then.
@@ -811,6 +813,7 @@ impl FileflopApp {
             listening: false,
             news_open: false,
             news_lost: false,
+            state_asked: None,
             refresh_at: None,
             looked_at: Instant::now(),
             state: None,
@@ -1124,9 +1127,10 @@ impl FileflopApp {
                     }
                 }
                 net::Signal::Lost => {
-                    if self.news_open {
-                        self.news_open = false;
-                        self.news_lost = true;
+                    let was_open = std::mem::replace(&mut self.news_open, false);
+                    self.news_lost = true;
+                    if was_open || self.state_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+                        self.state_asked = Some(Instant::now());
                         // Signed out elsewhere, or switched off? The state says; else the browser reconnects.
                         self.get("/api/state".into(), |app, r: Result<State, String>| {
                             if let Ok(s) = r {
@@ -1173,7 +1177,8 @@ impl FileflopApp {
                             }
                         });
                     }
-                    Err(_) => {}
+                    // (`Here`: only a sign of life, net.rs.)
+                    Ok(News::Here) | Err(_) => {}
                 },
             }
         }

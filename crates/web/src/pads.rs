@@ -18,6 +18,8 @@ const BOTH_FROM: f32 = 620.0;
 const HISTORY_WIDTH: f32 = 250.0;
 /// An edit the server didn't confirm within this time is asked after.
 const ASK_AFTER: Duration = Duration::from_secs(4);
+/// And asked again when no answer came within this time.
+const ASK_AGAIN: Duration = Duration::from_secs(10);
 
 /// The text of an earlier version, as the server sends it.
 #[derive(serde::Deserialize)]
@@ -248,7 +250,8 @@ pub struct OpenPad {
     /// When the edit that is on its way was sent.
     sent_at: Option<Instant>,
     /// "What did I miss?" is being asked.
-    asking: bool,
+    /// Since when the server is being asked what this page missed.
+    asking: Option<Instant>,
     problem: Option<String>,
     history_open: bool,
     history: Option<Vec<PadVersion>>,
@@ -280,7 +283,7 @@ impl OpenPad {
             title: open.info.title.clone(),
             kept_title: open.info.title.clone(),
             sent_at: None,
-            asking: false,
+            asking: None,
             problem: None,
             history_open: false,
             history: None,
@@ -540,15 +543,16 @@ impl FileflopApp {
     /// Asks the server what this page missed (the news was away, or an edit wasn't confirmed).
     pub fn pad_ask(&mut self) {
         let Some(p) = self.pads.open.as_mut() else { return };
-        if p.asking {
+        // (An answer that stays away, on a connection that died, doesn't keep it from asking again.)
+        if p.asking.is_some_and(|t| t.elapsed() < ASK_AGAIN) {
             return;
         }
-        p.asking = true;
+        p.asking = Some(Instant::now());
         let (id, epoch, revision) = (p.id().to_string(), p.client.epoch.clone(), p.client.revision.to_string());
         let wanted = id.clone();
         self.get(net::url("/api/pad/since", &[("pad", &id), ("epoch", &epoch), ("revision", &revision)]), move |app, r: Result<PadSince, String>| {
             let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == wanted) else { return };
-            p.asking = false;
+            p.asking = None;
             match r {
                 Ok(PadSince::Edits(edits)) => {
                     for e in &edits {

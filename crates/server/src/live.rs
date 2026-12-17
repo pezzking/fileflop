@@ -20,8 +20,9 @@ const MOST_PER_PERSON: usize = 12;
 const MOST: usize = 600;
 /// News waiting for one page. A page that doesn't take its news is let go; it connects again and reloads.
 const WAITING: usize = 256;
-/// A line is sent this often when there is no news, so a page that went away is noticed.
-const KEEP_ALIVE: Duration = Duration::from_secs(20);
+/// A line is sent this often when there is no news, so a page that went away is noticed here, and a connection
+/// that died on the way (a tunnel, a computer that slept) is noticed there.
+const KEEP_ALIVE: Duration = Duration::from_secs(fileflop_shared::api::NEWS_EVERY);
 /// Folders that are open in a page are looked at this often for changes made outside Fileflop.
 const LOOK_EVERY: Duration = Duration::from_secs(4);
 /// A folder with more in it than this is only watched by its own date, not by each file's.
@@ -259,7 +260,7 @@ pub fn stream(req: tiny_http::Request, app: std::sync::Arc<App>, user: String, s
         while ok {
             let text = match rx.recv_timeout(KEEP_ALIVE) {
                 Ok(news) => format!("data: {news}\n\n"),
-                Err(RecvTimeoutError::Timeout) => ": still here\n\n".to_string(),
+                Err(RecvTimeoutError::Timeout) => format!("data: {}\n\n", serde_json::to_string(&News::Here).unwrap_or_default()),
                 Err(RecvTimeoutError::Disconnected) => {
                     // Said in so many words, because the connection itself may stay open a while longer.
                     let bye = format!("data: {}\n\n", serde_json::to_string(&News::Closed).unwrap_or_default());
