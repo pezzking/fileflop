@@ -233,6 +233,14 @@ pub fn joined(user: &User, words: &str) {
     write(&e);
 }
 
+/// An admin downloaded the control panel's settings (export.rs): which file, never what is in it.
+pub fn exported(user: &User, file: &str) {
+    let mut e = by(LogKind::Settings, user);
+    e.to = file.to_string();
+    e.detail = "Exported the settings".into();
+    write(&e);
+}
+
 pub fn signed_out(user: &User) {
     write(&by(LogKind::SignOut, user));
 }

@@ -50,7 +50,7 @@ impl Env {
     }
 
     /// Whether `name` (or its file) is given at all. An empty variable counts as not given.
-    fn given(&self, name: &str) -> bool {
+    pub(crate) fn given(&self, name: &str) -> bool {
         self.0.get(name).is_some_and(|v| !v.is_empty()) || (is_secret(name) && self.0.get(&format!("{name}_FILE")).is_some_and(|v| !v.is_empty()))
     }
 

@@ -921,7 +921,7 @@ impl FileflopApp {
         self.ctx.request_repaint_after(wait);
     }
 
-    fn send_raw(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<Vec<u8>, String>) + 'static) {
+    pub(crate) fn send_raw(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<Vec<u8>, String>) + 'static) {
         let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
         net::spawn(async move {
             let answer = net::fetch(method, &url, body).await;
