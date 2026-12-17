@@ -225,7 +225,7 @@ pub(crate) fn editing_holds(port: u16, root: &Path, home: &str, session: &str, m
     assert_eq!(header_of(&head, "X-Frame-Options"), "DENY");
     let (status, head, body) = ask(port, "GET", "/edit?root=x&path=/a.txt", &[], b"");
     assert_eq!(status, 200);
-    assert!(text(&body).contains("/edit/edit.js"));
+    assert!(text(&body).contains("\"/edit/edit.js?v=") && text(&body).contains("\"/edit/edit.css?v="), "named with their version");
     assert_eq!(header_of(&head, "X-Frame-Options"), "DENY");
     assert_eq!(header_of(&head, "Content-Security-Policy"), EDIT_POLICY);
     let (status, head, body) = ask(port, "GET", "/edit/theme.css", &me, b"");

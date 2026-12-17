@@ -1,5 +1,9 @@
 // Starts Fileflop's page: loads the WebAssembly and hands it the canvas.
-import init, { WebHandle } from "./fileflop_web.js";
+
+// This version's mark ("?v=…", put in the page by the server). The script and the WebAssembly are asked for with
+// it, so a browser or a proxy that kept the script of an older version never brings it together with a newer
+// WebAssembly (they only work as a pair).
+const VERSION = new URL(import.meta.url).search;
 
 const loading = document.getElementById("loading");
 const say = (text) => { document.getElementById("loading-text").textContent = text; loading.style.display = "flex"; };
@@ -178,7 +182,8 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 try {
-  await init();
+  const { default: init, WebHandle } = await import("./fileflop_web.js" + VERSION);
+  await init({ module_or_path: new URL("./fileflop_web_bg.wasm" + VERSION, import.meta.url) });
   const handle = new WebHandle();
   await handle.start(document.getElementById("fileflop"));
   loading.style.display = "none";

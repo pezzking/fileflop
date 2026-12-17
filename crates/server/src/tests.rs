@@ -1979,6 +1979,22 @@ fn the_server_lets_in_only_who_signed_in() {
     std::fs::write(web.join("app.js"), b"a newer page").unwrap();
     assert_eq!(ask(port, "GET", "/app.js", &[("Accept-Encoding", "br"), ("If-None-Match", &tag)], b"").2, b"a newer page");
 
+    // The page names its script and WebAssembly with a mark of this version: another once either is another,
+    // and then the page a browser kept isn't "still the same" either.
+    std::fs::write(web.join("index.html"), b"<script src=\"/start.js?v=page\"></script>").unwrap();
+    std::fs::write(web.join("fileflop_web.js"), b"one").unwrap();
+    let front = |known: &str| {
+        let (status, head, body) = ask(port, "GET", "/", &[("If-None-Match", known)], b"");
+        (status, head.lines().find_map(|l| l.strip_prefix("ETag: ")).expect("a tag").trim().to_string(), String::from_utf8(body).unwrap(), head)
+    };
+    let (status, tag, first, head) = front("");
+    assert!(status == 200 && first.contains("/start.js?v=") && !first.contains("?v=page") && head.contains("Content-Security-Policy: default-src 'self'"), "{first}");
+    assert_eq!(front(&tag).0, 304);
+    std::fs::write(web.join("fileflop_web.js"), b"another").unwrap();
+    let (status, _, second, _) = front(&tag);
+    assert!(status == 200 && second != first);
+    assert_eq!(ask(port, "GET", "/app.js?v=abc", &[], b"").2, b"a newer page", "the mark is no part of the name");
+
     // Nothing without signing in.
     assert_eq!(get(port, "/api/list?root=x&path=/").0, 401);
     assert_eq!(get(port, "/api/comments?root=x&path=/").0, 401);

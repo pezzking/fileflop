@@ -8,9 +8,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/logo.png">
-<!-- Both fetched at once, not one after the other. -->
-<link rel="modulepreload" href="/fileflop_web.js">
-<link rel="preload" href="/fileflop_web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<!-- Both fetched at once, not one after the other. "?v=page": the server puts this version's mark there (page_file). -->
+<link rel="modulepreload" href="/fileflop_web.js?v=page">
+<link rel="preload" href="/fileflop_web_bg.wasm?v=page" as="fetch" type="application/wasm" crossorigin>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1117; }
   @media (prefers-color-scheme: light) { html, body { background: #f7f8fc; } }
@@ -24,6 +24,6 @@
 <canvas id="fileflop"></canvas>
 <div id="loading"><img src="/logo.png" alt=""><span id="loading-text">Opening Fileflop…</span>
   <noscript>Fileflop needs JavaScript to be switched on in this browser.</noscript></div>
-<script type="module" src="/start.js"></script>
+<script type="module" src="/start.js?v=page"></script>
 </body>
 </html>

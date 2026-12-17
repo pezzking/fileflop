@@ -421,6 +421,19 @@ fn content_type(name: &str) -> &'static str {
     }
 }
 
+/// What marks the page as it is now: another once its script, its WebAssembly or `start.js` is another.
+/// `index.html` names them with it ("?v=…"), so a browser or a proxy that keeps them longer than it is told
+/// (Cloudflare makes it hours for scripts) never brings parts of two versions together.
+fn page_mark(web: &std::path::Path) -> String {
+    use sha2::Digest;
+    let mut all = sha2::Sha256::new();
+    for name in ["index.html", "start.js", "fileflop_web.js", "fileflop_web_bg.wasm"] {
+        all.update(std::fs::metadata(web.join(name)).map(|md| crate::editors::stamp_of(&md)).unwrap_or_default());
+        all.update(b"/");
+    }
+    all.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// The page's own files: only names made of plain characters, only from the page's folder.
 fn page_file(req: Request, app: &App, name: &str) {
     let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) && !name.starts_with('.');
@@ -429,10 +442,23 @@ fn page_file(req: Request, app: &App, name: &str) {
         (true, Ok(file)) => {
             // The browser keeps the page and asks each time whether it is still the same one: then a few bytes
             // go over the line instead of all of it.
-            let tag = file.metadata().map(|md| format!("\"{}\"", crate::editors::stamp_of(&md))).unwrap_or_default();
+            let mark = (name == "index.html").then(|| page_mark(&app.web_dir));
+            let tag = match &mark {
+                Some(m) => format!("\"{m}\""),
+                None => file.metadata().map(|md| format!("\"{}\"", crate::editors::stamp_of(&md))).unwrap_or_default(),
+            };
             let known = req.headers().iter().filter(|h| h.field.equiv("If-None-Match")).any(|h| h.value.as_str().split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
             if !tag.is_empty() && known {
                 let r = Response::from_data(Vec::new()).with_status_code(304).with_header(header("ETag", &tag)).with_header(header("Cache-Control", "no-cache")).with_header(header("Vary", "Accept-Encoding"));
+                return respond(req, r);
+            }
+            if let Some(mark) = mark {
+                let Ok(html) = std::fs::read_to_string(&path) else { return respond(req, problem(404, "Not found.")) };
+                let r = Response::from_data(html.replace("?v=page", &format!("?v={mark}")).into_bytes())
+                    .with_header(header("Content-Type", content_type(name)))
+                    .with_header(header("Cache-Control", "no-cache"))
+                    .with_header(header("ETag", &tag))
+                    .with_header(header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
                 return respond(req, r);
             }
             // The packed copy made with the page (`.br` beside the file), when the browser takes it. (Never one
@@ -446,9 +472,6 @@ fn page_file(req: Request, app: &App, name: &str) {
             }
             if !tag.is_empty() {
                 r = r.with_header(header("ETag", &tag));
-            }
-            if name == "index.html" {
-                r = r.with_header(header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
             }
             respond(req, r);
         }

@@ -482,13 +482,25 @@ const EDIT_CSS: &str = include_str!("../edit/edit.css");
 /// (the editor), never framed itself.
 const EDIT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+/// The framing page, its script and styles named with a mark of what is in them, so one kept from an older
+/// version (by the browser, or a proxy such as Cloudflare) is never used with this page.
+fn edit_html() -> String {
+    use sha2::Digest;
+    let mut html = EDIT_HTML.to_string();
+    for (address, body) in [("/edit/edit.js", EDIT_JS), ("/edit/edit.css", EDIT_CSS)] {
+        let mark: String = sha2::Sha256::digest(body).iter().take(8).map(|b| format!("{b:02x}")).collect();
+        html = html.replace(&format!("\"{address}\""), &format!("\"{address}?v={mark}\""));
+    }
+    html
+}
+
 /// Answers `/edit` and its script and styles.
 pub fn page(req: Request, app: &App, path: &str) {
     if let Err(a) = crate::control::editing_on(app) {
         return http::respond(req, a.with_header(header("Content-Security-Policy", EDIT_POLICY)));
     }
     let (body, kind, cache) = match path {
-        "/edit" => (EDIT_HTML.to_string(), "text/html; charset=utf-8", "no-cache"),
+        "/edit" => (edit_html(), "text/html; charset=utf-8", "no-cache"),
         "/edit/edit.js" => (EDIT_JS.to_string(), "text/javascript; charset=utf-8", "no-cache"),
         "/edit/edit.css" => (EDIT_CSS.to_string(), "text/css; charset=utf-8", "no-cache"),
         _ => (theme_css(app, &req), "text/css; charset=utf-8", "no-store"),
