@@ -2,6 +2,7 @@
 //! panel, list or tiles, the order, the columns, hidden files, the sidebar. Each is kept as soon as it is
 //! pressed. Who follows them: `fileflop_shared::start`.
 
+use crate::lang::tl;
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::Icon;
 use crate::widgets::*;
@@ -11,7 +12,7 @@ use fileflop_shared::model::SortKey;
 use fileflop_shared::start::Start;
 
 pub const PAGE: super::Page = super::Page {
-    id: "starts", title: "View defaults", line: "How files are shown to people until they choose for themselves.", icon: Icon::Columns, draw: FileflopApp::starts_page,
+    id: "starts", title: tl("View defaults"), line: tl("How files are shown to people until they choose for themselves."), icon: Icon::Columns, draw: FileflopApp::starts_page,
     kind: super::Kind::Cards,
     words: &[
         ("Files", &["Details panel", "Show files as", "Sort by", "Columns of the list", "Hidden files", "Sidebar"]),

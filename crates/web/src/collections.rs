@@ -227,10 +227,10 @@ impl FileflopApp {
             row.context_menu(|ui| {
                 ui.set_width(230.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
-                if menu_row(ui, Icon::Pencil, "Rename…", &pal, false) {
+                if menu_row(ui, Icon::Pencil, crate::lang::t("Rename…"), &pal, false) {
                     self.dialog = Some(Dialog::Collection(Ask::Rename { id: c.id.clone(), name: c.name.clone(), error: None }));
                 }
-                if menu_row(ui, Icon::Trash, "Remove…", &pal, true) {
+                if menu_row(ui, Icon::Trash, crate::lang::t("Remove…"), &pal, true) {
                     self.dialog = Some(Dialog::Collection(Ask::Remove { id: c.id.clone(), name: c.name.clone() }));
                 }
                 if rows.len() > 1 {
@@ -239,7 +239,7 @@ impl FileflopApp {
                 }
             });
         }
-        if nav_row(ui, Icon::Plus, "New collection…", None, false, &pal).clicked() {
+        if nav_row(ui, Icon::Plus, crate::lang::t("New collection…"), None, false, &pal).clicked() {
             self.dialog = Some(Dialog::Collection(Ask::New { name: String::new(), error: None }));
         }
     }
@@ -249,10 +249,10 @@ impl FileflopApp {
         let pal = self.pal;
         let Some(id) = self.shown_collection().map(str::to_string) else { return };
         let name = self.collection_name();
-        if menu_row(ui, Icon::Pencil, "Rename this collection…", &pal, false) {
+        if menu_row(ui, Icon::Pencil, crate::lang::t("Rename this collection…"), &pal, false) {
             self.dialog = Some(Dialog::Collection(Ask::Rename { id: id.clone(), name: name.clone(), error: None }));
         }
-        if menu_row(ui, Icon::Trash, "Remove this collection…", &pal, true) {
+        if menu_row(ui, Icon::Trash, crate::lang::t("Remove this collection…"), &pal, true) {
             self.dialog = Some(Dialog::Collection(Ask::Remove { id, name }));
         }
         menu_line(ui, &pal);

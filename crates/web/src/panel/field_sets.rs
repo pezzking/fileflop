@@ -2,6 +2,7 @@
 //! adding one, and the form of one set: its name, the file endings it is offered on, its fields, the fields
 //! taken out). The server checks and keeps them (`crates/server/src/fields.rs`).
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -11,7 +12,7 @@ use fileflop_shared::api::AdminOp;
 use fileflop_shared::fields::{Field, FieldKind, FieldSet};
 
 pub const PAGE: super::Page = super::Page {
-    id: "fields", title: "Fields on files", line: "Fields people fill in on files, such as an invoice's number, date and amount.", icon: Icon::List, draw: FileflopApp::field_sets_page,
+    id: "fields", title: tl("Fields on files"), line: tl("Fields people fill in on files, such as an invoice's number, date and amount."), icon: Icon::List, draw: FileflopApp::field_sets_page,
     kind: super::Kind::List,
     words: &[("", &["New field set", "Field set"])],
     env: &[],

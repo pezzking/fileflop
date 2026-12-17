@@ -1532,7 +1532,8 @@ impl FileflopApp {
 
     /// The name of the folder being shown: "My files", a shared section, a mount.
     pub fn root_name(&self) -> String {
-        self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_else(|| "My files".into())
+        // (The server names a person's own place "My files", in English: shown in the page's language.)
+        self.roots.get(self.root).map(|r| if r.kind == fileflop_shared::api::RootKind::Home && r.name == "My files" { crate::lang::t("My files").to_string() } else { r.name.clone() }).unwrap_or_else(|| crate::lang::t("My files").into())
     }
 
     pub fn is_admin(&self) -> bool {

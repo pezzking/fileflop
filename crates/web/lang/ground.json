@@ -1,9 +1,99 @@
 {
+  "1 file": {
+    "nl": "1 bestand",
+    "de": "1 Datei",
+    "fr": "1 fichier",
+    "es": "1 archivo"
+  },
+  "1 of these settings comes from the environment.": {
+    "nl": "1 van deze instellingen komt uit de omgeving.",
+    "de": "1 dieser Einstellungen kommt aus der Umgebung.",
+    "fr": "1 de ces paramètres vient de l'environnement.",
+    "es": "1 de estos ajustes viene del entorno."
+  },
+  "A default password is set. Encrypted downloads use it unless you type another.": {
+    "nl": "Er is een standaardwachtwoord. Versleutelde downloads gebruiken het, tenzij je een ander typt.",
+    "de": "Ein Standardpasswort ist gesetzt. Verschlüsselte Downloads nutzen es, außer Sie geben ein anderes ein.",
+    "fr": "Un mot de passe par défaut est défini. Les téléchargements chiffrés l'utilisent, sauf si vous en tapez un autre.",
+    "es": "Hay una contraseña predeterminada. Las descargas cifradas la usan salvo que escriba otra."
+  },
   "A minute ago": {
     "nl": "Een minuut geleden",
     "de": "Vor einer Minute",
     "fr": "Il y a une minute",
     "es": "Hace un minuto"
+  },
+  "A to Z, small or old first": {
+    "nl": "A tot Z, klein of oud eerst",
+    "de": "A bis Z, Kleines oder Altes zuerst",
+    "fr": "De A à Z, petit ou ancien d'abord",
+    "es": "De la A a la Z, pequeño o antiguo primero"
+  },
+  "API keys": {
+    "nl": "API-sleutels",
+    "de": "API-Schlüssel",
+    "fr": "Clés d'API",
+    "es": "Claves de API"
+  },
+  "Accounts that can sign in, their role, where their files are, and when they expire.": {
+    "nl": "Accounts die kunnen inloggen, hun rol, waar hun bestanden staan, en wanneer ze verlopen.",
+    "de": "Konten, die sich anmelden können, ihre Rolle, wo ihre Dateien liegen und wann sie ablaufen.",
+    "fr": "Comptes qui peuvent se connecter, leur rôle, l'emplacement de leurs fichiers et leur expiration.",
+    "es": "Cuentas que pueden iniciar sesión, su función, dónde están sus archivos y cuándo caducan."
+  },
+  "Add a folder…": {
+    "nl": "Map toevoegen…",
+    "de": "Ordner hinzufügen…",
+    "fr": "Ajouter un dossier…",
+    "es": "Añadir una carpeta…"
+  },
+  "Add files…": {
+    "nl": "Bestanden toevoegen…",
+    "de": "Dateien hinzufügen…",
+    "fr": "Ajouter des fichiers…",
+    "es": "Añadir archivos…"
+  },
+  "Administrator": {
+    "nl": "Beheerder",
+    "de": "Administrator",
+    "fr": "Administrateur",
+    "es": "Administrador"
+  },
+  "Agents": {
+    "nl": "Agents",
+    "de": "Agenten",
+    "fr": "Agents",
+    "es": "Agentes"
+  },
+  "All of these settings come from the environment.": {
+    "nl": "Al deze instellingen komen uit de omgeving.",
+    "de": "Alle diese Einstellungen kommen aus der Umgebung.",
+    "fr": "Tous ces paramètres viennent de l'environnement.",
+    "es": "Todos estos ajustes vienen del entorno."
+  },
+  "All pages of the control panel": {
+    "nl": "Alle pagina's van het beheer",
+    "de": "Alle Seiten der Verwaltung",
+    "fr": "Toutes les pages de l'administration",
+    "es": "Todas las páginas de la administración"
+  },
+  "Always encrypt every download": {
+    "nl": "Elke download altijd versleutelen",
+    "de": "Jeden Download immer verschlüsseln",
+    "fr": "Toujours chiffrer chaque téléchargement",
+    "es": "Cifrar siempre cada descarga"
+  },
+  "Always encrypt zip downloads": {
+    "nl": "Zip-downloads altijd versleutelen",
+    "de": "ZIP-Downloads immer verschlüsseln",
+    "fr": "Toujours chiffrer les téléchargements zip",
+    "es": "Cifrar siempre las descargas ZIP"
+  },
+  "An encrypted download is a zip file whose files are locked with a password (AES-256).": {
+    "nl": "Een versleutelde download is een zipbestand waarvan de bestanden met een wachtwoord zijn afgesloten (AES-256).",
+    "de": "Ein verschlüsselter Download ist eine ZIP-Datei, deren Dateien mit einem Passwort gesperrt sind (AES-256).",
+    "fr": "Un téléchargement chiffré est un fichier zip dont les fichiers sont verrouillés par un mot de passe (AES-256).",
+    "es": "Una descarga cifrada es un archivo ZIP cuyos archivos están bloqueados con una contraseña (AES-256)."
   },
   "An hour ago": {
     "nl": "Een uur geleden",
@@ -23,6 +113,24 @@
     "fr": "avril",
     "es": "abril"
   },
+  "Ask me every time": {
+    "nl": "Elke keer vragen",
+    "de": "Jedes Mal fragen",
+    "fr": "Me demander à chaque fois",
+    "es": "Preguntarme cada vez"
+  },
+  "At least 8 characters": {
+    "nl": "Minstens 8 tekens",
+    "de": "Mindestens 8 Zeichen",
+    "fr": "Au moins 8 caractères",
+    "es": "Al menos 8 caracteres"
+  },
+  "Audit log": {
+    "nl": "Logboek",
+    "de": "Protokoll",
+    "fr": "Journal d'activité",
+    "es": "Registro de actividad"
+  },
   "Aug": {
     "nl": "aug",
     "de": "Aug.",
@@ -34,6 +142,156 @@
     "de": "August",
     "fr": "août",
     "es": "agosto"
+  },
+  "Back": {
+    "nl": "Terug",
+    "de": "Zurück",
+    "fr": "Retour",
+    "es": "Atrás"
+  },
+  "Back to 100 %": {
+    "nl": "Terug naar 100 %",
+    "de": "Zurück auf 100 %",
+    "fr": "Revenir à 100 %",
+    "es": "Volver al 100 %"
+  },
+  "Back to your files": {
+    "nl": "Terug naar je bestanden",
+    "de": "Zurück zu Ihren Dateien",
+    "fr": "Retour à vos fichiers",
+    "es": "Volver a sus archivos"
+  },
+  "Besides Fileflop's own passwords: an identity provider (OpenID Connect) or a directory (LDAP).": {
+    "nl": "Naast de eigen wachtwoorden van Fileflop: een identiteitsprovider (OpenID Connect) of een directory (LDAP).",
+    "de": "Neben den eigenen Passwörtern von Fileflop: ein Identitätsanbieter (OpenID Connect) oder ein Verzeichnis (LDAP).",
+    "fr": "En plus des mots de passe de Fileflop : un fournisseur d'identité (OpenID Connect) ou un annuaire (LDAP).",
+    "es": "Además de las contraseñas de Fileflop: un proveedor de identidad (OpenID Connect) o un directorio (LDAP)."
+  },
+  "Bigger": {
+    "nl": "Groter",
+    "de": "Größer",
+    "fr": "Plus grand",
+    "es": "Más grande"
+  },
+  "Branding": {
+    "nl": "Huisstijl",
+    "de": "Erscheinungsbild",
+    "fr": "Identité visuelle",
+    "es": "Imagen de marca"
+  },
+  "By date changed": {
+    "nl": "Op datum gewijzigd",
+    "de": "Nach Änderungsdatum",
+    "fr": "Par date de modification",
+    "es": "Por fecha de cambio"
+  },
+  "By name": {
+    "nl": "Op naam",
+    "de": "Nach Name",
+    "fr": "Par nom",
+    "es": "Por nombre"
+  },
+  "By rating": {
+    "nl": "Op beoordeling",
+    "de": "Nach Bewertung",
+    "fr": "Par note",
+    "es": "Por valoración"
+  },
+  "By size": {
+    "nl": "Op grootte",
+    "de": "Nach Größe",
+    "fr": "Par taille",
+    "es": "Por tamaño"
+  },
+  "By type": {
+    "nl": "Op soort",
+    "de": "Nach Art",
+    "fr": "Par type",
+    "es": "Por tipo"
+  },
+  "Can't be reached right now": {
+    "nl": "Nu niet bereikbaar",
+    "de": "Gerade nicht erreichbar",
+    "fr": "Injoignable pour le moment",
+    "es": "No se puede acceder ahora"
+  },
+  "Cancel": {
+    "nl": "Annuleren",
+    "de": "Abbrechen",
+    "fr": "Annuler",
+    "es": "Cancelar"
+  },
+  "Change": {
+    "nl": "Wijzigen",
+    "de": "Ändern",
+    "fr": "Modifier",
+    "es": "Cambiar"
+  },
+  "Change it in the server's configuration; Fileflop reads it at start.": {
+    "nl": "Wijzig hem in de configuratie van de server; Fileflop leest die bij het starten.",
+    "de": "Ändern Sie sie in der Konfiguration des Servers; Fileflop liest sie beim Start.",
+    "fr": "Modifiez-le dans la configuration du serveur ; Fileflop la lit au démarrage.",
+    "es": "Cámbielo en la configuración del servidor; Fileflop la lee al arrancar."
+  },
+  "Change password": {
+    "nl": "Wachtwoord wijzigen",
+    "de": "Passwort ändern",
+    "fr": "Changer le mot de passe",
+    "es": "Cambiar contraseña"
+  },
+  "Change them in the server's configuration; Fileflop reads it at start.": {
+    "nl": "Wijzig ze in de configuratie van de server; Fileflop leest die bij het starten.",
+    "de": "Ändern Sie sie in der Konfiguration des Servers; Fileflop liest sie beim Start.",
+    "fr": "Modifiez-les dans la configuration du serveur ; Fileflop la lit au démarrage.",
+    "es": "Cámbielos en la configuración del servidor; Fileflop la lee al arrancar."
+  },
+  "Choose \"Download encrypted…\" in the menu of a file or folder when you want it.": {
+    "nl": "Kies \"Versleuteld downloaden…\" in het menu van een bestand of map wanneer je dat wilt.",
+    "de": "Wählen Sie „Verschlüsselt herunterladen…“ im Menü einer Datei oder eines Ordners, wenn Sie es möchten.",
+    "fr": "Choisissez « Télécharger chiffré… » dans le menu d'un fichier ou d'un dossier quand vous le voulez.",
+    "es": "Elija «Descargar cifrado…» en el menú de un archivo o carpeta cuando lo desee."
+  },
+  "Collections": {
+    "nl": "Collecties",
+    "de": "Sammlungen",
+    "fr": "Collections",
+    "es": "Colecciones"
+  },
+  "Columns": {
+    "nl": "Kolommen",
+    "de": "Spalten",
+    "fr": "Colonnes",
+    "es": "Columnas"
+  },
+  "Columns are for folders": {
+    "nl": "Kolommen zijn voor mappen",
+    "de": "Spalten gibt es für Ordner",
+    "fr": "Les colonnes sont pour les dossiers",
+    "es": "Las columnas son para carpetas"
+  },
+  "Connect an agent": {
+    "nl": "Een agent koppelen",
+    "de": "Agenten verbinden",
+    "fr": "Connecter un agent",
+    "es": "Conectar un agente"
+  },
+  "Control panel": {
+    "nl": "Beheer",
+    "de": "Verwaltung",
+    "fr": "Administration",
+    "es": "Administración"
+  },
+  "Current password": {
+    "nl": "Huidig wachtwoord",
+    "de": "Aktuelles Passwort",
+    "fr": "Mot de passe actuel",
+    "es": "Contraseña actual"
+  },
+  "Dark": {
+    "nl": "Donker",
+    "de": "Dunkel",
+    "fr": "Sombre",
+    "es": "Oscuro"
   },
   "Dec": {
     "nl": "dec",
@@ -47,6 +305,96 @@
     "fr": "décembre",
     "es": "diciembre"
   },
+  "Default": {
+    "nl": "Standaard",
+    "de": "Standard",
+    "fr": "Par défaut",
+    "es": "Predeterminado"
+  },
+  "Default here: {theme}": {
+    "nl": "Standaard hier: {theme}",
+    "de": "Standard hier: {theme}",
+    "fr": "Par défaut ici : {theme}",
+    "es": "Predeterminado aquí: {theme}"
+  },
+  "Default language": {
+    "nl": "Standaardtaal",
+    "de": "Standardsprache",
+    "fr": "Langue par défaut",
+    "es": "Idioma predeterminado"
+  },
+  "Default password": {
+    "nl": "Standaardwachtwoord",
+    "de": "Standardpasswort",
+    "fr": "Mot de passe par défaut",
+    "es": "Contraseña predeterminada"
+  },
+  "Drag to move it": {
+    "nl": "Sleep om te verplaatsen",
+    "de": "Zum Verschieben ziehen",
+    "fr": "Faites glisser pour déplacer",
+    "es": "Arrastre para moverlo"
+  },
+  "E-mail": {
+    "nl": "E-mail",
+    "de": "E-Mail",
+    "fr": "E-mail",
+    "es": "Correo"
+  },
+  "Each download first asks: as it is, or encrypted.": {
+    "nl": "Elke download vraagt eerst: zoals het is, of versleuteld.",
+    "de": "Jeder Download fragt zuerst: wie es ist oder verschlüsselt.",
+    "fr": "Chaque téléchargement demande d'abord : tel quel ou chiffré.",
+    "es": "Cada descarga pregunta primero: tal cual o cifrada."
+  },
+  "Empty the field": {
+    "nl": "Veld leegmaken",
+    "de": "Feld leeren",
+    "fr": "Vider le champ",
+    "es": "Vaciar el campo"
+  },
+  "Encrypted downloads": {
+    "nl": "Versleutelde downloads",
+    "de": "Verschlüsselte Downloads",
+    "fr": "Téléchargements chiffrés",
+    "es": "Descargas cifradas"
+  },
+  "Encryption": {
+    "nl": "Versleuteling",
+    "de": "Verschlüsselung",
+    "fr": "Chiffrement",
+    "es": "Cifrado"
+  },
+  "Everything comes encrypted. A single file comes in a zip file of its own.": {
+    "nl": "Alles komt versleuteld. Een los bestand komt in een eigen zipbestand.",
+    "de": "Alles kommt verschlüsselt. Eine einzelne Datei kommt in einer eigenen ZIP-Datei.",
+    "fr": "Tout arrive chiffré. Un fichier seul arrive dans son propre fichier zip.",
+    "es": "Todo llega cifrado. Un archivo suelto llega en su propio archivo ZIP."
+  },
+  "Everything set in the control panel, as files to download.": {
+    "nl": "Alles wat in het beheer is ingesteld, als bestanden om te downloaden.",
+    "de": "Alles, was in der Verwaltung eingestellt ist, als Dateien zum Herunterladen.",
+    "fr": "Tout ce qui est réglé dans l'administration, en fichiers à télécharger.",
+    "es": "Todo lo configurado en la administración, como archivos para descargar."
+  },
+  "Export settings": {
+    "nl": "Instellingen exporteren",
+    "de": "Einstellungen exportieren",
+    "fr": "Exporter les paramètres",
+    "es": "Exportar ajustes"
+  },
+  "External storage": {
+    "nl": "Externe opslag",
+    "de": "Externer Speicher",
+    "fr": "Stockage externe",
+    "es": "Almacenamiento externo"
+  },
+  "Features": {
+    "nl": "Functies",
+    "de": "Funktionen",
+    "fr": "Fonctions",
+    "es": "Funciones"
+  },
   "Feb": {
     "nl": "feb",
     "de": "Feb.",
@@ -59,6 +407,84 @@
     "fr": "février",
     "es": "febrero"
   },
+  "Fields on files": {
+    "nl": "Velden bij bestanden",
+    "de": "Felder an Dateien",
+    "fr": "Champs des fichiers",
+    "es": "Campos de archivos"
+  },
+  "Fields people fill in on files, such as an invoice's number, date and amount.": {
+    "nl": "Velden die mensen bij bestanden invullen, zoals het nummer, de datum en het bedrag van een factuur.",
+    "de": "Felder, die man an Dateien ausfüllt, etwa Nummer, Datum und Betrag einer Rechnung.",
+    "fr": "Champs que l'on remplit sur les fichiers, comme le numéro, la date et le montant d'une facture.",
+    "es": "Campos que se rellenan en los archivos, como el número, la fecha y el importe de una factura."
+  },
+  "Fileflop sends no mail now: an admin hasn't set it up. These choices count once it does.": {
+    "nl": "Fileflop verstuurt nu geen mail: een beheerder heeft het niet ingesteld. Deze keuzes tellen zodra dat wel zo is.",
+    "de": "Fileflop verschickt gerade keine Mails: Ein Administrator hat es nicht eingerichtet. Diese Auswahl gilt, sobald es so weit ist.",
+    "fr": "Fileflop n'envoie pas de mail pour l'instant : un administrateur ne l'a pas configuré. Ces choix compteront dès que ce sera fait.",
+    "es": "Fileflop no envía correos ahora: un administrador no lo ha configurado. Estas opciones contarán cuando lo haga."
+  },
+  "Files": {
+    "nl": "Bestanden",
+    "de": "Dateien",
+    "fr": "Fichiers",
+    "es": "Archivos"
+  },
+  "Find a setting": {
+    "nl": "Een instelling zoeken",
+    "de": "Einstellung suchen",
+    "fr": "Chercher un paramètre",
+    "es": "Buscar un ajuste"
+  },
+  "Find words inside files, and files by what they are about.": {
+    "nl": "Woorden in bestanden vinden, en bestanden op hun onderwerp.",
+    "de": "Wörter in Dateien finden, und Dateien nach ihrem Thema.",
+    "fr": "Trouver des mots dans les fichiers, et des fichiers par leur sujet.",
+    "es": "Buscar palabras dentro de archivos, y archivos por su tema."
+  },
+  "Folders": {
+    "nl": "Mappen",
+    "de": "Ordner",
+    "fr": "Dossiers",
+    "es": "Carpetas"
+  },
+  "Folders in the sidebar of everyone, or of chosen groups.": {
+    "nl": "Mappen in de zijbalk van iedereen, of van gekozen groepen.",
+    "de": "Ordner in der Seitenleiste aller oder ausgewählter Gruppen.",
+    "fr": "Dossiers dans la barre latérale de tous, ou de groupes choisis.",
+    "es": "Carpetas en la barra lateral de todos o de grupos elegidos."
+  },
+  "Folders in {place}": {
+    "nl": "Mappen in {place}",
+    "de": "Ordner in {place}",
+    "fr": "Dossiers dans {place}",
+    "es": "Carpetas en {place}"
+  },
+  "Folders, and several files at once, come encrypted. A single file comes as it is.": {
+    "nl": "Mappen, en meerdere bestanden tegelijk, komen versleuteld. Een los bestand komt zoals het is.",
+    "de": "Ordner und mehrere Dateien auf einmal kommen verschlüsselt. Eine einzelne Datei kommt, wie sie ist.",
+    "fr": "Les dossiers, et plusieurs fichiers à la fois, arrivent chiffrés. Un fichier seul arrive tel quel.",
+    "es": "Las carpetas, y varios archivos a la vez, llegan cifrados. Un archivo suelto llega tal cual."
+  },
+  "For people who haven't chosen a language, and for the sign-in page. Anyone can still choose their own.": {
+    "nl": "Voor mensen die geen taal kozen, en voor de inlogpagina. Iedereen kan nog altijd een eigen taal kiezen.",
+    "de": "Für alle, die keine Sprache gewählt haben, und für die Anmeldeseite. Jeder kann trotzdem eine eigene wählen.",
+    "fr": "Pour qui n'a pas choisi de langue, et pour la page de connexion. Chacun peut toujours choisir la sienne.",
+    "es": "Para quien no ha elegido idioma y para la página de acceso. Cada persona puede elegir el suyo."
+  },
+  "For your own scripts and programs. A key works as you, without your password. It can't change your password, make keys or open the control panel.": {
+    "nl": "Voor je eigen scripts en programma's. Een sleutel werkt als jou, zonder je wachtwoord. Hij kan je wachtwoord niet wijzigen, geen sleutels maken en het beheer niet openen.",
+    "de": "Für Ihre eigenen Skripte und Programme. Ein Schlüssel handelt als Sie, ohne Ihr Passwort. Er kann Ihr Passwort nicht ändern, keine Schlüssel erstellen und die Verwaltung nicht öffnen.",
+    "fr": "Pour vos propres scripts et programmes. Une clé agit en votre nom, sans votre mot de passe. Elle ne peut ni changer votre mot de passe, ni créer de clés, ni ouvrir l'administration.",
+    "es": "Para sus propios scripts y programas. Una clave actúa como usted, sin su contraseña. No puede cambiar su contraseña, crear claves ni abrir la administración."
+  },
+  "Forward": {
+    "nl": "Vooruit",
+    "de": "Vorwärts",
+    "fr": "Suivant",
+    "es": "Adelante"
+  },
   "Fri": {
     "nl": "vr",
     "de": "Fr.",
@@ -70,6 +496,60 @@
     "de": "Freitag",
     "fr": "vendredi",
     "es": "viernes"
+  },
+  "General": {
+    "nl": "Algemeen",
+    "de": "Allgemein",
+    "fr": "Général",
+    "es": "General"
+  },
+  "Groups": {
+    "nl": "Groepen",
+    "de": "Gruppen",
+    "fr": "Groupes",
+    "es": "Grupos"
+  },
+  "Groups of people, for giving access to shared sections and folders, and setting permissions.": {
+    "nl": "Groepen mensen, om toegang te geven tot gedeelde ruimtes en mappen, en om rechten in te stellen.",
+    "de": "Gruppen von Personen, um Zugriff auf gemeinsame Bereiche und Ordner zu geben und Berechtigungen festzulegen.",
+    "fr": "Groupes de personnes, pour donner accès aux espaces partagés et aux dossiers, et régler les autorisations.",
+    "es": "Grupos de personas, para dar acceso a espacios compartidos y carpetas, y fijar permisos."
+  },
+  "Here, people work in places an administrator shares with them. Ask an administrator for one.": {
+    "nl": "Hier werken mensen in plekken die een beheerder met hen deelt. Vraag een beheerder om een plek.",
+    "de": "Hier arbeitet man an Orten, die ein Administrator mit einem teilt. Bitten Sie einen Administrator darum.",
+    "fr": "Ici, on travaille dans des emplacements qu'un administrateur partage. Demandez-en un à un administrateur.",
+    "es": "Aquí se trabaja en ubicaciones que un administrador comparte. Pida una a un administrador."
+  },
+  "Hide": {
+    "nl": "Verbergen",
+    "de": "Verbergen",
+    "fr": "Masquer",
+    "es": "Ocultar"
+  },
+  "Hide the sidebar": {
+    "nl": "Zijbalk verbergen",
+    "de": "Seitenleiste ausblenden",
+    "fr": "Masquer la barre latérale",
+    "es": "Ocultar la barra lateral"
+  },
+  "Hide what is starred here": {
+    "nl": "Verberg wat hier een ster heeft",
+    "de": "Markiertes hier ausblenden",
+    "fr": "Masquer les favoris d'ici",
+    "es": "Ocultar los destacados de aquí"
+  },
+  "How files are shown to people until they choose for themselves.": {
+    "nl": "Hoe bestanden getoond worden tot mensen zelf kiezen.",
+    "de": "Wie Dateien gezeigt werden, bis man selbst wählt.",
+    "fr": "Comment les fichiers s'affichent tant qu'on n'a pas choisi soi-même.",
+    "es": "Cómo se muestran los archivos hasta que cada persona elija."
+  },
+  "How the files are shown": {
+    "nl": "Hoe de bestanden getoond worden",
+    "de": "Wie die Dateien gezeigt werden",
+    "fr": "Affichage des fichiers",
+    "es": "Cómo se muestran los archivos"
   },
   "Jan": {
     "nl": "jan",
@@ -113,6 +593,84 @@
     "fr": "À l'instant",
     "es": "Ahora mismo"
   },
+  "Keep files unreadable for anyone who gets at the storage.": {
+    "nl": "Houd bestanden onleesbaar voor wie bij de opslag komt.",
+    "de": "Dateien unlesbar halten für jeden, der an den Speicher kommt.",
+    "fr": "Rendre les fichiers illisibles pour qui accède au stockage.",
+    "es": "Mantener los archivos ilegibles para quien acceda al almacenamiento."
+  },
+  "Keys people made for scripts and other programs. Revoke one to shut its program out.": {
+    "nl": "Sleutels die mensen maakten voor scripts en andere programma's. Trek er een in om zijn programma buiten te sluiten.",
+    "de": "Schlüssel für Skripte und andere Programme. Widerrufen Sie einen, um sein Programm auszusperren.",
+    "fr": "Clés créées pour des scripts et d'autres programmes. Révoquez-en une pour bloquer son programme.",
+    "es": "Claves creadas para scripts y otros programas. Revoque una para dejar fuera a su programa."
+  },
+  "Language": {
+    "nl": "Taal",
+    "de": "Sprache",
+    "fr": "Langue",
+    "es": "Idioma"
+  },
+  "Languages": {
+    "nl": "Talen",
+    "de": "Sprachen",
+    "fr": "Langues",
+    "es": "Idiomas"
+  },
+  "Languages people can choose": {
+    "nl": "Talen die mensen kunnen kiezen",
+    "de": "Sprachen zur Auswahl",
+    "fr": "Langues proposées",
+    "es": "Idiomas disponibles"
+  },
+  "Languages saved": {
+    "nl": "Talen opgeslagen",
+    "de": "Sprachen gespeichert",
+    "fr": "Langues enregistrées",
+    "es": "Idiomas guardados"
+  },
+  "Let an AI agent, such as Claude Code or Codex, read your pads and text files, or write them too. You choose what it sees.": {
+    "nl": "Laat een AI-agent, zoals Claude Code of Codex, je notities en tekstbestanden lezen, of ook schrijven. Jij kiest wat hij ziet.",
+    "de": "Lassen Sie einen KI-Agenten wie Claude Code oder Codex Ihre Notizen und Textdateien lesen oder auch schreiben. Sie wählen, was er sieht.",
+    "fr": "Laissez un agent IA, comme Claude Code ou Codex, lire vos notes et fichiers texte, ou aussi les écrire. Vous choisissez ce qu'il voit.",
+    "es": "Deje que un agente de IA, como Claude Code o Codex, lea sus notas y archivos de texto, o que también los escriba. Usted elige lo que ve."
+  },
+  "Light": {
+    "nl": "Licht",
+    "de": "Hell",
+    "fr": "Clair",
+    "es": "Claro"
+  },
+  "List": {
+    "nl": "Lijst",
+    "de": "Liste",
+    "fr": "Liste",
+    "es": "Lista"
+  },
+  "Looks": {
+    "nl": "Weergave",
+    "de": "Aussehen",
+    "fr": "Apparence",
+    "es": "Apariencia"
+  },
+  "Mail me when": {
+    "nl": "Mail me als",
+    "de": "Mail an mich, wenn",
+    "fr": "M'écrire quand",
+    "es": "Enviarme un correo cuando"
+  },
+  "Mail server, notification mails, and a log of what was sent.": {
+    "nl": "Mailserver, meldingsmails en een logboek van wat verstuurd is.",
+    "de": "Mailserver, Benachrichtigungen per Mail und ein Protokoll des Versandten.",
+    "fr": "Serveur de mail, mails de notification et journal des envois.",
+    "es": "Servidor de correo, avisos por correo y registro de lo enviado."
+  },
+  "Mails go to the address an admin keeps for you.": {
+    "nl": "Mails gaan naar het adres dat een beheerder voor je bijhoudt.",
+    "de": "Mails gehen an die Adresse, die ein Administrator für Sie hinterlegt hat.",
+    "fr": "Les mails vont à l'adresse qu'un administrateur garde pour vous.",
+    "es": "Los correos van a la dirección que un administrador guarda para usted."
+  },
   "Mar": {
     "nl": "mrt",
     "de": "März",
@@ -125,11 +683,23 @@
     "fr": "mars",
     "es": "marzo"
   },
+  "Match system": {
+    "nl": "Zoals het systeem",
+    "de": "Wie das System",
+    "fr": "Comme le système",
+    "es": "Como el sistema"
+  },
   "May": {
     "nl": "mei",
     "de": "Mai",
     "fr": "mai",
     "es": "mayo"
+  },
+  "Member": {
+    "nl": "Lid",
+    "de": "Mitglied",
+    "fr": "Membre",
+    "es": "Miembro"
   },
   "Mon": {
     "nl": "ma",
@@ -142,6 +712,132 @@
     "de": "Montag",
     "fr": "lundi",
     "es": "lunes"
+  },
+  "Move down": {
+    "nl": "Omlaag",
+    "de": "Nach unten",
+    "fr": "Descendre",
+    "es": "Bajar"
+  },
+  "Move up": {
+    "nl": "Omhoog",
+    "de": "Nach oben",
+    "fr": "Monter",
+    "es": "Subir"
+  },
+  "My account ends in a week": {
+    "nl": "Mijn account over een week afloopt",
+    "de": "Mein Konto in einer Woche endet",
+    "fr": "Mon compte expire dans une semaine",
+    "es": "Mi cuenta caduca en una semana"
+  },
+  "My files": {
+    "nl": "Mijn bestanden",
+    "de": "Meine Dateien",
+    "fr": "Mes fichiers",
+    "es": "Mis archivos"
+  },
+  "My settings": {
+    "nl": "Instellingen",
+    "de": "Einstellungen",
+    "fr": "Paramètres",
+    "es": "Mis ajustes"
+  },
+  "Name": {
+    "nl": "Naam",
+    "de": "Name",
+    "fr": "Nom",
+    "es": "Nombre"
+  },
+  "Never encrypt": {
+    "nl": "Nooit versleutelen",
+    "de": "Nie verschlüsseln",
+    "fr": "Ne jamais chiffrer",
+    "es": "No cifrar nunca"
+  },
+  "New": {
+    "nl": "Nieuw",
+    "de": "Neu",
+    "fr": "Nouveau",
+    "es": "Nuevo"
+  },
+  "New API key": {
+    "nl": "Nieuwe API-sleutel",
+    "de": "Neuer API-Schlüssel",
+    "fr": "Nouvelle clé d'API",
+    "es": "Nueva clave de API"
+  },
+  "New Markdown file": {
+    "nl": "Nieuw Markdown-bestand",
+    "de": "Neue Markdown-Datei",
+    "fr": "Nouveau fichier Markdown",
+    "es": "Nuevo archivo Markdown"
+  },
+  "New collection…": {
+    "nl": "Nieuwe collectie…",
+    "de": "Neue Sammlung…",
+    "fr": "Nouvelle collection…",
+    "es": "Nueva colección…"
+  },
+  "New folder": {
+    "nl": "Nieuwe map",
+    "de": "Neuer Ordner",
+    "fr": "Nouveau dossier",
+    "es": "Nueva carpeta"
+  },
+  "New pad": {
+    "nl": "Nieuwe notitie",
+    "de": "Neue Notiz",
+    "fr": "Nouvelle note",
+    "es": "Nueva nota"
+  },
+  "New password, at least 8 characters": {
+    "nl": "Nieuw wachtwoord, min. 8 tekens",
+    "de": "Neues Passwort, mind. 8 Zeichen",
+    "fr": "Nouveau mot de passe (min. 8)",
+    "es": "Nueva contraseña (mín. 8)"
+  },
+  "New text file": {
+    "nl": "Nieuw tekstbestand",
+    "de": "Neue Textdatei",
+    "fr": "Nouveau fichier texte",
+    "es": "Nuevo archivo de texto"
+  },
+  "Newest version: not known": {
+    "nl": "Nieuwste versie: onbekend",
+    "de": "Neueste Version: unbekannt",
+    "fr": "Dernière version : inconnue",
+    "es": "Versión más reciente: desconocida"
+  },
+  "No folders yet": {
+    "nl": "Nog geen mappen",
+    "de": "Noch keine Ordner",
+    "fr": "Pas encore de dossiers",
+    "es": "Aún no hay carpetas"
+  },
+  "None in the log yet.": {
+    "nl": "Nog niets in het logboek.",
+    "de": "Noch keine im Protokoll.",
+    "fr": "Rien dans le journal pour l'instant.",
+    "es": "Aún nada en el registro."
+  },
+  "None. Then Fileflop makes a password for each encrypted download and shows it once.": {
+    "nl": "Geen. Dan maakt Fileflop voor elke versleutelde download een wachtwoord en toont het één keer.",
+    "de": "Keines. Dann erstellt Fileflop für jeden verschlüsselten Download ein Passwort und zeigt es einmal.",
+    "fr": "Aucun. Fileflop crée alors un mot de passe pour chaque téléchargement chiffré et l'affiche une fois.",
+    "es": "Ninguna. Entonces Fileflop crea una contraseña para cada descarga cifrada y la muestra una vez."
+  },
+  "Nothing found. Try another word, like mail or key.": {
+    "nl": "Niets gevonden. Probeer een ander woord, zoals mail of sleutel.",
+    "de": "Nichts gefunden. Versuchen Sie ein anderes Wort, etwa Mail oder Schlüssel.",
+    "fr": "Rien trouvé. Essayez un autre mot, comme mail ou clé.",
+    "es": "No se encontró nada. Pruebe otra palabra, como correo o clave."
+  },
+  "Nothing has been shared with you yet": {
+    "nl": "Er is nog niets met je gedeeld",
+    "de": "Mit Ihnen wurde noch nichts geteilt",
+    "fr": "Rien n'a encore été partagé avec vous",
+    "es": "Aún no se ha compartido nada con usted"
   },
   "Nov": {
     "nl": "nov",
@@ -167,6 +863,144 @@
     "fr": "octobre",
     "es": "octubre"
   },
+  "Off": {
+    "nl": "Uit",
+    "de": "Aus",
+    "fr": "Non",
+    "es": "No"
+  },
+  "On": {
+    "nl": "Aan",
+    "de": "An",
+    "fr": "Oui",
+    "es": "Sí"
+  },
+  "Only rated": {
+    "nl": "Alleen beoordeeld",
+    "de": "Nur bewertet",
+    "fr": "Notés seulement",
+    "es": "Solo valorados"
+  },
+  "Overview": {
+    "nl": "Overzicht",
+    "de": "Übersicht",
+    "fr": "Vue d'ensemble",
+    "es": "Resumen"
+  },
+  "Pads": {
+    "nl": "Notities",
+    "de": "Notizen",
+    "fr": "Notes",
+    "es": "Notas"
+  },
+  "Pads of plain text, kept by themselves, live in all your browsers": {
+    "nl": "Notities in platte tekst, vanzelf bewaard, live in al je browsers",
+    "de": "Notizen aus reinem Text, von selbst gespeichert, live in all Ihren Browsern",
+    "fr": "Notes en texte brut, enregistrées d'elles-mêmes, en direct dans tous vos navigateurs",
+    "es": "Notas de texto plano, guardadas solas, en directo en todos sus navegadores"
+  },
+  "Password": {
+    "nl": "Wachtwoord",
+    "de": "Passwort",
+    "fr": "Mot de passe",
+    "es": "Contraseña"
+  },
+  "People": {
+    "nl": "Mensen",
+    "de": "Personen",
+    "fr": "Personnes",
+    "es": "Personas"
+  },
+  "People choose their own in My settings or in the menu under their name. A language switched off is no longer offered: whoever chose it sees the default.": {
+    "nl": "Mensen kiezen hun eigen taal in Instellingen of in het menu onder hun naam. Een uitgezette taal wordt niet meer aangeboden: wie hem koos, ziet de standaardtaal.",
+    "de": "Jeder wählt seine eigene in den Einstellungen oder im Menü unter seinem Namen. Eine ausgeschaltete Sprache wird nicht mehr angeboten: Wer sie gewählt hat, sieht die Standardsprache.",
+    "fr": "Chacun choisit la sienne dans Paramètres ou dans le menu sous son nom. Une langue désactivée n'est plus proposée : qui l'avait choisie voit la langue par défaut.",
+    "es": "Cada persona elige el suyo en Mis ajustes o en el menú bajo su nombre. Un idioma desactivado deja de ofrecerse: quien lo eligió ve el predeterminado."
+  },
+  "Photos": {
+    "nl": "Foto's",
+    "de": "Fotos",
+    "fr": "Photos",
+    "es": "Fotos"
+  },
+  "Previews and editors": {
+    "nl": "Voorbeelden en editors",
+    "de": "Vorschauen und Editoren",
+    "fr": "Aperçus et éditeurs",
+    "es": "Vistas previas y editores"
+  },
+  "Programs in the image that draw previews and edit office files.": {
+    "nl": "Programma's in het image die voorbeelden tekenen en kantoorbestanden bewerken.",
+    "de": "Programme im Image, die Vorschauen zeichnen und Office-Dateien bearbeiten.",
+    "fr": "Programmes de l'image qui dessinent les aperçus et modifient les fichiers bureautiques.",
+    "es": "Programas de la imagen que crean vistas previas y editan archivos de oficina."
+  },
+  "Public links people made. Revoke one to stop it working for whoever has it.": {
+    "nl": "Openbare links die mensen maakten. Trek er een in, dan werkt hij voor niemand meer.",
+    "de": "Öffentliche Links, die Personen erstellt haben. Widerrufen Sie einen, damit er für niemanden mehr geht.",
+    "fr": "Liens publics créés par les utilisateurs. Révoquez-en un pour qu'il ne fonctionne plus pour personne.",
+    "es": "Enlaces públicos creados por las personas. Revoque uno para que deje de funcionar para quien lo tenga."
+  },
+  "Put back in the usual order": {
+    "nl": "Terug in de gewone volgorde",
+    "de": "Zurück in die übliche Reihenfolge",
+    "fr": "Remettre dans l'ordre habituel",
+    "es": "Volver al orden habitual"
+  },
+  "Put the side list in your own order: drag a row, or right-click it (on a touch screen: press and hold).": {
+    "nl": "Zet de zijlijst in je eigen volgorde: sleep een rij, of klik er met rechts op (op een aanraakscherm: ingedrukt houden).",
+    "de": "Ordnen Sie die Seitenliste selbst: Ziehen Sie eine Zeile oder klicken Sie sie mit rechts an (auf einem Touchscreen: gedrückt halten).",
+    "fr": "Classez la liste latérale à votre façon : faites glisser une ligne ou faites un clic droit dessus (sur écran tactile : appui long).",
+    "es": "Ordene la lista lateral a su manera: arrastre una fila o haga clic derecho en ella (en pantalla táctil: mantenga pulsado)."
+  },
+  "Reading your files…": {
+    "nl": "Je bestanden worden gelezen…",
+    "de": "Ihre Dateien werden gelesen…",
+    "fr": "Lecture de vos fichiers…",
+    "es": "Leyendo sus archivos…"
+  },
+  "Recent": {
+    "nl": "Recent",
+    "de": "Zuletzt",
+    "fr": "Récents",
+    "es": "Recientes"
+  },
+  "Remove": {
+    "nl": "Verwijderen",
+    "de": "Entfernen",
+    "fr": "Retirer",
+    "es": "Quitar"
+  },
+  "Remove this collection…": {
+    "nl": "Deze collectie verwijderen…",
+    "de": "Diese Sammlung entfernen…",
+    "fr": "Retirer cette collection…",
+    "es": "Quitar esta colección…"
+  },
+  "Remove…": {
+    "nl": "Verwijderen…",
+    "de": "Entfernen…",
+    "fr": "Retirer…",
+    "es": "Quitar…"
+  },
+  "Rename this collection…": {
+    "nl": "Naam van deze collectie wijzigen…",
+    "de": "Diese Sammlung umbenennen…",
+    "fr": "Renommer cette collection…",
+    "es": "Cambiar el nombre de esta colección…"
+  },
+  "Rename…": {
+    "nl": "Naam wijzigen…",
+    "de": "Umbenennen…",
+    "fr": "Renommer…",
+    "es": "Cambiar nombre…"
+  },
+  "SSO login": {
+    "nl": "Inloggen met SSO",
+    "de": "SSO-Anmeldung",
+    "fr": "Connexion SSO",
+    "es": "Acceso con SSO"
+  },
   "Sat": {
     "nl": "za",
     "de": "Sa.",
@@ -178,6 +1012,42 @@
     "de": "Samstag",
     "fr": "samedi",
     "es": "sábado"
+  },
+  "Save new password": {
+    "nl": "Nieuw wachtwoord opslaan",
+    "de": "Neues Passwort speichern",
+    "fr": "Enregistrer le nouveau mot de passe",
+    "es": "Guardar la nueva contraseña"
+  },
+  "Save password": {
+    "nl": "Wachtwoord opslaan",
+    "de": "Passwort speichern",
+    "fr": "Enregistrer le mot de passe",
+    "es": "Guardar la contraseña"
+  },
+  "Scratchpad": {
+    "nl": "Kladblok",
+    "de": "Notizblock",
+    "fr": "Bloc-notes",
+    "es": "Bloc de notas"
+  },
+  "Search": {
+    "nl": "Zoeken",
+    "de": "Suchen",
+    "fr": "Rechercher",
+    "es": "Buscar"
+  },
+  "Search files and tags": {
+    "nl": "Bestanden en labels zoeken",
+    "de": "Dateien und Tags suchen",
+    "fr": "Rechercher fichiers et étiquettes",
+    "es": "Buscar archivos y etiquetas"
+  },
+  "Send files…": {
+    "nl": "Bestanden versturen…",
+    "de": "Dateien senden…",
+    "fr": "Envoyer des fichiers…",
+    "es": "Enviar archivos…"
   },
   "Sep": {
     "nl": "sep",
@@ -191,6 +1061,180 @@
     "fr": "septembre",
     "es": "septiembre"
   },
+  "Set password": {
+    "nl": "Wachtwoord instellen",
+    "de": "Passwort festlegen",
+    "fr": "Définir le mot de passe",
+    "es": "Establecer contraseña"
+  },
+  "Shared by me": {
+    "nl": "Door mij gedeeld",
+    "de": "Von mir geteilt",
+    "fr": "Partagés par moi",
+    "es": "Compartidos por mí"
+  },
+  "Shared sections": {
+    "nl": "Gedeelde ruimtes",
+    "de": "Gemeinsame Bereiche",
+    "fr": "Espaces partagés",
+    "es": "Espacios compartidos"
+  },
+  "Shared with me": {
+    "nl": "Met mij gedeeld",
+    "de": "Mit mir geteilt",
+    "fr": "Partagés avec moi",
+    "es": "Compartidos conmigo"
+  },
+  "Sharing links": {
+    "nl": "Deellinks",
+    "de": "Freigabelinks",
+    "fr": "Liens de partage",
+    "es": "Enlaces compartidos"
+  },
+  "Show": {
+    "nl": "Tonen",
+    "de": "Zeigen",
+    "fr": "Afficher",
+    "es": "Mostrar"
+  },
+  "Show as a list": {
+    "nl": "Als lijst tonen",
+    "de": "Als Liste zeigen",
+    "fr": "Afficher en liste",
+    "es": "Ver como lista"
+  },
+  "Show as columns": {
+    "nl": "Als kolommen tonen",
+    "de": "Als Spalten zeigen",
+    "fr": "Afficher en colonnes",
+    "es": "Ver en columnas"
+  },
+  "Show as tiles": {
+    "nl": "Als tegels tonen",
+    "de": "Als Kacheln zeigen",
+    "fr": "Afficher en vignettes",
+    "es": "Ver en mosaico"
+  },
+  "Show hidden files (names that start with a dot)": {
+    "nl": "Verborgen bestanden tonen (namen die met een punt beginnen)",
+    "de": "Versteckte Dateien zeigen (Namen, die mit einem Punkt beginnen)",
+    "fr": "Afficher les fichiers cachés (noms commençant par un point)",
+    "es": "Mostrar archivos ocultos (nombres que empiezan por punto)"
+  },
+  "Show the sidebar": {
+    "nl": "Zijbalk tonen",
+    "de": "Seitenleiste einblenden",
+    "fr": "Afficher la barre latérale",
+    "es": "Mostrar la barra lateral"
+  },
+  "Show what is starred here": {
+    "nl": "Toon wat hier een ster heeft",
+    "de": "Markiertes hier zeigen",
+    "fr": "Afficher les favoris d'ici",
+    "es": "Mostrar los destacados de aquí"
+  },
+  "Sign in": {
+    "nl": "Inloggen",
+    "de": "Anmelden",
+    "fr": "Se connecter",
+    "es": "Iniciar sesión"
+  },
+  "Sign in to {name}": {
+    "nl": "Inloggen bij {name}",
+    "de": "Bei {name} anmelden",
+    "fr": "Se connecter à {name}",
+    "es": "Iniciar sesión en {name}"
+  },
+  "Sign in with LDAP/AD": {
+    "nl": "Inloggen met LDAP/AD",
+    "de": "Mit LDAP/AD anmelden",
+    "fr": "Se connecter avec LDAP/AD",
+    "es": "Iniciar sesión con LDAP/AD"
+  },
+  "Sign in with SSO": {
+    "nl": "Inloggen met SSO",
+    "de": "Mit SSO anmelden",
+    "fr": "Se connecter avec SSO",
+    "es": "Iniciar sesión con SSO"
+  },
+  "Sign in with a password": {
+    "nl": "Inloggen met een wachtwoord",
+    "de": "Mit Passwort anmelden",
+    "fr": "Se connecter avec un mot de passe",
+    "es": "Iniciar sesión con contraseña"
+  },
+  "Sign in with your organisation. You go to its sign-in page and come back here signed in.": {
+    "nl": "Inloggen via je organisatie. Je gaat naar haar inlogpagina en komt ingelogd terug.",
+    "de": "Über Ihre Organisation anmelden. Sie gehen zu deren Anmeldeseite und kommen angemeldet zurück.",
+    "fr": "Connexion par votre organisation. Vous passez par sa page de connexion et revenez connecté.",
+    "es": "Inicie sesión con su organización. Irá a su página de acceso y volverá con la sesión iniciada."
+  },
+  "Sign out": {
+    "nl": "Uitloggen",
+    "de": "Abmelden",
+    "fr": "Se déconnecter",
+    "es": "Cerrar sesión"
+  },
+  "Sign-in": {
+    "nl": "Inloggen",
+    "de": "Anmeldung",
+    "fr": "Connexion",
+    "es": "Acceso"
+  },
+  "Sign-ins and changes to files, links, people and settings.": {
+    "nl": "Inloggen en wijzigingen aan bestanden, links, mensen en instellingen.",
+    "de": "Anmeldungen und Änderungen an Dateien, Links, Personen und Einstellungen.",
+    "fr": "Connexions et modifications des fichiers, liens, personnes et paramètres.",
+    "es": "Inicios de sesión y cambios en archivos, enlaces, personas y ajustes."
+  },
+  "Single sign-on (SSO)": {
+    "nl": "Single sign-on (SSO)",
+    "de": "Single Sign-on (SSO)",
+    "fr": "Authentification unique (SSO)",
+    "es": "Inicio de sesión único (SSO)"
+  },
+  "Smaller": {
+    "nl": "Kleiner",
+    "de": "Kleiner",
+    "fr": "Plus petit",
+    "es": "Más pequeño"
+  },
+  "Someone comments on my files": {
+    "nl": "Iemand op mijn bestanden reageert",
+    "de": "Jemand meine Dateien kommentiert",
+    "fr": "Quelqu'un commente mes fichiers",
+    "es": "Alguien comenta mis archivos"
+  },
+  "Someone shares a folder with me": {
+    "nl": "Iemand een map met me deelt",
+    "de": "Jemand einen Ordner mit mir teilt",
+    "fr": "Quelqu'un partage un dossier avec moi",
+    "es": "Alguien comparte una carpeta conmigo"
+  },
+  "Sort": {
+    "nl": "Sorteren",
+    "de": "Sortieren",
+    "fr": "Trier",
+    "es": "Ordenar"
+  },
+  "Starred": {
+    "nl": "Met ster",
+    "de": "Markiert",
+    "fr": "Favoris",
+    "es": "Destacados"
+  },
+  "Still in English: what the server says (its messages and errors), e-mails, the page a sharing link opens, and the editors.": {
+    "nl": "Nog in het Engels: wat de server zegt (berichten en fouten), e-mails, de pagina van een deellink, en de editors.",
+    "de": "Noch auf Englisch: was der Server sagt (Meldungen und Fehler), E-Mails, die Seite eines Freigabelinks und die Editoren.",
+    "fr": "Encore en anglais : ce que dit le serveur (messages et erreurs), les e-mails, la page d'un lien de partage et les éditeurs.",
+    "es": "Aún en inglés: lo que dice el servidor (mensajes y errores), los correos, la página de un enlace compartido y los editores."
+  },
+  "Storage from elsewhere in the sidebar: a mounted folder, NFS, FTP, S3 or SMB.": {
+    "nl": "Opslag van elders in de zijbalk: een gekoppelde map, NFS, FTP, S3 of SMB.",
+    "de": "Speicher von anderswo in der Seitenleiste: ein eingebundener Ordner, NFS, FTP, S3 oder SMB.",
+    "fr": "Du stockage d'ailleurs dans la barre latérale : dossier monté, NFS, FTP, S3 ou SMB.",
+    "es": "Almacenamiento de otro sitio en la barra lateral: carpeta montada, NFS, FTP, S3 o SMB."
+  },
   "Sun": {
     "nl": "zo",
     "de": "So.",
@@ -202,6 +1246,108 @@
     "de": "Sonntag",
     "fr": "dimanche",
     "es": "domingo"
+  },
+  "Switch to dark": {
+    "nl": "Naar donker",
+    "de": "Zu dunkel wechseln",
+    "fr": "Passer en sombre",
+    "es": "Cambiar a oscuro"
+  },
+  "Switch to light": {
+    "nl": "Naar licht",
+    "de": "Zu hell wechseln",
+    "fr": "Passer en clair",
+    "es": "Cambiar a claro"
+  },
+  "Switch whole features on or off. Off means off for everyone, admins too; nothing made with it is deleted.": {
+    "nl": "Zet hele functies aan of uit. Uit is uit voor iedereen, ook beheerders; niets wat ermee gemaakt is, wordt verwijderd.",
+    "de": "Ganze Funktionen ein- oder ausschalten. Aus heißt aus für alle, auch Administratoren; nichts damit Erstellte wird gelöscht.",
+    "fr": "Activer ou désactiver des fonctions entières. Désactivé veut dire pour tous, administrateurs compris ; rien de ce qui a été fait n'est supprimé.",
+    "es": "Activar o desactivar funciones enteras. Desactivado es para todos, también administradores; no se elimina nada de lo creado."
+  },
+  "The default language can't be switched off. Choose another default first.": {
+    "nl": "De standaardtaal kan niet uit. Kies eerst een andere standaardtaal.",
+    "de": "Die Standardsprache lässt sich nicht ausschalten. Wählen Sie zuerst eine andere.",
+    "fr": "La langue par défaut ne peut pas être désactivée. Choisissez d'abord une autre langue par défaut.",
+    "es": "El idioma predeterminado no se puede desactivar. Elija antes otro predeterminado."
+  },
+  "The default password is kept.": {
+    "nl": "Het standaardwachtwoord is bewaard.",
+    "de": "Das Standardpasswort ist gespeichert.",
+    "fr": "Le mot de passe par défaut est enregistré.",
+    "es": "La contraseña predeterminada está guardada."
+  },
+  "The default password is removed.": {
+    "nl": "Het standaardwachtwoord is verwijderd.",
+    "de": "Das Standardpasswort ist entfernt.",
+    "fr": "Le mot de passe par défaut est supprimé.",
+    "es": "La contraseña predeterminada se ha quitado."
+  },
+  "The languages of Fileflop's pages, and the one people start with.": {
+    "nl": "De talen van de pagina's van Fileflop, en de taal waarmee mensen beginnen.",
+    "de": "Die Sprachen der Seiten von Fileflop und die, mit der man beginnt.",
+    "fr": "Les langues des pages de Fileflop, et celle par laquelle on commence.",
+    "es": "Los idiomas de las páginas de Fileflop y el idioma con el que se empieza."
+  },
+  "The last times you signed in, and tries with your name that were refused. One you don't know? Change your password.": {
+    "nl": "De laatste keren dat je inlogde, en geweigerde pogingen met je naam. Een die je niet kent? Wijzig je wachtwoord.",
+    "de": "Ihre letzten Anmeldungen und abgewiesene Versuche mit Ihrem Namen. Eine, die Sie nicht kennen? Ändern Sie Ihr Passwort.",
+    "fr": "Vos dernières connexions, et les tentatives refusées avec votre nom. Une que vous ne reconnaissez pas ? Changez votre mot de passe.",
+    "es": "Sus últimos inicios de sesión y los intentos rechazados con su nombre. ¿Alguno que no reconoce? Cambie su contraseña."
+  },
+  "The name, logo and default theme people see, also on the sign-in page.": {
+    "nl": "De naam, het logo en het standaardthema dat mensen zien, ook op de inlogpagina.",
+    "de": "Name, Logo und Standarddesign, die man sieht, auch auf der Anmeldeseite.",
+    "fr": "Le nom, le logo et le thème par défaut visibles, aussi sur la page de connexion.",
+    "es": "El nombre, el logotipo y el tema predeterminado que se ven, también en la página de acceso."
+  },
+  "The password needs at least 8 characters.": {
+    "nl": "Het wachtwoord heeft minstens 8 tekens nodig.",
+    "de": "Das Passwort braucht mindestens 8 Zeichen.",
+    "fr": "Le mot de passe doit avoir au moins 8 caractères.",
+    "es": "La contraseña necesita al menos 8 caracteres."
+  },
+  "The side list is in its usual order": {
+    "nl": "De zijlijst staat in de gewone volgorde",
+    "de": "Die Seitenliste ist in der üblichen Reihenfolge",
+    "fr": "La liste latérale est dans l'ordre habituel",
+    "es": "La lista lateral está en el orden habitual"
+  },
+  "The zoom": {
+    "nl": "De zoom",
+    "de": "Der Zoom",
+    "fr": "Le zoom",
+    "es": "El zoom"
+  },
+  "Themes": {
+    "nl": "Thema's",
+    "de": "Designs",
+    "fr": "Thèmes",
+    "es": "Temas"
+  },
+  "Themes and zoom": {
+    "nl": "Thema's en zoom",
+    "de": "Designs und Zoom",
+    "fr": "Thèmes et zoom",
+    "es": "Temas y zoom"
+  },
+  "This is the newest version": {
+    "nl": "Dit is de nieuwste versie",
+    "de": "Dies ist die neueste Version",
+    "fr": "C'est la dernière version",
+    "es": "Es la versión más reciente"
+  },
+  "This server": {
+    "nl": "Deze server",
+    "de": "Dieser Server",
+    "fr": "Ce serveur",
+    "es": "Este servidor"
+  },
+  "This setting comes from the environment.": {
+    "nl": "Deze instelling komt uit de omgeving.",
+    "de": "Diese Einstellung kommt aus der Umgebung.",
+    "fr": "Ce paramètre vient de l'environnement.",
+    "es": "Este ajuste viene del entorno."
   },
   "Thu": {
     "nl": "do",
@@ -215,6 +1361,12 @@
     "fr": "jeudi",
     "es": "jueves"
   },
+  "Tiles": {
+    "nl": "Tegels",
+    "de": "Kacheln",
+    "fr": "Vignettes",
+    "es": "Mosaico"
+  },
   "Today": {
     "nl": "Vandaag",
     "de": "Heute",
@@ -226,6 +1378,12 @@
     "de": "Heute {time}",
     "fr": "Aujourd'hui {time}",
     "es": "Hoy {time}"
+  },
+  "Trash": {
+    "nl": "Prullenbak",
+    "de": "Papierkorb",
+    "fr": "Corbeille",
+    "es": "Papelera"
   },
   "Tue": {
     "nl": "di",
@@ -239,6 +1397,42 @@
     "fr": "mardi",
     "es": "martes"
   },
+  "Up to the folder this is in": {
+    "nl": "Naar de map waarin dit staat",
+    "de": "Zum Ordner, in dem dies liegt",
+    "fr": "Vers le dossier qui le contient",
+    "es": "Subir a la carpeta que lo contiene"
+  },
+  "Users": {
+    "nl": "Gebruikers",
+    "de": "Benutzer",
+    "fr": "Utilisateurs",
+    "es": "Usuarios"
+  },
+  "Users, sign-in, shared sections, external storage, previews": {
+    "nl": "Gebruikers, inloggen, gedeelde ruimtes, externe opslag, voorbeelden",
+    "de": "Benutzer, Anmeldung, gemeinsame Bereiche, externer Speicher, Vorschauen",
+    "fr": "Utilisateurs, connexion, espaces partagés, stockage externe, aperçus",
+    "es": "Usuarios, acceso, espacios compartidos, almacenamiento externo, vistas previas"
+  },
+  "Version {version}  ·  your files, tidy and close at hand": {
+    "nl": "Versie {version}  ·  je bestanden, netjes en dichtbij",
+    "de": "Version {version}  ·  Ihre Dateien, ordentlich und griffbereit",
+    "fr": "Version {version}  ·  vos fichiers, rangés et à portée de main",
+    "es": "Versión {version}  ·  sus archivos, ordenados y a mano"
+  },
+  "Version {version} is out: what is new": {
+    "nl": "Versie {version} is uit: wat er nieuw is",
+    "de": "Version {version} ist da: was neu ist",
+    "fr": "La version {version} est sortie : les nouveautés",
+    "es": "Ya está la versión {version}: novedades"
+  },
+  "View defaults": {
+    "nl": "Standaardweergave",
+    "de": "Standardansicht",
+    "fr": "Affichage par défaut",
+    "es": "Vista predeterminada"
+  },
   "Wed": {
     "nl": "wo",
     "de": "Mi.",
@@ -251,6 +1445,24 @@
     "fr": "mercredi",
     "es": "miércoles"
   },
+  "What can be done here": {
+    "nl": "Wat hier kan",
+    "de": "Was hier geht",
+    "fr": "Ce qu'on peut faire ici",
+    "es": "Qué se puede hacer aquí"
+  },
+  "When I download": {
+    "nl": "Als ik download",
+    "de": "Wenn ich herunterlade",
+    "fr": "Quand je télécharge",
+    "es": "Cuando descargo"
+  },
+  "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.": {
+    "nl": "Windows Verkenner en de Finder van macOS kunnen het niet openen: gebruik een programma zoals 7-Zip.",
+    "de": "Der Windows-Explorer und der Finder von macOS können sie nicht öffnen: Nutzen Sie ein Programm wie 7-Zip.",
+    "fr": "L'Explorateur Windows et le Finder de macOS ne peuvent pas l'ouvrir : utilisez un programme comme 7-Zip.",
+    "es": "El Explorador de Windows y el Finder de macOS no pueden abrirlo: use un programa como 7-Zip."
+  },
   "Yesterday": {
     "nl": "Gisteren",
     "de": "Gestern",
@@ -262,6 +1474,132 @@
     "de": "Gestern {time}",
     "fr": "Hier {time}",
     "es": "Ayer {time}"
+  },
+  "You can look, not change": {
+    "nl": "Je kunt kijken, niet wijzigen",
+    "de": "Ansehen ja, ändern nein",
+    "fr": "Lecture seule, sans modification",
+    "es": "Puede ver, no cambiar"
+  },
+  "You have 20 keys, the most there may be, with those of agents and scripts together. Revoke one to make another.": {
+    "nl": "Je hebt 20 sleutels, het maximum, die van agents en scripts samen. Trek er een in om een nieuwe te maken.",
+    "de": "Sie haben 20 Schlüssel, das Höchste, die von Agenten und Skripten zusammen. Widerrufen Sie einen, um einen neuen zu erstellen.",
+    "fr": "Vous avez 20 clés, le maximum, celles des agents et des scripts ensemble. Révoquez-en une pour en créer une autre.",
+    "es": "Tiene 20 claves, el máximo, sumando las de agentes y scripts. Revoque una para crear otra."
+  },
+  "You have no e-mail address in Fileflop, so no mail is sent to you. Ask an admin to add yours.": {
+    "nl": "Je hebt geen e-mailadres in Fileflop, dus je krijgt geen mail. Vraag een beheerder het jouwe toe te voegen.",
+    "de": "Sie haben keine E-Mail-Adresse in Fileflop, daher bekommen Sie keine Mails. Bitten Sie einen Administrator, Ihre hinzuzufügen.",
+    "fr": "Vous n'avez pas d'adresse e-mail dans Fileflop : aucun mail ne vous est envoyé. Demandez à un administrateur d'ajouter la vôtre.",
+    "es": "No tiene dirección de correo en Fileflop, así que no recibe correos. Pida a un administrador que añada la suya."
+  },
+  "You have no password yet.": {
+    "nl": "Je hebt nog geen wachtwoord.",
+    "de": "Sie haben noch kein Passwort.",
+    "fr": "Vous n'avez pas encore de mot de passe.",
+    "es": "Aún no tiene contraseña."
+  },
+  "You haven't chosen one: you see this Fileflop's default.": {
+    "nl": "Je hebt er geen gekozen: je ziet de standaardtaal van deze Fileflop.",
+    "de": "Sie haben keine gewählt: Sie sehen die Standardsprache dieses Fileflop.",
+    "fr": "Vous n'en avez pas choisi : vous voyez la langue par défaut de ce Fileflop.",
+    "es": "No ha elegido ninguno: ve el predeterminado de este Fileflop."
+  },
+  "You put the side list in your own order.": {
+    "nl": "Je hebt de zijlijst in je eigen volgorde gezet.",
+    "de": "Sie haben die Seitenliste selbst geordnet.",
+    "fr": "Vous avez classé la liste latérale à votre façon.",
+    "es": "Ha ordenado la lista lateral a su manera."
+  },
+  "You sign in at your organisation and come back here.": {
+    "nl": "Je logt in bij je organisatie en komt dan hier terug.",
+    "de": "Sie melden sich bei Ihrer Organisation an und kommen hierher zurück.",
+    "fr": "Vous vous connectez auprès de votre organisation, puis revenez ici.",
+    "es": "Usted inicia sesión en su organización y vuelve aquí."
+  },
+  "You sign in at your organisation.": {
+    "nl": "Je logt in bij je organisatie.",
+    "de": "Sie melden sich bei Ihrer Organisation an.",
+    "fr": "Vous vous connectez auprès de votre organisation.",
+    "es": "Usted inicia sesión en su organización."
+  },
+  "You sign in with a password.": {
+    "nl": "Je logt in met een wachtwoord.",
+    "de": "Sie melden sich mit einem Passwort an.",
+    "fr": "Vous vous connectez avec un mot de passe.",
+    "es": "Usted inicia sesión con una contraseña."
+  },
+  "You sign in with your directory password.": {
+    "nl": "Je logt in met je wachtwoord van de directory.",
+    "de": "Sie melden sich mit Ihrem Verzeichnispasswort an.",
+    "fr": "Vous vous connectez avec le mot de passe de l'annuaire.",
+    "es": "Usted inicia sesión con la contraseña del directorio."
+  },
+  "Your Fileflop name and password.": {
+    "nl": "Je naam en wachtwoord van Fileflop.",
+    "de": "Ihr Name und Passwort bei Fileflop.",
+    "fr": "Votre nom et mot de passe Fileflop.",
+    "es": "Su nombre y contraseña de Fileflop."
+  },
+  "Your account": {
+    "nl": "Je account",
+    "de": "Ihr Konto",
+    "fr": "Votre compte",
+    "es": "Su cuenta"
+  },
+  "Your directory name and password. A Fileflop name and password work here too.": {
+    "nl": "Je naam en wachtwoord van de directory. Een naam en wachtwoord van Fileflop werken hier ook.",
+    "de": "Ihr Name und Passwort aus dem Verzeichnis. Name und Passwort von Fileflop gehen hier auch.",
+    "fr": "Votre nom et mot de passe de l'annuaire. Un nom et mot de passe Fileflop fonctionnent aussi.",
+    "es": "Su nombre y contraseña del directorio. Un nombre y contraseña de Fileflop también sirven."
+  },
+  "Your password is set.": {
+    "nl": "Je wachtwoord is ingesteld.",
+    "de": "Ihr Passwort ist festgelegt.",
+    "fr": "Votre mot de passe est défini.",
+    "es": "Su contraseña está establecida."
+  },
+  "Your sign-ins": {
+    "nl": "Je inlogs",
+    "de": "Ihre Anmeldungen",
+    "fr": "Vos connexions",
+    "es": "Sus inicios de sesión"
+  },
+  "Z to A, big or new first": {
+    "nl": "Z tot A, groot of nieuw eerst",
+    "de": "Z bis A, Großes oder Neues zuerst",
+    "fr": "De Z à A, grand ou récent d'abord",
+    "es": "De la Z a la A, grande o reciente primero"
+  },
+  "Zoom": {
+    "nl": "Zoom",
+    "de": "Zoom",
+    "fr": "Zoom",
+    "es": "Zoom"
+  },
+  "admin": {
+    "nl": "beheerder",
+    "de": "Administrator",
+    "fr": "administrateur",
+    "es": "administrador"
+  },
+  "from {address}": {
+    "nl": "vanaf {address}",
+    "de": "von {address}",
+    "fr": "depuis {address}",
+    "es": "desde {address}"
+  },
+  "member": {
+    "nl": "lid",
+    "de": "Mitglied",
+    "fr": "membre",
+    "es": "miembro"
+  },
+  "view only": {
+    "nl": "alleen bekijken",
+    "de": "nur ansehen",
+    "fr": "lecture seule",
+    "es": "solo ver"
   },
   "{day} {month} {year}": {
     "nl": "{day} {month} {year}",
@@ -281,11 +1619,35 @@
     "fr": "{day} {month}, {time}",
     "es": "{day} {month}, {time}"
   },
+  "{day}, which has passed": {
+    "nl": "{day}, al voorbij",
+    "de": "{day}, schon vorbei",
+    "fr": "{day}, déjà passé",
+    "es": "{day}, ya pasado"
+  },
   "{month} {year}": {
     "nl": "{month} {year}",
     "de": "{month} {year}",
     "fr": "{month} {year}",
     "es": "{month} de {year}"
+  },
+  "{name}'s folder: you can view": {
+    "nl": "Map van {name}: je kunt bekijken",
+    "de": "Ordner von {name}: Sie können ansehen",
+    "fr": "Dossier de {name} : vous pouvez afficher",
+    "es": "Carpeta de {name}: puede ver"
+  },
+  "{name}'s folder: you can view and edit": {
+    "nl": "Map van {name}: je kunt bekijken en bewerken",
+    "de": "Ordner von {name}: Sie können ansehen und bearbeiten",
+    "fr": "Dossier de {name} : vous pouvez afficher et modifier",
+    "es": "Carpeta de {name}: puede ver y editar"
+  },
+  "{n} files": {
+    "nl": "{n} bestanden",
+    "de": "{n} Dateien",
+    "fr": "{n} fichiers",
+    "es": "{n} archivos"
   },
   "{n} hours ago": {
     "nl": "{n} uur geleden",
@@ -298,6 +1660,12 @@
     "de": "Vor {n} Minuten",
     "fr": "Il y a {n} minutes",
     "es": "Hace {n} minutos"
+  },
+  "{n} of these settings come from the environment.": {
+    "nl": "{n} van deze instellingen komen uit de omgeving.",
+    "de": "{n} dieser Einstellungen kommen aus der Umgebung.",
+    "fr": "{n} de ces paramètres viennent de l'environnement.",
+    "es": "{n} de estos ajustes vienen del entorno."
   },
   "{weekday} {day} {month}": {
     "nl": "{weekday} {day} {month}",

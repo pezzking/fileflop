@@ -2,6 +2,7 @@
 //! editors open office files ("Edit in …", the cards of `editors.rs`). One page, as an admin asking "why no
 //! preview of this, why no Edit in" doesn't know which of the two it is.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -9,7 +10,7 @@ use crate::widgets::*;
 use eframe::egui::{self, RichText, Sense, Ui};
 
 pub const PAGE: super::Page = super::Page {
-    id: "files", title: "Previews and editors", line: "Programs in the image that draw previews and edit office files.", icon: Icon::Picture, draw: FileflopApp::files_page,
+    id: "files", title: tl("Previews and editors"), line: tl("Programs in the image that draw previews and edit office files."), icon: Icon::Picture, draw: FileflopApp::files_page,
     kind: super::Kind::Cards,
     words: &[
         ("Previews", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed"]),

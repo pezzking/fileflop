@@ -181,9 +181,9 @@ impl FileflopApp {
         }
         let open = self.settings.starred_open;
         // (Right after the word, which starts 38 from the row's edge.)
-        let x = row.min.x + 38.0 + text_width(ui.painter(), "Starred", font(14.0)) + 4.0;
+        let x = row.min.x + 38.0 + text_width(ui.painter(), crate::lang::t("Starred"), font(14.0)) + 4.0;
         let spot = egui::Rect::from_min_size(egui::pos2(x, row.min.y), egui::vec2(34.0, row.height()));
-        let fold = ui.interact(spot, ui.scope_id().with("starred-fold"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if open { "Hide what is starred here" } else { "Show what is starred here" });
+        let fold = ui.interact(spot, ui.scope_id().with("starred-fold"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if open { crate::lang::t("Hide what is starred here") } else { crate::lang::t("Show what is starred here") });
         let mark = egui::Rect::from_center_size(egui::pos2(x + 12.0, row.center().y), egui::vec2(12.0, 12.0));
         crate::icons::draw(ui.painter(), mark, if open { Icon::Down } else { Icon::Right }, if fold.hovered() { pal.text } else { pal.faint });
         if fold.clicked() {

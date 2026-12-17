@@ -5,6 +5,7 @@ use crate::theme::display;
 use fileflop_shared::api::RootKind;
 use crate::app::{Action, Dialog, DropAt, FileflopApp, Place};
 use crate::icons::{self, Icon};
+use crate::lang::{t, tn};
 use crate::model::{self, Entry, Kind, SortKey};
 use crate::theme::{self, font, mono, Pal};
 use fileflop_shared::meta::FilesView;
@@ -315,24 +316,24 @@ impl FileflopApp {
         ui.set_min_width(SIDE_WIDTH - 36.0);
         ui.spacing_mut().item_spacing.y = 1.0;
         if may.upload {
-            if menu_row(ui, Icon::Upload, "Add files…", &pal, false) {
+            if menu_row(ui, Icon::Upload, t("Add files…"), &pal, false) {
                 self.actions.push(Action::AddFiles);
             }
-            if self.features().folder_uploads && menu_row(ui, Icon::Folder, "Add a folder…", &pal, false) {
+            if self.features().folder_uploads && menu_row(ui, Icon::Folder, t("Add a folder…"), &pal, false) {
                 self.choose_folder_upload();
             }
             menu_line(ui, &pal);
-            if menu_row(ui, Icon::FolderPlus, "New folder", &pal, false) {
-                self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
+            if menu_row(ui, Icon::FolderPlus, t("New folder"), &pal, false) {
+                self.dialog = Some(Dialog::NewFolder { name: t("New folder").into() });
             }
-            if menu_row(ui, Icon::File, "New text file", &pal, false) {
+            if menu_row(ui, Icon::File, t("New text file"), &pal, false) {
                 self.dialog = Some(Dialog::NewFile { name: "New file.txt".into() });
             }
-            if menu_row(ui, Icon::File, "New Markdown file", &pal, false) {
+            if menu_row(ui, Icon::File, t("New Markdown file"), &pal, false) {
                 self.dialog = Some(Dialog::NewFile { name: "New file.md".into() });
             }
         }
-        if may.pad && menu_row(ui, Icon::Pencil, "New pad", &pal, false) {
+        if may.pad && menu_row(ui, Icon::Pencil, t("New pad"), &pal, false) {
             self.pad_new("", "");
         }
     }
@@ -356,13 +357,13 @@ impl FileflopApp {
             let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), Sense::hover());
             ui.painter().rect(r, CornerRadius::same(10), pal.raised, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
             icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(r.min.x + 14.0, r.center().y - 8.0), egui::vec2(16.0, 16.0)), Icon::Lock, pal.subtle);
-            ui.painter().text(Pos2::new(r.min.x + 40.0, r.center().y), Align2::LEFT_CENTER, "You can look, not change", font(13.0), pal.subtle);
+            ui.painter().text(Pos2::new(r.min.x + 40.0, r.center().y), Align2::LEFT_CENTER, t("You can look, not change"), font(13.0), pal.subtle);
         } else if remote {
-            if may.upload && primary_button(ui, "Send files…", Some(Icon::Upload), Some(ui.available_width())).clicked() {
+            if may.upload && primary_button(ui, t("Send files…"), Some(Icon::Upload), Some(ui.available_width())).clicked() {
                 self.actions.push(Action::AddFiles);
             }
         } else if may.upload || may.pad {
-        let new = primary_button(ui, "New", Some(Icon::Plus), Some(ui.available_width()));
+        let new = primary_button(ui, t("New"), Some(Icon::Plus), Some(ui.available_width()));
         egui::Popup::menu(&new).show(|ui| self.new_menu(ui));
         }
         ui.add_space(8.0);
@@ -401,7 +402,7 @@ impl FileflopApp {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
         let away = self.roots.get(self.root).is_some_and(|r| !r.away.is_empty());
         let (files, bytes, pictures) = self.index_numbers();
-        let line = if away { "Can't be reached right now".to_string() } else if self.index_ready { format!("{} {} · {}", files, if files == 1 { "file" } else { "files" }, model::human_size(bytes)) } else { "Reading your files…".to_string() };
+        let line = if away { t("Can't be reached right now").to_string() } else if self.index_ready { format!("{} · {}", tn(files, "1 file", "{n} files"), model::human_size(bytes)) } else { t("Reading your files…").to_string() };
         ui.painter().text(Pos2::new(rect.min.x + 10.0, rect.min.y + 8.0), Align2::LEFT_CENTER, line, font(12.0), pal.subtle);
         let bar = Rect::from_min_size(Pos2::new(rect.min.x + 10.0, rect.min.y + 21.0), egui::vec2(rect.width() - 20.0, 4.0));
         ui.painter().rect_filled(bar, CornerRadius::same(2), pal.border);
@@ -412,7 +413,7 @@ impl FileflopApp {
         }
         }
         ui.add_space(6.0);
-        if self.is_admin() && nav_row(ui, Icon::Sliders, "Control panel", None, self.place == Place::Panel, &pal).on_hover_text("Users, authentication, shared sections, external storage, previews").clicked() {
+        if self.is_admin() && nav_row(ui, Icon::Sliders, t("Control panel"), None, self.place == Place::Panel, &pal).on_hover_text(t("Users, sign-in, shared sections, external storage, previews")).clicked() {
             // In a small window its list comes first.
             self.panel.show_list = true;
             self.actions.push(Action::Go(Place::Panel));
@@ -421,11 +422,11 @@ impl FileflopApp {
             ui.spacing_mut().item_spacing.x = 4.0;
             let w = ui.available_width() - 36.0;
             ui.allocate_ui_with_layout(egui::vec2(w, 34.0), Layout::top_down(Align::Min), |ui| {
-                if nav_row(ui, Icon::Gear, "My settings", None, self.place == Place::Settings, &pal).clicked() {
+                if nav_row(ui, Icon::Gear, t("My settings"), None, self.place == Place::Settings, &pal).clicked() {
                     self.actions.push(Action::Go(Place::Settings));
                 }
             });
-            let (icon, tip) = if pal.dark { (Icon::Sun, "Switch to light") } else { (Icon::Moon, "Switch to dark") };
+            let (icon, tip) = if pal.dark { (Icon::Sun, t("Switch to light")) } else { (Icon::Moon, t("Switch to dark")) };
             if icon_button(ui, icon, tip, &pal, false, true).clicked() {
                 // Fileflop's own two looks switch between each other; everything else goes to Sand or Ember.
                 // (Or to the light and dark themes this Fileflop was given.)
@@ -452,7 +453,7 @@ impl FileflopApp {
             if self.tree(ui, &home, 0) == 0 {
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("No folders yet").font(font(12.5)).color(pal.faint));
+                    ui.label(RichText::new(t("No folders yet")).font(font(12.5)).color(pal.faint));
                 });
             }
         });
@@ -518,7 +519,7 @@ impl FileflopApp {
             // The side list folds away at any width: in a small window it lies over the page until something
             // is chosen; in a wide one it stays as the person left it.
             let side_shown = if self.tiny { self.side_open } else { self.settings.side };
-            if icon_button(ui, Icon::Menu, if side_shown { "Hide the sidebar" } else { "Show the sidebar" }, &pal, self.tiny && self.side_open, true).clicked() {
+            if icon_button(ui, Icon::Menu, if side_shown { t("Hide the sidebar") } else { t("Show the sidebar") }, &pal, self.tiny && self.side_open, true).clicked() {
                 if self.tiny {
                     self.side_open = !self.side_open;
                 } else {
@@ -529,20 +530,20 @@ impl FileflopApp {
             // With the side list away, its "New" is here.
             let may = self.may();
             if !self.tiny && !self.settings.side && self.place != Place::Remote && self.writable() && (may.upload || may.pad) {
-                let new = icon_button(ui, Icon::Plus, "New", &pal, false, true);
+                let new = icon_button(ui, Icon::Plus, t("New"), &pal, false, true);
                 egui::Popup::menu(&new).show(|ui| self.new_menu(ui));
             }
-            if (self.tiny || !self.settings.side) && self.may().pad && icon_button(ui, Icon::Pencil, "Scratchpad", &pal, self.place == Place::Pads, true).clicked() {
+            if (self.tiny || !self.settings.side) && self.may().pad && icon_button(ui, Icon::Pencil, t("Scratchpad"), &pal, self.place == Place::Pads, true).clicked() {
                 self.actions.push(Action::Go(Place::Pads));
             }
-            if icon_button(ui, Icon::Left, "Back", &pal, false, self.can_back()).clicked() {
+            if icon_button(ui, Icon::Left, t("Back"), &pal, false, self.can_back()).clicked() {
                 self.actions.push(Action::Back);
             }
             // (A phone's window has no room for it; the browser's own button does the same.)
-            if !self.tiny && icon_button(ui, Icon::Right, "Forward", &pal, false, self.can_forward()).clicked() {
+            if !self.tiny && icon_button(ui, Icon::Right, t("Forward"), &pal, false, self.can_forward()).clicked() {
                 self.actions.push(Action::Forward);
             }
-            if icon_button(ui, Icon::Up, "Up to the folder this is in", &pal, false, self.parent_place().is_some()).clicked() {
+            if icon_button(ui, Icon::Up, t("Up to the folder this is in"), &pal, false, self.parent_place().is_some()).clicked() {
                 self.actions.push(Action::Up);
             }
             ui.add_space(10.0);
@@ -553,7 +554,7 @@ impl FileflopApp {
             let bar = ui.max_rect();
             let start = ui.cursor().min.x;
             let room = bar.max.x - start;
-            let sort_width = text_width(ui.painter(), "Sort", font(13.5)) + 46.0;
+            let sort_width = text_width(ui.painter(), t("Sort"), font(13.5)) + 46.0;
             let views_width = if self.narrow { 36.0 } else { 108.0 };
             // Sort, tiles or list and the details panel belong to lists of files: not shown where there is none.
             let tools = !matches!(self.place, Place::Pads | Place::Settings) && !self.nothing_to_browse();
@@ -568,7 +569,7 @@ impl FileflopApp {
                 self.person_chip(ui, full);
                 // (On a phone the themes are in My settings only.)
                 if !self.tiny {
-                let palette = icon_button(ui, Icon::Palette, if full { "Themes" } else { "Themes and zoom" }, &pal, false, true);
+                let palette = icon_button(ui, Icon::Palette, if full { t("Themes") } else { t("Themes and zoom") }, &pal, false, true);
                 egui::Popup::menu(&palette).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     let room = ui.ctx().content_rect();
                     ui.set_width((room.width() - 40.0).min(372.0));
@@ -592,11 +593,11 @@ impl FileflopApp {
                 let in_folder = matches!(self.place, Place::Files(_));
                 let chosen = self.settings.view();
                 let shown = if chosen == FilesView::Columns && !in_folder { FilesView::List } else { chosen };
-                let views = [(FilesView::Columns, Icon::Columns, "Columns", "Show as columns"), (FilesView::Tiles, Icon::Grid, "Tiles", "Show as tiles"), (FilesView::List, Icon::List, "List", "Show as a list")];
+                let views = [(FilesView::Columns, Icon::Columns, t("Columns"), t("Show as columns")), (FilesView::Tiles, Icon::Grid, t("Tiles"), t("Show as tiles")), (FilesView::List, Icon::List, t("List"), t("Show as a list"))];
                 if self.narrow {
                     // (One button for the three, so the title keeps its room.)
                     let icon = views.iter().find(|v| v.0 == shown).map(|v| v.1).unwrap_or(Icon::List);
-                    let b = icon_button(ui, icon, "How the files are shown", &pal, false, true);
+                    let b = icon_button(ui, icon, t("How the files are shown"), &pal, false, true);
                     egui::Popup::menu(&b).show(|ui| {
                         ui.set_width(170.0);
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -610,7 +611,7 @@ impl FileflopApp {
                 } else {
                     for (view, icon, _, tip) in views {
                         let here = view != FilesView::Columns || in_folder;
-                        let tip = if here { tip } else { "Columns are for folders" };
+                        let tip = if here { tip } else { t("Columns are for folders") };
                         // (The one lit is a no-op: a list standing in for columns keeps the columns chosen.)
                         if icon_button(ui, icon, tip, &pal, shown == view, here).clicked() && shown != view {
                             self.settings.set_view(view);
@@ -619,31 +620,34 @@ impl FileflopApp {
                     }
                 }
                 ui.add_space(4.0);
-                let sort = if self.tiny { icon_button(ui, Icon::Down, "Sort", &pal, false, true) } else { soft_button(ui, "Sort", Some(Icon::Down), &pal, false) };
+                let sort = if self.tiny { icon_button(ui, Icon::Down, t("Sort"), &pal, false, true) } else { soft_button(ui, t("Sort"), Some(Icon::Down), &pal, false) };
                 egui::Popup::menu(&sort).show(|ui| {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let mut changed = false;
-                    for (key, label) in [(SortKey::Name, "By name"), (SortKey::Modified, "By date changed"), (SortKey::Size, "By size"), (SortKey::Kind, "By type"), (SortKey::Rating, "By rating")] {
+                    for (key, label) in [(SortKey::Name, t("By name")), (SortKey::Modified, t("By date changed")), (SortKey::Size, t("By size")), (SortKey::Kind, t("By type")), (SortKey::Rating, t("By rating"))] {
                         if menu_check(ui, self.settings.sort_key == key, label, &pal) {
                             self.settings.sort_key = key;
                             changed = true;
                         }
                     }
                     menu_line(ui, &pal);
-                    if menu_check(ui, self.settings.sort_ascending, "A to Z, small or old first", &pal) {
+                    if menu_check(ui, self.settings.sort_ascending, t("A to Z, small or old first"), &pal) {
                         self.settings.sort_ascending = true;
                         changed = true;
                     }
-                    if menu_check(ui, !self.settings.sort_ascending, "Z to A, big or new first", &pal) {
+                    if menu_check(ui, !self.settings.sort_ascending, t("Z to A, big or new first"), &pal) {
                         self.settings.sort_ascending = false;
                         changed = true;
                     }
                     menu_line(ui, &pal);
                     // A filter: only what is rated at least this much.
                     let (row, _) = ui.allocate_exact_size(egui::vec2(210.0, 30.0), Sense::hover());
-                    ui.painter().text(Pos2::new(row.min.x + 10.0, row.center().y), Align2::LEFT_CENTER, "Only rated", font(13.5), pal.text);
-                    let marks = Rect::from_min_max(Pos2::new(row.min.x + 96.0, row.min.y), row.max);
+                    let words = t("Only rated");
+                    ui.painter().text(Pos2::new(row.min.x + 10.0, row.center().y), Align2::LEFT_CENTER, words, font(13.5), pal.text);
+                    // (Longer words in another language push the marks along.)
+                    let at = (text_width(ui.painter(), words, font(13.5)) + 22.0).max(96.0);
+                    let marks = Rect::from_min_max(Pos2::new(row.min.x + at, row.min.y), row.max);
                     let least = ui.scope_builder(egui::UiBuilder::new().max_rect(marks).layout(Layout::left_to_right(Align::Center)), |ui| rating_marks(ui, self.min_rating, &pal, true)).inner;
                     ui.add_space(4.0);
                     if changed {
@@ -669,7 +673,7 @@ impl FileflopApp {
                 path_end = left - 10.0;
                 let rect = Rect::from_min_max(Pos2::new(left, bar.center().y - 17.0), Pos2::new(left + width, bar.center().y + 17.0));
                 let edit = egui::TextEdit::singleline(&mut self.search)
-                    .hint_text(RichText::new("Search files and tags").color(pal.faint))
+                    .hint_text(RichText::new(t("Search files and tags")).color(pal.faint))
                     .desired_width(width)
                     .margin(Margin { left: 32, right: 8, top: 7, bottom: 7 });
                 let r = ui.put(rect, edit);
@@ -707,7 +711,7 @@ impl FileflopApp {
     /// The person's name, and what they may do.
     fn person_words(&self) -> (String, &'static str) {
         let name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
-        (name, if self.is_admin() { "Administrator" } else { "Member" })
+        (name, if self.is_admin() { t("Administrator") } else { t("Member") })
     }
 
     fn chip_width(&self, ui: &Ui, full: bool) -> f32 {
@@ -758,11 +762,13 @@ impl FileflopApp {
                 ui.add_space(2.0);
                 menu_line(ui, &pal);
             }
-            if menu_row(ui, Icon::Gear, "My settings", &pal, false) {
+            if menu_row(ui, Icon::Gear, t("My settings"), &pal, false) {
                 self.actions.push(Action::Go(Place::Settings));
             }
+            // The languages, each in its own words: one click away.
+            self.lang_menu_rows(ui);
             menu_line(ui, &pal);
-            if menu_row(ui, Icon::Exit, "Sign out", &pal, false) {
+            if menu_row(ui, Icon::Exit, t("Sign out"), &pal, false) {
                 self.actions.push(Action::SignOut);
             }
         });
@@ -792,7 +798,7 @@ impl FileflopApp {
             if last && has_menu {
                 let a = Rect::from_min_size(Pos2::new(rect.max.x - 7.0 - 12.0, rect.center().y - 6.0), egui::vec2(12.0, 12.0));
                 icons::draw(ui.painter(), a, Icon::Down, pal.faint);
-                *last_resp.borrow_mut() = Some(resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("What can be done here"));
+                *last_resp.borrow_mut() = Some(resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("What can be done here")));
                 return false;
             }
             !last && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -871,16 +877,16 @@ impl FileflopApp {
             other => {
                 let title = match other {
                     Place::Remote => "",
-                    Place::Photos => "Photos",
-                    Place::Recent => "Recent",
-                    Place::Starred => "Starred",
-                    Place::Shared => "Shared by me",
-                    Place::Trash => "Trash",
-                    Place::Search => "Search",
-                    Place::Settings => "My settings",
-                    Place::Panel => "Control panel",
-                    Place::Pads if self.tiny => "Pads",
-                    Place::Pads => "Scratchpad",
+                    Place::Photos => t("Photos"),
+                    Place::Recent => t("Recent"),
+                    Place::Starred => t("Starred"),
+                    Place::Shared => t("Shared by me"),
+                    Place::Trash => t("Trash"),
+                    Place::Search => t("Search"),
+                    Place::Settings => t("My settings"),
+                    Place::Panel => t("Control panel"),
+                    Place::Pads if self.tiny => t("Pads"),
+                    Place::Pads => t("Scratchpad"),
                     Place::Files(_) | Place::Collection(_) => "",
                 };
                 crumb(ui, title, true);
@@ -1075,19 +1081,19 @@ impl FileflopApp {
             if may.upload && menu_row(ui, Icon::FolderPlus, "New folder", &pal, false) {
                 self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
             }
-            if may.upload && menu_row(ui, Icon::File, "New text file", &pal, false) {
+            if may.upload && menu_row(ui, Icon::File, t("New text file"), &pal, false) {
                 self.dialog = Some(Dialog::NewFile { name: "New file.txt".into() });
             }
-            if may.upload && menu_row(ui, Icon::File, "New Markdown file", &pal, false) {
+            if may.upload && menu_row(ui, Icon::File, t("New Markdown file"), &pal, false) {
                 self.dialog = Some(Dialog::NewFile { name: "New file.md".into() });
             }
-            if may.pad && menu_row(ui, Icon::Pencil, "New pad", &pal, false) {
+            if may.pad && menu_row(ui, Icon::Pencil, t("New pad"), &pal, false) {
                 self.pad_new("", "");
             }
-            if may.upload && menu_row(ui, Icon::Upload, "Add files…", &pal, false) {
+            if may.upload && menu_row(ui, Icon::Upload, t("Add files…"), &pal, false) {
                 self.actions.push(Action::AddFiles);
             }
-            if may.upload && self.features().folder_uploads && menu_row(ui, Icon::Folder, "Add a folder…", &pal, false) {
+            if may.upload && self.features().folder_uploads && menu_row(ui, Icon::Folder, t("Add a folder…"), &pal, false) {
                 self.choose_folder_upload();
             }
             menu_line(ui, &pal);

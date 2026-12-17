@@ -2,6 +2,7 @@
 //! in a label on them, or as an environment variable they show. Without any drawing, so it can be tested.
 
 use super::Page;
+use crate::lang::look;
 
 /// The variables of numbered shared sections and mounts (`env::SECTION_FIELDS`, `env::MOUNT_FIELDS`), as words.
 pub const SECTION_ENV: &[&str] = &[
@@ -73,18 +74,25 @@ pub fn matches(word: &str, q: &str) -> bool {
     }
 }
 
-/// The pages that hold `typed`, in the order given. Empty words: every page, nothing matched.
+/// The pages that hold `typed`, in the order given, in English or in the language shown. Empty words: every
+/// page, nothing matched.
 pub fn find(pages: impl Iterator<Item = &'static Page>, typed: &str) -> Vec<Hit> {
+    find_with(pages, typed, &|w| look(w))
+}
+
+/// The same, with the words of the language shown given by `shown`.
+pub fn find_with(pages: impl Iterator<Item = &'static Page>, typed: &str, shown: &dyn Fn(&'static str) -> &'static str) -> Vec<Hit> {
     let q = typed.trim().to_lowercase();
     pages
         .filter_map(|page| {
-            if q.is_empty() || page.title.to_lowercase().contains(&q) {
+            if q.is_empty() || page.title.to_lowercase().contains(&q) || shown(page.title).to_lowercase().contains(&q) {
                 return Some(Hit { page, caption: "", word: None });
             }
             // (A card's caption is a label too.)
             let words = page.words.iter().flat_map(|(cap, ws)| std::iter::once(*cap).filter(|c| !c.is_empty()).chain(ws.iter().copied()).map(move |w| (*cap, w)));
             let env = page.env.iter().flat_map(|(cap, ws)| ws.iter().map(move |w| (*cap, *w)));
-            words.chain(env).find(|(_, w)| matches(w, &q)).map(|(caption, w)| Hit { page, caption, word: Some(w.to_string()) })
+            // (In the language shown, and in English.)
+            words.chain(env).find(|(_, w)| matches(w, &q) || matches(shown(w), &q)).map(|(caption, w)| Hit { page, caption, word: Some(w.to_string()) })
         })
         .collect()
 }
@@ -149,7 +157,7 @@ mod tests {
     #[test]
     fn every_environment_variable_the_panel_shows_is_found() {
         let mut all: Vec<String> = [env::OIDC, env::LDAP, env::MAIL, env::EMBEDDINGS].concat().iter().map(|s| s.to_string()).collect();
-        all.extend([env::MY_FILES_FOR_MEMBERS, env::MEMBERS_ADD_STORAGE, env::HOME_TEMPLATE, env::LDAP_SYNC_HOURS, env::ENCRYPT_FILES].map(String::from));
+        all.extend([env::MY_FILES_FOR_MEMBERS, env::MEMBERS_ADD_STORAGE, env::HOME_TEMPLATE, env::LDAP_SYNC_HOURS, env::ENCRYPT_FILES, env::LANGUAGES, env::LANGUAGE].map(String::from));
         // Named in the panel's own sentences.
         all.extend(["FILEFLOP_PUBLIC_URL", "FILEFLOP_ENCRYPTION_KEY_FILE", "FILEFLOP_ENCRYPTION_OLD_KEY_FILES"].map(String::from));
         // Numbered places, with a number as an operator types it.
@@ -167,6 +175,20 @@ mod tests {
         assert_eq!(ids("FILEFLOP_MOUNT_2_KIND"), ["mounts"]);
         // Not a secret: no "_FILE" form.
         assert!(ids("FILEFLOP_MAIL_HOST_FILE").is_empty());
+    }
+
+    #[test]
+    fn a_setting_is_found_in_the_language_shown_and_in_english() {
+        let table = crate::lang::table();
+        let dutch = |w: &'static str| -> &'static str {
+            // (The table lives as long as the test; the words are copied out for the 'static the pages have.)
+            fileflop_shared::words::translate(&table, 1, w).map(|s| &*Box::leak(s.to_string().into_boxed_str())).unwrap_or(w)
+        };
+        let ids = |typed: &str| find_with(pages(), typed, &dutch).iter().map(|h| h.page.id).collect::<Vec<_>>();
+        assert!(ids("talen").contains(&"languages"), "{:?}", ids("talen"));
+        assert!(ids("standaardtaal").contains(&"languages"), "a card's caption in Dutch");
+        assert!(ids("languages").contains(&"languages"), "and still in English");
+        assert!(ids("FILEFLOP_LANGUAGE").contains(&"languages"));
     }
 
     #[test]

@@ -111,6 +111,78 @@ impl FileflopApp {
     }
 }
 
+// ───────────────────────── the choosers ─────────────────────────
+
+impl FileflopApp {
+    /// The languages as rows of a menu (the person's menu at the top), each in its own language. Nothing
+    /// when there is only one.
+    pub fn lang_menu_rows(&mut self, ui: &mut eframe::egui::Ui) {
+        let (available, _) = self.languages();
+        if available.len() < 2 {
+            return;
+        }
+        let shown = self.lang_shown();
+        let pal = self.pal;
+        crate::widgets::menu_line(ui, &pal);
+        for code in &available {
+            if crate::views::menu_check(ui, *code == shown, fileflop_shared::words::own_name(code), &pal) && *code != shown {
+                self.choose_lang(code);
+            }
+        }
+    }
+
+    /// The languages as buttons side by side, wrapped (My settings).
+    pub fn lang_buttons(&mut self, ui: &mut eframe::egui::Ui) {
+        use eframe::egui::{self, Align2, CornerRadius, Sense, Stroke, StrokeKind};
+        let (available, _) = self.languages();
+        let shown = self.lang_shown();
+        let pal = self.pal;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+            for code in &available {
+                let name = fileflop_shared::words::own_name(code);
+                let on = *code == shown;
+                let w = crate::widgets::text_width(ui.painter(), name, crate::theme::font(13.5)) + 32.0;
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w.max(96.0), 36.0), Sense::click());
+                let fill = if on { pal.accent_soft } else if resp.hovered() { pal.hover } else { pal.raised };
+                ui.painter().rect(rect, CornerRadius::same(10), fill, Stroke::new(if on { 1.5 } else { 1.0 }, if on { pal.accent } else { pal.border }), StrokeKind::Inside);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, crate::theme::font(13.5), pal.text);
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                    self.choose_lang(code);
+                }
+            }
+        });
+    }
+
+    /// The small chooser at the top left of the sign-in screen: the globe and the language shown; a click
+    /// opens the others. Nothing when there is only one.
+    pub fn lang_corner(&mut self, ui: &mut eframe::egui::Ui, area: eframe::egui::Rect) {
+        use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind};
+        let (available, _) = self.languages();
+        if available.len() < 2 {
+            return;
+        }
+        let pal = self.pal;
+        let shown = self.lang_shown();
+        let label = fileflop_shared::words::own_name(&shown);
+        let w = crate::widgets::text_width(ui.painter(), label, crate::theme::font(13.0)) + 42.0;
+        let r = Rect::from_min_size(Pos2::new(area.min.x + 16.0, area.min.y + 16.0), egui::vec2(w, 32.0));
+        let resp = ui.interact(r, egui::Id::unique("signin-lang"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Language"));
+        ui.painter().rect(r, CornerRadius::same(9), if resp.hovered() { pal.hover } else { pal.card }, Stroke::new(1.0, if resp.hovered() { pal.accent } else { pal.border }), StrokeKind::Inside);
+        crate::icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(r.min.x + 19.0, r.center().y), egui::vec2(15.0, 15.0)), crate::icons::Icon::Globe, pal.subtle);
+        ui.painter().text(Pos2::new(r.min.x + 32.0, r.center().y), Align2::LEFT_CENTER, label, crate::theme::font(13.0), pal.text);
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.set_width(180.0);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            for code in &available {
+                if crate::views::menu_check(ui, *code == shown, fileflop_shared::words::own_name(code), &pal) && *code != shown {
+                    self.choose_lang(code);
+                }
+            }
+        });
+    }
+}
+
 /// What the browser keeps: the language chosen before signing in, and the page's `lang` attribute.
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -554,7 +626,7 @@ mod tests {
         assert!(missing.is_empty(), "{} texts without a whole entry (add them to a part in crates/web/lang/):\n{}", missing.len(), missing.join("\n"));
         // (So an empty finder can't pass: the screens of plan 043 alone have this many.)
         let distinct: std::collections::BTreeSet<&String> = texts.iter().map(|(_, t)| t).collect();
-        assert!(distinct.len() >= 50, "only {} texts found", distinct.len());
+        assert!(distinct.len() >= 250, "only {} texts found", distinct.len());
     }
 
     /// The page's fonts hold every letter the four languages need (each font alone: egui's own behind them

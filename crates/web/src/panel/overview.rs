@@ -1,6 +1,7 @@
 //! The control panel's start page: does anything need the admin, how each area stands in a line, and the
 //! three things most often made. It holds no settings; each line comes from what the pages ask the server anyway.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::{font, Pal};
@@ -14,7 +15,7 @@ use fileflop_shared::users::UsersView;
 
 pub const PAGE: super::Page = super::Page {
     id: "start",
-    title: "Overview",
+    title: tl("Overview"),
     // (Its line says the version and more: drawn by the page.)
     line: "",
     icon: Icon::Sliders,

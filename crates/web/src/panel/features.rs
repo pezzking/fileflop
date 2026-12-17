@@ -1,6 +1,7 @@
 //! The control panel's page of whole features: sharing links, the Scratchpad, comments, uploading folders,
 //! editing in the browser, looking for a newer version, each switched on or off for everyone, admins too. The server refuses what is off; the page then hides it.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::widgets::*;
@@ -9,7 +10,7 @@ use fileflop_shared::api::{AdminOp, Features};
 use fileflop_shared::env::{MEMBERS_ADD_STORAGE, MY_FILES_FOR_MEMBERS};
 
 pub const PAGE: super::Page = super::Page {
-    id: "features", title: "Features", line: "Switch whole features on or off. Off means off for everyone, admins too; nothing made with it is deleted.", icon: Icon::Gear, draw: FileflopApp::features_page,
+    id: "features", title: tl("Features"), line: tl("Switch whole features on or off. Off means off for everyone, admins too; nothing made with it is deleted."), icon: Icon::Gear, draw: FileflopApp::features_page,
     kind: super::Kind::Cards,
     words: &[
         ("For everyone", &["Sharing links", "Scratchpad", "Comments", "Folder upload", "Editing in the browser", "Update check"]),

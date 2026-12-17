@@ -1,6 +1,7 @@
 //! The control panel's page about e-mail: the mail server, "Send a test mail", and the mail log.
 
 use super::draft::Draft;
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -10,7 +11,7 @@ use fileflop_shared::api::{AdminOp, MailLogEntry, MailSecurity, MailSettings, Ma
 use fileflop_shared::env::*;
 
 pub const PAGE: super::Page = super::Page {
-    id: "mail", title: "E-mail", line: "Mail server, notification mails, and a log of what was sent.", icon: Icon::Mail, draw: FileflopApp::mail_page,
+    id: "mail", title: tl("E-mail"), line: tl("Mail server, notification mails, and a log of what was sent."), icon: Icon::Mail, draw: FileflopApp::mail_page,
     kind: super::Kind::Cards,
     words: &[
         ("Mail server (SMTP)", &["Send notification mails", "Mail server", "Port", "Security", "STARTTLS", "SSL/TLS", "Username", "Password", "From address", "From name", "Address for links"]),

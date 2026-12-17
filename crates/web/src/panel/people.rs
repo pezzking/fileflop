@@ -3,6 +3,7 @@
 //! adding a person. Syncing with the directory and the places of files: users.rs.
 
 use super::draft::Draft;
+use crate::lang::tl;
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::Icon;
 use crate::theme::{font, Pal};
@@ -13,7 +14,7 @@ use fileflop_shared::env::{HOME_TEMPLATE, LDAP_SYNC_HOURS};
 use std::cmp::Ordering;
 
 pub const PAGE: super::Page = super::Page {
-    id: "people", title: "Users", line: "Accounts that can sign in, their role, where their files are, and when they expire.", icon: Icon::Person, draw: FileflopApp::people_page,
+    id: "people", title: tl("Users"), line: tl("Accounts that can sign in, their role, where their files are, and when they expire."), icon: Icon::Person, draw: FileflopApp::people_page,
     kind: super::Kind::List,
     words: &[
         ("", &["Find a user", "New user", "Username", "Full name", "Admin: can open the control panel", "E-mail", "Company", "Account expires", "Note", "Set password", "Make admin", "Disable", "Linked sign-in", "Delete account", "Choose a folder…", "Back to the default"]),

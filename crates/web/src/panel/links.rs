@@ -2,6 +2,7 @@
 //! day, how often it was used, and "Revoke". The server gives only a link's first characters, never the
 //! whole of it, and a link is ended by an id.
 
+use crate::lang::tl;
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -12,7 +13,7 @@ use fileflop_shared::model::human_time;
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
-    id: "links", title: "Sharing links", line: "Public links people made. Revoke one to stop it working for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page,
+    id: "links", title: tl("Sharing links"), line: tl("Public links people made. Revoke one to stop it working for whoever has it."), icon: Icon::Link, draw: FileflopApp::links_page,
     kind: super::Kind::List,
     words: &[("", &["Revoke the link", "Links have no passwords", "Find a link, person or folder", "Downloads"])],
     env: &[],

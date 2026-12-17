@@ -13,6 +13,7 @@
 
 use crate::app::{Action, DropAt, FileflopApp, Place};
 use crate::icons::Icon;
+use crate::lang::{t, tf};
 use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, Pos2, Rect, Response, RichText, Sense, Stroke, Ui};
@@ -82,7 +83,7 @@ impl FileflopApp {
 
     /// The page of someone who has no place: calm, and what to do.
     pub fn no_places_page(&mut self, ui: &mut Ui) {
-        self.calm_page(ui, Icon::People, "Nothing has been shared with you yet", "Here, people work in places an administrator shares with them. Ask an administrator for one.");
+        self.calm_page(ui, Icon::People, t("Nothing has been shared with you yet"), t("Here, people work in places an administrator shares with them. Ask an administrator for one."));
     }
 
     /// A page with one picture in a circle, a heading and a few words under it.
@@ -235,11 +236,11 @@ impl FileflopApp {
         let shown = self.in_order(group, rows);
         let ids: Vec<String> = shown.iter().map(|k| rows[*k].id.clone()).collect();
         let Some(at) = shown.iter().position(|k| *k == i) else { return };
-        if at > 0 && menu_row(ui, Icon::Up, "Move up", &pal, false) {
+        if at > 0 && menu_row(ui, Icon::Up, t("Move up"), &pal, false) {
             self.put_in_order(group, &ids, at, at - 1);
             self.side.keep_open = true;
         }
-        if at + 1 < ids.len() && menu_row(ui, Icon::Down, "Move down", &pal, false) {
+        if at + 1 < ids.len() && menu_row(ui, Icon::Down, t("Move down"), &pal, false) {
             self.put_in_order(group, &ids, at, at + 2);
             self.side.keep_open = true;
         }
@@ -248,7 +249,7 @@ impl FileflopApp {
             all.push(order::ONE_LIST.into());
         }
         let usual = shown.iter().enumerate().all(|(n, k)| n == *k);
-        if !usual && menu_row(ui, Icon::Restore, "Put back in the usual order", &pal, false) {
+        if !usual && menu_row(ui, Icon::Restore, t("Put back in the usual order"), &pal, false) {
             self.settings.side_order = order::without_group(&self.settings.side_order, &all);
             self.save_settings();
             self.side.keep_open = true;
@@ -274,7 +275,9 @@ impl FileflopApp {
                 RootKind::Section => Icon::People,
                 _ => Icon::Server,
             };
-            rows.push(Row { id: root.id.clone(), icon, label: root.name.clone(), note: (!root.writable).then(|| "view only".to_string()), tip: None, active: i == self.root && at_home });
+            // (The server names a person's own place in English.)
+            let label = if root.kind == RootKind::Home && root.name == "My files" { t("My files").to_string() } else { root.name.clone() };
+            rows.push(Row { id: root.id.clone(), icon, label, note: (!root.writable).then(|| t("view only").to_string()), tip: None, active: i == self.root && at_home });
             what.push(What::Root(i));
         }
         for m in &self.remotes {
@@ -287,11 +290,11 @@ impl FileflopApp {
         if !self.no_places() {
             let count = |n: usize| Some(n).filter(|n| *n > 0).map(|n| n.to_string());
             let views = [
-                (order::PHOTOS, Icon::Picture, "Photos", Place::Photos, None),
-                (order::RECENT, Icon::Clock, "Recent", Place::Recent, None),
-                (order::STARRED, Icon::Star, "Starred", Place::Starred, count(self.starred_count())),
-                (order::SHARED, Icon::Link, "Shared by me", Place::Shared, count(self.meta.links.len() + self.my_shares.len())),
-                (order::TRASH, Icon::Trash, "Trash", Place::Trash, count(self.meta.trash.len())),
+                (order::PHOTOS, Icon::Picture, t("Photos"), Place::Photos, None),
+                (order::RECENT, Icon::Clock, t("Recent"), Place::Recent, None),
+                (order::STARRED, Icon::Star, t("Starred"), Place::Starred, count(self.starred_count())),
+                (order::SHARED, Icon::Link, t("Shared by me"), Place::Shared, count(self.meta.links.len() + self.my_shares.len())),
+                (order::TRASH, Icon::Trash, t("Trash"), Place::Trash, count(self.meta.trash.len())),
             ];
             // (In someone else's folder the trash is theirs: it isn't shown here.)
             let in_shared = self.in_shared();
@@ -354,13 +357,13 @@ impl FileflopApp {
         let row = |id: &str, label: String| Row { id: id.into(), icon: Icon::Folder, label, note: None, tip: None, active: false };
         let mut rows: Vec<Row> = Vec::new();
         if self.roots.iter().any(|r| r.kind == RootKind::Shared) {
-            rows.push(row(order::PART_SHARED, "Shared with me".into()));
+            rows.push(row(order::PART_SHARED, t("Shared with me").into()));
         }
         // Without any place, the rest (of the place shown) has nothing to show.
         if !self.no_places() {
-            rows.push(row(order::PART_COLLECTIONS, "Collections".into()));
-            let name = self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_default();
-            rows.push(row(order::PART_FOLDERS, if self.roots.len() > 1 { format!("Folders in {name}") } else { "Folders".into() }));
+            rows.push(row(order::PART_COLLECTIONS, t("Collections").into()));
+            let name = self.roots.get(self.root).map(|r| if r.kind == RootKind::Home && r.name == "My files" { t("My files").to_string() } else { r.name.clone() }).unwrap_or_default();
+            rows.push(row(order::PART_FOLDERS, if self.roots.len() > 1 { tf("Folders in {place}", &[("place", &name)]) } else { t("Folders").into() }));
         }
         let pal = self.pal;
         let sense = self.order_sense(ui, rows.len());
@@ -372,7 +375,7 @@ impl FileflopApp {
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect.with_min_x(rect.min.x + 10.0)).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| list_caption(ui, &rows[k].label, &pal));
             let mut resp = ui.interact(rect, ui.scope_id().with(("side-part", &rows[k].id)), sense);
             if sense.senses_drag() {
-                resp = resp.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text("Drag to move it");
+                resp = resp.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text(t("Drag to move it"));
             }
             if resp.drag_started() && self.drag.is_none() {
                 self.side.moving = Some((Group::Parts, at));
@@ -401,7 +404,7 @@ impl FileflopApp {
         let mut rows: Vec<Row> = Vec::new();
         let mut index: Vec<usize> = Vec::new();
         for (i, root) in roots.iter().enumerate().filter(|(_, r)| r.kind == RootKind::Shared) {
-            let tip = if root.writable { format!("{}'s folder: you can view and edit", root.owner) } else { format!("{}'s folder: you can view", root.owner) };
+            let tip = if root.writable { tf("{name}'s folder: you can view and edit", &[("name", &root.owner)]) } else { tf("{name}'s folder: you can view", &[("name", &root.owner)]) };
             rows.push(Row { id: root.id.clone(), icon: Icon::Folder, label: root.name.clone(), note: Some(root.owner.clone()), tip: Some(tip), active: i == self.root && at_home });
             index.push(i);
         }
@@ -426,17 +429,17 @@ impl FileflopApp {
         let pal = self.pal;
         ui.add_space(8.0);
         if self.settings.side_order.is_empty() {
-            small(ui, "Put the side list in your own order: drag a row, or right-click it (on a touch screen: press and hold).", &pal);
+            small(ui, t("Put the side list in your own order: drag a row, or right-click it (on a touch screen: press and hold)."), &pal);
             return;
         }
         // (A wrapped row of its own height: a layout that takes all the room left a wide gap above and below.)
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            ui.label(RichText::new("You put the side list in your own order.").font(font(13.0)).color(pal.subtle));
-            if soft_button(ui, "Put back in the usual order", Some(Icon::Restore), &pal, false).clicked() {
+            ui.label(RichText::new(t("You put the side list in your own order.")).font(font(13.0)).color(pal.subtle));
+            if soft_button(ui, t("Put back in the usual order"), Some(Icon::Restore), &pal, false).clicked() {
                 self.settings.side_order.clear();
                 self.save_settings();
-                self.toast("The side list is in its usual order");
+                self.toast(t("The side list is in its usual order"));
             }
         });
     }
