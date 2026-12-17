@@ -215,6 +215,22 @@ pub struct SignIn {
     pub password: String,
 }
 
+/// What the server answers (status 422, as the whole text) to an unzip of a zip file with locked files and no password.
+pub const ZIP_NEEDS_PASSWORD: &str = "zip-needs-password";
+/// The same, when the password given opens none of them.
+pub const ZIP_WRONG_PASSWORD: &str = "zip-wrong-password";
+
+/// A text that is never shown by `{:?}`, so a password can't get into a log by accident.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
 /// Something done to files in one folder.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Op {
@@ -223,7 +239,12 @@ pub enum Op {
     Move { paths: Vec<PathBuf>, target: PathBuf },
     Copy { paths: Vec<PathBuf>, target: PathBuf },
     Zip { paths: Vec<PathBuf>, name: String },
-    Unzip { path: PathBuf },
+    /// `password`: for a zip file whose files are locked; sent in the body, never kept or written anywhere.
+    Unzip {
+        path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<Secret>,
+    },
     NewFolder { dir: PathBuf, name: String },
     NewNote { dir: PathBuf, name: String },
     Duplicate { paths: Vec<PathBuf> },

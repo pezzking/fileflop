@@ -80,6 +80,8 @@ pub enum Dialog {
     /// Share a folder of the person's own files with other people (`rel` inside them): whom, and how.
     ShareWith { rel: String, chosen: BTreeSet<String>, writable: bool },
     ZipName { paths: Vec<PathBuf>, name: String },
+    /// A zip file with locked files: its password, typed here and forgotten when the dialog closes (`wrong`: the last one didn't open it).
+    ZipPassword { path: PathBuf, typed: String, shown: bool, wrong: bool },
     /// Choose a folder of the server for a shared section (`section`) or a mount.
     PickFolder { section: bool, list: Option<FolderList>, error: Option<String> },
     /// Make, rename or remove a collection, or add things to one.
@@ -2610,6 +2612,7 @@ impl FileflopApp {
     pub fn op(&mut self, op: Op, then: impl FnOnce(&mut FileflopApp, &OpResult) + 'static) {
         self.busy += 1;
         let generation = self.generation;
+        let unzipping = if let Op::Unzip { path, .. } = &op { Some(path.clone()) } else { None };
         let notes = matches!(op, Op::Notes { .. } | Op::Unstar { .. } | Op::Fields { .. } | Op::Link { .. } | Op::StopLink { .. } | Op::Purge { .. } | Op::EmptyTrash);
         if let (Op::Trash { paths } | Op::Delete { paths }, Place::Files(_)) = (&op, &self.place) {
             let going: HashSet<&PathBuf> = paths.iter().collect();
@@ -2642,6 +2645,11 @@ impl FileflopApp {
                         // (When the list is read again, it isn't here yet: the selection waits for it.)
                         *app.selection = select.into_iter().collect();
                     }
+                }
+                Err(e) if unzipping.is_some() && (e == fileflop_shared::api::ZIP_NEEDS_PASSWORD || e == fileflop_shared::api::ZIP_WRONG_PASSWORD) => {
+                    // (The zip file is locked: ask for its password, or again for another.)
+                    let wrong = e == fileflop_shared::api::ZIP_WRONG_PASSWORD;
+                    app.dialog = unzipping.map(|path| Dialog::ZipPassword { path, typed: String::new(), shown: false, wrong });
                 }
                 Err(e) => {
                     app.oops(e);
@@ -2855,7 +2863,7 @@ impl FileflopApp {
                 self.dialog = Some(Dialog::ShareWith { rel, chosen, writable });
             }
             Action::EndShare(id) => self.share_op(ShareOp::End { id }, "Sharing ended".into()),
-            Action::Unzip(path) => self.op(Op::Unzip { path }, |_, _| {}),
+            Action::Unzip(path) => self.op(Op::Unzip { path, password: None }, |_, _| {}),
             Action::SaveCopy(paths) => match self.settings.encrypt {
                 EncryptDownloads::Never => self.plain_download(&paths),
                 EncryptDownloads::Ask => self.dialog = Some(self.encrypt_dialog(paths, true)),
@@ -3131,6 +3139,11 @@ impl FileflopApp {
         valid_name(name)?;
         self.op(Op::Zip { paths, name: name.trim().to_string() }, |_, _| {});
         Ok(())
+    }
+
+    /// Unzips a zip file whose files are locked, with the password typed for it (sent once, kept nowhere).
+    pub fn unzip_with_password(&mut self, path: PathBuf, password: String) {
+        self.op(Op::Unzip { path, password: Some(fileflop_shared::api::Secret(password)) }, |_, _| {});
     }
 
     pub fn do_new_folder(&mut self, name: &str) -> Result<(), String> {

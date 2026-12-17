@@ -287,7 +287,7 @@ fn zip_files_hold_readable_files_and_are_sealed_themselves() {
     names.sort();
     assert_eq!(names, ["Box/", "Box/one.txt", "two.txt"]);
 
-    let r = w.op(&w.home, Op::Unzip { path: "/All.zip".into() }).unwrap();
+    let r = w.op(&w.home, Op::Unzip { path: "/All.zip".into(), password: None }).unwrap();
     assert_eq!(r.select, vec![PathBuf::from("/All")]);
     assert!(is_sealed_on_disk(&home.join("All/Box/one.txt.ffenc")));
     assert_eq!(content(&home.join("All/two.txt.ffenc")), "TWO TWO TWO");
@@ -919,4 +919,29 @@ fn a_storage_that_is_switched_on_takes_the_users_in_it_along() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "bob's");
     assert!(!app.accounts.lock().unwrap().sealed_users);
     end_server(&d);
+}
+
+#[test]
+fn unzip_asks_for_a_password_over_the_whole_route_and_the_log_never_holds_it() {
+    use std::io::Write;
+    let w = world("zip-password", key());
+    let home = w.home();
+    let pw = "made-up-pass-77";
+    let mut zw = zip::ZipWriter::new(std::fs::File::create(home.join("Locked.zip")).unwrap());
+    zw.start_file("note.txt", zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, pw)).unwrap();
+    zw.write_all(b"LOCKED WORDS").unwrap();
+    zw.finish().unwrap();
+    // (A home that seals its files holds the zip as it is here: the sealing is of what a person puts in.)
+    let ask = |password: Option<&str>| w.op(&w.home, Op::Unzip { path: "/Locked.zip".into(), password: password.map(|p| fileflop_shared::api::Secret(p.into())) });
+    assert_eq!(ask(None).unwrap_err(), fileflop_shared::api::ZIP_NEEDS_PASSWORD);
+    assert_eq!(ask(Some("not it")).unwrap_err(), fileflop_shared::api::ZIP_WRONG_PASSWORD);
+    assert!(!home.join("Locked").exists(), "nothing left behind");
+    let r = ask(Some(pw)).unwrap();
+    assert_eq!(r.select, vec![PathBuf::from("/Locked")]);
+    assert_eq!(content(&home.join("Locked/note.txt.ffenc")), "LOCKED WORDS");
+    // What the log would hold of this operation has no password.
+    let op = Op::Unzip { path: "/Locked.zip".into(), password: Some(fileflop_shared::api::Secret(pw.into())) };
+    let noted = crate::log::of_op(&w.app, &w.alice, &w.home, &op).expect("an unzip is noted");
+    assert!(!serde_json::to_string(&noted).unwrap().contains(pw));
+    assert!(!format!("{noted:?}{op:?}").contains(pw));
 }

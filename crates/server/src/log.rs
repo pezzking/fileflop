@@ -325,7 +325,7 @@ pub fn of_op(app: &App, user: &User, root: &str, op: &Op) -> Option<LogEvent> {
             with_paths(LogEvent { kind: LogKind::Copy, to: other, ..e }, all(paths))
         }
         Op::Zip { paths, name } => with_paths(LogEvent { detail: "a zip file".into(), to: name.trim().to_string(), ..e }, all(paths)),
-        Op::Unzip { path } => with_paths(LogEvent { detail: "unzipped".into(), ..e }, [clean(&path.to_string_lossy())]),
+        Op::Unzip { path, .. } => with_paths(LogEvent { detail: "unzipped".into(), ..e }, [clean(&path.to_string_lossy())]),
         Op::NewFolder { dir, name } => with_paths(LogEvent { detail: "a folder".into(), ..e }, [clean(&format!("{}/{}", dir.to_string_lossy(), name.trim()))]),
         Op::NewNote { dir, name } => with_paths(LogEvent { detail: "a text file".into(), ..e }, [clean(&format!("{}/{}", dir.to_string_lossy(), name.trim()))]),
         Op::Restore { id } => {

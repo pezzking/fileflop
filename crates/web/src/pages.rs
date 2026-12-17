@@ -1239,6 +1239,31 @@ impl FileflopApp {
                     }
                     keep &= !cancel;
                 }
+                Dialog::ZipPassword { path, typed, shown, wrong } => {
+                    title(ui, "This zip file is protected");
+                    body(ui, &format!("Type the password of \"{}\" to unzip it.", path.file_name().unwrap_or_default().to_string_lossy()));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let w = ui.available_width() - 80.0;
+                        let r = ui.add(egui::TextEdit::singleline(typed).password(!*shown).hint_text("Password").desired_width(w).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                        if fresh || ui.memory(|m| m.focused().is_none()) && typed.is_empty() {
+                            r.request_focus();
+                        }
+                        if soft_button(ui, if *shown { "Hide" } else { "Show" }, None, &pal, false).clicked() {
+                            *shown = !*shown;
+                        }
+                    });
+                    if *wrong {
+                        ui.label(RichText::new("That password doesn't open this zip file. Try again.").font(font(12.5)).color(pal.danger));
+                    }
+                    let (ok, cancel) = buttons(ui, "Unzip", false);
+                    if (ok || enter) && !typed.is_empty() {
+                        // (What was typed leaves the page with the request and is not kept.)
+                        self.unzip_with_password(path.clone(), std::mem::take(typed));
+                        keep = false;
+                    }
+                    keep &= !cancel;
+                }
                 Dialog::Delete { paths } => {
                     let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
                     title(ui, "Move to the trash?");

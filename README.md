@@ -9,7 +9,7 @@ A short tour with pictures and tips: [pezzking.github.io/fileflop](https://pezzk
 A file manager you run as a Docker image and open in the browser: folders shown as a list, tiles or columns, with
 thumbnails (pictures, 3D models, and with the helper programs in the image also videos, PDFs and office
 documents), previews, search by name, tag and the words inside files, stars, tags and notes, a rating of one to five, fields of your own, a trash, zip and
-unzip (a zip unpacks to at most 200 times its size, or 64 MB for a small one, and 100,000 files, never filling the disk), uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
+unzip (a zip unpacks to at most 200 times its size, or 64 MB for a small one, and 100,000 files, never filling the disk; a zip with a password, AES-256 or the older ZipCrypto, asks for it in a small dialog, and a wrong one leaves nothing behind), uploads and downloads, sharing links, sharing a folder with other people here, comments, and collections.
 
 **Sharing a folder with people.** Right-click a folder in My files (or use the details panel) and choose "Share with
 people…": pick who (people, or groups, listed first), and whether they can view or also edit. They find it in their sidebar under
