@@ -28,6 +28,14 @@ share, say), it says "Not known".
 shown, list, tiles or columns, the order, the list's columns, hidden files and the sidebar. People follow each default
 until they change that setting themselves; "Use for everyone now" puts all on the defaults at once.
 
+**Which rows the side list shows.** Under the places the side list has Photos, Recent, Starred, Shared by me, Trash,
+Shared with me, Collections, the folders and the Scratchpad. In the control panel, "View defaults" has a card "Side list"
+with a switch for each (all on at first). In My settings the same card lets a person choose for themselves: a row follows
+the admin's default until that very row is switched, and "Back to the defaults" ends their own choices. A row can also
+be hidden from its own menu ("Hide from the side list"). A hidden row is only hidden: its page works, and My settings
+lists each hidden row with a button to open it. A feature an admin switched off (the Scratchpad) stays away whatever is
+chosen. The person's own order of the rows is kept while rows are hidden.
+
 **Who has it open.** A file someone else has open now carries a pencil (they edit it) or an eye (they look at it) in
 the list, with their names on hover and in the details panel, and the editors say so too. Only people who may see the
 file see this. It locks nothing: whoever saves last is asked which version to keep. Files on FTP, S3 and SMB storage,

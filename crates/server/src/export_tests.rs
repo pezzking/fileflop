@@ -136,6 +136,7 @@ fn settings() -> ServerSettings {
     let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, ..Default::default() };
     s.helpers.insert("ffmpeg".into(), false);
     s.start.grid = true;
+    s.start.side_hidden = [fileflop_shared::order::TRASH.to_string(), fileflop_shared::start::PADS.to_string()].into();
     s
 }
 
@@ -316,6 +317,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["server"]["name"], "Example files");
     assert_eq!(v["server"]["own_picture"], true);
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
+    assert_eq!(v["view_defaults"]["side_list_hidden"], serde_json::json!(["Trash", "Scratchpad"]));
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");

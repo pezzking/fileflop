@@ -31,6 +31,7 @@ mod pixels;
 mod places;
 mod panel;
 mod scene;
+mod side_rows;
 mod starred;
 mod syntax;
 mod textedit;

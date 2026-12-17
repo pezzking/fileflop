@@ -650,6 +650,8 @@ struct ViewOut {
     column_rating: bool,
     hidden_files: bool,
     sidebar: bool,
+    /// The rows of the side list that start hidden (by their names on the page).
+    side_list_hidden: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -899,6 +901,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
             column_rating: st.col_rating,
             hidden_files: st.show_hidden,
             sidebar: st.side,
+            side_list_hidden: fileflop_shared::start::SIDE_ROWS.iter().filter(|(id, _)| st.side_hidden.contains(*id)).map(|(_, name)| *name).collect(),
         },
         sign_in: SignInOut {
             shown_first: match a.sign_in_first {
