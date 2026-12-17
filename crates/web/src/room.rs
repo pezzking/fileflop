@@ -156,9 +156,9 @@ impl FileflopApp {
         let low = Rect::from_min_max(Pos2::new(rect.min.x, rect.min.y + 22.0), rect.max);
         let ink = if r.encrypted { pal.subtle } else { pal.faint };
         let y = if s.is_some() { low.min.y + 9.0 } else { top.center().y };
-        icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(text_x + 6.0, y), egui::vec2(12.0, 12.0)), if r.encrypted { Icon::Lock } else { Icon::Unlocked }, ink);
+        icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(text_x + 6.0, y - 0.5), egui::vec2(14.0, 14.0)), if r.encrypted { Icon::Lock } else { Icon::Unlocked }, ink);
         let g = elided(ui.painter(), word, font(11.5), ink, width - 18.0);
-        ui.painter().galley(Pos2::new(text_x + 17.0, y - g.size().y / 2.0), g, ink);
+        ui.painter().galley(Pos2::new(text_x + 18.0, y - g.size().y / 2.0), g, ink);
         ui.interact(if s.is_some() { low } else { top }, ui.scope_id().with("room-lock"), Sense::hover()).on_hover_text(tip);
         true
     }
