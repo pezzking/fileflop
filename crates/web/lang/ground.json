@@ -741,7 +741,7 @@
     "nl": "Instellingen",
     "de": "Einstellungen",
     "fr": "Paramètres",
-    "es": "Mis ajustes"
+    "es": "Ajustes"
   },
   "Name": {
     "nl": "Naam",
@@ -915,7 +915,7 @@
     "nl": "Mensen kiezen hun eigen taal in Instellingen of in het menu onder hun naam. Een uitgezette taal wordt niet meer aangeboden: wie hem koos, ziet de standaardtaal.",
     "de": "Jeder wählt seine eigene in den Einstellungen oder im Menü unter seinem Namen. Eine ausgeschaltete Sprache wird nicht mehr angeboten: Wer sie gewählt hat, sieht die Standardsprache.",
     "fr": "Chacun choisit la sienne dans Paramètres ou dans le menu sous son nom. Une langue désactivée n'est plus proposée : qui l'avait choisie voit la langue par défaut.",
-    "es": "Cada persona elige el suyo en Mis ajustes o en el menú bajo su nombre. Un idioma desactivado deja de ofrecerse: quien lo eligió ve el predeterminado."
+    "es": "Cada persona elige el suyo en Ajustes o en el menú bajo su nombre. Un idioma desactivado deja de ofrecerse: quien lo eligió ve el predeterminado."
   },
   "Photos": {
     "nl": "Foto's",

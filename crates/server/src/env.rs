@@ -1166,6 +1166,16 @@ mod tests {
     }
 
     #[test]
+    fn accounts_kept_before_there_were_languages_still_load() {
+        let old = r#"{"users":[{"id":"u1","name":"alice","display":"","role":"Member","password":null,"home":"/data/homes/u1"}],"sections":[],"mounts":[]}"#;
+        let a: Accounts = serde_json::from_str(old).unwrap();
+        assert_eq!(a.users.len(), 1);
+        let (available, default) = a.languages_now();
+        assert_eq!(available, ["en", "nl", "de", "fr", "es"]);
+        assert_eq!(default, "en");
+    }
+
+    #[test]
     fn the_languages_are_locked_while_the_environment_sets_them_and_the_file_keeps_its_own() {
         let (_d, mut a) = start("env-languages");
         let all: Vec<String> = fileflop_shared::words::LANGS.iter().map(|(c, _)| c.to_string()).collect();

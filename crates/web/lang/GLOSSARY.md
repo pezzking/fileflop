@@ -46,7 +46,7 @@ How the tables work, and how to wrap a file: `crates/web/src/lang.rs` (its first
 | Scratchpad | Kladblok | Notizblock | Bloc-notes | Bloc de notas |
 | Pad | Notitie | Notiz | Note | Nota |
 | Settings | Instellingen | Einstellungen | Paramètres | Ajustes |
-| My settings | Instellingen | Einstellungen | Paramètres | Mis ajustes |
+| My settings | Instellingen | Einstellungen | Paramètres | Ajustes |
 | Control panel | Beheer | Verwaltung | Administration | Administración |
 | Upload | Uploaden | Hochladen | Importer | Subir |
 | Download | Downloaden | Herunterladen | Télécharger | Descargar |
