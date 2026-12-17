@@ -76,6 +76,18 @@ pub fn with_group(order: &[String], group: &[String]) -> Vec<String> {
     cleaned(&v)
 }
 
+/// `group` (a group's ids as shown, in their new order) with the ids of `hidden` that `old` names put back where they
+/// stood: after the row they followed, so a hidden row that is shown again finds its place, and moving the rows that
+/// are shown doesn't throw it to the front.
+pub fn keeping_hidden(old: &[String], group: &[String], hidden: &[String]) -> Vec<String> {
+    let mut out = group.to_vec();
+    for (at, h) in old.iter().enumerate().filter(|(_, id)| hidden.contains(id) && !group.contains(id)) {
+        let after = old[..at].iter().rev().find_map(|id| out.iter().position(|o| o == id)).map(|p| p + 1).unwrap_or(0);
+        out.insert(after, h.clone());
+    }
+    out
+}
+
 /// The whole order with one group back in its usual order (its ids no longer named).
 pub fn without_group(order: &[String], group: &[String]) -> Vec<String> {
     order.iter().filter(|id| !group.contains(id)).cloned().collect()
@@ -122,6 +134,23 @@ mod tests {
         // The first row not named: at the top.
         assert_eq!(arranged_together(&ids, 3, &s(&["s-team", ONE_LIST]))[0], 0);
         assert_eq!(arranged_together(&ids[..2], 2, &order), vec![0, 1], "without the fixed rows");
+    }
+
+    #[test]
+    fn a_hidden_row_keeps_its_place_when_the_others_move() {
+        let old = s(&[PHOTOS, "home", STARRED, TRASH, ONE_LIST]);
+        // Starred is hidden; the rows shown (without it) are put as Trash, Photos, home.
+        let next = keeping_hidden(&old, &s(&[TRASH, PHOTOS, "home"]), &s(&[STARRED]));
+        assert_eq!(next, s(&[TRASH, PHOTOS, "home", STARRED]), "it stood after home, the last row before it that is still shown");
+        // It stood first: it stays first.
+        let next = keeping_hidden(&s(&[STARRED, "home"]), &s(&["home", PHOTOS]), &s(&[STARRED]));
+        assert_eq!(next, s(&[STARRED, "home", PHOTOS]));
+        // Shown again, it stands where it stood: after the row it followed.
+        let ids = ["home", PHOTOS, STARRED, TRASH];
+        let kept = with_group(&old, &keeping_hidden(&old, &s(&["home", TRASH, PHOTOS]), &s(&[STARRED])));
+        assert_eq!(arranged_together(&ids, 1, &kept).into_iter().map(|i| ids[i]).collect::<Vec<_>>(), ["home", STARRED, TRASH, PHOTOS], "after home, as before");
+        // Rows hidden at the start (nothing named) take no place at all.
+        assert_eq!(arranged_together(&["home", PHOTOS, TRASH], 1, &[]), vec![0, 1, 2]);
     }
 
     #[test]

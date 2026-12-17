@@ -366,7 +366,7 @@ impl FileflopApp {
         egui::Popup::menu(&new).show(|ui| self.new_menu(ui));
         }
         ui.add_space(8.0);
-        if may.pad {
+        if may.pad && !self.settings.side_hidden.contains(fileflop_shared::start::PADS) {
             self.pads_button(ui);
         }
         ui.add_space(12.0);
@@ -532,7 +532,7 @@ impl FileflopApp {
                 let new = icon_button(ui, Icon::Plus, "New", &pal, false, true);
                 egui::Popup::menu(&new).show(|ui| self.new_menu(ui));
             }
-            if (self.tiny || !self.settings.side) && self.may().pad && icon_button(ui, Icon::Pencil, "Scratchpad", &pal, self.place == Place::Pads, true).clicked() {
+            if (self.tiny || !self.settings.side || self.settings.side_hidden.contains(fileflop_shared::start::PADS)) && self.may().pad && icon_button(ui, Icon::Pencil, "Scratchpad", &pal, self.place == Place::Pads, true).clicked() {
                 self.actions.push(Action::Go(Place::Pads));
             }
             if icon_button(ui, Icon::Left, "Back", &pal, false, self.can_back()).clicked() {

@@ -221,11 +221,47 @@ impl FileflopApp {
     /// Moves the row at `from` (of a group's rows as shown, `ids`) before the one at `to`, and keeps it.
     fn put_in_order(&mut self, group: Group, ids: &[String], from: usize, to: usize) {
         if let Some(mut next) = order::moved(ids, from, to) {
+            // (Rows that are hidden keep their places among the others.)
+            let prefix = match group {
+                Group::Main => "view:",
+                Group::Parts => "part:",
+                _ => "\0",
+            };
+            let hidden: Vec<String> = self.settings.side_hidden.iter().filter(|id| id.starts_with(prefix)).cloned().collect();
+            next = order::keeping_hidden(&self.settings.side_order, &next, &hidden);
             if group == Group::Main {
                 next.push(order::ONE_LIST.into());
             }
             self.settings.side_order = order::with_group(&self.settings.side_order, &next);
             self.save_settings();
+        }
+    }
+
+    /// "Hide from the side list", in the menu of a row that can be hidden. The page of the row still works; My settings
+    /// lists what is hidden.
+    pub fn hide_menu_row(&mut self, ui: &mut Ui, id: &str) {
+        let pal = self.pal;
+        if menu_row(ui, Icon::Eye, "Hide from the side list", &pal, false) {
+            self.side_row_set(id, false);
+            self.side.keep_open = true;
+        }
+    }
+
+    /// Shows or hides one row of the side list, for this person: from now on they have chosen that row.
+    pub fn side_row_set(&mut self, id: &str, shown: bool) {
+        if shown {
+            self.settings.side_hidden.remove(id);
+        } else {
+            self.settings.side_hidden.insert(id.to_string());
+        }
+        self.save_settings();
+    }
+
+    /// Whether a row of the side list is available at all: a feature the server has switched off keeps its row away.
+    pub fn side_row_possible(&self, id: &str) -> bool {
+        match id {
+            fileflop_shared::start::PADS => self.may().pad,
+            _ => true,
         }
     }
 
@@ -244,6 +280,12 @@ impl FileflopApp {
             self.side.keep_open = true;
         }
         let mut all: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        // (Hidden rows too: they are put back with the rest.)
+        for (id, _) in fileflop_shared::start::SIDE_ROWS {
+            if !all.iter().any(|a| a == id) {
+                all.push(id.to_string());
+            }
+        }
         if group == Group::Main {
             all.push(order::ONE_LIST.into());
         }
@@ -295,7 +337,8 @@ impl FileflopApp {
             ];
             // (In someone else's folder the trash is theirs: it isn't shown here.)
             let in_shared = self.in_shared();
-            for (id, icon, label, place, note) in views.into_iter().filter(|v| !(in_shared && v.3 == Place::Trash)) {
+            let hidden = &self.settings.side_hidden;
+            for (id, icon, label, place, note) in views.into_iter().filter(|v| !(in_shared && v.3 == Place::Trash) && !hidden.contains(v.0)) {
                 rows.push(Row { id: id.to_string(), icon, label: label.to_string(), note, tip: None, active: self.place == place });
                 what.push(What::View(place));
             }
@@ -338,11 +381,18 @@ impl FileflopApp {
                     }
                 }
             }
-            if rows.len() > 1 {
+            // (The fixed rows can be hidden, a place can't.)
+            let hideable = matches!(what[k], What::View(_));
+            if rows.len() > 1 || hideable {
                 resp.context_menu(|ui| {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    self.order_menu(ui, Group::Main, &rows, k);
+                    if rows.len() > 1 {
+                        self.order_menu(ui, Group::Main, &rows, k);
+                    }
+                    if hideable {
+                        self.hide_menu_row(ui, &rows[k].id);
+                    }
                 });
             }
         }
@@ -353,14 +403,19 @@ impl FileflopApp {
     pub fn side_parts(&mut self, ui: &mut Ui, at_home: bool) {
         let row = |id: &str, label: String| Row { id: id.into(), icon: Icon::Folder, label, note: None, tip: None, active: false };
         let mut rows: Vec<Row> = Vec::new();
-        if self.roots.iter().any(|r| r.kind == RootKind::Shared) {
+        let hidden = self.settings.side_hidden.clone();
+        if self.roots.iter().any(|r| r.kind == RootKind::Shared) && !hidden.contains(order::PART_SHARED) {
             rows.push(row(order::PART_SHARED, "Shared with me".into()));
         }
         // Without any place, the rest (of the place shown) has nothing to show.
         if !self.no_places() {
-            rows.push(row(order::PART_COLLECTIONS, "Collections".into()));
-            let name = self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_default();
-            rows.push(row(order::PART_FOLDERS, if self.roots.len() > 1 { format!("Folders in {name}") } else { "Folders".into() }));
+            if !hidden.contains(order::PART_COLLECTIONS) {
+                rows.push(row(order::PART_COLLECTIONS, "Collections".into()));
+            }
+            if !hidden.contains(order::PART_FOLDERS) {
+                let name = self.roots.get(self.root).map(|r| r.name.clone()).unwrap_or_default();
+                rows.push(row(order::PART_FOLDERS, if self.roots.len() > 1 { format!("Folders in {name}") } else { "Folders".into() }));
+            }
         }
         let pal = self.pal;
         let sense = self.order_sense(ui, rows.len());
@@ -377,13 +432,14 @@ impl FileflopApp {
             if resp.drag_started() && self.drag.is_none() {
                 self.side.moving = Some((Group::Parts, at));
             }
-            if rows.len() > 1 {
-                resp.context_menu(|ui| {
-                    ui.set_width(230.0);
-                    ui.spacing_mut().item_spacing.y = 1.0;
+            resp.context_menu(|ui| {
+                ui.set_width(230.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                if rows.len() > 1 {
                     self.order_menu(ui, Group::Parts, &rows, k);
-                });
-            }
+                }
+                self.hide_menu_row(ui, &rows[k].id);
+            });
             drawn.push((k, resp));
             ui.add_space(2.0);
             match rows[k].id.as_str() {

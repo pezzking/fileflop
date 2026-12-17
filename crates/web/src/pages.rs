@@ -341,6 +341,8 @@ impl FileflopApp {
     fn settings_ways(&mut self, ui: &mut Ui) {
         self.looks_card(ui);
         ui.add_space(10.0);
+        self.side_list_card(ui);
+        ui.add_space(10.0);
         self.mail_me_card(ui);
         ui.add_space(10.0);
         self.encrypt_card(ui);

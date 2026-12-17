@@ -15,6 +15,7 @@ pub const PAGE: super::Page = super::Page {
     kind: super::Kind::Cards,
     words: &[
         ("Files", &["Details panel", "Show files as", "Sort by", "Columns of the list", "Hidden files", "Sidebar"]),
+        ("Side list", &["Photos", "Recent", "Starred", "Shared by me", "Trash", "Shared with me", "Collections", "Folders", "Scratchpad"]),
         ("Who follows these", &["Use for everyone now…"]),
     ],
     env: &[],
@@ -24,7 +25,16 @@ pub const PAGE: super::Page = super::Page {
 
 impl FileflopApp {
     fn starts_page(&mut self, ui: &mut Ui) {
-        super::panel_cards(ui, self, |app, ui| app.starts_card(ui), |app, ui| app.starts_everyone_card(ui));
+        super::panel_cards(
+            ui,
+            self,
+            |app, ui| {
+                app.starts_card(ui);
+                ui.add_space(10.0);
+                app.side_defaults_card(ui);
+            },
+            |app, ui| app.starts_everyone_card(ui),
+        );
     }
 
     fn starts_card(&mut self, ui: &mut Ui) {

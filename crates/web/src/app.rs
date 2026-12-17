@@ -664,7 +664,7 @@ pub struct FileflopApp {
     generation: u64,
     pub settings: Prefs,
     /// The same as the server last handed them: what differs since is the person's own choice (`start::chosen`).
-    given: Prefs,
+    pub(crate) given: Prefs,
     pub pal: Pal,
     system_dark: bool,
     /// The zoom Fileflop last asked the drawing library for.

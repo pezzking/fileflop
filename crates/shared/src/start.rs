@@ -23,6 +23,8 @@ pub struct Start {
     pub col_rating: bool,
     pub show_hidden: bool,
     pub side: bool,
+    /// The rows of the side list that are not shown (ids of `SIDE_ROWS`).
+    pub side_hidden: BTreeSet<String>,
 }
 
 impl Default for Start {
@@ -33,6 +35,32 @@ impl Default for Start {
 
 /// What is chosen as one: someone who changes one part of a group has chosen the group.
 pub const GROUPS: [&str; 6] = ["details", "view", "sort", "columns", "hidden", "side"];
+
+/// The rows of the side list a person or an admin can hide: id and name. (Places are not among them.)
+pub const SIDE_ROWS: [(&str, &str); 9] = [
+    (crate::order::PHOTOS, "Photos"),
+    (crate::order::RECENT, "Recent"),
+    (crate::order::STARRED, "Starred"),
+    (crate::order::SHARED, "Shared by me"),
+    (crate::order::TRASH, "Trash"),
+    (crate::order::PART_SHARED, "Shared with me"),
+    (crate::order::PART_COLLECTIONS, "Collections"),
+    (crate::order::PART_FOLDERS, "Folders"),
+    (PADS, "Scratchpad"),
+];
+
+/// The Scratchpad's button at the top of the side list.
+pub const PADS: &str = "row:scratchpad";
+
+/// The group a row is chosen in: one per row, so hiding one doesn't stop following the others.
+pub fn row_group(id: &str) -> String {
+    format!("row:{id}")
+}
+
+/// Whether `group` is a row's.
+pub fn is_row_group(group: &str) -> bool {
+    group.starts_with("row:")
+}
 
 impl Start {
     pub fn of(p: &Prefs) -> Start {
@@ -49,6 +77,7 @@ impl Start {
             col_rating: p.col_rating,
             show_hidden: p.show_hidden,
             side: p.side,
+            side_hidden: p.side_hidden.clone(),
         }
     }
 
@@ -70,7 +99,8 @@ impl Start {
         for g in GROUPS {
             self.put(g, &mut with);
         }
-        GROUPS
+        with.side_hidden = self.side_hidden.clone();
+        let mut out: BTreeSet<String> = GROUPS
             .into_iter()
             .filter(|g| {
                 let mut p = with.clone();
@@ -78,7 +108,13 @@ impl Start {
                 Start::of(&p) != *self
             })
             .map(String::from)
-            .collect()
+            .collect();
+        for (id, _) in SIDE_ROWS {
+            if self.side_hidden.contains(id) != other.side_hidden.contains(id) {
+                out.insert(row_group(id));
+            }
+        }
+        out
     }
 }
 
@@ -88,6 +124,13 @@ pub fn with_start(mut p: Prefs, start: &Start) -> Prefs {
     let own = p.own.take().unwrap_or_else(|| Start::of(&p).differs(&Start::default()));
     for g in GROUPS.into_iter().filter(|g| !own.contains(*g)) {
         start.put(g, &mut p);
+    }
+    for (id, _) in SIDE_ROWS.into_iter().filter(|(id, _)| !own.contains(&row_group(id))) {
+        if start.side_hidden.contains(id) {
+            p.side_hidden.insert(id.to_string());
+        } else {
+            p.side_hidden.remove(id);
+        }
     }
     p.own = Some(own);
     p
@@ -132,5 +175,42 @@ mod tests {
         assert!(p.grid && !p.columns, "tiles were chosen");
         assert!(p.show_hidden, "never touched: follows");
         assert!(serde_json::from_str::<Start>("{}").unwrap() == Start::default());
+        assert!(old_without_rows_loads());
+    }
+
+    fn old_without_rows_loads() -> bool {
+        let old: Prefs = serde_json::from_str(r#"{"theme":"moss","side_order":["view:trash"]}"#).unwrap();
+        let p = with_start(old, &Start::default());
+        p.side_hidden.is_empty() && p.side_order == ["view:trash"]
+    }
+
+    fn hiding(ids: &[&str]) -> Start {
+        Start { side_hidden: ids.iter().map(|s| s.to_string()).collect(), ..Start::default() }
+    }
+
+    #[test]
+    fn each_row_of_the_side_list_is_followed_until_it_is_switched() {
+        use crate::order::{PHOTOS, TRASH};
+        // The admin hides Photos and the Scratchpad: a new person sees neither.
+        let admin = hiding(&[PHOTOS, PADS]);
+        let p = with_start(Prefs::default(), &admin);
+        assert!(p.side_hidden.contains(PHOTOS) && p.side_hidden.contains(PADS) && p.own.as_ref().unwrap().is_empty());
+        // The person hides the Trash themselves: only that row is theirs; Photos still follows.
+        let mut now = p.clone();
+        now.side_hidden.insert(TRASH.to_string());
+        let mine = chosen(&now, &p);
+        assert_eq!(mine.own.as_ref().unwrap().iter().collect::<Vec<_>>(), [&row_group(TRASH)]);
+        // The admin shows Photos again and the trash stays hidden for this person.
+        let seen = with_start(mine.clone(), &hiding(&[]));
+        assert!(!seen.side_hidden.contains(PHOTOS) && !seen.side_hidden.contains(PADS) && seen.side_hidden.contains(TRASH));
+        // The person shows Photos while the admin hides it: kept shown, and the admin's change of the others still counts.
+        let mut now = p.clone();
+        now.side_hidden.remove(PHOTOS);
+        let mine = chosen(&now, &p);
+        let seen = with_start(mine, &hiding(&[PHOTOS, TRASH]));
+        assert!(!seen.side_hidden.contains(PHOTOS) && seen.side_hidden.contains(TRASH) && !seen.side_hidden.contains(PADS));
+        // The groups of the rows are told apart from the others.
+        assert!(is_row_group(&row_group(PHOTOS)) && !is_row_group("details"));
+        assert_eq!(hiding(&[PHOTOS]).differs(&hiding(&[])).into_iter().collect::<Vec<_>>(), [row_group(PHOTOS)]);
     }
 }

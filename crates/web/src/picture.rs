@@ -64,7 +64,9 @@
 //! =nowhere: also every place for everyone becomes one for groups, and riley is in no group, so riley has
 //! no place at all. FILEFLOP_SHOT_ORDER=1: the side list in a made-up order of the person's own (the places,
 //! the fixed rows and the collections each turned around). A row being moved: FILEFLOP_SHOT_DRAG on a side
-//! row with FILEFLOP_SHOT_DRAG_HOLD=1.
+//! row with FILEFLOP_SHOT_DRAG_HOLD=1. FILEFLOP_SHOT_SIDE_DEFAULT=photos,trash: those rows are hidden by the admin's
+//! defaults; FILEFLOP_SHOT_SIDE_HIDE=recent,pads: those rows the person hid themselves (names: photos, recent,
+//! starred, shared, trash, shared-with-me, collections, folders, pads).
 //! FILEFLOP_SHOT_PADS=1: ten made-up pads (FILEFLOP_SHOT_PLACE=pads opens the newest, "Meeting notes", with
 //! Markdown, check lines and a long line; it and "Packing for the trip" are pinned); FILEFLOP_SHOT_PAD_VIEW="nowrap,preview,small|large":
 //! how its text is shown; FILEFLOP_SHOT_PAD_FILTER=<words>: the list filtered by them.
@@ -239,7 +241,29 @@ pub fn take(picture: Picture) -> Result<(), String> {
     let pad_view = std::env::var("FILEFLOP_SHOT_PAD_VIEW").unwrap_or_default();
     let has = |w: &str| pad_view.split(',').any(|v| v.trim() == w);
     let pads_size = if has("small") { 0 } else if has("large") { 2 } else { 1 };
-    ask("/api/prefs", &Prefs { theme: wanted, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), ..Prefs::default() })?;
+    // (Names of rows, as the picture program is told them.)
+    let rows = |var: &str| -> std::collections::BTreeSet<String> {
+        use fileflop_shared::order::*;
+        let id = |n: &str| match n.trim() {
+            "photos" => PHOTOS,
+            "recent" => RECENT,
+            "starred" => STARRED,
+            "shared" => SHARED,
+            "trash" => TRASH,
+            "shared-with-me" => PART_SHARED,
+            "collections" => PART_COLLECTIONS,
+            "folders" => PART_FOLDERS,
+            "pads" => fileflop_shared::start::PADS,
+            _ => "",
+        };
+        std::env::var(var).unwrap_or_default().split(',').map(id).filter(|i| !i.is_empty()).map(String::from).collect()
+    };
+    if std::env::var("FILEFLOP_SHOT_SIDE_DEFAULT").is_ok() {
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SetStart { start: fileflop_shared::start::Start { side_hidden: rows("FILEFLOP_SHOT_SIDE_DEFAULT"), ..Default::default() }, everyone: false })?;
+    }
+    // (Without their own choice, the person follows the defaults.)
+    let side_hidden = if std::env::var("FILEFLOP_SHOT_SIDE_HIDE").is_ok() { rows("FILEFLOP_SHOT_SIDE_HIDE") } else { rows("FILEFLOP_SHOT_SIDE_DEFAULT") };
+    ask("/api/prefs", &Prefs { theme: wanted, side_hidden, zoom, grid, columns, col_fields, encrypt: encrypt_mode, side_order, pads_wrap: !has("nowrap"), pads_size, pads_preview: has("preview"), ..Prefs::default() })?;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Fileflop")
