@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod collections;
+pub mod columns;
 pub mod comments;
 pub mod encryption;
 pub mod endings;

@@ -441,7 +441,7 @@ mod tests {
     fn only_listed_routes_are_open_to_keys_and_look_only_keys_change_nothing() {
         let look = KeyUse { id: "k1".into(), name: "n".into(), change: false, limit: None };
         let change = KeyUse { change: true, ..look.clone() };
-        for route in ["keys", "keys/all", "admin", "sign-in", "sign-out", "first", "log", "log/mine", "prefs", "prefs/zip-password", "download", "ticket/abc", "folders", "ldap-try", "something-new"] {
+        for route in ["keys", "keys/all", "admin", "sign-in", "sign-out", "first", "log", "log/mine", "prefs", "prefs/zip-password", "download", "ticket/abc", "folders", "ldap-try", "list/about", "something-new"] {
             for m in [Method::Get, Method::Post] {
                 assert!(may_reach(route, &m, &change).is_err(), "{route} {m:?}");
                 assert!(may_reach(route, &m, &look).is_err(), "{route} {m:?}");

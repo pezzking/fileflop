@@ -236,15 +236,61 @@ pub(crate) fn detail(app: &App, p: &Place, path: &Path) -> Detail {
     let md = std::fs::metadata(path).ok();
     let time = md.as_ref().map(|m| seconds(m.modified())).unwrap_or(0);
     let is_dir = md.as_ref().is_some_and(|m| m.is_dir());
-    // Not made here: the disk's own time, only when it is clearly older than the last change. (A file put in
-    // place anew, by a copy or a save, has the time of that: no better than "Changed".)
-    let born = md.filter(|_| author.made.is_none()).map(|m| seconds(m.created())).filter(|b| *b > 0 && *b + 2 < time);
     Detail {
-        made: author.made.as_ref().map(|d| d.at).or(born),
+        made: made_at(&author, md.as_ref(), time),
         made_by: author.made.as_ref().and_then(name),
-        changed_by: author.changed.as_ref().filter(|d| !is_dir && d.at == time).and_then(name),
+        changed_by: last_change(&author, is_dir, time).and_then(name),
         ..Detail::default()
     }
+}
+
+/// When it was made: as noted when it was made here; else the disk's own time, only when it is clearly older
+/// than the last change (`time`). (A file put in place anew, by a copy or a save, has the time of that: no
+/// better than "Changed".)
+fn made_at(a: &Author, md: Option<&std::fs::Metadata>, time: u64) -> Option<u64> {
+    a.made.as_ref().map(|d| d.at).or_else(|| md.map(|m| seconds(m.created())).filter(|b| *b > 0 && *b + 2 < time))
+}
+
+/// The last change noted, when it is still the file's last one (the file says it was changed at `time`):
+/// a folder has none of its own.
+fn last_change(a: &Author, is_dir: bool, time: u64) -> Option<&Did> {
+    a.changed.as_ref().filter(|d| !is_dir && d.at == time)
+}
+
+/// What the list's columns "Created", "Created by" and "Changed by" show for the things of one folder, as
+/// listed (`entries`, real paths): the book is read once and the accounts are asked once, whatever the
+/// number of things. Who made and changed it follows the rules of the details panel (`detail`); when it was
+/// made is the time noted when it was made here, else the file system's own whenever it gives one (the details
+/// panel is stricter: it leaves that out when it isn't clearly older than the last change).
+pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<fileflop_shared::columns::About> {
+    let b = open(&p.base);
+    let (authors, mut names): (Vec<Author>, HashMap<String, Option<String>>) = {
+        let mut o = b.lock().unwrap_or_else(|e| e.into_inner());
+        o.used = Instant::now();
+        let authors: Vec<Author> = entries.iter().map(|e| o.book.items.get(&p.noted(&e.path)).cloned().unwrap_or_default()).collect();
+        let names = authors.iter().flat_map(|a| [&a.made, &a.changed]).flatten().map(|d| (d.by.clone(), o.book.names.get(&d.by).cloned())).collect();
+        (authors, names)
+    };
+    // The names as they are now; of someone who is gone, as they were.
+    {
+        let accounts = app.accounts.lock().unwrap();
+        for (id, was) in names.iter_mut() {
+            if let Some(u) = accounts.user(id) {
+                *was = Some(u.shown_name().to_string());
+            }
+        }
+    }
+    let name = |d: &Did| names.get(&d.by).cloned().flatten();
+    entries
+        .iter()
+        .zip(authors)
+        .map(|(e, a)| fileflop_shared::columns::About {
+            path: p.entry(model::Entry { path: e.path.clone(), ..e.clone() }).path,
+            created: a.made.as_ref().map(|d| d.at).or_else(|| std::fs::metadata(&e.path).ok().map(|m| seconds(m.created())).filter(|b| *b > 0)).unwrap_or(0),
+            made_by: a.made.as_ref().and_then(name),
+            changed_by: last_change(&a, e.is_dir, e.modified).and_then(name),
+        })
+        .collect()
 }
 
 #[cfg(test)]

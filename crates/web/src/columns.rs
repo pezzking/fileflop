@@ -151,6 +151,21 @@ pub fn column_width(room: f32, n: usize) -> f32 {
     }
 }
 
+/// The same, with the width the person pulled the columns to (`pulled`; 0: the usual): theirs while two
+/// fit at it, else the small-window rule wins (two share the room, or one takes it).
+pub fn column_width_pulled(room: f32, n: usize, pulled: f32) -> f32 {
+    let pulled = fileflop_shared::columns::columns_width(pulled);
+    if pulled <= 0.0 {
+        column_width(room, n)
+    } else if room >= 2.0 * pulled {
+        pulled
+    } else if room >= 2.0 * COLUMN_LEAST {
+        (room / 2.0).floor().min(pulled)
+    } else {
+        room.max(120.0)
+    }
+}
+
 /// How far a column `height` tall, scrolled `offset`, must be scrolled so that row `index` is seen
 /// whole (None: it already is).
 pub fn reveal(index: usize, offset: f32, height: f32) -> Option<f32> {
@@ -267,7 +282,7 @@ impl FileflopApp {
         // wider than the window, and the page's room grows with them.
         let mut area = ui.available_rect_before_wrap();
         area.max.x = area.max.x.min(ui.clip_rect().max.x - MARGIN);
-        let width = column_width(area.width(), way.len());
+        let width = column_width_pulled(area.width(), way.len(), self.settings.columns_width);
         let strip_w = width * way.len() as f32;
         // The line above the columns, as the list has under its heading.
         ui.painter().hline(area.x_range(), area.min.y, Stroke::new(1.0, pal.border));
@@ -288,6 +303,23 @@ impl FileflopApp {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(rect).id_salt(("column", dir)), |ui| self.column(ui, rect, dir, next));
                 // The line between two columns.
                 ui.painter().vline(rect.max.x - 0.5, rect.y_range(), Stroke::new(1.0, pal.border));
+            }
+            // The lines at their right, to pull: all columns share the width. (After all the columns, so a
+            // pull wins over the rows beside the line.)
+            for i in 0..way.len() {
+                let right = strip.min.x + (i + 1) as f32 * width;
+                let edge = Rect::from_min_max(Pos2::new(right - 4.0, strip.min.y), Pos2::new(right + 4.0, strip.max.y));
+                if !ui.is_rect_visible(edge) {
+                    continue;
+                }
+                let pull = self.pull_edge(ui, edge, &format!("columns {i}"), false, "Pull to make the columns wider or narrower. Double-click: as they were.");
+                if let Some(x) = pull.at {
+                    self.settings.columns_width = fileflop_shared::columns::columns_width(((x - strip.min.x) / (i + 1) as f32).max(1.0));
+                }
+                if pull.reset {
+                    self.settings.columns_width = 0.0;
+                    self.save_settings();
+                }
             }
         }));
         self.columns.drawn = way;
@@ -633,6 +665,14 @@ mod tests {
         // About 420 points wide, less the page's margins: two columns side by side.
         assert_eq!(column_width(384.0, 3), 192.0);
         assert_eq!(column_width(300.0, 3), 300.0);
+        // Pulled: the person's width while two fit at it, else the small-window rule.
+        assert_eq!(column_width_pulled(1000.0, 3, 0.0), COLUMN_WIDTH, "not pulled: as before");
+        assert_eq!(column_width_pulled(1000.0, 3, 380.0), 380.0);
+        assert_eq!(column_width_pulled(1000.0, 8, 180.0), 180.0, "no squeezing to fit: the strip scrolls");
+        assert_eq!(column_width_pulled(700.0, 3, 380.0), 350.0, "two share the room");
+        assert_eq!(column_width_pulled(300.0, 3, 380.0), 300.0, "one takes it all");
+        assert_eq!(column_width_pulled(2000.0, 3, 9000.0), fileflop_shared::columns::COLUMNS_MOST, "clamped");
+        assert_eq!(column_width_pulled(2000.0, 3, 10.0), fileflop_shared::columns::COLUMNS_LEAST);
     }
 
     #[test]

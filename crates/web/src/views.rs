@@ -16,6 +16,10 @@ use std::path::Path;
 pub const SIDE_WIDTH: f32 = 236.0;
 pub const TOP_HEIGHT: f32 = 58.0;
 pub const DETAILS_WIDTH: f32 = 300.0;
+/// The room at the left of the details panel where its edge is pulled.
+const DETAILS_GRIP: i8 = 12;
+/// A details panel pulled wide still leaves the files this much.
+const FILES_LEAST: f32 = 440.0;
 /// Narrower than this, the details panel only shows when asked for.
 const NARROW: f32 = 1000.0;
 /// Narrower than this, the side list too.
@@ -254,13 +258,32 @@ impl FileflopApp {
             let browsing = !matches!(self.place, Place::Shared | Place::Trash | Place::Settings | Place::Pads | Place::Remote | Place::Panel) && !self.nothing_to_browse();
             // (Shown always, only while something is selected, or not at all: the person's choice.)
             let wanted = if self.narrow { self.details_open } else { self.settings.details && (!self.settings.details_auto || !self.selection.is_empty()) };
-            if browsing && wanted {
+            // Its left edge is pulled (not in a narrow window, where it is as wide as always): the width is the
+            // person's, as long as the files keep their least room.
+            let details_shown = browsing && wanted;
+            let grip: i8 = if self.narrow { 0 } else { DETAILS_GRIP };
+            if details_shown {
+                let room = ui.available_width();
+                let width = if self.narrow { DETAILS_WIDTH } else { fileflop_shared::columns::details_in(self.settings.details_width, room, FILES_LEAST) };
                 egui::Panel::right("details")
-                    .exact_size(DETAILS_WIDTH)
+                    .exact_size(width + grip as f32)
                     .resizable(false)
                     .show_separator_line(false)
-                    .frame(Frame::new().fill(page).inner_margin(Margin { left: 0, right: beside, top: 0, bottom: 18 }))
+                    .frame(Frame::new().fill(page).inner_margin(Margin { left: grip, right: beside, top: 0, bottom: 18 }))
                     .show(ui, |ui| {
+                        if grip > 0 {
+                            let inner = ui.max_rect();
+                            let edge = Rect::from_min_max(Pos2::new(inner.min.x - grip as f32, inner.min.y), Pos2::new(inner.min.x - 1.0, inner.max.y - 18.0));
+                            let pull = self.pull_edge(ui, edge, "details", true, "Pull: a wider or narrower details panel. Double-click: as it was.");
+                            if let Some(x) = pull.at {
+                                let right = inner.max.x + beside as f32;
+                                self.settings.details_width = fileflop_shared::columns::details_in(right - x - grip as f32 / 2.0, room, FILES_LEAST);
+                            }
+                            if pull.reset {
+                                self.settings.details_width = fileflop_shared::columns::DETAILS_USUAL;
+                                self.save_settings();
+                            }
+                        }
                         Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(16)).show(ui, |ui| {
                             ui.set_min_height(ui.available_height());
                             let top = ui.max_rect().right_top();
@@ -278,7 +301,9 @@ impl FileflopApp {
                         });
                     });
             }
-            egui::CentralPanel::default().frame(Frame::new().fill(page).inner_margin(Margin { left: 18, right: beside, top: 0, bottom: 0 })).show(ui, |ui| match self.place {
+            // (The grip of the details panel's edge sits in the room between the files and it.)
+            let right = if details_shown { (beside - grip).max(0) } else { beside };
+            egui::CentralPanel::default().frame(Frame::new().fill(page).inner_margin(Margin { left: 18, right, top: 0, bottom: 0 })).show(ui, |ui| match self.place {
                 Place::Shared => self.shared_page(ui),
                 Place::Trash => self.trash_page(ui),
                 Place::Settings => self.settings_page(ui),
@@ -630,7 +655,7 @@ impl FileflopApp {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let mut changed = false;
-                    for (key, label) in [(SortKey::Name, "By name"), (SortKey::Modified, "By date changed"), (SortKey::Size, "By size"), (SortKey::Kind, "By type"), (SortKey::Rating, "By rating")] {
+                    for (key, label) in [(SortKey::Name, "By name"), (SortKey::Modified, "By date changed"), (SortKey::Size, "By size"), (SortKey::Kind, "By type"), (SortKey::Rating, "By rating"), (SortKey::Created, "By date created"), (SortKey::Ending, "By ending")] {
                         if menu_check(ui, self.settings.sort_key == key, label, &pal) {
                             self.settings.sort_key = key;
                             changed = true;
@@ -1086,6 +1111,8 @@ impl FileflopApp {
             bg.context_menu(|ui| self.folder_menu(ui, false));
         }
 
+        // (What the columns "Created", "Created by" and "Changed by" show, and sorting by when things were made.)
+        self.about_ask();
         if self.columns_shown() {
             // (An empty folder still has the columns before it.)
             self.columns_view(ui);
@@ -1212,7 +1239,17 @@ impl FileflopApp {
         ui.add_space(2.0);
         let s = &mut self.settings;
         let mut changed = false;
-        for (label, on) in [("Size", &mut s.col_size), ("Type", &mut s.col_kind), ("Rating", &mut s.col_rating), ("Changed", &mut s.col_changed)] {
+        for (label, on) in [
+            ("Size", &mut s.col_size),
+            ("Type", &mut s.col_kind),
+            ("Ending", &mut s.col_ending),
+            ("Rating", &mut s.col_rating),
+            ("Changed", &mut s.col_changed),
+            ("Created", &mut s.col_created),
+            ("Created by", &mut s.col_made_by),
+            ("Changed by", &mut s.col_changed_by),
+            ("Tags", &mut s.col_tags),
+        ] {
             if menu_toggle(ui, *on, label, &pal) {
                 *on = !*on;
                 changed = true;
@@ -1574,33 +1611,15 @@ impl FileflopApp {
         let pal = self.pal;
         let width = ui.available_width() - 8.0;
         let in_folder = matches!(self.place, Place::Files(_));
-        // The columns the person chose; a narrow window leaves out the type, then the rating, then the
-        // size, so the names keep their room.
-        let w_tick = 30.0;
-        let s = &self.settings;
-        let mut w_size = if s.col_size { 92.0 } else { 0.0 };
-        let w_date = if s.col_changed { 150.0 } else { 0.0 };
-        let w_kind = if s.col_kind && width > 760.0 { 150.0 } else { 0.0 };
-        let mut w_rating = if s.col_rating { 100.0 } else { 0.0 };
-        // Fields of one's own as columns: the first left out in a narrow window.
-        let mut field_cols = self.field_columns();
-        let w_field = 120.0;
-        let fields_wanted: Vec<String> = field_cols.iter().map(|(_, f)| f.name.clone()).collect();
-        while !field_cols.is_empty() && width - w_tick - w_size - w_date - w_kind - w_rating - (w_field * field_cols.len() as f32) < 220.0 {
-            field_cols.pop();
-        }
-        let w_fields = w_field * field_cols.len() as f32;
-        if width - w_tick - w_size - w_date - w_kind - w_rating - w_fields < 220.0 {
-            w_rating = 0.0;
-        }
-        if width - w_tick - w_size - w_date < 160.0 {
-            w_size = 0.0;
-        }
-        let mut left_out: Vec<&str> = [(s.col_kind && w_kind == 0.0, "Type"), (s.col_rating && w_rating == 0.0, "Rating"), (s.col_size && w_size == 0.0, "Size")].into_iter().filter(|(gone, _)| *gone).map(|(_, n)| n).collect();
-        left_out.extend(fields_wanted.iter().skip(field_cols.len()).map(|n| n.as_str()));
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(LEFT_OUT), left_out.join(", ")));
-        let badges = w_kind == 0.0;
-        let w_name = width - w_tick - w_size - w_kind - w_date - w_rating - w_fields;
+        // The columns the person chose, at their widths; a narrow window leaves some out so the names keep
+        // their room (`listcols::lay_out`).
+        let w_tick = crate::listcols::TICK;
+        let field_cols = self.field_columns();
+        let field_names: Vec<(String, String)> = field_cols.iter().map(|(id, f)| (id.clone(), f.name.clone())).collect();
+        let laid = crate::listcols::lay_out(width, &self.settings, &field_names, in_folder);
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(LEFT_OUT), laid.left_out.join(", ")));
+        let badges = !laid.cols.iter().any(|c| c.what == crate::listcols::What::Kind);
+        let w_name = laid.name;
         let selected_count = self.selected().len();
         let ticking = selected_count > 0;
 
@@ -1618,17 +1637,19 @@ impl FileflopApp {
             self.toggle_all();
         }
         let mut x = head.min.x + w_tick;
-        for (label, w, key) in [("Name", w_name, SortKey::Name), ("Size", w_size, SortKey::Size), ("Type", w_kind, SortKey::Kind), ("Rating", w_rating, SortKey::Rating), ("Changed", w_date, SortKey::Modified)] {
-            if w <= 0.0 {
-                continue;
-            }
+        let heads: Vec<(String, String, f32, Option<SortKey>)> = std::iter::once(("name".to_string(), "Name".to_string(), w_name, Some(SortKey::Name))).chain(laid.cols.iter().map(|c| (c.id.clone(), c.label.clone(), c.w, c.what.sort()))).collect();
+        for (id, label, w, key) in heads {
             let r = Rect::from_min_size(Pos2::new(x, head.min.y), egui::vec2(w, head.height()));
-            let resp = ui.interact(r, ui.scope_id().with(("col", label)), Sense::click());
+            x += w;
+            let tx = if key == Some(SortKey::Name) { r.min.x + 4.0 } else { r.min.x };
+            let Some(key) = key else {
+                crate::listcols::head_label(ui.painter(), tx, r.center().y, &label, w, pal.faint);
+                continue;
+            };
+            let resp = ui.interact(r, ui.scope_id().with(("col", &id)), Sense::click());
             let on = self.settings.sort_key == key && !matches!(self.place, Place::Photos | Place::Recent);
             let ink = if on { pal.accent } else if resp.hovered() { pal.text } else { pal.faint };
-            let tx = if key == SortKey::Name { r.min.x + 4.0 } else { r.min.x };
-            let tw = text_width(ui.painter(), label, font(12.0));
-            ui.painter().text(Pos2::new(tx, r.center().y), Align2::LEFT_CENTER, label, font(12.0), ink);
+            let tw = crate::listcols::head_label(ui.painter(), tx, r.center().y, &label, w, ink);
             if on {
                 let a = Rect::from_min_size(Pos2::new(tx + tw + 5.0, r.center().y - 5.0), egui::vec2(10.0, 10.0));
                 // An arrow pointing up for "small first", down for "big first".
@@ -1646,12 +1667,9 @@ impl FileflopApp {
                 self.save_settings();
                 self.refresh_items();
             }
-            x += w;
         }
-        for (_, f) in &field_cols {
-            crate::fields::head(ui.painter(), x, head.center().y, &f.name, w_field, &pal);
-            x += w_field;
-        }
+        // (After the heads: a pull wins over a click that sorts.)
+        self.list_head_pulls(ui, head, &laid);
         ui.painter().hline(head.x_range(), head.max.y, Stroke::new(1.0, pal.border));
 
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -1803,40 +1821,7 @@ impl FileflopApp {
                         };
                         icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(size, size)), *icon, ink);
                     }
-                    let mut x = rect.min.x + w_tick + w_name;
-                    let cell = |x: f32, text: String, w: f32| {
-                        let g = elided(&p, &text, font(13.0), pal.subtle, w - 10.0);
-                        p.galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, pal.subtle);
-                    };
-                    if w_size > 0.0 {
-                        cell(x, if e.is_dir { "—".into() } else { model::human_size(e.size) }, w_size);
-                        x += w_size;
-                    }
-                    if w_kind > 0.0 {
-                        cell(x, e.kind.label(&e.name), w_kind);
-                        x += w_kind;
-                    }
-                    if w_rating > 0.0 {
-                        // Five small circles, filled up to the rating (only shown; it is set in the details).
-                        let n = self.rating_of(&e.path);
-                        for k in 1..=5u8 {
-                            let c = Pos2::new(x + 5.0 + (k - 1) as f32 * 13.0, rect.center().y);
-                            if k <= n {
-                                p.circle_filled(c, 4.5, pal.star);
-                            } else {
-                                p.circle_stroke(c, 4.0, Stroke::new(1.0, pal.faint.gamma_multiply(0.7)));
-                            }
-                        }
-                        x += w_rating;
-                    }
-                    if w_date > 0.0 {
-                        cell(x, model::human_time(e.modified), w_date);
-                        x += w_date;
-                    }
-                    for (id, f) in &field_cols {
-                        crate::fields::cell(&p, x, rect.center().y, &self.column_value(&rel, id, f), w_field, &pal);
-                        x += w_field;
-                    }
+                    self.list_cells(&p, rect.min.x + w_tick + w_name, rect.center().y, &e, &rel, &laid, &field_cols);
                 }
                 self.tick_clicks(&tick, &e);
                 self.item_clicks(ui, &resp, &e);

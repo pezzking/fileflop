@@ -142,6 +142,8 @@ fn settings() -> ServerSettings {
     s.helpers.insert("ffmpeg".into(), false);
     s.start.grid = true;
     s.start.side_hidden = [fileflop_shared::order::TRASH.to_string(), fileflop_shared::start::PADS.to_string()].into();
+    s.start.col_tags = true;
+    s.start.sort_key = fileflop_shared::model::SortKey::Created;
     s
 }
 
@@ -328,6 +330,10 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
     assert_eq!(v["view_defaults"]["side_list_hidden"], serde_json::json!(["Trash", "Scratchpad"]));
     assert_eq!(v["features"]["new_links_work_days"], 14);
+    assert_eq!((&v["view_defaults"]["column_tags"], &v["view_defaults"]["column_created"], &v["view_defaults"]["sort_by"]), (&serde_json::json!(true), &serde_json::json!(false), &serde_json::json!("created")), "the newer columns too");
+    for c in ["column_made_by", "column_changed_by", "column_ending"] {
+        assert_eq!(v["view_defaults"][c], false, "{c}");
+    }
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");

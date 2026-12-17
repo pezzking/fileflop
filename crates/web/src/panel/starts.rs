@@ -77,8 +77,13 @@ impl FileflopApp {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 ui.checkbox(&mut next.col_size, "Size");
                 ui.checkbox(&mut next.col_kind, "Type");
+                ui.checkbox(&mut next.col_ending, "Ending");
                 ui.checkbox(&mut next.col_changed, "Changed");
                 ui.checkbox(&mut next.col_rating, "Rating");
+                ui.checkbox(&mut next.col_created, "Created");
+                ui.checkbox(&mut next.col_made_by, "Created by");
+                ui.checkbox(&mut next.col_changed_by, "Changed by");
+                ui.checkbox(&mut next.col_tags, "Tags");
             });
             ui.add_space(8.0);
             if let Some(on) = switch_row(ui, "Hidden files", now.show_hidden, &pal) {
