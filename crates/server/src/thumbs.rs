@@ -71,7 +71,7 @@ impl Helpers {
             ("vips", "vips", "Pictures of HEIC, AVIF, SVG, JPEG 2000 and EXR files", self.vips.as_ref()),
             ("magick", "ImageMagick", "Pictures of PSD and camera raw files, and others vips can't read", self.magick.as_ref()),
             ("ffmpeg", "FFmpeg", "A still of each video", self.ffmpeg.as_ref()),
-            ("soffice", "LibreOffice", "Pictures of office files, and the words of old ones (.doc, .xls, .ppt, .rtf) for search", self.soffice.as_ref()),
+            ("soffice", "LibreOffice", "Pictures of office files, and the words of old ones for search", self.soffice.as_ref()),
             ("gs", "Ghostscript", "Pictures of PDFs, and their words for search", self.gs.as_ref()),
         ];
         if cfg!(target_os = "macos") {

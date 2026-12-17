@@ -86,7 +86,8 @@ impl FileflopApp {
                             ui.label(RichText::new(if on { "On" } else { "Off" }).font(font(13.5)).color(pal.text));
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(RichText::new(&h.what).font(font(12.5)).color(if h.found { pal.subtle } else { pal.faint })).truncate());
+                            // (Wrapped, not cut: what a helper is for is the point of the row.)
+                            ui.add(egui::Label::new(RichText::new(&h.what).font(font(12.5)).color(if h.found { pal.subtle } else { pal.faint })).wrap());
                         });
                     });
                 });
