@@ -4,6 +4,7 @@
 use crate::theme::display;
 use fileflop_shared::api::RootKind;
 use crate::app::{Action, Dialog, DropAt, FileflopApp, Place};
+use crate::row_acts::RowAct;
 use crate::icons::{self, Icon};
 use crate::model::{self, Entry, Kind, SortKey};
 use crate::theme::{self, font, mono, Pal};
@@ -1006,7 +1007,7 @@ impl FileflopApp {
                     // In a collection: looking, downloading, and the collections themselves.
                     if let Some(e) = &single {
                         if action_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal).clicked() {
-                            self.actions.push(Action::Open(e.clone()));
+                            self.actions.push(if e.is_dir { Action::Open(e.clone()) } else { Action::Preview(e.clone()) });
                         }
                     }
                     if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
@@ -1029,7 +1030,7 @@ impl FileflopApp {
                 const FAR: &str = "In another place: open its folder first (right-click, \"Go to its folder\")";
                 if let Some(e) = &single {
                     if action_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal).clicked() {
-                        self.actions.push(Action::Open(e.clone()));
+                        self.actions.push(if e.is_dir { Action::Open(e.clone()) } else { Action::Preview(e.clone()) });
                     }
                     if let Some(editor) = self.editor_for(e) {
                         if soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text(format!("Edit in {} (opens in a new tab)", editor.name)).clicked() {
@@ -1439,10 +1440,10 @@ impl FileflopApp {
                         self.actions.push(Action::Open(e.clone()));
                     }
                 } else {
-                    if menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                    if self.may_look(e) && menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
                         self.actions.push(Action::Preview(e.clone()));
                     }
-                    if menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                    if self.may_tab(e) && menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
                         self.actions.push(Action::OpenOutside(e.path.clone()));
                     }
                     self.edit_menu_row(ui, e);
@@ -1469,15 +1470,17 @@ impl FileflopApp {
             return;
         }
         if one {
+            // (A program has no row here: nothing to look at; the line comes only under rows.)
+            let top = ui.cursor().min.y;
             if e.is_dir {
                 if menu_row(ui, Icon::Folder, "Open", &pal, false) {
                     self.actions.push(Action::Open(e.clone()));
                 }
             } else {
-                if menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                if self.may_look(e) && menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
                     self.actions.push(Action::Preview(e.clone()));
                 }
-                if menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                if self.may_tab(e) && menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 self.edit_menu_row(ui, e);
@@ -1492,7 +1495,9 @@ impl FileflopApp {
                     }
                 }
             }
-            menu_line(ui, &pal);
+            if ui.cursor().min.y > top {
+                menu_line(ui, &pal);
+            }
         }
         let all_starred = paths.iter().all(|p| self.starred(p));
         if menu_row(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal, false) {
@@ -1503,6 +1508,9 @@ impl FileflopApp {
         }
         let own = self.root_kind() == Some(RootKind::Home);
         let may = self.may();
+        if one && self.may_quick_share(e) && menu_row(ui, Icon::Copy, "Copy a sharing link", &pal, false) {
+            self.actions.push(Action::QuickShare(e.path.clone()));
+        }
         if one && !self.in_shared() && may.links && may.download && menu_row(ui, Icon::Link, "Sharing link…", &pal, false) {
             self.actions.push(Action::AskShare(e.path.clone()));
         }
@@ -1662,21 +1670,37 @@ impl FileflopApp {
                 // The tick box sits on top of the row, so its click is its own.
                 let tick_rect = Rect::from_min_size(rect.min, egui::vec2(w_tick, rect.height()));
                 let tick = ui.interact(tick_rect, ui.scope_id().with(("tick", &e.path)), Sense::click());
-                // Look, edit, download: small buttons at the end of the name, on the row under the pointer
-                // (or the one row selected, for a screen without a pointer). Their clicks are their own.
-                let mut acts: Vec<(Icon, String, RowAct)> = vec![(Icon::Eye, if e.is_dir { "Open".to_string() } else { "Look at it".to_string() }, RowAct::Look)];
-                if let Some(editor) = self.editor_for(&e) {
-                    acts.push((Icon::Pencil, format!("Edit in {}", editor.name), RowAct::Edit));
-                } else if self.may_edit_text(&e) {
-                    acts.push((Icon::Pencil, "Edit".to_string(), RowAct::Edit));
-                }
-                if self.may().download {
-                    acts.push((Icon::Download, "Download".to_string(), RowAct::Download));
-                }
-                // (A small bar of its own at the end of the name: each button 34 wide, 4 around them.)
+                // Look, edit, download, share link, star: small buttons at the end of the name (`row_acts.rs`).
+                // On the row under the pointer (or the one row selected, for a screen without a pointer) a card
+                // of their own; on the others faint, and only where the name keeps its room. Their clicks are their own.
+                let acts = self.row_acts(&e);
+                // (Each button 34 wide, 4 around them.)
                 let acts_w = acts.len() as f32 * 34.0 + 8.0;
                 let only_selected = self.selection.len() == 1 && self.selection.contains(&e.path);
-                let show_acts = w_name > 300.0 && (ui.rect_contains_pointer(rect) || only_selected);
+                let lit = ui.rect_contains_pointer(rect) || only_selected;
+                let rel = self.rel(&e.path);
+                let starred = self.meta.stars.contains(&rel) || self.elsewhere(&e.path).is_some();
+                let shared = self.meta.link_for(&rel).is_some();
+                let badge = if badges { model::kind_badge(&e.name, e.is_dir) } else { None };
+                let lately = !e.is_dir && model::changed_lately(e.modified, now);
+                let said = self.comment_count(&e.path);
+                let others = if e.is_dir { Vec::new() } else { self.others_here(&e.path) };
+                let star_act = acts.iter().any(|(_, _, a)| *a == RowAct::Star);
+                // The marks beside the name (the star's only when there is no star button to say it).
+                let marks_of = |p: &egui::Painter, star_mark: bool| {
+                    (if star_mark { 20.0 } else { 0.0 })
+                        + if others.is_empty() { 0.0 } else { 20.0 }
+                        + if shared { 20.0 } else { 0.0 }
+                        + if said > 0 { crate::comments::mark_width(p, said) + 6.0 } else { 0.0 }
+                        + badge.as_ref().map(|b| kind_badge_width(p, b) + 8.0).unwrap_or(0.0)
+                        + if lately { LATELY_WIDTH + 8.0 } else { 0.0 }
+                };
+                let icon_right = rect.min.x + w_tick + 4.0 + 30.0;
+                let name_room = rect.min.x + w_tick + w_name - (icon_right + 12.0) - 12.0;
+                let resting_fits = text_width(ui.painter(), &e.name, font(14.0)) + marks_of(ui.painter(), !star_act) + acts_w + 6.0 <= name_room;
+                // (At rest only in a wide list: a small window stays calm, its buttons come with the pointer.)
+                let show_acts = !acts.is_empty() && w_name > 300.0 && (lit || (resting_fits && w_name > 400.0));
+                let star_mark = starred && !(show_acts && star_act);
                 let act_resps: Vec<egui::Response> = if show_acts {
                     let left = rect.min.x + w_tick + w_name - 10.0 - acts_w + 4.0;
                     (0..acts.len())
@@ -1710,20 +1734,7 @@ impl FileflopApp {
                             None => theme::file_art(&p, icon, e.kind, "", &pal),
                         },
                     }
-                    let rel = self.rel(&e.path);
-                    let starred = self.meta.stars.contains(&rel) || self.elsewhere(&e.path).is_some();
-                    let shared = self.meta.link_for(&rel).is_some();
-                    let badge = if badges { model::kind_badge(&e.name, e.is_dir) } else { None };
-                    let lately = !e.is_dir && model::changed_lately(e.modified, now);
-                    let said = self.comment_count(&e.path);
-                    let others = if e.is_dir { Vec::new() } else { self.others_here(&e.path) };
-                    let marks = if starred { 20.0 } else { 0.0 }
-                        + if others.is_empty() { 0.0 } else { 20.0 }
-                        + if shared { 20.0 } else { 0.0 }
-                        + if said > 0 { crate::comments::mark_width(&p, said) + 6.0 } else { 0.0 }
-                        + badge.as_ref().map(|b| kind_badge_width(&p, b) + 8.0).unwrap_or(0.0)
-                        + if lately { LATELY_WIDTH + 8.0 } else { 0.0 }
-                        + if show_acts { acts_w + 6.0 } else { 0.0 };
+                    let marks = marks_of(&p, star_mark) + if show_acts { acts_w + 6.0 } else { 0.0 };
                     let name_x = icon.max.x + 12.0;
                     let name_w = (rect.min.x + w_tick + w_name - name_x - 12.0 - marks).max(24.0);
                     let name = elided(&p, &e.name, font(14.0), pal.text, name_w);
@@ -1755,7 +1766,7 @@ impl FileflopApp {
                         crate::opens::mark(ui, &p, Rect::from_min_size(Pos2::new(mx, name_y - 7.0), egui::vec2(14.0, 14.0)), &others, &e.path, &pal);
                         mx += 20.0;
                     }
-                    if starred {
+                    if star_mark {
                         icons::draw(&p, Rect::from_min_size(Pos2::new(mx, name_y - 7.0), egui::vec2(14.0, 14.0)), Icon::StarFull, pal.star);
                         mx += 20.0;
                     }
@@ -1766,7 +1777,8 @@ impl FileflopApp {
                     if said > 0 {
                         crate::comments::count_mark(&p, mx, name_y, said, &pal, false);
                     }
-                    if let (Some(first), Some(last)) = (act_resps.first(), act_resps.last()) {
+                    let lit = lit || act_resps.iter().any(|r| r.hovered());
+                    if let (Some(first), Some(last), true) = (act_resps.first(), act_resps.last(), lit) {
                         // The bar: a card of its own floating on the row, with a soft shadow under it.
                         let bar = Rect::from_min_max(first.rect.min - egui::vec2(4.0, 2.0), last.rect.max + egui::vec2(4.0, 2.0));
                         let shade = Color32::from_black_alpha(if pal.dark { 70 } else { 26 });
@@ -1774,19 +1786,20 @@ impl FileflopApp {
                         p.rect(bar, CornerRadius::same(12), pal.card, Stroke::new(1.0, pal.border), StrokeKind::Inside);
                     }
                     for (r, (icon, _, act)) in act_resps.iter().zip(&acts) {
-                        // Each has its own colour under the pointer: look, edit, download.
-                        let tint = match act {
-                            RowAct::Look => pal.accent,
-                            RowAct::Edit => pal.star,
-                            RowAct::Download => pal.good,
-                        };
+                        // Each has its own colour under the pointer; a star that is on keeps its colour.
+                        let tint = crate::row_acts::act_tint(*act, &pal);
+                        let on = *act == RowAct::Star && starred;
                         let (size, ink) = if r.is_pointer_button_down_on() {
                             (18.0, tint)
                         } else if r.hovered() {
                             p.rect_filled(r.rect.shrink(1.0), CornerRadius::same(9), tint.gamma_multiply(if pal.dark { 0.22 } else { 0.16 }));
                             (21.0, tint)
-                        } else {
+                        } else if on {
+                            (if lit { 19.0 } else { 17.0 }, if lit { pal.star } else { pal.star.gamma_multiply(0.8) })
+                        } else if lit {
                             (19.0, pal.text)
+                        } else {
+                            (17.0, pal.faint.gamma_multiply(0.75))
                         };
                         icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(size, size)), *icon, ink);
                     }
@@ -1829,16 +1842,7 @@ impl FileflopApp {
                 self.item_clicks(ui, &resp, &e);
                 for (r, (_, tip, act)) in act_resps.into_iter().zip(acts) {
                     if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
-                        match act {
-                            RowAct::Look => {
-                                if !self.look_in_editor(&e) {
-                                    self.actions.push(Action::Open(e.clone()));
-                                }
-                            }
-                            RowAct::Edit if self.editor_for(&e).is_some() => self.open_in_editor(&e),
-                            RowAct::Edit => self.open_text_editor(&e),
-                            RowAct::Download => self.actions.push(Action::SaveCopy(vec![e.path.clone()])),
-                        }
+                        self.row_act(&e, act);
                     }
                 }
             }
@@ -1898,7 +1902,7 @@ impl FileflopApp {
                 if !self.in_shared() && self.may().links && self.may().download && soft_button(ui, if self.meta.link_for(&rel).is_some() { "Link made" } else { "Link" }, Some(Icon::Link), &pal, false).on_hover_text("Sharing link…").clicked() {
                     self.actions.push(Action::AskShare(e.path.clone()));
                 }
-                if !e.is_dir && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if self.may_tab(&e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
             });
@@ -2126,12 +2130,4 @@ impl FileflopApp {
             });
         }
     }
-}
-
-/// What a row's small buttons do.
-#[derive(Clone, Copy)]
-enum RowAct {
-    Look,
-    Edit,
-    Download,
 }

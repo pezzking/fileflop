@@ -8,14 +8,15 @@ use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, RichText, Ui};
 use fileflop_shared::api::{AdminOp, LinkInfo};
+use fileflop_shared::env::LINK_DAYS;
 use fileflop_shared::model::human_time;
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
     id: "links", title: "Sharing links", line: "Public links people made. Revoke one to stop it working for whoever has it.", icon: Icon::Link, draw: FileflopApp::links_page,
     kind: super::Kind::List,
-    words: &[("", &["Revoke the link", "Links have no passwords", "Find a link, person or folder", "Downloads"])],
-    env: &[],
+    words: &[("", &["Revoke the link", "Links have no passwords", "Find a link, person or folder", "Downloads", "New links work for", "Days a link works", "Never end"])],
+    env: &[("", &[LINK_DAYS])],
     tag: None,
     unsaved: None,
 };
@@ -128,6 +129,45 @@ impl FileflopApp {
         });
     }
 
+    /// "New links work for": the days a new link starts with, for everyone (the Share dialog and the quick
+    /// share). Set by the environment: shown locked.
+    fn link_days_choice(&mut self, ui: &mut Ui, pal: &crate::theme::Pal) {
+        let days = self.server_settings().link_days;
+        if let Some(tip) = self.admin.env.lock(LINK_DAYS) {
+            let shown = match days {
+                0 => "Never end".to_string(),
+                1 => "1 day".to_string(),
+                n => format!("{n} days"),
+            };
+            locked_field(ui, "New links work for", &shown, false, set_var(&self.admin.env, LINK_DAYS), &tip, pal);
+        } else {
+            ui.label(RichText::new("New links work for").font(font(12.5)).color(pal.subtle));
+            ui.add_space(2.0);
+            let own = (![1, 7, 30, 90, 365, 0].contains(&days)).then(|| (days.to_string(), format!("{days} days")));
+            let mut choices: Vec<(&str, &str)> = vec![("1", "1 day"), ("7", "7 days"), ("30", "30 days"), ("90", "90 days"), ("365", "1 year")];
+            if let Some((key, label)) = &own {
+                choices.push((key.as_str(), label.as_str()));
+            }
+            choices.push(("0", "Never end"));
+            if let Some(pick) = segmented(ui, &choices, &days.to_string(), pal) {
+                let n: u64 = pick.parse().unwrap_or(30);
+                if let Some(st) = &mut self.state {
+                    st.server.link_days = n;
+                }
+                self.admin_op(AdminOp::SetLinkDays { days: n }, move |app, r| {
+                    match r {
+                        Ok(()) if n == 0 => app.toast("New links don't end."),
+                        Ok(()) if n == 1 => app.toast("New links work for 1 day."),
+                        Ok(()) => app.toast(format!("New links work for {n} days.")),
+                        Err(e) => app.oops(e),
+                    }
+                    app.load_state();
+                });
+            }
+        }
+        small(ui, "Days a link works when it is made, also in the Share dialog. Links made before keep their own last day.", pal);
+    }
+
     fn links_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let view = self.links_view(ui, true);
@@ -137,6 +177,8 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             self.feature_switch(ui, super::features::SHARING, false);
+            ui.add_space(10.0);
+            self.link_days_choice(ui, &pal);
             ui.add_space(4.0);
             small(ui, "Links have no passwords. Only the first characters of each link are shown.", &pal);
             if let Some(e) = &v.error {

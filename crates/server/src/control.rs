@@ -15,7 +15,7 @@ use crate::http::{json, problem, respond, Answer, App};
 use crate::model;
 use crate::store::{self, Meta};
 use fileflop_shared::api::{AdminOp, Features, LinkInfo, LogEvent, LogKind, Looks, MOST_PICTURE};
-use fileflop_shared::meta::{valid_name, ServerSettings, THEME_IDS};
+use fileflop_shared::meta::{valid_name, ServerSettings, MOST_LINK_DAYS, THEME_IDS};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use tiny_http::{Request, Response};
@@ -66,6 +66,19 @@ pub fn comments_on(app: &App) -> Result<(), Answer> {
     } else {
         Err(problem(403, COMMENTS_OFF))
     }
+}
+
+/// The server's settings as the page is told them: the days of new links as the environment sets them,
+/// when it does.
+pub fn settings_shown(app: &App) -> ServerSettings {
+    let mut s = app.settings.lock().unwrap().clone();
+    s.link_days = link_days(app, &s);
+    s
+}
+
+/// How many days new sharing links work now: `FILEFLOP_LINK_DAYS`, else the control panel's.
+pub fn link_days(app: &App, s: &ServerSettings) -> u64 {
+    app.accounts.lock().unwrap().env.link_days.unwrap_or(s.link_days).min(MOST_LINK_DAYS)
 }
 
 pub fn links_on(app: &App) -> Result<(), Answer> {
@@ -372,6 +385,13 @@ pub fn admin_op(app: &App, user: &User, op: &AdminOp) -> Option<Result<(), Answe
             Ok(())
         }),
         AdminOp::EndLink { id } => only_admin().and_then(|_| end_link(app, id)),
+        AdminOp::SetLinkDays { days } => only_admin().and_then(|_| {
+            crate::env::not_set_by_it(&app.accounts.lock().unwrap(), fileflop_shared::env::LINK_DAYS).map_err(|e| problem(400, &e))?;
+            if *days > MOST_LINK_DAYS {
+                return Err(problem(400, &format!("A link can work for at most {MOST_LINK_DAYS} days. Choose 0 for links that don't end.")));
+            }
+            change_settings(app, |s| s.link_days = *days)
+        }),
         _ => return None,
     };
     Some(r)
@@ -411,6 +431,9 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
         }
         AdminOp::SetPicture { bytes } => e.detail = format!("Set a logo ({} KB as given)", bytes.len().div_ceil(1024)),
         AdminOp::RemovePicture => e.detail = "Reset the logo to default".into(),
+        AdminOp::SetLinkDays { days: 0 } => e.detail = "New sharing links don't end".into(),
+        AdminOp::SetLinkDays { days: 1 } => e.detail = "New sharing links work for 1 day".into(),
+        AdminOp::SetLinkDays { days } => e.detail = format!("New sharing links work for {days} days"),
         AdminOp::EndLink { id } => {
             e.kind = LogKind::LinkEnded;
             e.detail = "in the control panel".into();
@@ -625,6 +648,37 @@ pub(crate) mod tests {
         let meta: Meta = serde_json::from_slice(&ask(port, "GET", &format!("/api/meta?root={home}"), &me, b"").2).unwrap();
         let token = meta.links.iter().find(|l| l.path == "cp.txt").unwrap().token.clone();
         assert_eq!(ask(port, "GET", &format!("/s/{token}/download"), &[], b"").2, b"SHARED BYTES");
+
+        // A file of no known kind: its start says whether it is text (plan 035: the page downloads it when not).
+        let text_of = |name: &str| serde_json::from_slice::<serde_json::Value>(&ask(port, "GET", &format!("/api/text?root={home}&path=/{name}"), &me, b"").2).unwrap();
+        assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=blob.dat"), &admin, b"\x00\x01made-up data").0, 200);
+        assert_eq!(ask(port, "POST", &format!("/api/upload?root={home}&dir=/&name=Makefile"), &admin, b"all:\n\tcargo build\n").0, 200);
+        let (blob, make) = (text_of("blob.dat"), text_of("Makefile"));
+        assert_eq!((blob["binary"].as_bool(), blob["text"].as_str()), (Some(true), Some("")), "{blob}");
+        assert_eq!(make["binary"].as_bool(), Some(false));
+        assert!(make["text"].as_str().unwrap().contains("cargo build"));
+        assert_eq!(text_of("cp.txt")["binary"].as_bool(), Some(false));
+
+        // The days new links work (plan 035): admins only, at most ten years; everyone's page is told.
+        let days_op = |days: u64| format!(r#"{{"SetLinkDays":{{"days":{days}}}}}"#);
+        let told = |who: &str| serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", who)], b"").2).unwrap().server;
+        assert_eq!(told(member).link_days, 30, "30 until an admin chooses");
+        assert_eq!(ask(port, "POST", "/api/admin", &riley, days_op(5).as_bytes()).0, 403);
+        assert_eq!(admin_op(&days_op(3651)).0, 400);
+        assert_eq!(admin_op(&days_op(14)).0, 200);
+        assert_eq!((told(member).link_days, told(member).new_link_days()), (14, Some(14)));
+        assert_eq!(admin_op(&days_op(0)).0, 200);
+        assert_eq!(told(session).new_link_days(), None, "0: new links don't end");
+        // A link made again (the quick share of a link that ended) keeps its address; only its last day changes.
+        let again = format!(r#"{{"root":"{home}","op":{{"Link":{{"path":"/cp.txt","days":14}}}}}}"#);
+        assert_eq!(ask(port, "POST", "/api/op", &admin, again.as_bytes()).0, 200);
+        let meta: Meta = serde_json::from_slice(&ask(port, "GET", &format!("/api/meta?root={home}"), &me, b"").2).unwrap();
+        let kept = meta.links.iter().find(|l| l.path == "cp.txt").unwrap();
+        assert_eq!(kept.token, token);
+        assert!(kept.expires.is_some_and(|t| t > model::now() + 13 * 86400));
+        assert_eq!(admin_op(&days_op(30)).0, 200);
+        let log: LogPage = serde_json::from_slice(&ask(port, "GET", "/api/log?kind=admin", &me, b"").2).unwrap();
+        assert!(log.events.iter().any(|e| e.detail == "New sharing links don't end"), "noted in the log");
 
         // Sharing links off: none made, none answers; on again: the same link works.
         assert_eq!(admin_op(&features(false, true, true, true)).0, 200);

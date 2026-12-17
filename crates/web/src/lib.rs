@@ -30,6 +30,7 @@ mod pages;
 mod pixels;
 mod places;
 mod room;
+mod row_acts;
 mod panel;
 mod scene;
 mod side_rows;

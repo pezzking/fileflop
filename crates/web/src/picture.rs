@@ -54,6 +54,8 @@
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
 //! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
+//! FILEFLOP_SHOT_PROGRAMS=1: made-up programs, an installer, a disk image, a "Makefile" and "seeds.dat" in
+//! "Installers" (FILEFLOP_SHOT_PLACE=folder:/Installers), to see how each opens.
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
@@ -222,6 +224,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
     }
     if std::env::var("FILEFLOP_SHOT_COLLECTIONS").is_ok() {
         sample_shared_collections(&picture, &password, !(member || share))?;
+    }
+    if std::env::var("FILEFLOP_SHOT_PROGRAMS").is_ok() {
+        sample_programs()?;
     }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
     let real_room = (member && std::env::var("FILEFLOP_SHOT_ROOM").as_deref() == Ok("real")).then(|| person_id("riley")).transpose()?;
@@ -557,6 +562,33 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
     Ok(())
 }
 
+/// FILEFLOP_SHOT_PROGRAMS: made-up programs, an installer, a disk image and files of no known kind, in
+/// "Installers" (plan 035: how each opens).
+fn sample_programs() -> Result<(), String> {
+    use fileflop_shared::api::{RootKind, State};
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+    let files: [(&str, &str); 6] = [
+        ("Garden planner setup.exe", "MZ\u{0}\u{0} made-up program"),
+        ("Garden planner.msi", "\u{0}made-up installer"),
+        ("Garden planner.dmg", "\u{0}made-up disk image"),
+        ("Makefile", "all:\n\tcargo build\n"),
+        ("seeds.dat", "\u{0}\u{1}made-up data"),
+        ("Planting guide.docx", "made-up document"),
+    ];
+    for (name, text) in files {
+        let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Installers")]);
+        match net::fetch_now("POST", &url, Body::Json(text.to_string()))? {
+            (200..=299, _) => {}
+            (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        }
+    }
+    Ok(())
+}
+
 /// FILEFLOP_SHOT_STARRED: a section "Team" with made-up files, some starred (and with `away`, a section
 /// "Archive" with a star, whose folder is taken away afterwards).
 fn sample_starred(picture: &Picture, away: bool) -> Result<(), String> {
@@ -841,17 +873,20 @@ fn window_size() -> [f32; 2] {
         .unwrap_or([1280.0, 800.0])
 }
 
-/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture ("r:x,y": a right click there).
-fn clicks() -> Vec<(egui::Pos2, egui::PointerButton)> {
+/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture ("r:x,y": a right click there; "d:x,y": a
+/// double click).
+fn clicks() -> Vec<(egui::Pos2, egui::PointerButton, bool)> {
     let text = std::env::var("FILEFLOP_SHOT_CLICK").unwrap_or_default();
     text.split(';')
         .filter_map(|c| {
-            let (button, c) = match c.trim().strip_prefix("r:") {
-                Some(rest) => (egui::PointerButton::Secondary, rest),
-                None => (egui::PointerButton::Primary, c),
+            let c = c.trim();
+            let (button, double, c) = match (c.strip_prefix("r:"), c.strip_prefix("d:")) {
+                (Some(rest), _) => (egui::PointerButton::Secondary, false, rest),
+                (_, Some(rest)) => (egui::PointerButton::Primary, true, rest),
+                _ => (egui::PointerButton::Primary, false, c),
             };
             let (x, y) = c.split_once(',')?;
-            Some((egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button))
+            Some((egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button, double))
         })
         .take(8)
         .collect()
@@ -870,7 +905,7 @@ struct Taker {
     asked: bool,
     file: PathBuf,
     outcome: Outcome,
-    clicks: Vec<(egui::Pos2, egui::PointerButton)>,
+    clicks: Vec<(egui::Pos2, egui::PointerButton, bool)>,
     place_set: bool,
     /// FILEFLOP_SHOT_STALE: the file was changed behind the editor.
     staled: bool,
@@ -926,13 +961,15 @@ impl Taker {
 
 impl eframe::App for Taker {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        for (n, (pos, button)) in self.clicks.iter().enumerate() {
+        for (n, (pos, button, double)) in self.clicks.iter().enumerate() {
             let down = click_frame(n);
             if self.frames + 1 == down {
                 raw.events.push(egui::Event::PointerMoved(*pos));
             }
-            if self.frames == down || self.frames == down + 1 {
-                raw.events.push(egui::Event::PointerButton { pos: *pos, button: *button, pressed: self.frames == down, modifiers: Default::default() });
+            // (A double click: down and up twice, in the four frames after one another.)
+            let last = if *double { down + 3 } else { down + 1 };
+            if (down..=last).contains(&self.frames) {
+                raw.events.push(egui::Event::PointerButton { pos: *pos, button: *button, pressed: (self.frames - down) % 2 == 0, modifiers: Default::default() });
             }
         }
         // FILEFLOP_SHOT_DRAG="x,y;x,y": pressed at the first place, moved to the second over some frames,

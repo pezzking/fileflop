@@ -142,6 +142,8 @@ pub enum Kind {
     Code,
     Archive,
     Model3d,
+    /// Programs and installers (`exe`, `msi`, `apk`, `deb`, …): never shown, downloaded (`opening.rs`).
+    Program,
     Other,
 }
 
@@ -165,7 +167,8 @@ pub fn kind_of(name: &str, is_dir: bool) -> Kind {
         "txt" | "md" | "markdown" | "csv" | "tsv" | "log" | "ini" | "cfg" | "conf" | "env" | "srt" => Kind::Text,
         "rs" | "py" | "js" | "ts" | "jsx" | "tsx" | "html" | "htm" | "css" | "scss" | "json" | "yaml" | "yml" | "toml" | "xml" | "sh" | "bash" | "zsh"
         | "c" | "h" | "cpp" | "hpp" | "java" | "kt" | "go" | "rb" | "php" | "swift" | "sql" | "lua" | "cs" | "dart" | "gradle" | "bat" | "ps1" => Kind::Code,
-        "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "jar" | "dmg" | "iso" => Kind::Archive,
+        "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "dmg" | "iso" | "img" => Kind::Archive,
+        "exe" | "msi" | "dll" | "com" | "scr" | "apk" | "deb" | "rpm" | "pkg" | "appimage" | "jar" | "msix" | "appx" => Kind::Program,
         "stl" => Kind::Model3d,
         _ => Kind::Other,
     }
@@ -187,8 +190,10 @@ impl Kind {
             Kind::Slides => with("slides"),
             Kind::Text => with("text"),
             Kind::Code => with("code"),
+            Kind::Archive if crate::opening::DISK_IMAGES.contains(&ext_of(name).as_str()) => with("disk image"),
             Kind::Archive => with("archive"),
             Kind::Model3d => "3D model".into(),
+            Kind::Program => with("program"),
             Kind::Other => {
                 if ext.is_empty() {
                     "File".into()

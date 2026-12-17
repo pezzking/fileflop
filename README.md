@@ -20,6 +20,18 @@ folders you share (each with "End it") and your sharing links (each with "Revoke
 keeps it shared; putting it in the trash ends the sharing. When an account is disabled its shares sleep;
 when it is removed they end.
 
+**Opening a file.** A double-click (or Enter) shows pictures, videos, sound, PDFs, text, Markdown, 3D models and zip
+files in the page. Word, Excel and PowerPoint files open in their editor when one is set up. Programs, installers, disk
+images and other archives (`exe`, `msi`, `apk`, `deb`, `dmg`, `iso`, `tar.gz`, …) are downloaded at once; a file of no
+known kind is shown when it is text and downloaded otherwise. "Open in a new tab" is offered only for what a browser
+shows itself. At the end of each row sit small buttons: look, edit, download, copy a sharing link, and the star; they
+are faint until the pointer is on the row.
+
+**Quick share.** The link button of a row (or "Copy a sharing link" in its menu, or the button above a file looked at)
+makes a sharing link in one click and copies it; a link that works already is copied as it is. New links work for 30
+days unless an admin chooses otherwise (control panel, Sharing links, or `FILEFLOP_LINK_DAYS`); the Share dialog
+starts with that too.
+
 **Who made it, who changed it.** The details panel says when a file was made and changed, and by whom. Fileflop notes
 this from version 0.5.0 on, for what goes through it; for older files, and for changes made outside Fileflop (on a network
 share, say), it says "Not known".
@@ -388,7 +400,8 @@ of people who haven't chosen one ("Match system" in their My settings then means
 
 **Sharing links** (control panel) lists everyone's links: who made it (not known for old links in sections and
 mounts), what it shares, when, when it expires and its downloads, with "Revoke". Only a link's first characters are
-shown. Links have no passwords.
+shown. Links have no passwords. "New links work for" sets the days a new link works (30 at first; "Never end" too);
+links made before keep their own last day.
 
 **Downloads** of a file show how far they are, and one that broke off goes on where it was (not a folder or an
 encrypted download: those are made while they are sent).
@@ -441,6 +454,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_LDAP_SYNC_HOURS` | Every how many hours the accounts of the directory's groups are made, as "Sync users now" does (and once a minute after the start); not set or `0`: only by the button |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `1`: people who are not admins may add an FTP server, S3 bucket or SMB share of their own; `0` or not set: only admins add external storage |
 | `FILEFLOP_HOME_QUOTA_MB` | The storage quota of the own files of everyone who has none of their own or of a group, in MB (1 MB = 1,000,000 bytes; `50000` is 50 GB); `0` or not set: none. Admins have none |
+| `FILEFLOP_LINK_DAYS` | How many days a new sharing link works: `30` unless set, `0`: new links don't end, at most `3650`. Links made before keep their own last day |
 | `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | `1`: what members add may also be inside your network (this machine, private and link-local addresses); not set: only outside it |
 | `FILEFLOP_FOLDERS` | Where the folder chooser of the control panel starts and stays: `/mnt` unless set. Give volumes to the container under it |
 | `FILEFLOP_SECTION_<n>_NAME`, `_FOLDER`, `_WRITABLE`, `_EVERYONE`, `_GROUPS`, `_QUOTA_MB` | A shared section, numbered from 1. Without `_FOLDER` its files are kept in the data volume (`sections/<name>`). `_GROUPS`: names of groups made in the control panel, with commas; then it is only for them (unless `_EVERYONE=1`), to change when `_WRITABLE=1`. `_QUOTA_MB`: the most it may hold, its trash too, in MB |

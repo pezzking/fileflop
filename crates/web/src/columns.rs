@@ -9,6 +9,7 @@
 //! asked again too, and keep showing what they had until the answer is there.
 
 use crate::app::{Action, DropAt, FileflopApp, Place};
+use crate::row_acts::RowAct;
 use crate::icons::{self, Icon};
 use crate::model::{Entry, SortKey};
 use crate::net;
@@ -168,14 +169,6 @@ enum Rows {
     Some(usize),
     Waiting,
     Failed(String),
-}
-
-/// A small action button at the end of a row in the last column.
-#[derive(Clone, Copy)]
-enum RowAct {
-    Look,
-    Edit,
-    Download,
 }
 
 impl FileflopApp {
@@ -409,29 +402,22 @@ impl FileflopApp {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(w, ROW), Sense::hover());
         // (An id of its own, as a row of the list has: the menu stays when the details open.)
         let resp = ui.interact(rect, ui.scope_id().with(("item", &e.path)), Sense::click_and_drag());
-        // Look, edit, download at the end of a file's row in the last column, under the pointer or when it
-        // is the one selected (as in the list), when the column is wide enough to keep room for the name.
+        // Look, edit, download, share link, star at the end of a file's row in the last column (`row_acts.rs`),
+        // under the pointer or when it is the one selected (as in the list), when the column is wide enough to
+        // keep room for the name; more than three a little smaller.
         // (A folder keeps its arrow: a click opens it, and the rest is in its menu.)
         let mut acts: Vec<(Icon, String, RowAct)> = Vec::new();
         let only = self.selection.len() == 1 && self.selection.contains(&e.path);
         if last && !e.is_dir && w >= COLUMN_WIDTH - 2.0 * PAD - 1.0 && (ui.rect_contains_pointer(rect) || only) && self.drag.is_none() {
-            acts.push((Icon::Eye, "Look at it".to_string(), RowAct::Look));
-            if let Some(editor) = self.editor_for(e) {
-                acts.push((Icon::Pencil, format!("Edit in {}", editor.name), RowAct::Edit));
-            } else if self.may_edit_text(e) {
-                acts.push((Icon::Pencil, "Edit".to_string(), RowAct::Edit));
-            }
-            if self.may().download {
-                acts.push((Icon::Download, "Download".to_string(), RowAct::Download));
-            }
+            acts = self.row_acts(e);
         }
-        const ACT: f32 = 26.0;
+        let (act, act_icon) = if acts.len() > 3 { (22.0, 15.0) } else { (26.0, 16.0) };
         let act_resps: Vec<egui::Response> = acts
             .iter()
             .enumerate()
             .map(|(k, _)| {
-                let x = rect.max.x - 4.0 - (acts.len() - k) as f32 * ACT;
-                let r = Rect::from_min_size(Pos2::new(x, rect.center().y - ACT / 2.0), egui::vec2(ACT, ACT));
+                let x = rect.max.x - 4.0 - (acts.len() - k) as f32 * act;
+                let r = Rect::from_min_size(Pos2::new(x, rect.center().y - act / 2.0), egui::vec2(act, act));
                 ui.interact(r, ui.scope_id().with(("act", k, &e.path)), Sense::click())
             })
             .collect();
@@ -457,7 +443,7 @@ impl FileflopApp {
             }
             let name_x = icon.max.x + 9.0;
             let end = if !act_resps.is_empty() {
-                rect.max.x - 8.0 - act_resps.len() as f32 * ACT
+                rect.max.x - 8.0 - act_resps.len() as f32 * act
             } else if e.is_dir {
                 rect.max.x - 24.0
             } else {
@@ -476,18 +462,16 @@ impl FileflopApp {
                 icons::draw(&p, Rect::from_center_size(Pos2::new(rect.max.x - 13.0, rect.center().y), egui::vec2(12.0, 12.0)), Icon::Right, chev);
             }
             for (r, (icon, _, act)) in act_resps.iter().zip(&acts) {
-                let tint = match act {
-                    RowAct::Look => pal.accent,
-                    RowAct::Edit => pal.star,
-                    RowAct::Download => pal.good,
-                };
+                let tint = crate::row_acts::act_tint(*act, &pal);
                 let ink = if r.hovered() {
                     p.rect_filled(r.rect.shrink(1.0), CornerRadius::same(7), tint.gamma_multiply(if pal.dark { 0.22 } else { 0.16 }));
                     tint
+                } else if *act == RowAct::Star && self.starred(&e.path) {
+                    pal.star
                 } else {
                     pal.subtle
                 };
-                icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(16.0, 16.0)), *icon, ink);
+                icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(act_icon, act_icon)), *icon, ink);
             }
         }
 
@@ -533,16 +517,7 @@ impl FileflopApp {
         }
         for (r, (_, tip, act)) in act_resps.into_iter().zip(acts) {
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
-                match act {
-                    RowAct::Look => {
-                        if !self.look_in_editor(e) {
-                            self.actions.push(Action::Open(e.clone()));
-                        }
-                    }
-                    RowAct::Edit if self.editor_for(e).is_some() => self.open_in_editor(e),
-                    RowAct::Edit => self.open_text_editor(e),
-                    RowAct::Download => self.actions.push(Action::SaveCopy(vec![e.path.clone()])),
-                }
+                self.row_act(e, act);
             }
         }
     }

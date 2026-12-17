@@ -119,6 +119,8 @@ pub enum Action {
     AskTarget(Vec<PathBuf>, bool),
     AskZip(Vec<PathBuf>),
     AskShare(PathBuf),
+    /// Make a sharing link (or take the one there is) and copy its address, in one click.
+    QuickShare(PathBuf),
     /// Share a folder of one's own files with other people.
     AskShareWith(PathBuf),
     /// End sharing a folder with someone (the share's id).
@@ -664,7 +666,7 @@ pub struct FileflopApp {
     pub(crate) ctx: egui::Context,
     inbox: Rc<RefCell<Vec<Job>>>,
     /// Bumps when another folder is shown, so late answers about the old one are dropped.
-    generation: u64,
+    pub(crate) generation: u64,
     pub settings: Prefs,
     /// The same as the server last handed them: what differs since is the person's own choice (`start::chosen`).
     pub(crate) given: Prefs,
@@ -1846,7 +1848,7 @@ impl FileflopApp {
     }
 
     /// The notes changed: what is shown by them is worked out again.
-    fn notes_changed(&mut self) {
+    pub(crate) fn notes_changed(&mut self) {
         if self.place == Place::Starred || self.place == Place::Search || self.settings.sort_key == model::SortKey::Rating {
             self.refresh_items();
         } else if self.min_rating > 0 {
@@ -2717,13 +2719,13 @@ impl FileflopApp {
     fn apply(&mut self, action: Action) {
         let changes = matches!(
             action,
-            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::StopLink(_)
+            Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::QuickShare(_) | Action::StopLink(_)
         ) || (matches!(action, Action::AddFiles) && self.place != Place::Remote);
         if changes && !self.writable() {
             self.oops("You can look here, but not change anything.");
             return;
         }
-        if matches!(action, Action::AskShare(_) | Action::StopLink(_) | Action::Restore(_) | Action::AskShareWith(_)) && self.in_shared() {
+        if matches!(action, Action::AskShare(_) | Action::QuickShare(_) | Action::StopLink(_) | Action::Restore(_) | Action::AskShareWith(_)) && self.in_shared() {
             self.oops("Only the person who shared this folder can do that.");
             return;
         }
@@ -2737,7 +2739,8 @@ impl FileflopApp {
             Action::AddFiles if !may.upload => Some("You may not upload. Ask an admin."),
             Action::AskDeleteForGood(_) if !may.empty_trash => Some("You may not delete things for good. Ask an admin."),
             Action::SaveCopy(_) | Action::SaveEncrypted(_) if !may.download => Some("You may not download files. Ask an admin."),
-            Action::AskShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
+            Action::AskShare(_) | Action::QuickShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
+            Action::QuickShare(_) if !self.features().sharing => Some("Sharing links are switched off here."),
             Action::AskShareWith(_) if !may.share => Some("You may not share folders with people. Ask an admin."),
             Action::Go(Place::Pads) if !may.pad => Some("You may not use the Scratchpad. Ask an admin."),
             _ => None,
@@ -2786,13 +2789,7 @@ impl FileflopApp {
                     self.go(p);
                 }
             }
-            Action::Open(e) => {
-                if e.is_dir {
-                    self.go(Place::Files(e.path));
-                } else {
-                    self.open_viewer(e);
-                }
-            }
+            Action::Open(e) => self.open_entry(e),
             Action::Preview(e) => {
                 // (As the eye on a row does: a file an editor opens is looked at there.)
                 if !e.is_dir && !self.look_in_editor(&e) {
@@ -2841,8 +2838,9 @@ impl FileflopApp {
                 }
             }
             Action::AskShare(p) => {
-                self.dialog = Some(Dialog::Share { rel: self.rel(&p), days: Some(crate::pages::DEFAULT_LINK_DAYS) });
+                self.dialog = Some(Dialog::Share { rel: self.rel(&p), days: self.link_days() });
             }
+            Action::QuickShare(p) => self.quick_share(&p),
             Action::AskShareWith(p) => {
                 if self.root_kind() != Some(RootKind::Home) {
                     self.oops("Only folders of your own files can be shared with people.");
@@ -3204,6 +3202,12 @@ impl FileflopApp {
     // ───────────────────────── looking at a file ─────────────────────────
 
     pub fn open_viewer(&mut self, e: Entry) {
+        self.look_at(e, false);
+    }
+
+    /// Looks at a file. A name of no known kind is read as text; when it isn't text, the viewer says so, or
+    /// (`download_binary`: a double-click) it is downloaded at once instead.
+    pub fn look_at(&mut self, e: Entry, download_binary: bool) {
         let path = e.path.clone();
         let (root, p) = self.read_at(&path);
         let shown = move |app: &mut FileflopApp, content: ViewContent| {
@@ -3212,15 +3216,28 @@ impl FileflopApp {
             }
         };
         let content = match e.kind {
-            Kind::Text | Kind::Code => {
+            Kind::Text | Kind::Code | Kind::Other => {
                 let name = e.name.clone();
+                let unknown = e.kind == Kind::Other;
                 #[derive(serde::Deserialize)]
                 struct Text {
                     text: String,
                     cut: bool,
+                    #[serde(default)]
+                    binary: bool,
                 }
+                let at = e.path.clone();
                 self.get(net::url("/api/text", &[("root", &root), ("path", &p)]), move |app, r: Result<Text, String>| {
                     let c = match r {
+                        Ok(t) if unknown && t.binary => {
+                            if download_binary && app.may().download && app.viewer.as_ref().is_some_and(|v| v.entry.path == at) {
+                                app.viewer = None;
+                                app.actions.push(Action::SaveCopy(vec![at]));
+                                app.toast("Fileflop can't show this file, so it is downloaded.");
+                                return;
+                            }
+                            ViewContent::Nothing("Fileflop can't show this file: it isn't text.".into())
+                        }
                         Ok(t) => {
                             let md = matches!(model::ext_of(&name).as_str(), "md" | "markdown").then(|| Rc::new(crate::markdown::parse(&t.text)));
                             ViewContent::Text { text: t.text, cut: t.cut, md }
@@ -3231,7 +3248,7 @@ impl FileflopApp {
                 });
                 ViewContent::Loading
             }
-            Kind::Archive if model::ext_of(&e.name) == "zip" || model::ext_of(&e.name) == "jar" => {
+            Kind::Archive if model::ext_of(&e.name) == "zip" => {
                 self.get(net::url("/api/zip", &[("root", &root), ("path", &p)]), move |app, r: Result<ZipList, String>| {
                     let c = match r {
                         Ok(list) => ViewContent::Zip(list),
@@ -3265,6 +3282,7 @@ impl FileflopApp {
             // (Only the kinds a browser plays or shows itself, by the table of endings: not a .mkv or a .wma.)
             Kind::Video | Kind::Audio | Kind::Pdf if fileflop_shared::endings::of(&e.name).shown_as.is_some() => ViewContent::InTab("Your browser shows this in a tab of its own.".into()),
             Kind::Video | Kind::Audio => ViewContent::Nothing("Browsers can't play this kind of file. Download it to play it.".into()),
+            Kind::Program => ViewContent::Nothing("A program or installer: download it to use it.".into()),
             _ => ViewContent::Nothing("Fileflop can't show this kind of file itself.".into()),
         };
         self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default() });

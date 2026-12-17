@@ -241,7 +241,7 @@ impl FileflopApp {
         let path = if i.root == self.place_root_id() { PathBuf::from(&i.path) } else { row_path(i) };
         let e = Entry { path: path.clone(), ..i.entry.clone() };
         *self.selection = std::iter::once(path).collect();
-        self.actions.push(Action::Preview(e));
+        self.actions.push(Action::Open(e));
     }
 
     /// "Stars in Team can't be read right now", when some place didn't answer.
@@ -257,7 +257,7 @@ impl FileflopApp {
     }
 
     /// May the star of this row of another place be taken off? (Only where the person may change things.)
-    fn may_unstar(&self, i: &StarredItem) -> bool {
+    pub(crate) fn may_unstar(&self, i: &StarredItem) -> bool {
         self.roots.iter().any(|r| r.id == i.root && r.writable)
     }
 
@@ -319,7 +319,7 @@ impl FileflopApp {
                 }
                 true
             }
-            Action::AskRename(p) | Action::AskShare(p) | Action::AskShareWith(p) | Action::Unzip(p) if self.elsewhere(p).is_some() => {
+            Action::AskRename(p) | Action::AskShare(p) | Action::QuickShare(p) | Action::AskShareWith(p) | Action::Unzip(p) if self.elsewhere(p).is_some() => {
                 self.oops(OPEN_FIRST);
                 true
             }
@@ -343,10 +343,10 @@ impl FileflopApp {
                     self.actions.push(Action::Open(e.clone()));
                 }
             } else {
-                if menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                if self.may_look(e) && menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
                     self.actions.push(Action::Preview(e.clone()));
                 }
-                if menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                if self.may_tab(e) && menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 self.edit_menu_row(ui, e);
@@ -418,7 +418,7 @@ impl FileflopApp {
                 if soft_button(ui, "Go to its folder", Some(Icon::Folder), &pal, false).clicked() {
                     self.go_where(&item.root, &parent_of(&item.path));
                 }
-                if !e.is_dir && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if self.may_tab(e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 if icon_button(ui, Icon::StarFull, "Remove the star", &pal, true, self.may_unstar(item)).clicked() {

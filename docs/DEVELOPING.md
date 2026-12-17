@@ -31,6 +31,7 @@ FILEFLOP_SHOT_THEME=sand FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot sh
 FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_ZOOM=1.5 cargo run -- --screenshot shots/settings.png
 FILEFLOP_SHOT_SEALED=1 FILEFLOP_SHOT_PLACE=panel:mounts cargo run -- --screenshot shots/sealed.png   # a made-up encryption key: the sample bucket is an encrypted one
 FILEFLOP_SHOT_CLICK="1210,29" cargo run -- --screenshot shots/details.png   # click there first (up to three, "x,y;x,y")
+FILEFLOP_SHOT_PROGRAMS=1 FILEFLOP_SHOT_PLACE=folder:/Installers FILEFLOP_SHOT_CLICK="d:380,394" cargo run -- --screenshot shots/opening.png   # made-up programs, a disk image and files of no known kind; "d:x,y" double-clicks (here a file that isn't text: downloaded)
 FILEFLOP_SHOT_PLACE=panel:sign-in FILEFLOP_SHOT_FIND_SETTING="bind dn" cargo run -- --screenshot shots/ldap.png   # a page of the control panel (Sign-in: OIDC and LDAP side by side; a field of one that is off shows once found)
 FILEFLOP_SHOT_PLACE=panel FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot shots/panel-list.png   # the control panel's list, in a small window
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings cargo run -- --screenshot shots/member.png   # signed in as a member (riley)
@@ -82,6 +83,7 @@ What the server reads from its environment:
 | `FILEFLOP_PUBLIC_URL` | `http://localhost:8080` | The address people use: for sharing links, sign-in through a provider, and `Secure` cookies when it is https |
 | `FILEFLOP_ADMIN_PASSWORD` | not set | Only on a first start with no accounts: makes an admin called `admin` with this password |
 | `FILEFLOP_LOG_DAYS` | `90` | Days the activity log (`<data>/log/<day>.jsonl`) is kept |
+| `FILEFLOP_LINK_DAYS` | not set (the control panel's, `30` at first) | Days a new sharing link works; `0`: new links don't end; at most `3650`. Read in `env::apply`, kept as `env::State::link_days`; the page is told through `control::settings_shown` |
 | `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
 | `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | not set | `1`: FTP, S3 and SMB storage that members add may be inside the network too (else only addresses outside it are connected to: `remote::reachable`) |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |
@@ -233,6 +235,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/notes_tests.rs`, `ops_tests.rs`, `crates/server/tests/stop.rs` | Tests of Fileflop's own files that can't be read or saved, of the lock per place, of names taken meanwhile and renames that only change capitals, and of stopping the server program |
 | `crates/shared/src/api.rs` | The messages between page and server |
 | `crates/shared/src/endings.rs` | The table of endings (plan 042): per ending its kind, how a picture of it is made, how its words are read for search, which editor opens it, whether it is looked at as text, and the type a browser is told. Thumbnails (`thumbs.rs`), search (`reader_of`, its notes), the type of files opened in a tab (`api::shown_type`), the viewer's buttons and the control panel read it. Tests hold it to `model::kind_of` (read from its source) and to `editor_names.rs` |
+| `crates/shared/src/opening.rs`, `crates/web/src/row_acts.rs` | How a thing opens (plan 035): one rule (`opening`: folder, look, edit, download; `in_tab`: whether "Open in a new tab" is offered) for the list, tiles, columns, menus, the details panel, Starred, collections and the viewer; the small buttons at the end of a row (look, edit, download, share link, star; faint at rest), and the quick share: one click makes a sharing link for `ServerSettings::link_days` (`FILEFLOP_LINK_DAYS`) or takes the one that works, and copies it |
 | `crates/shared/src/model.rs`, `meta.rs` | Files and their kinds, sorting (by name with `NaturalKey`, worked out once per name; tested against the comparison `natural_cmp`), wording; notes about files, choices, settings |
 | `crates/shared/src/stl.rs`, `logo.rs` | 3D models drawn without a graphics card; Fileflop's own gradient |
 | `assets/brand/`, `crates/web/src/brand.rs` | The logo: a tile for each theme, and the icons for a browser tab |

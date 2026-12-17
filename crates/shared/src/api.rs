@@ -775,6 +775,9 @@ pub enum AdminOp {
     RemovePicture,
     /// Ends anyone's sharing link, by its id (`LinkInfo::id`), never by its token.
     EndLink { id: String },
+    /// How many days new sharing links work (0: they don't end; at most `meta::MOST_LINK_DAYS`). Links
+    /// made before keep their own last day.
+    SetLinkDays { days: u64 },
     /// A set of fields of one's own, new (`id` empty) or changed. Fields left out are kept, taken out.
     SaveFieldSet(crate::fields::FieldSet),
     /// Removes the set, and the values files have of it.

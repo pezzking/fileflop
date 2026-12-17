@@ -138,7 +138,7 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
 }
 
 fn settings() -> ServerSettings {
-    let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, ..Default::default() };
+    let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, link_days: 14, ..Default::default() };
     s.helpers.insert("ffmpeg".into(), false);
     s.start.grid = true;
     s.start.side_hidden = [fileflop_shared::order::TRASH.to_string(), fileflop_shared::start::PADS.to_string()].into();
@@ -275,6 +275,9 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert_eq!((y.enabled, &y.url, &y.model, &y.query_prefix, &y.text_prefix, y.encrypted, &y.ca_file), (x.enabled, &x.url, &x.model, &x.query_prefix, &x.text_prefix, x.encrypted, &x.ca_file));
     assert!(text.contains("FILEFLOP_EMBEDDINGS_CA_CERT=embeddings-ca.pem"), "{text}");
     assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own, b.home_quota_mb), (true, true, true, 20_000));
+    assert_eq!(b.env.link_days, Some(14), "the days new links work");
+    // (The environment's days stand over the control panel's.)
+    assert!(env_file(&b, &ServerSettings::default(), &Outside::default()).contains("FILEFLOP_LINK_DAYS=14"));
 
     let names = |acc: &Accounts, gs: &[SectionGroup]| gs.iter().map(|g| (acc.group(&g.id).unwrap().name.clone(), g.writable)).collect::<Vec<_>>();
     assert_eq!(b.sections.len(), 3);
@@ -324,6 +327,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["server"]["own_picture"], true);
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
     assert_eq!(v["view_defaults"]["side_list_hidden"], serde_json::json!(["Trash", "Scratchpad"]));
+    assert_eq!(v["features"]["new_links_work_days"], 14);
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");
