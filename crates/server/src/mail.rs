@@ -594,6 +594,24 @@ pub fn shared(app: &App, owner: &User, share: &str, path: &str, writable: bool, 
     });
 }
 
+/// A collection of `owner`'s (`id`, named `name`) was shared with `people`, to look at. The same choice in
+/// their settings as a shared folder.
+pub fn collection_shared(app: &App, owner: &User, id: &str, name: &str, people: &[String]) {
+    let name = clean_line(name, 120);
+    let who = clean_line(owner.shown_name(), 80);
+    let root = format!("{}{id}", fileflop_shared::collections::ROOT_MARK);
+    tell(app, MailKind::Shared, people, &owner.id, |u, base| {
+        (
+            format!("{who} shared the collection \"{name}\" with you"),
+            format!(
+                "Hello {},\n\n{who} shared the collection \"{name}\" with you in Fileflop.\nYou may look at what is in it. You find it under Collections in the sidebar.\n\nOpen it: {}\n\n{FOOT}\n",
+                clean_line(u.shown_name(), 80),
+                link(base, &root, "")
+            ),
+        )
+    });
+}
+
 /// `writer` commented on `key` (a path in `owner`'s home; `is_dir`: a folder). Mailed to the owner only,
 /// never to the writer.
 pub fn commented(app: &App, writer: &User, owner: &str, key: &str, is_dir: bool) {

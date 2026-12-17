@@ -181,12 +181,16 @@ pub fn redeem(req: Request, app: &App, user: &User, id: &str) {
         Err(a) => return respond(req, a),
     };
     for (p, path) in &things {
-        crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(path).to_string_lossy());
+        if p.lent() {
+            crate::collection_share::noted(user, p, path, false);
+        } else {
+            crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(path).to_string_lossy());
+        }
     }
     if !t.zipped {
         return crate::share::send_file(req, &things[0].1, &t.name);
     }
-    let items: Vec<ZipItem> = things.into_iter().map(|(p, path)| ZipItem { path, within: p.folder }).collect();
+    let items: Vec<ZipItem> = things.into_iter().map(|(p, path)| ZipItem { hidden: !p.lent(), path, within: p.folder }).collect();
     send_zip(req, &t.name, &items, t.password.as_deref());
 }
 

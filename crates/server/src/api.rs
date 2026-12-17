@@ -209,6 +209,12 @@ impl Place {
         self.root.kind == accounts::RootKind::Shared
     }
 
+    /// A thing of a collection someone shared with the person, read through it (`collections::thing_at`):
+    /// the place's top is the thing, and only reading goes this way.
+    pub(crate) fn lent(&self) -> bool {
+        self.root.id.starts_with(fileflop_shared::collections::ROOT_MARK)
+    }
+
     /// Where a real path is, as the notes and the trash name it: inside `base`.
     pub(crate) fn noted(&self, real: &Path) -> String {
         model::rel(&self.base, real)
@@ -545,7 +551,11 @@ fn meta(req: Request, app: &App, user: &User) {
 
 fn picture(req: Request, app: &App, user: &User, edge: u32) {
     let r = (|| {
-        let (_, path) = item_of(&req, app, user)?;
+        let (p, path) = item_of(&req, app, user)?;
+        // (Through a collection shared with the person, looking at a picture is written down; a thumbnail isn't.)
+        if p.lent() && edge == thumbs::PREVIEW_EDGE {
+            crate::collection_share::noted(user, &p, &path, true);
+        }
         let name = model::shown_name(&path);
         let k = model::kind_of(&name, path.is_dir());
         thumbs::small_picture(&path, k, edge, &app.helpers(), store::cache_path().as_deref()).map_err(|no| match no {
@@ -568,6 +578,11 @@ fn detail(req: Request, app: &App, user: &User) {
         let (p, path) = item_of(&req, app, user)?;
         let name = model::shown_name(&path);
         let mut d = crate::authors::detail(app, &p, &path);
+        // Through a collection shared with the person: nothing the file doesn't tell itself (not who made it).
+        if p.lent() {
+            d.made_by = None;
+            d.changed_by = None;
+        }
         match model::kind_of(&name, path.is_dir()) {
             Kind::Image => {
                 d.size = thumbs::dimensions(&path);
@@ -593,7 +608,10 @@ struct Text {
 
 fn text(req: Request, app: &App, user: &User) {
     let r = (|| {
-        let (_, path) = item_of(&req, app, user)?;
+        let (p, path) = item_of(&req, app, user)?;
+        if p.lent() {
+            crate::collection_share::noted(user, &p, &path, true);
+        }
         let (f, _) = sealed::open_any(&path).map_err(unread)?;
         let mut bytes = Vec::new();
         f.take(TEXT_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| bad(format!("This file couldn't be read: {e}")))?;
@@ -626,7 +644,10 @@ fn head(req: Request, app: &App, user: &User) {
 
 fn zip_list(req: Request, app: &App, user: &User) {
     let r = (|| {
-        let (_, path) = item_of(&req, app, user)?;
+        let (p, path) = item_of(&req, app, user)?;
+        if p.lent() {
+            crate::collection_share::noted(user, &p, &path, true);
+        }
         ops::zip_list(&path, ZIP_CAP).map_err(|e| bad(format!("This zip file couldn't be read: {e}")))
     })();
     reply(req, r);
@@ -687,18 +708,23 @@ fn file(req: Request, app: &App, user: &User) {
         }
         let name = if path == p.folder { p.root.name.clone() } else { model::shown_name(&path) };
         // (A folder goes as a zip, always whole.)
-        if q(&req, "mode") != "raw" && (path.is_dir() || !crate::parts::goes_on(&req, &user.id, &path)) {
+        if p.lent() {
+            // (Through a collection shared with the person: looking is written down too, once per file.)
+            if path.is_dir() || !crate::parts::goes_on(&req, &user.id, &path) {
+                crate::collection_share::noted(user, &p, &path, looking);
+            }
+        } else if q(&req, "mode") != "raw" && (path.is_dir() || !crate::parts::goes_on(&req, &user.id, &path)) {
             crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(&path).to_string_lossy());
         }
-        Ok((path, name, p.folder))
+        Ok((path, name, p.folder.clone(), !p.lent()))
     })();
-    let (path, name, within) = match found {
+    let (path, name, within, hidden) = match found {
         Ok(x) => x,
         Err(a) => return respond(req, a),
     };
     if path.is_dir() {
         // A folder is handed out as a zip file, sent while it is made.
-        return crate::download::send_zip(req, &format!("{name}.zip"), &[ops::ZipItem { path, within }], None);
+        return crate::download::send_zip(req, &format!("{name}.zip"), &[ops::ZipItem { path, within, hidden }], None);
     }
     let mark = crate::parts::mark(&path);
     match q(&req, "mode").as_str() {

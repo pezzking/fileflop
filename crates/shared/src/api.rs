@@ -942,7 +942,9 @@ pub fn open_link(fragment: &str) -> Option<(String, String)> {
             _ => {}
         }
     }
-    let root = root.filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))?;
+    // (A collection is named by its mark and id: `collections::ROOT_MARK`.)
+    let id_only = |r: &str| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let root = root.filter(|r| id_only(r.strip_prefix(crate::collections::ROOT_MARK).unwrap_or(r)))?;
     // Only a folder's names: no "." or ".." (the server checks every path anyway).
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     if parts.iter().any(|p| *p == "." || *p == ".." || p.contains('\\')) {
@@ -1500,6 +1502,9 @@ mod tests {
         assert_eq!(open_link("#open=home-u1&path=/../x"), None);
         assert_eq!(open_link("#open=a%2Fb"), None, "a place id is letters, digits and dashes");
         assert_eq!(open_link("#open=home-u1&path=%zz"), None);
+        assert_eq!(open_link("#open=collection%3Ak12ab"), Some(("collection:k12ab".into(), String::new())), "a collection shared with the person");
+        assert_eq!(open_link("#open=collection%3A"), None);
+        assert_eq!(open_link("#open=collection%3Ak1%2F..%2Fx"), None);
     }
 }
 

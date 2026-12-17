@@ -503,6 +503,22 @@ pub struct PadShare {
     pub left: Vec<String>,
 }
 
+/// A collection given to another person or a group, to look at only (collection_share.rs). Who it reaches,
+/// and what of it they may see, is worked out at every request.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CollectionShare {
+    /// The user whose collection it is.
+    pub owner: String,
+    /// The collection's id among the owner's collections.
+    pub collection: String,
+    pub to: Receiver,
+    #[serde(default)]
+    pub made: u64,
+    /// Given to a group: the people in it who took it out of their own list.
+    #[serde(default)]
+    pub left: Vec<String>,
+}
+
 /// Is `key` the folder `rel` or something inside it?
 fn at_or_under(key: &str, rel: &str) -> bool {
     key == rel || key.strip_prefix(rel).map(|r| r.starts_with('/')).unwrap_or(false)
@@ -564,6 +580,8 @@ pub struct Accounts {
     pub shares: Vec<Share>,
     /// Pads people shared with other people and groups.
     pub pad_shares: Vec<PadShare>,
+    /// Collections people shared with other people and groups.
+    pub collection_shares: Vec<CollectionShare>,
     pub groups: Vec<Group>,
     /// Keys for other programs (only their hashes; see keys.rs).
     pub keys: Vec<crate::keys::Key>,
@@ -1290,6 +1308,7 @@ impl Accounts {
         }
         self.shares.retain(|s| s.owner != other.id && !s.given_to(&other.id));
         self.pad_shares.retain(|s| s.owner != other.id && !matches!(&s.to, Receiver::Person { id } if *id == other.id));
+        self.collection_shares.retain(|s| s.owner != other.id && !matches!(&s.to, Receiver::Person { id } if *id == other.id));
         self.keys.retain(|k| k.owner != other.id);
         self.leaves_home(&other.id);
         self.users.retain(|u| u.id != other.id);
@@ -1426,6 +1445,7 @@ impl Accounts {
         // What they gave and what they were given ends with them.
         self.shares.retain(|s| s.owner != id && !s.given_to(id));
         self.pad_shares.retain(|s| s.owner != id && !matches!(&s.to, Receiver::Person { id: to } if to == id));
+        self.collection_shares.retain(|s| s.owner != id && !matches!(&s.to, Receiver::Person { id: to } if to == id));
         for g in &mut self.groups {
             g.members.retain(|m| m != id);
         }
@@ -1653,6 +1673,7 @@ impl Accounts {
         }
         self.shares.retain(|s| !s.given_to_group(id));
         self.pad_shares.retain(|s| !matches!(&s.to, Receiver::Group { id: g } if g == id));
+        self.collection_shares.retain(|s| !matches!(&s.to, Receiver::Group { id: g } if g == id));
         Ok(g.members)
     }
 

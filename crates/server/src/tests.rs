@@ -2226,6 +2226,7 @@ fn the_server_lets_in_only_who_signed_in() {
 
     crate::pad_share::tests::pads_are_shared_only_with_whom_they_are_given(port, &root, &session);
     crate::pad_share::tests::pasted_files_go_into_the_scratchpad_folder(port, &root, &session, home_id);
+    crate::collection_share::tests::collections_are_shared_only_with_whom_they_are_given(port, &root, &session);
 
     // A member reads nobody's details, their own neither, and can't change them.
     let riley_id = {
@@ -3931,9 +3932,9 @@ fn a_streamed_zip_holds_the_right_files_and_a_password_locks_them() {
     std::os::unix::fs::symlink(d.join("outside.txt"), place.join("Photos/out.txt")).unwrap();
     let place = place.canonicalize().unwrap();
     let items = [
-        ops::ZipItem { path: place.join("Photos"), within: place.clone() },
-        ops::ZipItem { path: place.join("a.txt"), within: place.clone() },
-        ops::ZipItem { path: d.join("other/a.txt"), within: d.join("other") },
+        ops::ZipItem { path: place.join("Photos"), within: place.clone(), hidden: true },
+        ops::ZipItem { path: place.join("a.txt"), within: place.clone(), hidden: true },
+        ops::ZipItem { path: d.join("other/a.txt"), within: d.join("other"), hidden: true },
     ];
     // (A Vec can't go back; the writer only ever adds to it.)
     let plain = ops::zip_stream(&items, Vec::new(), None).unwrap();
