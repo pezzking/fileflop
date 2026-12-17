@@ -105,6 +105,10 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     let archive = store::sections_dir().join("Archive").canonicalize().unwrap();
     a.sections.push(section("s1", "Team", team, true, false, vec![SectionGroup { id: staff.clone(), writable: true }], true, true));
     a.sections.push(section("s2", "Archive", archive, false, true, Vec::new(), false, false));
+    // Renamed since it was made: its folder keeps the old name.
+    std::fs::create_dir_all(store::sections_dir().join("Old name")).unwrap();
+    let renamed = store::sections_dir().join("Old name").canonicalize().unwrap();
+    a.sections.push(section("s3", "New name", renamed, true, true, Vec::new(), false, false));
     let mut media = mount("m1", "Media", MountKind::Folder);
     media.folder = d.join("media").canonicalize().unwrap();
     media.writable = true;
@@ -208,7 +212,8 @@ fn no_secret_is_in_either_file() {
         (LDAP_BIND_PASSWORD, &env_marks[1]),
         (MAIL_PASSWORD, &env_marks[2]),
         (EMBEDDINGS_KEY, &env_marks[3]),
-        ("FILEFLOP_MOUNT_1_NAME", "Env FTP"),
+        // (The same name as a mount of the panel: that one is set aside in memory, its password too.)
+        ("FILEFLOP_MOUNT_1_NAME", "Old FTP"),
         ("FILEFLOP_MOUNT_1_KIND", "ftp"),
         ("FILEFLOP_MOUNT_1_FTP_HOST", "ftp2.example.com"),
         ("FILEFLOP_MOUNT_1_FTP_USER", "dan"),
@@ -217,7 +222,7 @@ fn no_secret_is_in_either_file() {
     a.ldap.filter = "(uid={name})".into();
     let applied = crate::env::apply(&mut a, &env);
     assert!(a.env.set.iter().any(|n| n == MAIL_PASSWORD), "{:?}", applied.lines);
-    assert!(a.mounts.iter().any(|m| m.name == "Env FTP"), "{:?}", applied.lines);
+    assert!(a.mounts.iter().any(|m| m.name == "Old FTP" && m.ftp.host == "ftp2.example.com"), "{:?}", applied.lines);
     let mut all = marks.clone();
     all.extend(env_marks.iter().map(String::as_str));
     let (text, _) = check(&a, &all);
@@ -265,7 +270,7 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own), (true, true, true));
 
     let names = |acc: &Accounts, gs: &[SectionGroup]| gs.iter().map(|g| (acc.group(&g.id).unwrap().name.clone(), g.writable)).collect::<Vec<_>>();
-    assert_eq!(b.sections.len(), 2);
+    assert_eq!(b.sections.len(), 3);
     for s in &a.sections {
         let t = b.sections.iter().find(|t| t.name == s.name).unwrap_or_else(|| panic!("{} is there", s.name));
         assert_eq!((&t.folder, t.writable, t.everyone, t.encrypt, t.sealed), (&s.folder, s.writable, s.everyone, s.encrypt, s.sealed), "{}", s.name);

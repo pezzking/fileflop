@@ -73,9 +73,10 @@ pub fn answer(req: Request, app: &App, user: &User, route: &str) {
         return respond(req, problem(403, "You may not do that."));
     }
     let outside = Outside::of(&Env::of_process());
+    // (One lock at a time.)
+    let s = app.settings.lock().unwrap().clone();
     let (body, name, kind) = {
         let a = app.accounts.lock().unwrap();
-        let s = app.settings.lock().unwrap();
         if route.ends_with("json") {
             (json_file(&a, &s, &outside), JSON_FILE, "application/json; charset=utf-8")
         } else {
@@ -86,8 +87,8 @@ pub fn answer(req: Request, app: &App, user: &User, route: &str) {
     let r = Response::from_data(body.into_bytes())
         .with_header(header("Content-Type", kind))
         .with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\"")))
-        .with_header(header("Cache-Control", "no-store"))
-        .with_header(header("X-Content-Type-Options", "nosniff"));
+        .with_header(header("Cache-Control", "no-store"));
+    // (`respond` adds nosniff.)
     respond(req, r)
 }
 
@@ -146,11 +147,12 @@ fn group_name(a: &Accounts, id: &str) -> String {
     a.group(id).map(|g| g.name.clone()).unwrap_or_default()
 }
 
-/// A section kept in Fileflop's own storage (`<data>/sections/<name>`): it is given no folder.
+/// A section kept in Fileflop's own storage under its own name (`<data>/sections/<name>`): it is given no
+/// folder, and gets that one again. One renamed since keeps its old folder, so that is written.
 fn in_own_storage(s: &Section) -> bool {
     let top = crate::store::sections_dir();
     let top = top.canonicalize().unwrap_or(top);
-    s.folder.parent() == Some(top.as_path())
+    s.folder.parent() == Some(top.as_path()) && s.folder.file_name().is_some_and(|f| f.to_str() == Some(s.name.trim()))
 }
 
 /// Mounts an admin or the environment added (a member's own storage is theirs, and left out).
@@ -454,7 +456,8 @@ pub fn env_file(a: &Accounts, _s: &ServerSettings, outside: &Outside) -> String 
         g.var(crate::env::MEMBERS_STORAGE_PRIVATE, v.trim(), true);
     }
     match home_template(a) {
-        Some(t) => g.var(HOME_TEMPLATE, t, env(HOME_TEMPLATE)),
+        Some(t) if a.mounts.iter().any(|m| m.id == a.home_template.mount) => g.var(HOME_TEMPLATE, t, env(HOME_TEMPLATE)),
+        Some(_) => g.note("FILEFLOP_HOME_TEMPLATE is left out: the mounted source new users' files went to is gone."),
         None => g.note("New users' files are in Fileflop's own storage (no FILEFLOP_HOME_TEMPLATE)."),
     }
     groups.push(g);

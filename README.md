@@ -430,7 +430,7 @@ To move what was set in the control panel into variables: control panel, This se
 `fileflop-settings.env` holds a `FILEFLOP_…=value` line for every setting that has a variable, ready for a
 config.properties or env file; each password or key that is set is only a comment naming its `_FILE` variable.
 `fileflop-settings.json` holds everything set there, also what has no variable (features, fields, view defaults,
-groups, and each account's sign-in name, full name, role and rights). Neither holds a password or key, files,
+groups, each account's sign-in name, full name, role and rights, and the people named under "Who may sign in"). Neither holds a password or key, files,
 people's own choices, links, shares or pads. Each download is noted in the activity log; nothing is read back.
 
 ```sh

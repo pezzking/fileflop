@@ -29,9 +29,9 @@ impl FileflopApp {
         super::panel_cards(ui, self, |app, ui| app.export_env_card(ui), |app, ui| app.export_json_card(ui));
         ui.add_space(14.0);
         super::one_card(ui, |ui| {
-            small(ui, "Left out of both: passwords and keys, files, people's own choices, sharing links, shares, pads, the activity log, keys for programs, and storage members added themselves.", &pal);
+            small(ui, "Left out of both: passwords and keys, files, people's own choices, sharing links, shares, pads, the audit log, API keys, and external storage members added themselves.", &pal);
             ui.add_space(6.0);
-            small(ui, "Nothing is read back from these files here. Each download is noted in the activity log.", &pal);
+            small(ui, "Nothing is read back from these files here. Each download is noted in the audit log.", &pal);
         });
     }
 
@@ -66,7 +66,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             caption(ui, "All settings, readable", &pal);
             ui.add_space(4.0);
-            small(ui, "fileflop-settings.json: everything set here, also what has no variable: features, fields, view defaults, groups, and every account's sign-in name, full name, role and rights.", &pal);
+            small(ui, "fileflop-settings.json: everything set here, also what has no variable: features, fields, view defaults, groups, every account's sign-in name, full name, role and rights, and the people named under Who may sign in.", &pal);
             ui.add_space(10.0);
             if primary_button(ui, "Download", Some(Icon::Download), None).clicked() {
                 net::download(JSON_ADDRESS);
