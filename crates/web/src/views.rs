@@ -1073,7 +1073,7 @@ impl FileflopApp {
             bg.context_menu(|ui| self.folder_menu(ui, false));
         }
 
-        // (What the columns "Created", "Made by" and "Changed by" show, and sorting by when things were made.)
+        // (What the columns "Created", "Created by" and "Changed by" show, and sorting by when things were made.)
         self.about_ask();
         if self.columns_shown() {
             // (An empty folder still has the columns before it.)
@@ -1208,7 +1208,7 @@ impl FileflopApp {
             ("Rating", &mut s.col_rating),
             ("Changed", &mut s.col_changed),
             ("Created", &mut s.col_created),
-            ("Made by", &mut s.col_made_by),
+            ("Created by", &mut s.col_made_by),
             ("Changed by", &mut s.col_changed_by),
             ("Tags", &mut s.col_tags),
         ] {

@@ -623,7 +623,7 @@ pub(crate) mod tests {
         // The same for the list's columns, for the whole folder in one answer, as the details panel says it.
         let about: Vec<fileflop_shared::columns::About> = serde_json::from_slice(&ask(port, "GET", &format!("/api/list/about?root={home}&path=/"), &me, b"").2).unwrap();
         let cp = about.iter().find(|a| a.path == std::path::Path::new("/cp.txt")).unwrap_or_else(|| panic!("{about:?}"));
-        assert!(cp.made_by == d.made_by && cp.changed_by == d.changed_by, "{cp:?}");
+        assert!(cp.made_by == d.made_by && cp.changed_by == d.changed_by && Some(cp.created) == d.made, "{cp:?}");
         assert_eq!(ask(port, "GET", &format!("/api/list/about?root={home}&path=/cp.txt"), &me, b"").0, 404, "a file is no folder");
         let link = format!(r#"{{"root":"{home}","op":{{"Link":{{"path":"/cp.txt","days":null}}}}}}"#);
         assert_eq!(ask(port, "POST", "/api/op", &admin, link.as_bytes()).0, 200);

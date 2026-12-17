@@ -474,7 +474,7 @@ fn sample_control_panel() -> Result<(), String> {
     Ok(())
 }
 
-/// A made-up file put in through Fileflop, so "Made by" and "Changed by" name someone.
+/// A made-up file put in through Fileflop, so "Created by" and "Changed by" name someone.
 fn sample_made_here() -> Result<(), String> {
     use fileflop_shared::api::{RootKind, State};
     let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {

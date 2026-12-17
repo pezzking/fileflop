@@ -125,8 +125,20 @@ fn measure_frames() {
         let no_side = frame_ms(&ctx, &mut app);
         let shapes = step(&ctx, &mut app, true);
         assert!(app.items.len() == files && shapes > 100);
+        // Every column on, with something in each (who made and changed it, when, tags), sorted by when made.
+        let s = &mut app.settings;
+        (s.col_rating, s.col_created, s.col_made_by, s.col_changed_by, s.col_tags, s.col_ending) = (true, true, true, true, true, true);
+        for (i, e) in big.iter().enumerate().filter(|(i, _)| i % 3 == 0) {
+            app.meta.tags.insert(e.path.to_string_lossy().trim_start_matches('/').to_string(), vec![format!("tag {}", i % 7), "made-up".into()]);
+        }
+        app.measure_about();
+        let every_column = frame_ms(&ctx, &mut app);
+        app.settings.sort_key = model::SortKey::Created;
+        let t = Instant::now();
+        app.refresh_items();
+        let sort_created = t.elapsed().as_secs_f64() * 1000.0;
         println!(
-            "{files} files, {} in the index: index arrives {index_ms:.1} ms, list arrives {list_ms:.1} ms; a frame: {plain:.2} ms, all selected {all:.2} ms (the first frame after {first_all:.2} ms), tree all open {open:.2} ms, without the side list {no_side:.2} ms",
+            "{files} files, {} in the index: index arrives {index_ms:.1} ms, list arrives {list_ms:.1} ms; a frame: {plain:.2} ms, all selected {all:.2} ms (the first frame after {first_all:.2} ms), tree all open {open:.2} ms, without the side list {no_side:.2} ms, with every column {every_column:.2} ms (sorted by when made in {sort_created:.1} ms)",
             index.len()
         );
     }

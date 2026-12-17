@@ -2028,7 +2028,7 @@ fn the_server_lets_in_only_who_signed_in() {
     // Inside the home: fine. Outside it, however asked: not found.
     let me_change = [("Cookie", session.as_str()), (CHANGE_HEADER, "1")];
     assert_eq!(ask(port, "GET", &format!("/api/list?root={home_id}&path=/"), &me, b"").0, 200);
-    // The list's columns "Created", "Made by", "Changed by": one answer for a whole big folder, quick, with
+    // The list's columns "Created", "Created by", "Changed by": one answer for a whole big folder, quick, with
     // a thing for each one listed and nothing hidden.
     {
         let homes: Vec<PathBuf> = std::fs::read_dir(root.join("data/homes")).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();

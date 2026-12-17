@@ -236,15 +236,19 @@ pub(crate) fn detail(app: &App, p: &Place, path: &Path) -> Detail {
     let md = std::fs::metadata(path).ok();
     let time = md.as_ref().map(|m| seconds(m.modified())).unwrap_or(0);
     let is_dir = md.as_ref().is_some_and(|m| m.is_dir());
-    // Not made here: the disk's own time, only when it is clearly older than the last change. (A file put in
-    // place anew, by a copy or a save, has the time of that: no better than "Changed".)
-    let born = md.filter(|_| author.made.is_none()).map(|m| seconds(m.created())).filter(|b| *b > 0 && *b + 2 < time);
     Detail {
-        made: author.made.as_ref().map(|d| d.at).or(born),
+        made: made_at(&author, md.as_ref(), time),
         made_by: author.made.as_ref().and_then(name),
         changed_by: last_change(&author, is_dir, time).and_then(name),
         ..Detail::default()
     }
+}
+
+/// When it was made: as noted when it was made here; else the disk's own time, only when it is clearly older
+/// than the last change (`time`). (A file put in place anew, by a copy or a save, has the time of that: no
+/// better than "Changed".)
+fn made_at(a: &Author, md: Option<&std::fs::Metadata>, time: u64) -> Option<u64> {
+    a.made.as_ref().map(|d| d.at).or_else(|| md.map(|m| seconds(m.created())).filter(|b| *b > 0 && *b + 2 < time))
 }
 
 /// The last change noted, when it is still the file's last one (the file says it was changed at `time`):
@@ -253,9 +257,9 @@ fn last_change(a: &Author, is_dir: bool, time: u64) -> Option<&Did> {
     a.changed.as_ref().filter(|d| !is_dir && d.at == time)
 }
 
-/// What the list's columns "Created", "Made by" and "Changed by" show for the things of one folder, as
+/// What the list's columns "Created", "Created by" and "Changed by" show for the things of one folder, as
 /// listed (`entries`, real paths): the book is read once and the accounts are asked once, whatever the
-/// number of things. The rules are those of the details panel (`detail`).
+/// number of things. The rules are those of the details panel (`detail`), so the two never disagree.
 pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<fileflop_shared::columns::About> {
     let b = open(&p.base);
     let (authors, mut names): (Vec<Author>, HashMap<String, Option<String>>) = {
@@ -280,7 +284,7 @@ pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<filef
         .zip(authors)
         .map(|(e, a)| fileflop_shared::columns::About {
             path: p.entry(model::Entry { path: e.path.clone(), ..e.clone() }).path,
-            created: std::fs::metadata(&e.path).map(|m| seconds(m.created())).unwrap_or(0),
+            created: made_at(&a, std::fs::metadata(&e.path).ok().as_ref(), e.modified).unwrap_or(0),
             made_by: a.made.as_ref().and_then(name),
             changed_by: last_change(&a, e.is_dir, e.modified).and_then(name),
         })

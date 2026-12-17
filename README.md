@@ -169,11 +169,12 @@ followed, and after a few seconds it says "not known" with what it had counted s
 
 In the list and on the tiles, a tick box adds one thing to the selection without changing the rest; the box in the
 list's heading selects everything or nothing. The buttons above the files choose the list's columns (size, type,
-ending, rating, changed, created, made by, changed by, tags, fields of one's own; kept for each person; a narrow window
+ending, rating, changed, created, created by, changed by, tags, fields of one's own; kept for each person; a narrow window
 still leaves some out) and read the folder again. Pull the line between two column heads to make the column at its
 right wider or narrower (the name takes the rest; a double click puts it back). The columns view's columns and the
-details panel's left edge are pulled the same way, and each person keeps their widths. "Made by" and "Changed by" name
-only what went through Fileflop; "Created" is the date the file system gives, or "not known". Without the
+details panel's left edge are pulled the same way, and each person keeps their widths. "Created", "Created by" and
+"Changed by" say what the details panel says: only what went through Fileflop names someone, and "not known" when it
+isn't. Without the
 type column, names get a small badge with the ending (MD, PNG). Text files show their first lines as their picture,
 and a small dot marks files changed in the last day. The last part of the path at the top opens the folder's menu.
 

@@ -71,7 +71,7 @@ impl FileflopApp {
                 ui.checkbox(&mut next.col_changed, "Changed");
                 ui.checkbox(&mut next.col_rating, "Rating");
                 ui.checkbox(&mut next.col_created, "Created");
-                ui.checkbox(&mut next.col_made_by, "Made by");
+                ui.checkbox(&mut next.col_made_by, "Created by");
                 ui.checkbox(&mut next.col_changed_by, "Changed by");
                 ui.checkbox(&mut next.col_tags, "Tags");
             });

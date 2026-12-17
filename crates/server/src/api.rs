@@ -520,7 +520,7 @@ fn list(req: Request, app: &App, user: &User) {
     reply(req, r);
 }
 
-/// For the list's columns "Created", "Made by" and "Changed by": what is known of each thing of a folder,
+/// For the list's columns "Created", "Created by" and "Changed by": what is known of each thing of a folder,
 /// asked once for the folder (never once per row), checked as the listing is.
 fn list_about(req: Request, app: &App, user: &User) {
     let r = (|| {

@@ -1,6 +1,6 @@
 //! The list's columns beside the name: which are shown in a window this wide and how wide each is (the
 //! person's own widths, `fileflop_shared::columns`), which a narrow window leaves out, the line between two
-//! heads that is pulled, and what the cells of the columns show. "Created", "Made by" and "Changed by" come
+//! heads that is pulled, and what the cells of the columns show. "Created", "Created by" and "Changed by" come
 //! from the server once per folder (`GET /api/list/about`), only while one of them is shown.
 
 use crate::app::{FileflopApp, Place};
@@ -20,6 +20,8 @@ pub const TICK: f32 = 30.0;
 const NAME_LEAST: f32 = 220.0;
 /// ...and the size only when the name would get less than this.
 const NAME_LAST: f32 = 160.0;
+/// The line to pull is drawn this far before a column's words.
+const GAP: f32 = 5.0;
 /// The type is only shown in a list wider than this.
 const KIND_WINDOW: f32 = 760.0;
 
@@ -91,7 +93,7 @@ pub fn lay_out(width: f32, s: &Prefs, fields: &[(String, String)]) -> Laid {
     want(s.col_rating, cols::RATING, "Rating", What::Rating);
     want(s.col_changed, cols::CHANGED, "Changed", What::Changed);
     want(s.col_created, cols::CREATED, "Created", What::Created);
-    want(s.col_made_by, cols::MADE_BY, "Made by", What::MadeBy);
+    want(s.col_made_by, cols::MADE_BY, "Created by", What::MadeBy);
     want(s.col_changed_by, cols::CHANGED_BY, "Changed by", What::ChangedBy);
     want(s.col_tags, cols::TAGS, "Tags", What::Tags);
     for (i, (id, name)) in fields.iter().enumerate() {
@@ -147,7 +149,7 @@ pub fn pulled(id: &str, start_w: f32, start_x: f32, x: f32, now_w: f32, name_now
     cols::list_width(id, want).unwrap_or(now_w)
 }
 
-/// What the server told about the things of the folder shown, for "Created", "Made by" and "Changed by".
+/// What the server told about the things of the folder shown, for "Created", "Created by" and "Changed by".
 #[derive(Default)]
 pub struct AboutState {
     /// The place (its id) and the folder it is of.
@@ -209,6 +211,15 @@ impl FileflopApp {
         });
     }
 
+    /// For measuring: every thing of the folder shown made and changed by someone, at some time.
+    #[cfg(test)]
+    pub(crate) fn measure_about(&mut self) {
+        let Place::Files(dir) = self.place.clone() else { return };
+        self.about.of = Some((self.root_id(), dir));
+        self.about.asked = self.about.listed;
+        self.about.by_path = self.items.iter().enumerate().map(|(i, e)| (e.path.clone(), About { path: e.path.clone(), created: 1_600_000_000 + i as u64, made_by: Some("Alice Example".into()), changed_by: Some("Riley".into()) })).collect();
+    }
+
     /// What is known of a thing of the folder shown (None: not here, or not asked).
     fn about_of(&self, path: &Path) -> Option<&About> {
         match (&self.place, &self.about.of) {
@@ -245,7 +256,7 @@ impl FileflopApp {
             What::Changed => model::human_time(e.modified),
             What::Created => match about() {
                 Some(a) if a.created > 0 => model::human_time(a.created),
-                Some(_) => "not known".into(),
+                Some(_) => "Not known".into(),
                 None => String::new(),
             },
             What::MadeBy => about().and_then(|a| a.made_by.clone()).unwrap_or_default(),
@@ -261,7 +272,7 @@ impl FileflopApp {
         for c in &laid.cols {
             match self.cell_text(e, rel, c, fields) {
                 Some(text) if !text.is_empty() => {
-                    let ink = if c.what == What::Created && text == "not known" { pal.faint } else { pal.subtle };
+                    let ink = if c.what == What::Created && text == "Not known" { pal.faint } else { pal.subtle };
                     let g = elided(p, &text, font(13.0), ink, c.w - 10.0);
                     p.galley(Pos2::new(x, y - g.size().y / 2.0), g, ink);
                 }
@@ -291,7 +302,9 @@ impl FileflopApp {
         let mut x = head.min.x + TICK + laid.name;
         let mut save = false;
         for c in &laid.cols {
-            let line = Rect::from_min_max(Pos2::new(x - 4.0, head.min.y), Pos2::new(x + 4.0, head.max.y));
+            // (In the gap before the column's words: the cells of the one before stop 10 short of it.)
+            let at = x - GAP;
+            let line = Rect::from_min_max(Pos2::new(at - 4.0, head.min.y), Pos2::new(at + 4.0, head.max.y));
             let id = egui::Id::unique(("list: pull", &c.id));
             let resp = ui.interact(line, id, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
             if resp.drag_started() {
@@ -314,9 +327,9 @@ impl FileflopApp {
             }
             let lit = resp.hovered() || resp.dragged();
             if lit {
-                ui.painter().rect_filled(Rect::from_center_size(Pos2::new(x, head.center().y), egui::vec2(2.0, head.height() - 6.0)), CornerRadius::same(1), pal.accent);
+                ui.painter().rect_filled(Rect::from_center_size(Pos2::new(at, head.center().y), egui::vec2(2.0, head.height() - 6.0)), CornerRadius::same(1), pal.accent);
             } else if over_head {
-                ui.painter().vline(x - 0.5, (head.center().y - 7.0)..=(head.center().y + 7.0), Stroke::new(1.0, pal.border));
+                ui.painter().vline(at - 0.5, (head.center().y - 7.0)..=(head.center().y + 7.0), Stroke::new(1.0, pal.border));
             }
             if lit && !resp.dragged() {
                 resp.on_hover_text("Pull to make it wider or narrower. Double-click: as it was.");
@@ -411,14 +424,14 @@ mod tests {
         p.list_widths.insert("changed".into(), 9000.0);
         p.list_widths.insert("tags".into(), f32::NAN);
         let l = lay_out(3000.0, &p, &[]);
-        assert_eq!(names(&l), ["Size", "Type", "Ending", "Changed", "Created", "Made by", "Changed by", "Tags"]);
+        assert_eq!(names(&l), ["Size", "Type", "Ending", "Changed", "Created", "Created by", "Changed by", "Tags"]);
         let w: HashMap<&str, f32> = l.cols.iter().map(|c| (c.id.as_str(), c.w)).collect();
         assert_eq!((w["size"], w["changed"], w["tags"]), (300.0, cols::LIST_MOST, 150.0), "clamped; no number: the usual");
         // A small window: the newer ones go first, the last first, and it is said.
         let l = lay_out(640.0, &p, &[]);
         assert_eq!(names(&l), ["Changed"]);
         assert!(l.name >= NAME_LAST || l.cols.len() == 1);
-        assert_eq!(l.left_out, ["Size", "Type", "Ending", "Created", "Made by", "Changed by", "Tags"]);
+        assert_eq!(l.left_out, ["Size", "Type", "Ending", "Created", "Created by", "Changed by", "Tags"]);
         let l = lay_out(1100.0, &p, &[]);
         assert_eq!(names(&l), ["Size", "Changed"]);
         assert_eq!(l.name, 1100.0 - 30.0 - 300.0 - 420.0);

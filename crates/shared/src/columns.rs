@@ -1,7 +1,7 @@
 //! The list's columns beyond name, size, type, rating and changed, and the widths people pull: of the
 //! list's columns (`Prefs::list_widths`), of the columns view (`Prefs::columns_width`) and of the details
 //! pane (`Prefs::details_width`). The rules are here so the server tidies what it keeps the same way the
-//! page draws it. What the server tells about the files of one folder for the columns "Created", "Made by"
+//! page draws it. What the server tells about the files of one folder for the columns "Created", "Created by"
 //! and "Changed by" is `About` (`GET /api/list/about`).
 
 use serde::{Deserialize, Serialize};
@@ -100,7 +100,8 @@ pub fn details_in(w: f32, room: f32, leaves: f32) -> f32 {
 pub struct About {
     /// As the listing names it.
     pub path: PathBuf,
-    /// When the file system says it was made (seconds since 1970); 0: it doesn't say.
+    /// When it was made (seconds since 1970), as the details panel says it: noted when it was made through
+    /// Fileflop, else the file system's own time when it is clearly older than the last change; 0: not known.
     #[serde(default)]
     pub created: u64,
     /// Who made it and who changed it last, through Fileflop (`authors.rs`); None: not known.
