@@ -11,6 +11,9 @@ data:
   # FILEFLOP_OIDC_ISSUER: https://login.example.com/realms/office
   # FILEFLOP_OIDC_CLIENT_ID: fileflop
   # FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/fileflop/oidc-secret
+  # When a private CA made the provider's certificate: that CA's certificate (PEM), a file in the data volume
+  # (a ConfigMap mounted at /data/oidc-ca, say):
+  # FILEFLOP_OIDC_CA_CERT: oidc-ca/ca.crt
   # Only people whose groups claim holds one of these may sign in there (signing in with a Fileflop password
   # isn't affected). The provider is asked for the scope "groups"; "0" stops that if it refuses the scope.
   # (Leave it out to set the groups, and people by name, on the Sign-in page of the control panel.)

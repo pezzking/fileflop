@@ -37,6 +37,7 @@ pub const LDAP_JOIN_ATTRIBUTE: &str = "FILEFLOP_LDAP_JOIN_ATTRIBUTE";
 pub const OIDC_USERNAME_CLAIM: &str = "FILEFLOP_OIDC_USERNAME_CLAIM";
 pub const LDAP_USERNAME_CLAIM: &str = "FILEFLOP_LDAP_USERNAME_CLAIM";
 /// Not `…_CA_FILE`: a name ending in `_FILE` means "the value is in this file".
+pub const OIDC_CA_CERT: &str = "FILEFLOP_OIDC_CA_CERT";
 pub const LDAP_CA_CERT: &str = "FILEFLOP_LDAP_CA_CERT";
 
 pub const MAIL_ENABLED: &str = "FILEFLOP_MAIL_ENABLED";
@@ -72,7 +73,7 @@ pub const MEMBERS_ADD_STORAGE: &str = "FILEFLOP_MEMBERS_ADD_STORAGE";
 /// New files in Fileflop's own storage are encrypted: 1, 0, or read (what was encrypted is still opened).
 pub const ENCRYPT_FILES: &str = "FILEFLOP_ENCRYPT_FILES";
 
-pub const OIDC: &[&str] = &[OIDC_ENABLED, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_CREATE_ACCOUNTS, OIDC_GROUPS, OIDC_GROUPS_SCOPE];
+pub const OIDC: &[&str] = &[OIDC_ENABLED, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_CREATE_ACCOUNTS, OIDC_GROUPS, OIDC_GROUPS_SCOPE, OIDC_CA_CERT];
 pub const LDAP: &[&str] = &[LDAP_ENABLED, LDAP_ADDRESS, LDAP_STARTTLS, LDAP_BIND_DN, LDAP_BIND_PASSWORD, LDAP_BASE, LDAP_FILTER, LDAP_ID_ATTRIBUTE, LDAP_NAME_ATTRIBUTE, LDAP_MEMBER_GROUP, LDAP_ADMIN_GROUP, LDAP_JOIN_BY_NAME, LDAP_CREATE_ACCOUNTS, LDAP_JOIN_PROVIDER, LDAP_JOIN_CLAIM, LDAP_JOIN_ATTRIBUTE, LDAP_CA_CERT];
 /// The groups that may sign in. The environment's are kept in the accounts file too: when the variable goes,
 /// the groups stay as they were and the page can change them (and nobody else gets in).

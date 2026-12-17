@@ -476,6 +476,9 @@ pub struct ProviderView {
     /// The provider is asked for the scope `groups` when groups are wanted.
     #[serde(default = "yes")]
     pub groups_scope: bool,
+    /// The CA certificate trusted at the provider, a file in the data folder (empty: the public CAs).
+    #[serde(default)]
+    pub ca_file: String,
 }
 
 /// What the sign-in screen shows when both a provider (OpenID Connect) and a name with a password can be used.
@@ -659,6 +662,8 @@ pub enum AdminOp {
         /// Ask the provider for the scope `groups` when groups are wanted.
         #[serde(default = "yes")]
         groups_scope: bool,
+        #[serde(default)]
+        ca_file: String,
     },
     SaveServer(ServerSettings),
     SaveDirectory(DirectorySettings),

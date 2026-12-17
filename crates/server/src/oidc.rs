@@ -36,6 +36,8 @@ pub struct Config {
     pub issuer: String,
     pub client_id: String,
     pub client_secret: String,
+    /// A CA certificate (PEM) inside the data folder, for a provider whose certificate a private CA made.
+    pub ca_file: String,
 }
 
 /// Who signed in.
@@ -310,15 +312,19 @@ fn same_text(left: &str, right: &str) -> bool {
 // ---------------------------------------------------------------------------------------------
 
 /// Every request has a time limit, and a redirect is never followed: it could lead away from the
-/// address that passed the https-or-loopback rule.
-fn http_agent() -> ureq::Agent {
+/// address that passed the https-or-loopback rule. `ca_file`: the CA certificate trusted there instead of the
+/// public ones (empty: those).
+fn http_agent(ca_file: &str) -> Result<ureq::Agent, String> {
     let limit = Duration::from_secs(HTTP_TIMEOUT_SECONDS);
-    ureq::AgentBuilder::new()
+    let mut agent = ureq::AgentBuilder::new()
         .timeout_connect(limit)
         .timeout(limit)
         .redirects(0)
-        .user_agent("Fileflop")
-        .build()
+        .user_agent("Fileflop");
+    if let Some(tls) = crate::ca::tls_config(ca_file)? {
+        agent = agent.tls_config(tls);
+    }
+    Ok(agent.build())
 }
 
 fn read_json(response: ureq::Response) -> Option<Value> {
@@ -343,7 +349,10 @@ fn discover(agent: &ureq::Agent, issuer: &str) -> Result<Provider, String> {
                         Check the address of the sign-in provider in the control panel (Sign-in)."
                 .to_owned());
         }
-        Err(_) => {
+        Err(e) => {
+            if let Some(fault) = crate::ca::certificate_fault(&e) {
+                return Err(format!("{} An admin does that in the control panel (Sign-in).", crate::ca::refused("The sign-in provider's", &fault)));
+            }
             return Err("Fileflop could not reach the sign-in provider. \
                         Check its address in the control panel (Sign-in) and your internet connection."
                 .to_owned());
@@ -602,7 +611,7 @@ pub fn start(config: &Config, redirect: &str, groups: bool) -> Result<Started, S
     if client_id.is_empty() {
         return Err("The client ID of the sign-in provider is missing. Ask an admin.".to_owned());
     }
-    let provider = discover(&http_agent(), issuer)?;
+    let provider = discover(&http_agent(&config.ca_file)?, issuer)?;
     let (state, nonce, verifier) = (random_text()?, random_text()?, random_text()?);
     let challenge = code_challenge(&verifier);
     let address = sign_in_address(
@@ -628,7 +637,7 @@ pub fn finish(config: &Config, redirect: &str, query: &str, started: &Started, j
     let issuer = without_slash(config.issuer.trim());
     let client_id = config.client_id.trim();
     let code = read_callback(&parse_query(query), &started.state, started.groups)?;
-    let agent = http_agent();
+    let agent = http_agent(&config.ca_file)?;
     let provider = discover(&agent, issuer)?;
     let id_token = exchange_code(
         &agent,
@@ -923,7 +932,7 @@ mod tests {
 
     fn run_with(behaviour: Behaviour, change: impl FnOnce(&mut Config)) -> Outcome {
         let provider = FakeProvider::start(behaviour);
-        let mut config = Config { issuer: provider.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new() };
+        let mut config = Config { issuer: provider.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new(), ca_file: String::new() };
         change(&mut config);
         let (result, visited) = sign_in(&config);
         Outcome { result, provider, visited }
@@ -945,7 +954,7 @@ mod tests {
     #[test]
     fn the_scope_groups_is_asked_only_when_wanted_and_its_refusal_is_said() {
         let provider = FakeProvider::start(Behaviour::default());
-        let config = Config { issuer: provider.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new() };
+        let config = Config { issuer: provider.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new(), ca_file: String::new() };
         let (result, _) = sign_in_asking(&config, true);
         assert!(result.is_ok());
         assert_eq!(provider.seen().asked("scope"), "openid profile email groups");
@@ -953,7 +962,7 @@ mod tests {
         assert_eq!(provider.seen().asked("scope"), "openid profile email", "not asked when not wanted");
         // A provider that doesn't hand out the scope: said plainly, with what an admin can do.
         let refusing = FakeProvider::start(Behaviour { callback_error: Some(("invalid_scope", Some("Invalid scopes: groups"))), ..Behaviour::default() });
-        let config = Config { issuer: refusing.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new() };
+        let config = Config { issuer: refusing.issuer.clone(), client_id: CLIENT.to_owned(), client_secret: String::new(), ca_file: String::new() };
         let e = sign_in_asking(&config, true).0.unwrap_err();
         assert_eq!(e, GROUPS_SCOPE_REFUSED);
         assert!(e.contains("switch off asking for it") && e.contains("control panel"));
@@ -1029,7 +1038,7 @@ mod tests {
     #[test]
     fn pkce_the_fake_token_endpoint_rejects_a_wrong_verifier() {
         let provider = FakeProvider::start(Behaviour::default());
-        let agent = http_agent();
+        let agent = http_agent("").unwrap();
         let redirect = REDIRECT.to_owned();
         let verifier = random_text().unwrap();
         let address = sign_in_address(
@@ -1318,6 +1327,7 @@ mod tests {
             issuer: format!("{}/no-such-realm", provider.issuer),
             client_id: CLIENT.to_owned(),
             client_secret: String::new(),
+            ca_file: String::new(),
         };
         assert!(sign_in(&config).0.unwrap_err().contains("did not answer as expected"));
 

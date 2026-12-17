@@ -55,3 +55,7 @@ ldap3 = { version = "0.12", default-features = false, features = ["sync", "tls-r
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 # Mail (notifications): lettre's blocking SMTP client, TLS by rustls with ring (as above), no async runtime.
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls", "ring", "webpki-roots"] }
+
+[dev-dependencies]
+# Makes a CA and a certificate for the tests of TLS (ca.rs).
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

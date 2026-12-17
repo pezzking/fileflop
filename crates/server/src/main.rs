@@ -16,6 +16,7 @@
 
 mod accounts;
 mod api;
+mod ca;
 mod collections;
 mod comments;
 mod control;

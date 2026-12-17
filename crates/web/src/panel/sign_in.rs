@@ -16,7 +16,7 @@ pub const PAGE: super::Page = super::Page {
     words: &[
         (super::access::SCREEN_CAPTION, &["SSO first", "Password first"]),
         (super::access::WHO_CAPTION, &["OIDC groups", "LDAP groups", "People", "Usernames"]),
-        (OIDC_CAPTION, &["OpenID Connect", "OIDC sign-in", "Issuer URL", "Client ID", "Client secret", "Redirect URI", "Create an account on first sign-in", "\"groups\" scope"]),
+        (OIDC_CAPTION, &["OpenID Connect", "OIDC sign-in", "Issuer URL", "Client ID", "Client secret", "Redirect URI", "Create an account on first sign-in", "\"groups\" scope", "CA certificate"]),
         (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Existing accounts", "Match existing accounts by username", "Link OIDC and LDAP accounts", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
     ],
     env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
@@ -52,17 +52,18 @@ pub struct ProviderSnap {
     pub client_id: String,
     pub create: bool,
     pub groups_scope: bool,
+    pub ca_file: String,
 }
 
 impl Default for ProviderSnap {
     fn default() -> Self {
-        ProviderSnap { enabled: false, issuer: String::new(), client_id: String::new(), create: false, groups_scope: true }
+        ProviderSnap { enabled: false, issuer: String::new(), client_id: String::new(), create: false, groups_scope: true, ca_file: String::new() }
     }
 }
 
 impl ProviderSnap {
     pub fn of(v: &ProviderView) -> ProviderSnap {
-        ProviderSnap { enabled: v.enabled, issuer: v.issuer.clone(), client_id: v.client_id.clone(), create: v.create_accounts, groups_scope: v.groups_scope }
+        ProviderSnap { enabled: v.enabled, issuer: v.issuer.clone(), client_id: v.client_id.clone(), create: v.create_accounts, groups_scope: v.groups_scope, ca_file: v.ca_file.clone() }
     }
 }
 
@@ -242,6 +243,7 @@ impl FileflopApp {
                     |ui| env_field(ui, &env, OIDC_CLIENT_ID, "Client ID", &mut self.forms.provider.now.client_id, false, "fileflop", &pal),
                     |ui| env_field(ui, &env, OIDC_CLIENT_SECRET, "Client secret (optional)", &mut self.forms.provider.secret, true, if has_secret { "Saved. Type to replace it." } else { "" }, &pal),
                 );
+                env_field(ui, &env, OIDC_CA_CERT, "CA certificate, a file in the data folder (empty: public CAs)", &mut self.forms.provider.now.ca_file, false, "oidc-ca.pem", &pal);
                 ui.add_space(2.0);
                 env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider.now.create, "Create an account on first sign-in (as a member)", &pal);
                 small(ui, "Off: only people who already have an account can sign in this way.", &pal);
@@ -280,7 +282,7 @@ impl FileflopApp {
         let sent = f.now.clone();
         let secret_sent = f.secret.clone();
         let secret = (!secret_sent.is_empty()).then(|| secret_sent.clone());
-        let op = AdminOp::SaveProvider { enabled: sent.enabled, issuer: sent.issuer.clone(), client_id: sent.client_id.clone(), client_secret: secret, create_accounts: sent.create, groups_scope: sent.groups_scope };
+        let op = AdminOp::SaveProvider { enabled: sent.enabled, issuer: sent.issuer.clone(), client_id: sent.client_id.clone(), client_secret: secret, create_accounts: sent.create, groups_scope: sent.groups_scope, ca_file: sent.ca_file.clone() };
         self.admin_op(op, move |app, r| match r {
             Ok(()) => {
                 app.forms.provider.sent(sent, &secret_sent);

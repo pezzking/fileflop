@@ -12,13 +12,10 @@
 use ldap3::{LdapConn, LdapConnSettings, LdapError, Scope, SearchEntry, SearchOptions};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 /// The time limit of connecting (with TLS) and of each step after it.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
-/// A CA certificate file is at most this big.
-const MOST_CA_BYTES: u64 = 1024 * 1024;
 /// The attribute an entry's e-mail address is read from (the same in OpenLDAP and Active Directory).
 const MAIL: &str = "mail";
 /// What the join with the provider compares when nothing else is set: the provider's claim and the
@@ -337,7 +334,7 @@ pub fn check(s: &Settings) -> Result<(), String> {
         return Err("The service account needs its password.".into());
     }
     if !s.ca_file.trim().is_empty() {
-        ca_path(&s.ca_file)?;
+        crate::ca::tls_config(&s.ca_file)?;
     }
     if s.join_provider {
         let claim = s.join_claim.trim();
@@ -351,64 +348,13 @@ pub fn check(s: &Settings) -> Result<(), String> {
     Ok(())
 }
 
-/// The CA certificate file: only inside the data folder.
-fn ca_path(file: &str) -> Result<std::path::PathBuf, String> {
-    let wrong = "The CA certificate must be a file inside Fileflop's data folder (/data in the image).";
-    let data = crate::store::data_dir();
-    let data = data.canonicalize().unwrap_or(data);
-    let p = Path::new(file.trim());
-    let p = if p.is_absolute() { p.to_path_buf() } else { data.join(p) };
-    let p = p.canonicalize().map_err(|_| "The CA certificate file isn't there.".to_string())?;
-    if !p.starts_with(&data) || !p.is_file() {
-        return Err(wrong.into());
-    }
-    Ok(p)
-}
-
-fn tls_config(s: &Settings) -> Result<Option<Arc<rustls::ClientConfig>>, Failure> {
-    if s.ca_file.trim().is_empty() {
-        return Ok(None);
-    }
-    use rustls::pki_types::{pem::PemObject, CertificateDer};
-    use std::io::Read;
-    let path = ca_path(&s.ca_file).map_err(Failure::Broken)?;
-    let mut bytes = Vec::new();
-    std::fs::File::open(&path).and_then(|f| f.take(MOST_CA_BYTES).read_to_end(&mut bytes)).map_err(|_| Failure::Broken("The CA certificate file can't be read.".into()))?;
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in CertificateDer::pem_slice_iter(&bytes) {
-        let cert = cert.map_err(|_| Failure::Broken("The CA certificate file isn't a PEM certificate.".into()))?;
-        roots.add(cert).map_err(|_| Failure::Broken("The CA certificate in that file can't be used.".into()))?;
-    }
-    if roots.is_empty() {
-        return Err(Failure::Broken("The CA certificate file holds no certificate.".into()));
-    }
-    let provider = Arc::new(ring_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|_| Failure::Broken("TLS can't be set up.".into()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Some(Arc::new(config)))
-}
-
-/// The crypto of TLS: ring, as ureq uses. (rustls marks it old because it has no post-quantum key
-/// exchange; its other choice, aws-lc-rs, would bring a C build into the cross-built image.)
-#[allow(deprecated)]
-fn ring_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
-}
-
 /// What went wrong with the connection, in plain words (never the library's own text).
 fn connect_failure(e: &LdapError) -> Failure {
     match e {
         LdapError::Io { source } => {
             if source.get_ref().map(|inner| inner.is::<rustls::Error>()).unwrap_or(false) {
                 if let Some(rustls::Error::InvalidCertificate(c)) = source.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()) {
-                    return Failure::Broken(match c {
-                        rustls::CertificateError::NotValidForName | rustls::CertificateError::NotValidForNameContext { .. } => "The directory's certificate is for another name than the one in the address.".into(),
-                        rustls::CertificateError::Expired | rustls::CertificateError::ExpiredContext { .. } => "The directory's certificate has expired.".into(),
-                        _ => "The directory's certificate isn't trusted. If a private CA made it, give that CA's certificate.".into(),
-                    });
+                    return Failure::Broken(crate::ca::refused("The directory's", c));
                 }
                 return Failure::Broken("A secure connection to the directory couldn't be made (TLS).".into());
             }
@@ -442,11 +388,11 @@ impl Directory {
             return Err(Failure::Broken("Plain ldap:// without StartTLS is only allowed to this computer.".into()));
         }
         let mut settings = LdapConnSettings::new().set_conn_timeout(TIMEOUT).set_starttls(!tls && s.starttls);
-        if let Some(config) = tls_config(s)? {
+        if let Some(config) = crate::ca::tls_config(&s.ca_file).map_err(Failure::Broken)? {
             settings = settings.set_config(config);
         } else {
             // The library's own TLS settings take the process's crypto provider: ring, as for ureq.
-            let _ = ring_provider().install_default();
+            let _ = crate::ca::ring_provider().install_default();
         }
         let conn = LdapConn::with_settings(settings, s.address.trim()).map_err(|e| connect_failure(&e))?;
         Ok(Directory { conn })

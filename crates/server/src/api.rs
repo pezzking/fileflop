@@ -1610,6 +1610,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                 create_accounts: a.provider.create_accounts,
                 redirect: format!("{}/oidc/callback", app.public_url),
                 groups_scope: a.provider.groups_scope,
+                ca_file: a.provider.config.ca_file.clone(),
             }
         } else {
             ProviderView::default()
@@ -1939,7 +1940,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     m.name = name;
                 }
             }
-            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts, groups_scope } => {
+            AdminOp::SaveProvider { enabled, issuer, client_id, client_secret, create_accounts, groups_scope, ca_file } => {
                 only_admin()?;
                 // (What the environment sets is refused here, and kept: env.rs.)
                 let typed = client_secret.as_deref().is_some_and(|s| !s.is_empty());
@@ -1947,6 +1948,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let p = &mut next.provider;
                 (p.enabled, p.config.issuer, p.config.client_id, p.create_accounts) = (enabled, issuer.trim().to_string(), client_id.trim().to_string(), create_accounts);
                 p.groups_scope = groups_scope;
+                p.config.ca_file = ca_file.trim().to_string();
                 if let Some(s) = client_secret {
                     p.config.client_secret = s;
                 }

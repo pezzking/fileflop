@@ -221,6 +221,7 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
         OIDC_CREATE_ACCOUNTS => o.create_accounts = flag(v)?,
         OIDC_GROUPS => o.groups = crate::accounts::group_names(&t).join(", "),
         OIDC_GROUPS_SCOPE => o.groups_scope = flag(v)?,
+        OIDC_CA_CERT => o.config.ca_file = t,
         LDAP_ENABLED => l.enabled = flag(v)?,
         LDAP_ADDRESS => l.address = t,
         LDAP_STARTTLS => l.starttls = flag(v)?,
@@ -278,6 +279,7 @@ fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
         OIDC_CREATE_ACCOUNTS => o.create_accounts = fo.create_accounts,
         OIDC_GROUPS => o.groups = fo.groups.clone(),
         OIDC_GROUPS_SCOPE => o.groups_scope = fo.groups_scope,
+        OIDC_CA_CERT => o.config.ca_file = fo.config.ca_file.clone(),
         LDAP_ENABLED => l.enabled = fl.enabled,
         LDAP_ADDRESS => l.address = fl.address.clone(),
         LDAP_STARTTLS => l.starttls = fl.starttls,
@@ -354,7 +356,8 @@ pub fn check_oidc(a: &Accounts, p: &Provider) -> Result<(), String> {
     if !an_admin_can_get_in(a) {
         return Err("Give an admin a password first, so someone can always get in when the sign-in service is away.".into());
     }
-    crate::oidc::check_issuer(&p.config.issuer)
+    crate::oidc::check_issuer(&p.config.issuer)?;
+    crate::ca::tls_config(&p.config.ca_file).map(|_| ())
 }
 
 /// Sign-in through a directory, switched on: can it be used?
@@ -1499,6 +1502,17 @@ mod tests {
         let r = apply(&mut c, &Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop"), (OIDC_GROUPS_SCOPE, "maybe-zq")]));
         assert!(joined(&r).contains("FILEFLOP_OIDC_GROUPS_SCOPE is 1 or 0") && !joined(&r).contains("zq") && !c.provider.enabled);
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_ca_certificate_that_cant_be_used_keeps_the_providers_sign_in_off() {
+        let (_d, mut a) = start("env-oidc-ca");
+        let r = apply(&mut a, &Env::of(&[(OIDC_ISSUER, "https://login.example.com"), (OIDC_CLIENT_ID, "fileflop"), (OIDC_CA_CERT, "no-such-ca.pem")]));
+        assert!(!a.provider.enabled && joined(&r).contains("The CA certificate file isn't there."), "{}", joined(&r));
+        // Only the CA: that alone doesn't switch the sign-in on.
+        let (_d, mut b) = start("env-oidc-ca-alone");
+        apply(&mut b, &Env::of(&[(OIDC_CA_CERT, "no-such-ca.pem")]));
+        assert!(!b.provider.enabled);
     }
 
     #[test]

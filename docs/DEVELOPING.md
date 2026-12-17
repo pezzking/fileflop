@@ -187,6 +187,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/sync.rs` | "Sync users now": the accounts of everyone the directory's groups let in (`ldap::everyone`, the same checks as sign-in), made as a first sign-in would; `FILEFLOP_LDAP_SYNC_HOURS` |
 | `crates/server/src/homes.rs` | Where a person's "My files" are: Fileflop's own storage or a folder of a mounted source (`User::home_in`), the default for new users (`FILEFLOP_HOME_TEMPLATE`), the checks (`is_free`), and never writing under a mounted source that is away (`Reach`) |
 | `crates/server/src/users.rs`, `crates/shared/src/users.rs` | The Users page's requests (`/api/users/…`) and their messages: the sync, a person's place, the default, the folder chooser of the mounted sources |
+| `crates/server/src/ca.rs` | A CA certificate of one's own (`FILEFLOP_OIDC_CA_CERT`, `FILEFLOP_LDAP_CA_CERT`): reading it, only from inside the data folder, the TLS settings that trust it alone, and plain words for a certificate that is refused |
 | `crates/server/src/ldap.rs` | Sign-in through an LDAP directory: its settings, search then bind, the "Test sign-in" button; the join with the provider's sign-in (`find_for_join`, asked without holding the accounts; tests give it a made-up directory) |
 | `crates/server/src/ops.rs` | Copy, move, rename, trash and restore, zip and unzip |
 | `crates/server/src/thumbs.rs` | Thumbnails and previews (the Previews and editors page), with the helper programs |
