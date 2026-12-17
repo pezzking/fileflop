@@ -426,6 +426,13 @@ A section of the control panel with the same name is set aside while the variabl
 over; it comes back as it was when the variable goes. A section or mount no longer in the environment is no longer
 in Fileflop at the next start (the output says so); its folder and files are untouched.
 
+To move what was set in the control panel into variables: control panel, This server, Export settings.
+`fileflop-settings.env` holds a `FILEFLOP_…=value` line for every setting that has a variable, ready for a
+config.properties or env file; each password or key that is set is only a comment naming its `_FILE` variable.
+`fileflop-settings.json` holds everything set there, also what has no variable (features, fields, view defaults,
+groups, and each account's sign-in name, full name, role and rights). Neither holds a password or key, files,
+people's own choices, links, shares or pads. Each download is noted in the activity log; nothing is read back.
+
 ```sh
 docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data -v /srv/team:/mnt/team \
   -e FILEFLOP_PUBLIC_URL=https://files.example.com \

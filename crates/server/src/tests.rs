@@ -2157,6 +2157,7 @@ fn the_server_lets_in_only_who_signed_in() {
     assert_eq!(ask(port, "POST", "/api/admin", &[("Cookie", member.as_str()), ("Content-Type", "application/json")], riley).0, 403, "and without the header");
 
     the_log_holds_what_happened_and_no_secret(port, &root, home_id, &session, &member);
+    crate::export::tests::export_holds(port, &root, &session, &member, ENV_MAIL_SECRET);
 
     member_homes_can_be_switched_off(port, &root, &session, &member);
 

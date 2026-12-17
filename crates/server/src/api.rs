@@ -2300,6 +2300,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
             reply(req, Ok(page))
         }
         ("log", false) => respond(req, refused()),
+        ("export/env" | "export/json", false) => crate::export::answer(req, app, &user, route),
         ("log/mine", false) => reply(req, Ok(crate::log::mine(&user))),
         ("people", false) => reply(req, Ok(crate::sharing::people(app, &user))),
         ("shares", false) => reply(req, Ok(crate::sharing::mine(app, &user))),

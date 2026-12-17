@@ -26,6 +26,7 @@ mod demo;
 mod door;
 mod download;
 mod env;
+mod export;
 mod editor_names;
 mod editors;
 mod fields;
