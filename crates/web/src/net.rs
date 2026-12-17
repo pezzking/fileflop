@@ -401,19 +401,21 @@ mod browser {
         input.click();
     }
 
-    /// Sets what happens when a folder is dropped onto the page from the computer: `dropped` gets its files,
-    /// each with its path ("Trip/Day 1/a.jpg"), and how many things couldn't be read. The page's start script
-    /// reads the folder (static/start.js) and calls this; a drop of files only never comes here.
-    pub fn on_folder_drop(dropped: impl Fn(Vec<(String, Body)>, usize) + 'static) {
+    /// Sets what happens when a folder is dropped onto the page from the computer. The page's start script
+    /// reads the folder (static/start.js) and calls this as it goes, for each drop (its number, the name of the
+    /// folder dropped): at once with nothing, then with the files found since, each with its path
+    /// ("Trip/Day 1/a.jpg"), and last (`last`) with how many things couldn't be read. A drop of files only never
+    /// comes here.
+    pub fn on_folder_drop(dropped: impl Fn(u64, String, Vec<(String, Body)>, usize, bool) + 'static) {
         let Some(window) = window() else { return };
-        let heard = Closure::<dyn Fn(js_sys::Array, js_sys::Array, f64)>::new(move |paths: js_sys::Array, files: js_sys::Array, unread: f64| {
+        let heard = Closure::<dyn Fn(f64, String, js_sys::Array, js_sys::Array, f64, bool)>::new(move |drop: f64, top: String, paths: js_sys::Array, files: js_sys::Array, unread: f64, last: bool| {
             let mut all = Vec::new();
             for i in 0..paths.length().min(files.length()) {
                 if let (Some(path), Ok(file)) = (paths.get(i).as_string(), files.get(i).dyn_into::<web_sys::File>()) {
                     all.push((path, Body::File(file)));
                 }
             }
-            dropped(all, unread as usize);
+            dropped(drop as u64, top, all, unread as usize, last);
         });
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("fileflopFolderDropped"), heard.as_ref());
         // (It lives as long as the page.)

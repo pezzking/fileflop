@@ -41,7 +41,7 @@ FILEFLOP_SHOT_MAIL=1 FILEFLOP_SHOT_PLACE=panel:mail cargo run -- --screenshot sh
 FILEFLOP_SHOT_COMMENTS=1 FILEFLOP_SHOT_CLICK="680,380;1121,91" cargo run -- --screenshot shots/comments.png   # made-up comments; a file's Comments tab
 FILEFLOP_SHOT_ENCRYPT=ask,password FILEFLOP_SHOT_DIALOG=encrypt cargo run -- --screenshot shots/encrypt.png   # when downloads are encrypted, a made-up default password, and the "Download encrypted…" dialog (ask: the one "Ask me every time" shows; made: a made password)
 FILEFLOP_SHOT_DIALOG_FIRST=move FILEFLOP_SHOT_DIALOG=delete cargo run -- --screenshot shots/delete.png   # "Move to…", then "Move to the trash?" in its place (also delete-many, for-good, for-good-many, rename, new-folder, zip, empty-trash)
-FILEFLOP_SHOT_UPLOAD=many cargo run -- --screenshot shots/upload.png   # made-up uploads on the uploads card (also start, one, finishing, failed, stopped, two)
+FILEFLOP_SHOT_UPLOAD=many cargo run -- --screenshot shots/upload.png   # made-up uploads on the uploads card (also start, one, finishing, reading, failed, stopped, two)
 FILEFLOP_SHOT_KEYS=shown FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_SCROLL=700 cargo run -- --screenshot shots/keys.png   # made-up keys, and a new one's box (=1: without it; panel:keys too)
 FILEFLOP_SHOT_PLACE=collection cargo run -- --screenshot shots/collection.png   # the first sample collection, open
 FILEFLOP_SHOT_STARRED=1 FILEFLOP_SHOT_PLACE=starred cargo run -- --screenshot shots/starred.png   # stars in My files and in a made-up section "Team" (=away: also one whose stars can't be read)
@@ -230,7 +230,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/web/src/pixels.rs` | Thumbnails and previews read into pixels by their content type (PNG, or JPEG): in the browser by its own decoder (`fileflopDecode` in `start.js`, `createImageBitmap`), else here |
 | `crates/web/src/measure.rs` | Measuring the page natively (ignored tests, run by hand in release mode): how long a frame takes with 10,000 and 20,000 files, and which requests and bytes opening a folder, starring a file and coming back to the tab cost against a running Fileflop |
 | `crates/web/src/net.rs` | Requests to the server, downloads, choosing files (in the browser; and plainly, for pictures) |
-| `crates/web/src/uploads.rs` | Uploads, a few files at a time with an XMLHttpRequest (`fileflopSend` in `start.js`) for their progress, and the card that shows it |
+| `crates/web/src/uploads.rs` | Uploads, a few files at a time with an XMLHttpRequest (`fileflopSend` in `start.js`) for their progress, and the card that shows it. What sends them (`Line`) lives outside the frames, so the next file starts as one arrives, also in a background tab; a folder dropped comes in parts as `start.js` reads it (`folder_drop_came`); the folder shown is read again every few seconds while files arrive |
 | `crates/web/src/picture.rs` | Draws the page in a window and saves it as a PNG (`--screenshot`) |
 | `crates/web/src/views.rs` | The main screen: side list, top bar, tiles and rows, details panel |
 | `crates/web/src/compare.rs` | Two text files side by side, with the lines that differ marked |

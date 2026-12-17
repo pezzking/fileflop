@@ -50,7 +50,9 @@ ROOT=$(curl -s -H "Authorization: Bearer $KEY" "$FF/api/state" | jq -r '.roots[]
 ```
 
 **Upload a file** into a folder (`dir`). A name that is taken is never overwritten: the new file is then called
-`report (2).txt`. Write a space in `name` or `dir` as `%20`.
+`report (2).txt`. Write a space in `name` or `dir` as `%20`. `sub=Trip/Day%201` puts it into folders inside
+`dir`, made where they aren't there yet. The answer holds the notes of the place (`meta`); add `notes=no` when you
+send many files and don't read them.
 
 ```sh
 curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" --data-binary @report.txt "$FF/api/upload?root=$ROOT&dir=/&name=report.txt" | jq -r .text
