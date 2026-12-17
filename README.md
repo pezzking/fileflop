@@ -134,7 +134,8 @@ FILEFLOP_EMBEDDINGS_TEXT_PREFIX=passage:
 **Editing office files and PDFs in the browser.** The image comes with four web editors: WordCraft 0.21.0 (`.docx`,
 `.docm`, `.dotx`, `.dotm`, `.doc`, `.odt`, `.ott`, `.fodt`, `.rtf`), GridCraft 0.20.0 (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`,
 `.csv`, `.tsv`), DeckCraft 0.20.0 (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`) and PdfCraft 0.23.2
-(`.pdf`); nothing opens `.odp`, `.pptm` or Apple's `.pages`, `.numbers` and `.key` to edit. Each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
+(`.pdf`); nothing opens `.odp`, `.pptm` or Apple's `.pages`, `.numbers` and `.key` to edit. An old `.doc`, `.xls` or `.ppt` saved
+from an editor as the newer kind is kept as a `.docx`, `.xlsx` or `.pptx` beside it, and the old file stays as it was. Each as its own release publishes it and under its own licences (MIT or Apache 2.0, with the notices of
 what they hold, in `/usr/share/doc/fileflop/editors/`). Files with their endings have "Edit in …" in their menu and in
 the details panel, with nothing to set up, and the eye on such a file (or "Look at it", or Space) opens it there to look at (marked "Viewing":
 nothing is saved until you press "Edit"); an admin switches it off on the control panel's Features page (or Previews and editors). To use
