@@ -224,7 +224,7 @@ pub fn change(mut req: Request, app: &App, user: &User) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::accounts::{Accounts, Role, Section};
     use fileflop_shared::api::{News, Op, OpRequest};
@@ -237,7 +237,7 @@ mod tests {
         }
     }
 
-    fn app_with(a: Accounts) -> App {
+    pub(crate) fn app_with(a: Accounts) -> App {
         App {
             accounts: crate::http::Lock::new(a),
             settings: crate::http::Lock::new(Default::default()),

@@ -28,6 +28,11 @@ share, say), it says "Not known".
 shown, list, tiles or columns, the order, the list's columns, hidden files and the sidebar. People follow each default
 until they change that setting themselves; "Use for everyone now" puts all on the defaults at once.
 
+**Who has it open.** A file someone else has open now carries a pencil (they edit it) or an eye (they look at it) in
+the list, with their names on hover and in the details panel, and the editors say so too. Only people who may see the
+file see this. It locks nothing: whoever saves last is asked which version to keep. Files on FTP, S3 and SMB storage,
+downloads, sharing links and files opened outside Fileflop don't count.
+
 **Comments.** The details panel has two tabs, Details and Comments. Comments are on one file or folder (or, with
 nothing selected, the folder you are in); Ctrl+Enter (Cmd+Enter on a Mac) sends. Who can see the thing can read and
 write them: in your own files only you; in a shared section or mount everyone who has it, also people who may only

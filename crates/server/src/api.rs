@@ -2229,6 +2229,16 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("text", false) => text(req, app, &user),
         ("head", false) => head(req, app, &user),
         // The page's own editor for text and code files (editors.rs).
+        // Who has which file open (opens.rs).
+        ("open", true) => {
+            let (page, session, mut req) = (http::page_of(&req), http::session_of(&req).unwrap_or_default(), req);
+            let r = read_json(&mut req).and_then(|s| crate::opens::said(app, &user, &session, &page, s));
+            reply(req, r)
+        }
+        ("opens", false) => {
+            let r = crate::opens::seen(app, &user, &q(&req, "root"), &q(&req, "path"));
+            reply(req, r)
+        }
         ("text/open", false) => crate::editors::open_text(req, app, &user),
         ("text/save", true) => crate::editors::save_text(req, app, &user),
         ("zip", false) => zip_list(req, app, &user),

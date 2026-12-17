@@ -434,6 +434,7 @@ impl FileflopApp {
                 facts.push(("Size".into(), model::human_size(e.size)));
             }
             facts.extend(self.who_and_when(e));
+            facts.extend(self.open_line(e));
             facts.push(("Where".into(), item.place.clone()));
             for (label, value) in facts {
                 ui.horizontal_top(|ui| {

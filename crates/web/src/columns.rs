@@ -463,8 +463,14 @@ impl FileflopApp {
             } else {
                 rect.max.x - 8.0
             };
+            let others = if e.is_dir { Vec::new() } else { self.others_here(&e.path) };
+            let end = if others.is_empty() { end } else { end - 20.0 };
             let name = elided(&p, &e.name, font(13.5), pal.text, end - name_x);
+            let name_right = name_x + name.size().x;
             p.galley(Pos2::new(name_x, rect.center().y - name.size().y / 2.0), name, pal.text);
+            if !others.is_empty() {
+                crate::opens::mark(ui, &p, Rect::from_center_size(Pos2::new(name_right + 13.0, rect.center().y), egui::vec2(13.0, 13.0)), &others, &e.path, &pal);
+            }
             if e.is_dir && act_resps.is_empty() {
                 let chev = if selected { pal.accent } else if on_way { pal.text } else { pal.faint };
                 icons::draw(&p, Rect::from_center_size(Pos2::new(rect.max.x - 13.0, rect.center().y), egui::vec2(12.0, 12.0)), Icon::Right, chev);

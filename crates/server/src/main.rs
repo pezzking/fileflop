@@ -42,6 +42,7 @@ mod meaning;
 mod newer;
 mod nfs;
 mod oidc;
+mod opens;
 mod ops;
 mod pad_share;
 mod pads;

@@ -261,6 +261,14 @@ mod browser {
         Some((at.get(0).as_f64()? as f32, at.get(1).as_f64()? as f32))
     }
 
+    /// The file this page has open now (an `OpenSaid` as JSON), which `start.js` tells the server and repeats.
+    pub fn holds_open(said: &str) {
+        let Some(w) = window() else { return };
+        if let Some(f) = js_sys::Reflect::get(&w, &JsValue::from_str("fileflopHoldsOpen")).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok()) {
+            let _ = f.call3(&w, &JsValue::from_str(said), &JsValue::from_str(CHANGE_HEADER), &JsValue::from_str(&page_name()));
+        }
+    }
+
     /// Says whether Ctrl+F is the page's own just now (a pad, the text editor or a text file looked
     /// at): `start.js` then keeps the browser's own find from opening as well.
     pub fn own_find(on: bool) {
@@ -644,6 +652,7 @@ mod local {
     }
     pub fn stop_listening() {}
     pub fn own_find(_on: bool) {}
+    pub fn holds_open(_said: &str) {}
     pub fn takes_paste(_on: bool) {}
     pub fn download(_address: &str) {}
     pub fn download_text(_name: &str, _text: &str) {}

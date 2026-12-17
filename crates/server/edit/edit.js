@@ -94,6 +94,7 @@
     if (!viewing) return;
     viewing = false;
     $('edit').hidden = true;
+    sayOpen(false);
     if (info && !maySave) {
       $('note').textContent = info.copies
         ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
@@ -102,6 +103,37 @@
     }
     setState();
   }
+
+  // ───────── who else has it open ─────────
+
+  let toldOpen = false;
+
+  /** Says which file is open here (`last`: none any more), and shows who else edits it. Nobody is kept waiting. */
+  async function sayOpen(last) {
+    if (!current || (last && !toldOpen)) return;
+    const here = current;
+    const said = last ? {} : { root: here.root, path: here.path, editing: !viewing && maySave };
+    toldOpen = !last;
+    try {
+      const r = await fetch('/api/open', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: last === true,
+        headers: { 'X-Fileflop': me, 'Content-Type': 'application/json' },
+        body: JSON.stringify(said),
+      });
+      if (last || here !== current) return;
+      const who = r.ok ? Object.values(await r.json()).flat().filter((p) => p.editing).map((p) => p.name) : [];
+      const names = who.length > 1 ? who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1] : who[0];
+      $('others').textContent = who.length ? names + (who.length > 1 ? ' are' : ' is') + ' editing this too. Whoever saves last is asked which version to keep.' : '';
+      $('others').hidden = !who.length;
+    } catch (_) { /* (Not reached: said again in a moment.) */ }
+  }
+
+  setInterval(() => sayOpen(false), 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sayOpen(false); });
+  window.addEventListener('pagehide', () => sayOpen(true));
+  window.addEventListener('pageshow', (e) => { if (e.persisted) sayOpen(false); });
 
   function where(i) {
     const dir = i.dir === '/' ? '' : i.dir.replace(/^\//, '').split('/').join(' › ');
@@ -339,6 +371,7 @@
               $('note').hidden = true;
             }
             showFile();
+            sayOpen(false);
           }
           toEditor({ type: info.prefix + ':saved', name: s.name });
           // (An export or another file of the editor's: a file of its own beside the one being edited.)
@@ -449,6 +482,7 @@
     current = { root: info.root, path: info.path, dir: info.dir, name: info.name, stamp: info.stamp, place: info.place };
     maySave = info.may_save;
     showFile();
+    sayOpen(false);
     if (viewing) {
       $('edit').hidden = false;
       $('edit').addEventListener('click', stopViewing);

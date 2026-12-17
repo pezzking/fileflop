@@ -388,6 +388,10 @@ impl FileflopApp {
 
     pub fn text_editor_ui(&mut self, ui: &mut Ui) {
         let pal = self.pal;
+        let others = match self.text_editor.as_ref().map(|ed| (ed.root.clone(), ed.path.clone())) {
+            Some((root, path)) => crate::opens::editing_too(&self.others_in(&root, &path)),
+            None => None,
+        };
         let Some(mut ed) = self.text_editor.take() else { return };
         let width = ui.available_width();
         let wide = width >= SIDE_BY_SIDE;
@@ -466,6 +470,10 @@ impl FileflopApp {
             });
         });
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, pal.border));
+
+        if let Some(text) = &others {
+            crate::opens::line(ui, text, &pal);
+        }
 
         // ── Write | Preview, for Markdown in a narrow window ──
         if ed.is_markdown() && !wide && !ed.loading && ed.failed.is_none() {

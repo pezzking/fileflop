@@ -672,6 +672,8 @@ pub struct FileflopApp {
     pub panel: crate::panel::PanelState,
     /// Whether the browser was told that Ctrl+F is the page's own.
     own_find: bool,
+    /// Who else has files open now (opens.rs).
+    pub opens: crate::opens::Opens,
     pub drag: Option<Drag>,
     /// The side list's order: a row being moved, and how (places.rs).
     pub side: crate::places::Side,
@@ -818,6 +820,7 @@ impl FileflopApp {
             held_over: None,
             undo: None,
             own_find: false,
+            opens: Default::default(),
             signals: Rc::new(RefCell::new(Vec::new())),
             listening: false,
             news_open: false,
@@ -1130,6 +1133,7 @@ impl FileflopApp {
                     }
                     self.news_open = true;
                     self.news_lost = false;
+                    self.opens_old();
                     // An open pad asks what it missed while the news was away, and the list is read again.
                     self.pad_ask();
                     if self.pads.loaded {
@@ -1169,6 +1173,7 @@ impl FileflopApp {
                     }
                     Ok(News::Pad(edit)) => self.pad_news(edit),
                     Ok(News::Pads) => self.pads_load(),
+                    Ok(News::Opens) => self.opens_old(),
                     Ok(News::Closed) => {
                         // Signed out or switched off: the state says so. Otherwise connect again and look.
                         net::stop_listening();
@@ -3550,6 +3555,7 @@ impl FileflopApp {
         // (A pad, the text editor and a text file looked at have a find of their own.)
         let text_shown = self.text_editor.is_some() || self.viewer.as_ref().is_some_and(|v| matches!(v.content, ViewContent::Text { .. }));
         let own_find = (self.place == Place::Pads && self.pads.open.is_some() || text_shown) && self.dialog.is_none();
+        self.say_open();
         if own_find != self.own_find {
             self.own_find = own_find;
             net::own_find(own_find);

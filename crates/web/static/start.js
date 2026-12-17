@@ -176,6 +176,34 @@ window.fileflopDecode = async (bytes, type) => {
   };
 }
 
+// The file this page has open (`said`, JSON from the page: net.rs, holds_open) is told to the server, so others who
+// may see the file see who is in it. Repeated here and not by the page's own drawing, which rests while the tab is
+// in the background. Looking through pictures quickly tells nothing: a file has to stay open a second.
+{
+  let body = "";
+  let header = "";
+  let me = "";
+  let wait = 0;
+  let told = false;
+  const tell = (text, last) => {
+    fetch("/api/open", { method: "POST", credentials: "same-origin", keepalive: last, headers: { [header]: me, "Content-Type": "application/json" }, body: text }).catch(() => {});
+  };
+  const holds = () => body && JSON.parse(body).path;
+  const again = () => {
+    if (holds()) { told = true; tell(body, false); }
+    else if (told) { told = false; tell("{}", false); }
+  };
+  window.fileflopHoldsOpen = (said, name, page) => {
+    [body, header, me] = [said, name, page];
+    clearTimeout(wait);
+    wait = setTimeout(again, holds() ? 1000 : 0);
+  };
+  setInterval(() => { if (told) again(); }, 20000);
+  document.addEventListener("visibilitychange", () => { if (told && !document.hidden) again(); });
+  window.addEventListener("pagehide", () => { if (told) tell("{}", true); });
+  window.addEventListener("pageshow", (e) => { if (e.persisted && told) again(); });
+}
+
 // While an upload is on its way (the page sets the flag), leaving or reloading the page asks first.
 window.addEventListener("beforeunload", (e) => {
   if (window.fileflopUploading) { e.preventDefault(); e.returnValue = ""; }

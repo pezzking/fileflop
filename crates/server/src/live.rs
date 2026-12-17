@@ -44,6 +44,11 @@ struct Listener {
 pub struct Hub {
     listeners: Mutex<Vec<Listener>>,
     next: Mutex<u64>,
+    /// Folders shown by pages whose connection isn't there yet: a page asks for its folder first, and connects
+    /// a moment later. (Person, page, folder; the newest last.)
+    early: Mutex<Vec<(String, String, PathBuf)>>,
+    /// Who has which file open (opens.rs).
+    pub opens: crate::opens::Opens,
     /// The index for searching inside files hears of every changed folder too (see search.rs).
     pub search: std::sync::OnceLock<std::sync::Arc<crate::search::Jobs>>,
 }
@@ -68,14 +73,21 @@ impl Hub {
         let (tx, rx) = sync_channel(WAITING);
         let mut all = self.listeners.lock().unwrap();
         // The same page connecting again takes the place of its old connection.
+        let mut watching = None;
         if !page.is_empty() {
+            // It goes on showing what it showed.
+            watching = all.iter_mut().find(|l| l.page == page && l.user == user).and_then(|l| l.watching.take());
             all.retain(|l| !(l.page == page && l.user == user));
+            let mut early = self.early.lock().unwrap();
+            if let Some(i) = early.iter().position(|(u, p, _)| u == user && p == page) {
+                watching = Some((early.remove(i).2, None));
+            }
         }
         while all.iter().filter(|l| l.user == user).count() >= MOST_PER_PERSON || all.len() >= MOST {
             let oldest = all.iter().position(|l| l.user == user).unwrap_or(0);
             all.remove(oldest);
         }
-        all.push(Listener { number, page: page.to_string(), user: user.to_string(), session: session.to_string(), tx, watching: None });
+        all.push(Listener { number, page: page.to_string(), user: user.to_string(), session: session.to_string(), tx, watching });
         (number, rx)
     }
 
@@ -92,16 +104,19 @@ impl Hub {
     /// Signing out ends that browser's connections at once.
     pub fn end_session(&self, session: &str) {
         self.listeners.lock().unwrap().retain(|l| l.session != session);
+        self.opened(&self.opens.end_session(session), "");
     }
 
     /// A new password ends a person's other sign-ins, and what they hear.
     pub fn end_others(&self, user: &str, keep: Option<&str>) {
         self.listeners.lock().unwrap().retain(|l| l.user != user || Some(l.session.as_str()) == keep);
+        self.opened(&self.opens.end_others(user, keep), "");
     }
 
     /// People who were removed or switched off stop hearing anything at once.
     pub fn keep_people(&self, accounts: &Accounts) {
         self.listeners.lock().unwrap().retain(|l| accounts.user(&l.user).map(|u| u.works()).unwrap_or(false));
+        self.opened(&self.opens.keep_people(accounts), "");
     }
 
     /// Sends to the pages `to` picks; a page that can't take it is let go.
@@ -171,12 +186,39 @@ impl Hub {
         self.send(|l| (l.user == user && (from.is_empty() || l.page != from)).then(|| news.clone()));
     }
 
+    /// Someone opened or closed these real files: the pages that show their folder, and those that have one
+    /// of them open, are told to ask again (what they may see is checked then).
+    pub fn opened(&self, files: &[PathBuf], from: &str) {
+        if files.is_empty() {
+            return;
+        }
+        let holding = self.opens.pages_with(files);
+        self.send(|l| {
+            let shows = l.watching.as_ref().is_some_and(|(dir, _)| files.iter().any(|f| f.parent() == Some(dir)));
+            let holds = holding.iter().any(|(user, page)| *user == l.user && *page == l.page);
+            ((shows || holds) && (from.is_empty() || l.page != from)).then_some(News::Opens)
+        });
+    }
+
+    /// Pages that went away without a word no longer have anything open.
+    pub fn forget_silent(&self, now: std::time::Instant) {
+        self.opened(&self.opens.expire(now), "");
+    }
+
     /// The page says which real folder it is showing now (the server has checked that it may).
     pub fn showing(&self, user: &str, page: &str, folder: &Path) {
         if page.is_empty() {
             return;
         }
         let mut all = self.listeners.lock().unwrap();
+        if !all.iter().any(|l| l.page == page && l.user == user) {
+            let mut early = self.early.lock().unwrap();
+            early.retain(|(u, p, _)| !(u == user && p == page));
+            if early.len() >= MOST {
+                early.remove(0);
+            }
+            early.push((user.to_string(), page.to_string(), folder.to_path_buf()));
+        }
         for l in all.iter_mut().filter(|l| l.page == page && l.user == user) {
             if l.watching.as_ref().map(|(f, _)| f.as_path()) != Some(folder) {
                 l.watching = Some((folder.to_path_buf(), None));
@@ -246,6 +288,7 @@ pub fn watch(app: std::sync::Arc<App>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(LOOK_EVERY);
         app.hub.look();
+        app.hub.forget_silent(std::time::Instant::now());
     });
 }
 
@@ -381,6 +424,24 @@ mod tests {
         hub.changed(&Accounts::default(), &[d.clone()], None, "");
         hub.look();
         assert!(news(&rx).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_page_that_asks_for_its_folder_before_it_connects_is_heard_and_stays_so() {
+        let d = std::env::temp_dir().join(format!("fileflop-test-{}-live-early", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("a.txt");
+        let hub = Hub::default();
+        hub.showing("u1", "page-a", &d);
+        let (_, first) = hub.open("u1", "s", "page-a");
+        let (_, other) = hub.open("u2", "s2", "page-a");
+        hub.opened(std::slice::from_ref(&file), "");
+        assert_eq!((news(&first), news(&other).len()), (vec![News::Opens], 0));
+        // Connecting again (a lost line) keeps it.
+        let (_, again) = hub.open("u1", "s", "page-a");
+        hub.opened(&[file], "");
+        assert_eq!(news(&again), vec![News::Opens]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

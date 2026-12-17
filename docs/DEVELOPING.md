@@ -205,6 +205,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 | `crates/server/src/keys.rs`, `crates/web/src/panel/keys.rs` | Keys for other programs: making, ending, checking a request's key, the routes keys may reach; the Settings card and the Keys page. For scripts: `docs/API.md` |
 | `crates/server/src/mcp.rs` | Agents: `POST /mcp` (Model Context Protocol, with and without the greeting), with a key only. `Reach` says what the key sees and where it may write (the deepest part named counts), and every tool goes through it and then through the page's own code. Tests: `tests/keys.rs`, against the real server program |
 | `crates/server/src/env.rs`, `crates/shared/src/env.rs` | Settings from the environment: reading them at the start with the control panel's checks, what is locked, what is written |
+| `crates/server/src/opens.rs` | Who has which file open now, in memory: `POST /api/open` from a page or editor every 20 seconds (`start.js`, `edit.js`), gone after 100 seconds of silence; shown by `crates/web/src/opens.rs` |
 | `crates/server/src/authors.rs` | Who made and who last changed each file, kept per place (`authors.json`), following renames, moves and the trash; what `/api/detail` says of it |
 | `crates/shared/src/start.rs`, `crates/web/src/panel/starts.rs` | The admin's defaults of how files are shown, and the rule for who follows them (`Prefs::own`) |
 | `crates/server/src/log.rs` | The activity log (what is written, never secrets; reading it), and the wait after too many wrong passwords |

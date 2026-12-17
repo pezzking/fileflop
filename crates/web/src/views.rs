@@ -1325,6 +1325,13 @@ impl FileflopApp {
                 icons::draw(&p, Rect::from_center_size(c, egui::vec2(13.0, 13.0)), Icon::Link, Color32::WHITE);
                 x -= 26.0;
             }
+            let others = if e.is_dir { Vec::new() } else { self.others_here(&e.path) };
+            if !others.is_empty() {
+                let c = Pos2::new(x, thumb.min.y + 15.0);
+                p.circle_filled(c, 11.0, Color32::from_black_alpha(150));
+                crate::opens::mark(ui, &p, Rect::from_center_size(c, egui::vec2(13.0, 13.0)), &others, &e.path, &Pal { subtle: Color32::WHITE, good: Color32::from_rgb(134, 239, 172), ..pal });
+                x -= 26.0;
+            }
             let said = self.comment_count(&e.path);
             if said > 0 {
                 let mw = crate::comments::mark_width(&p, said);
@@ -1666,7 +1673,9 @@ impl FileflopApp {
                     let badge = if badges { model::kind_badge(&e.name, e.is_dir) } else { None };
                     let lately = !e.is_dir && model::changed_lately(e.modified, now);
                     let said = self.comment_count(&e.path);
+                    let others = if e.is_dir { Vec::new() } else { self.others_here(&e.path) };
                     let marks = if starred { 20.0 } else { 0.0 }
+                        + if others.is_empty() { 0.0 } else { 20.0 }
                         + if shared { 20.0 } else { 0.0 }
                         + if said > 0 { crate::comments::mark_width(&p, said) + 6.0 } else { 0.0 }
                         + badge.as_ref().map(|b| kind_badge_width(&p, b) + 8.0).unwrap_or(0.0)
@@ -1698,6 +1707,10 @@ impl FileflopApp {
                     }
                     if let Some(b) = &badge {
                         mx += kind_badge(&p, mx, name_y, b, selected, &pal) + 8.0;
+                    }
+                    if !others.is_empty() {
+                        crate::opens::mark(ui, &p, Rect::from_min_size(Pos2::new(mx, name_y - 7.0), egui::vec2(14.0, 14.0)), &others, &e.path, &pal);
+                        mx += 20.0;
                     }
                     if starred {
                         icons::draw(&p, Rect::from_min_size(Pos2::new(mx, name_y - 7.0), egui::vec2(14.0, 14.0)), Icon::StarFull, pal.star);
@@ -1889,6 +1902,7 @@ impl FileflopApp {
                 facts.push(("Measures".into(), format!("{:.1} × {:.1} × {:.1}", b[0], b[1], b[2])));
             }
             facts.extend(self.who_and_when(&e));
+            facts.extend(self.open_line(&e));
             let folder = e.path.parent().map(|d| model::rel(&self.home, d)).unwrap_or_default();
             facts.push(("Where".into(), if folder.is_empty() { self.root_name() } else { format!("{} / {}", self.root_name(), folder.replace('/', " / ")) }));
             facts.extend(detail.2);

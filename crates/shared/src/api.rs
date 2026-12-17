@@ -760,12 +760,35 @@ pub enum News {
     Pad(crate::pad::PadEdit),
     /// The person's list of pads changed (one was made, named anew or removed).
     Pads,
+    /// Someone opened or closed a file in the folder this page shows, or the file it has open itself: the
+    /// page asks who has what open (`GET /api/opens`).
+    Opens,
     /// The server ends this connection (signed out, switched off, or the page fell behind): the page
     /// asks where it stands and connects again if it may.
     Closed,
     /// Nothing happened: said now and then, so the page can tell a quiet connection from a dead one.
     Here,
 }
+
+/// What a page says with `POST /api/open`: the file it has open now (no `path`: none), and whether to change it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenSaid {
+    pub root: String,
+    pub path: String,
+    pub editing: bool,
+}
+
+/// Someone else who has a file open now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Opener {
+    pub id: String,
+    pub name: String,
+    pub editing: bool,
+}
+
+/// Who else has files open, by the file's name.
+pub type Openers = std::collections::BTreeMap<String, Vec<Opener>>;
 
 /// The server says `News::Here` after this many seconds without other news.
 pub const NEWS_EVERY: u64 = 20;
