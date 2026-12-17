@@ -34,8 +34,6 @@ const MARGIN: f32 = 18.0;
 const ROW_GAP: f32 = 2.0;
 /// Room left and right of the rows inside a column.
 const PAD: f32 = 6.0;
-/// A column at least this wide also has the share link and the star at the end of a row.
-const WIDE_ACTS: f32 = 300.0;
 /// More folders than this are kept: then only those on the way to the shown folder stay.
 const KEEP: usize = 48;
 /// Clicks this soon after a click that went into a folder are a double click's second half: the
@@ -406,23 +404,20 @@ impl FileflopApp {
         let resp = ui.interact(rect, ui.scope_id().with(("item", &e.path)), Sense::click_and_drag());
         // Look, edit, download, share link, star at the end of a file's row in the last column (`row_acts.rs`),
         // under the pointer or when it is the one selected (as in the list), when the column is wide enough to
-        // keep room for the name; the share link and the star only in a wider column.
+        // keep room for the name; more than three a little smaller.
         // (A folder keeps its arrow: a click opens it, and the rest is in its menu.)
         let mut acts: Vec<(Icon, String, RowAct)> = Vec::new();
         let only = self.selection.len() == 1 && self.selection.contains(&e.path);
         if last && !e.is_dir && w >= COLUMN_WIDTH - 2.0 * PAD - 1.0 && (ui.rect_contains_pointer(rect) || only) && self.drag.is_none() {
             acts = self.row_acts(e);
-            if w < WIDE_ACTS {
-                acts.retain(|(_, _, a)| !matches!(a, RowAct::Share | RowAct::Star));
-            }
         }
-        const ACT: f32 = 26.0;
+        let (act, act_icon) = if acts.len() > 3 { (22.0, 15.0) } else { (26.0, 16.0) };
         let act_resps: Vec<egui::Response> = acts
             .iter()
             .enumerate()
             .map(|(k, _)| {
-                let x = rect.max.x - 4.0 - (acts.len() - k) as f32 * ACT;
-                let r = Rect::from_min_size(Pos2::new(x, rect.center().y - ACT / 2.0), egui::vec2(ACT, ACT));
+                let x = rect.max.x - 4.0 - (acts.len() - k) as f32 * act;
+                let r = Rect::from_min_size(Pos2::new(x, rect.center().y - act / 2.0), egui::vec2(act, act));
                 ui.interact(r, ui.scope_id().with(("act", k, &e.path)), Sense::click())
             })
             .collect();
@@ -448,7 +443,7 @@ impl FileflopApp {
             }
             let name_x = icon.max.x + 9.0;
             let end = if !act_resps.is_empty() {
-                rect.max.x - 8.0 - act_resps.len() as f32 * ACT
+                rect.max.x - 8.0 - act_resps.len() as f32 * act
             } else if e.is_dir {
                 rect.max.x - 24.0
             } else {
@@ -476,7 +471,7 @@ impl FileflopApp {
                 } else {
                     pal.subtle
                 };
-                icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(16.0, 16.0)), *icon, ink);
+                icons::draw(&p, Rect::from_center_size(r.rect.center(), egui::vec2(act_icon, act_icon)), *icon, ink);
             }
         }
 

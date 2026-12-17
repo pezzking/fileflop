@@ -792,17 +792,20 @@ fn window_size() -> [f32; 2] {
         .unwrap_or([1280.0, 800.0])
 }
 
-/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture ("r:x,y": a right click there).
-fn clicks() -> Vec<(egui::Pos2, egui::PointerButton)> {
+/// FILEFLOP_SHOT_CLICK="x,y;x,y": where to click before the picture ("r:x,y": a right click there; "d:x,y": a
+/// double click).
+fn clicks() -> Vec<(egui::Pos2, egui::PointerButton, bool)> {
     let text = std::env::var("FILEFLOP_SHOT_CLICK").unwrap_or_default();
     text.split(';')
         .filter_map(|c| {
-            let (button, c) = match c.trim().strip_prefix("r:") {
-                Some(rest) => (egui::PointerButton::Secondary, rest),
-                None => (egui::PointerButton::Primary, c),
+            let c = c.trim();
+            let (button, double, c) = match (c.strip_prefix("r:"), c.strip_prefix("d:")) {
+                (Some(rest), _) => (egui::PointerButton::Secondary, false, rest),
+                (_, Some(rest)) => (egui::PointerButton::Primary, true, rest),
+                _ => (egui::PointerButton::Primary, false, c),
             };
             let (x, y) = c.split_once(',')?;
-            Some((egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button))
+            Some((egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?), button, double))
         })
         .take(8)
         .collect()
@@ -821,7 +824,7 @@ struct Taker {
     asked: bool,
     file: PathBuf,
     outcome: Outcome,
-    clicks: Vec<(egui::Pos2, egui::PointerButton)>,
+    clicks: Vec<(egui::Pos2, egui::PointerButton, bool)>,
     place_set: bool,
     /// FILEFLOP_SHOT_STALE: the file was changed behind the editor.
     staled: bool,
@@ -868,13 +871,15 @@ impl Taker {
 
 impl eframe::App for Taker {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        for (n, (pos, button)) in self.clicks.iter().enumerate() {
+        for (n, (pos, button, double)) in self.clicks.iter().enumerate() {
             let down = click_frame(n);
             if self.frames + 1 == down {
                 raw.events.push(egui::Event::PointerMoved(*pos));
             }
-            if self.frames == down || self.frames == down + 1 {
-                raw.events.push(egui::Event::PointerButton { pos: *pos, button: *button, pressed: self.frames == down, modifiers: Default::default() });
+            // (A double click: down and up twice, in the four frames after one another.)
+            let last = if *double { down + 3 } else { down + 1 };
+            if (down..=last).contains(&self.frames) {
+                raw.events.push(egui::Event::PointerButton { pos: *pos, button: *button, pressed: (self.frames - down) % 2 == 0, modifiers: Default::default() });
             }
         }
         // FILEFLOP_SHOT_DRAG="x,y;x,y": pressed at the first place, moved to the second over some frames,

@@ -31,6 +31,7 @@ FILEFLOP_SHOT_THEME=sand FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot sh
 FILEFLOP_SHOT_PLACE=settings FILEFLOP_SHOT_ZOOM=1.5 cargo run -- --screenshot shots/settings.png
 FILEFLOP_SHOT_SEALED=1 FILEFLOP_SHOT_PLACE=panel:mounts cargo run -- --screenshot shots/sealed.png   # a made-up encryption key: the sample bucket is an encrypted one
 FILEFLOP_SHOT_CLICK="1210,29" cargo run -- --screenshot shots/details.png   # click there first (up to three, "x,y;x,y")
+FILEFLOP_SHOT_PROGRAMS=1 FILEFLOP_SHOT_PLACE=folder:/Installers FILEFLOP_SHOT_CLICK="d:380,394" cargo run -- --screenshot shots/opening.png   # made-up programs, a disk image and files of no known kind; "d:x,y" double-clicks (here a file that isn't text: downloaded)
 FILEFLOP_SHOT_PLACE=panel:sign-in FILEFLOP_SHOT_FIND_SETTING="bind dn" cargo run -- --screenshot shots/ldap.png   # a page of the control panel (Sign-in: OIDC and LDAP side by side; a field of one that is off shows once found)
 FILEFLOP_SHOT_PLACE=panel FILEFLOP_SHOT_SIZE=640x520 cargo run -- --screenshot shots/panel-list.png   # the control panel's list, in a small window
 FILEFLOP_SHOT_AS=member FILEFLOP_SHOT_PLACE=settings cargo run -- --screenshot shots/member.png   # signed in as a member (riley)

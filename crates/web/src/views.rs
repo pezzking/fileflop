@@ -1427,6 +1427,8 @@ impl FileflopApp {
             return;
         }
         if one {
+            // (A program has no row here: nothing to look at; the line comes only under rows.)
+            let top = ui.cursor().min.y;
             if e.is_dir {
                 if menu_row(ui, Icon::Folder, "Open", &pal, false) {
                     self.actions.push(Action::Open(e.clone()));
@@ -1450,7 +1452,9 @@ impl FileflopApp {
                     }
                 }
             }
-            menu_line(ui, &pal);
+            if ui.cursor().min.y > top {
+                menu_line(ui, &pal);
+            }
         }
         let all_starred = paths.iter().all(|p| self.starred(p));
         if menu_row(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal, false) {
@@ -1651,7 +1655,8 @@ impl FileflopApp {
                 let icon_right = rect.min.x + w_tick + 4.0 + 30.0;
                 let name_room = rect.min.x + w_tick + w_name - (icon_right + 12.0) - 12.0;
                 let resting_fits = text_width(ui.painter(), &e.name, font(14.0)) + marks_of(ui.painter(), !star_act) + acts_w + 6.0 <= name_room;
-                let show_acts = !acts.is_empty() && w_name > 300.0 && (lit || resting_fits);
+                // (At rest only in a wide list: a small window stays calm, its buttons come with the pointer.)
+                let show_acts = !acts.is_empty() && w_name > 300.0 && (lit || (resting_fits && w_name > 400.0));
                 let star_mark = starred && !(show_acts && star_act);
                 let act_resps: Vec<egui::Response> = if show_acts {
                     let left = rect.min.x + w_tick + w_name - 10.0 - acts_w + 4.0;
@@ -1747,7 +1752,7 @@ impl FileflopApp {
                             p.rect_filled(r.rect.shrink(1.0), CornerRadius::same(9), tint.gamma_multiply(if pal.dark { 0.22 } else { 0.16 }));
                             (21.0, tint)
                         } else if on {
-                            (19.0, if lit { pal.star } else { pal.star.gamma_multiply(0.8) })
+                            (if lit { 19.0 } else { 17.0 }, if lit { pal.star } else { pal.star.gamma_multiply(0.8) })
                         } else if lit {
                             (19.0, pal.text)
                         } else {
