@@ -66,6 +66,7 @@ mod store;
 mod sync;
 mod tab_icon;
 mod thumbs;
+mod usage;
 mod users;
 
 #[cfg(test)]

@@ -7,7 +7,8 @@ use crate::icons::Icon;
 use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Color32, RichText, Ui};
-use fileflop_shared::api::{AdminView, Disk, LinkInfo, MailLogEntry};
+use crate::charts::{self, Slice};
+use fileflop_shared::api::{AdminView, Disk, LinkInfo, MailLogEntry, Usage, UsageKind};
 use fileflop_shared::model::human_size;
 use fileflop_shared::encryption::{EncryptionInfo, KeyState};
 use fileflop_shared::search::SearchInfo;
@@ -330,6 +331,9 @@ pub fn head_line(f: &Facts) -> String {
 pub struct StartState {
     pub users: Option<Result<UsersView, String>>,
     pub users_at: Option<f64>,
+    /// What takes the room (`GET /api/admin/usage`), and when it was last asked.
+    pub usage: Option<Result<Usage, String>>,
+    pub usage_at: Option<f64>,
 }
 
 /// Asked again after this long while the page is shown.
@@ -454,9 +458,7 @@ impl FileflopApp {
             });
             ui.add_space(gap);
         }
-        if let Some(d) = self.admin.disk {
-            disk_card(ui, d, &pal);
-        }
+        self.usage_card(ui);
         if let Some((page, adding)) = go {
             self.start_go(page, adding);
         }
@@ -481,20 +483,205 @@ impl FileflopApp {
     }
 }
 
-/// The room on the data folder's disk, across the whole width: in words, and as a bar of what is used.
-fn disk_card(ui: &mut Ui, d: Disk, pal: &Pal) {
-    card(ui, pal, |ui| {
-        ui.set_min_width(ui.available_width());
-        caption(ui, t("Disk of the data folder"), pal);
-        ui.add_space(4.0);
-        ui.label(RichText::new(tf("{free} free of {total}", &[("free", &human_size(d.free)), ("total", &human_size(d.total))])).font(font(15.5)).color(pal.text));
-        ui.add_space(6.0);
-        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::hover());
-        let used = (1.0 - d.free as f32 / d.total.max(1) as f32).clamp(0.0, 1.0);
-        ui.painter().rect_filled(r, egui::CornerRadius::same(3), pal.hover);
-        let full = egui::Rect::from_min_size(r.min, egui::vec2((r.width() * used).max(6.0), r.height()));
-        ui.painter().rect_filled(full, egui::CornerRadius::same(3), if d.almost_full() { pal.danger } else { pal.accent });
-    });
+impl FileflopApp {
+    /// Asks what takes the room when it is due: every `AGAIN`, and every few seconds while it is being counted.
+    fn usage_due(&mut self, ui: &Ui) {
+        let now = ui.input(|i| i.time);
+        let counting = matches!(&self.panel.start.usage, Some(Ok(u)) if u.counting || u.ago.is_none());
+        let every = if counting { 3.0 } else { AGAIN };
+        if counting {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(every));
+        }
+        if self.panel.start.usage_at.map(|t| now - t > every).unwrap_or(true) {
+            self.panel.start.usage_at = Some(now);
+            self.get("/api/admin/usage".into(), |app, r: Result<Usage, String>| app.panel.start.usage = Some(made_up_or(r)));
+        }
+    }
+
+    /// "What takes the room": three donuts (by kind of file, by person, by place), when they were counted, "Count
+    /// again", and the room on the data folder's disk in words.
+    fn usage_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        self.usage_due(ui);
+        let usage = self.panel.start.usage.clone();
+        let mut again = false;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            let counting = matches!(&usage, Some(Ok(u)) if u.counting || u.ago.is_none());
+            ui.horizontal(|ui| {
+                caption(ui, t("What takes the room"), &pal);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if matches!(&usage, Some(Ok(_))) && !counting && soft_button(ui, t("Count again"), None, &pal, false).clicked() {
+                        again = true;
+                    }
+                });
+            });
+            let line = match &usage {
+                None => String::new(),
+                Some(Err(_)) => t("Not known: the server didn't answer.").to_string(),
+                Some(Ok(u)) if u.counting && u.ago.is_some() => t("Counting again…").to_string(),
+                Some(Ok(u)) => u.ago.map(counted_words).unwrap_or_else(|| t("Counting…").to_string()),
+            };
+            if !line.is_empty() {
+                small(ui, &line, &pal);
+            }
+            ui.add_space(12.0);
+            if let Some(Ok(u)) = usage.as_ref().filter(|r| matches!(r, Ok(u) if u.ago.is_some())) {
+                let disk = shown_disk(self.admin.disk, Some(u));
+                let [kinds, people, places] = usage_slices(u, disk);
+                let more = u.cut.then(|| t("more than"));
+                let room = ui.available_width();
+                let gap = 28.0;
+                let three = room >= 3.0 * 300.0 + 2.0 * gap;
+                let w = if three { ((room - 2.0 * gap) / 3.0).floor() } else { room };
+                let charts = [(t("By kind of file"), kinds, "kinds"), (t("By person"), people, "people"), (t("By place"), places, "places")];
+                let draw = |ui: &mut Ui, (title, slices, id): &(&str, Vec<Slice>, &str)| {
+                    // (By place, the ring is the whole disk, whose size is known.)
+                    let more = if *id == "places" && disk.is_some() { None } else { more };
+                    charts::donut(ui, egui::Id::unique(("usage-chart", *id)), w, title, slices, more, t("Nothing here yet"), &pal);
+                };
+                if three {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for c in &charts {
+                            draw(ui, c);
+                        }
+                    });
+                } else {
+                    for (n, c) in charts.iter().enumerate() {
+                        if n > 0 {
+                            ui.add_space(18.0);
+                        }
+                        draw(ui, c);
+                    }
+                }
+                if u.cut {
+                    ui.add_space(10.0);
+                    small(ui, t("A place held more than one count looks at, so the sizes are at least these."), &pal);
+                }
+                ui.add_space(14.0);
+            }
+            if let Some(d) = shown_disk(self.admin.disk, usage.as_ref().and_then(|u| u.as_ref().ok())) {
+                ui.label(RichText::new(tf("{free} free of {total}", &[("free", &human_size(d.free)), ("total", &human_size(d.total))])).font(font(15.5)).color(if d.almost_full() { pal.danger } else { pal.text }));
+            }
+        });
+        if again {
+            if let Some(Ok(u)) = &mut self.panel.start.usage {
+                u.counting = true;
+            }
+            self.post("/api/admin/usage/count", &(), |app, r: Result<Usage, String>| {
+                if let Ok(u) = r {
+                    app.panel.start.usage = Some(Ok(u));
+                }
+                app.panel.start.usage_at = None;
+            });
+        }
+    }
+}
+
+/// When it was counted, in words.
+pub fn counted_words(ago: u64) -> String {
+    match ago {
+        0..=59 => t("Counted just now").to_string(),
+        60..=3599 => tn(ago / 60, "Counted 1 minute ago", "Counted {n} minutes ago"),
+        3600..=86_399 => tn(ago / 3600, "Counted 1 hour ago", "Counted {n} hours ago"),
+        _ => tn(ago / 86_400, "Counted 1 day ago", "Counted {n} days ago"),
+    }
+}
+
+/// A kind of file as the chart names it.
+pub fn kind_words(k: UsageKind) -> &'static str {
+    match k {
+        UsageKind::Documents => t("Documents"),
+        UsageKind::Spreadsheets => t("Spreadsheets"),
+        UsageKind::Slides => t("Slides"),
+        UsageKind::Pdfs => t("PDFs"),
+        UsageKind::Pictures => t("Pictures"),
+        UsageKind::Video => t("Video"),
+        UsageKind::Audio => t("Audio"),
+        UsageKind::Archives => t("Archives"),
+        UsageKind::Text => t("Code and text"),
+        UsageKind::Other => t("Other"),
+    }
+}
+
+/// The three charts' slices: by kind (at most eight), by person (the six biggest and the others), by place
+/// (everyone's own files, the sections, the trash, and with the disk known: everything else on it and what is free,
+/// so that ring is the whole disk).
+pub fn usage_slices(u: &Usage, disk: Option<Disk>) -> [Vec<Slice>; 3] {
+    let other = t("Other");
+    let kinds = u.kinds.iter().map(|k| if k.kind == UsageKind::Other { Slice::quiet(other, k.bytes) } else { Slice::new(kind_words(k.kind), k.bytes) }).collect();
+    let kinds = charts::fold(kinds, 8, other);
+    let people = charts::fold(u.people.iter().map(|p| Slice::new(p.name.clone(), p.bytes)).collect(), 7, t("Others"));
+    let mut places = vec![Slice::new(t("Everyone's own files"), u.homes)];
+    let mut sections = charts::fold(u.sections.iter().map(|s| Slice::new(s.name.clone(), s.bytes)).collect(), 4, t("Other sections"));
+    for s in &mut sections {
+        s.quiet = false;
+    }
+    places.extend(sections);
+    places.push(Slice::new(t("Trash"), u.trash));
+    if let Some(d) = disk {
+        let counted: u64 = places.iter().map(|s| s.bytes).sum();
+        places.push(Slice::quiet(t("Everything else"), d.total.saturating_sub(d.free).saturating_sub(counted)));
+        places.push(Slice::quiet(t("Free"), d.free));
+    }
+    places.retain(|s| s.bytes > 0);
+    [kinds, people, places]
+}
+
+/// The disk said under the charts: the one the server tells now, else the one of the count (made-up pictures:
+/// the made-up one).
+fn shown_disk(now: Option<Disk>, u: Option<&Usage>) -> Option<Disk> {
+    if made_up() {
+        return u.and_then(|u| u.disk);
+    }
+    now.or(u.and_then(|u| u.disk))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn made_up() -> bool {
+    std::env::var("FILEFLOP_SHOT_USAGE").is_ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn made_up() -> bool {
+    false
+}
+
+/// For the picture program: made-up figures instead of the server's (`FILEFLOP_SHOT_USAGE`): `full`, `counting`
+/// (none yet), `again` (counting again), `empty`, `cut` (a place too big to count whole), `few` (one person).
+#[cfg(not(target_arch = "wasm32"))]
+fn made_up_or(r: Result<Usage, String>) -> Result<Usage, String> {
+    use fileflop_shared::api::{UsageKindPart, UsagePart};
+    let Ok(how) = std::env::var("FILEFLOP_SHOT_USAGE") else { return r };
+    let gb = 1_000_000_000u64;
+    let mb = 1_000_000u64;
+    let part = |name: &str, bytes: u64| UsagePart { name: name.into(), bytes, files: bytes / (4 * mb) + 1 };
+    let kind = |kind: UsageKind, bytes: u64| UsageKindPart { kind, bytes, files: bytes / (4 * mb) + 1 };
+    let full = Usage {
+        ago: Some(2 * 3600 + 300),
+        counting: false,
+        cut: false,
+        kinds: vec![kind(UsageKind::Video, 182 * gb), kind(UsageKind::Pictures, 121 * gb), kind(UsageKind::Archives, 64 * gb), kind(UsageKind::Documents, 38 * gb), kind(UsageKind::Pdfs, 21 * gb), kind(UsageKind::Audio, 14 * gb), kind(UsageKind::Spreadsheets, 6 * gb), kind(UsageKind::Slides, 4 * gb), kind(UsageKind::Text, 900 * mb), kind(UsageKind::Other, 4_400 * mb)],
+        people: vec![part("Alice Example", 141 * gb), part("bob", 98 * gb), part("Carol Example", 61 * gb), part("dave", 44 * gb), part("erin", 20 * gb), part("frank", 8 * gb), part("grace", 4 * gb), part("heidi", 2_180 * mb), part("ivan", 120 * mb)],
+        homes: 372 * gb,
+        sections: vec![part("Team", 54 * gb), part("Design", 21 * gb), part("Finance", 2 * gb)],
+        trash: 6 * gb + 300 * mb,
+        disk: Some(Disk { free: 52_500 * mb, total: 634 * gb }),
+    };
+    Ok(match how.as_str() {
+        "counting" => Usage { counting: true, ..Default::default() },
+        "again" => Usage { counting: true, ..full },
+        "empty" => Usage { ago: Some(40), kinds: vec![], people: vec![], homes: 0, sections: vec![], trash: 0, ..full },
+        "cut" => Usage { cut: true, ago: Some(26 * 3600), ..full },
+        "few" => Usage { people: vec![part("alice", 12 * gb)], kinds: vec![kind(UsageKind::Pictures, 9 * gb), kind(UsageKind::Documents, 3 * gb - 2 * mb), kind(UsageKind::Text, 2 * mb)], homes: 12 * gb, sections: vec![], trash: 0, ..full },
+        _ => full,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn made_up_or(r: Result<Usage, String>) -> Result<Usage, String> {
+    r
 }
 
 /// A line of "Needs you": a dot, the sentence, and the button to its page at the right (under it when narrow).
@@ -689,6 +876,30 @@ mod tests {
         let mut f = facts(&admin);
         f.mail_log = Known::Got(&log);
         assert!(needs(&f).is_empty());
+    }
+
+    #[test]
+    fn what_takes_the_room_is_made_into_three_charts() {
+        use fileflop_shared::api::{UsageKindPart, UsagePart};
+        let part = |name: &str, bytes: u64| UsagePart { name: name.into(), bytes, files: 1 };
+        let kinds = UsageKind::ALL.iter().enumerate().map(|(i, &kind)| UsageKindPart { kind, bytes: 1000 - i as u64 * 50, files: 1 }).collect();
+        let people = (1..=9).map(|i| part(&format!("p{i}"), 100 * i)).collect();
+        let sections = (1..=6).map(|i| part(&format!("s{i}"), 10 * i)).collect();
+        let u = Usage { kinds, people, homes: 4500, sections, trash: 7, disk: Some(Disk { free: 900, total: 10_000 }), ..Default::default() };
+        let [k, p, pl] = usage_slices(&u, u.disk);
+        assert_eq!(k.len(), 8, "at most eight kinds");
+        assert_eq!((k[0].name.as_str(), k[7].name.as_str(), k[7].quiet), ("Documents", "Other", true));
+        assert_eq!(k.iter().map(|s| s.bytes).sum::<u64>(), u.kinds.iter().map(|k| k.bytes).sum::<u64>());
+        assert_eq!(p.len(), 7, "six people and the others");
+        assert_eq!((p[0].name.as_str(), p[6].name.as_str(), p[6].bytes), ("p9", "Others", 100 + 200 + 300));
+        let names: Vec<&str> = pl.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Everyone's own files", "s6", "s5", "s4", "Other sections", "Trash", "Everything else", "Free"]);
+        assert!(pl[4].bytes == 10 + 20 + 30 && !pl[4].quiet && pl[6].quiet && pl[7].quiet);
+        assert_eq!(pl.iter().map(|s| s.bytes).sum::<u64>(), 10_000, "the ring is the whole disk");
+        // Nothing counted: no slices.
+        let none = usage_slices(&Usage::default(), None);
+        assert!(none.iter().all(|c| c.is_empty()));
+        assert_eq!((counted_words(5), counted_words(150), counted_words(7300), counted_words(90_000)), ("Counted just now".to_string(), "Counted 2 minutes ago".to_string(), "Counted 2 hours ago".to_string(), "Counted 1 day ago".to_string()));
     }
 
     #[test]

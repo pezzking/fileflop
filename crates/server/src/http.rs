@@ -244,6 +244,8 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     crate::search::start(app.clone());
     crate::meaning::start(app.clone());
     crate::convert::start(app.clone());
+    // What takes the room, for the Overview (usage.rs); the data folder is worked out on this thread.
+    crate::usage::start(app.clone(), data.clone());
     // `FILEFLOP_LDAP_SYNC_HOURS` (sync.rs).
     if !alone {
         let hours = crate::sync::hours(env);

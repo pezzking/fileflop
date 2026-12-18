@@ -2403,6 +2403,9 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("remote/upload", true) => remote_upload(req, app, &user),
         ("admin", false) => admin_get(req, app, &user),
         ("admin", true) => admin_post(req, app, &user),
+        // What takes the room, counted in the background (usage.rs).
+        ("admin/usage", false) => crate::usage::route(req, &user, false),
+        ("admin/usage/count", true) => crate::usage::route(req, &user, true),
         ("folders", false) => folders(req, &user),
         // The Users page: syncing with the directory, where people's files are (users.rs).
         (r, post) if r.starts_with("users/") => crate::users::route(req, app, &user, r, post),

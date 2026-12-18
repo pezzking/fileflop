@@ -225,6 +225,13 @@ directory), groups, shared sections for everyone or for chosen groups, external 
 Fileflop's own two. Admins set up users, sign-in, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password (changed by typing the current one too) and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
+**What takes the room.** The control panel's Overview shows the disk of the server in three rings: by kind of file,
+by person (the six biggest, then the others) and by place (everyone's own files, each shared section, the trash,
+everything else on the disk, and what is free). Fileflop counts this by itself in the background, a little after it
+starts and every six hours, or when an admin presses "Count again"; opening the page never starts a count. External storage is not
+counted (FTP, S3, SMB and network folders, also people's files kept in one). A place with more than 2 million names,
+or one that takes over ten minutes, is counted that far, and the sizes then say "more than".
+
 **My files for members.** An admin can switch off "My files" for everyone who is not an admin (control panel,
 Features, or `FILEFLOP_MY_FILES_FOR_MEMBERS=0`): members then work only in the shared sections and external storage
 they were given, and start in the first of them. Their own files are not deleted or moved; while it is off, Fileflop
