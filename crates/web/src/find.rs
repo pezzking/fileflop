@@ -5,6 +5,7 @@
 //! (Replacing would go here too: `Find::current` is what would be replaced, `find_all` the rest.)
 
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
 use crate::theme::{font, Pal};
 use crate::widgets::{icon_button, text_width};
 use eframe::egui::{self, Align2, CornerRadius, Galley, Margin, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui};
@@ -218,11 +219,11 @@ impl Find {
         let finding = !self.query.is_empty();
         if finding {
             let some = !self.hits.is_empty();
-            if icon_button(ui, Icon::Down, "The next one (Enter)", pal, false, some).clicked() {
+            if icon_button(ui, Icon::Down, t("The next one (Enter)"), pal, false, some).clicked() {
                 self.step(1);
                 pressed = true;
             }
-            if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", pal, false, some).clicked() {
+            if icon_button(ui, Icon::Up, t("The one before (Shift+Enter)"), pal, false, some).clicked() {
                 self.step(-1);
                 pressed = true;
             }
@@ -234,13 +235,13 @@ impl Find {
                 // The count has room for the widest it says, so nothing beside it moves while going from one to the next.
                 let count_font = font(12.5);
                 let (words, ink) = if self.hits.is_empty() {
-                    ("No matches".to_string(), pal.danger)
+                    (t("No matches").to_string(), pal.danger)
                 } else if self.hits.len() >= MOST {
-                    (format!("{} of {MOST}+", self.at + 1), pal.subtle)
+                    (tf("{at} of {n}+", &[("at", &(self.at + 1)), ("n", &MOST)]), pal.subtle)
                 } else {
-                    (format!("{} of {}", self.at + 1, self.hits.len()), pal.subtle)
+                    (tf("{at} of {n}", &[("at", &(self.at + 1)), ("n", &self.hits.len())]), pal.subtle)
                 };
-                let count_width = ["No matches", "888 of 888", words.as_str()].iter().map(|w| text_width(ui.painter(), w, count_font.clone())).fold(0.0, f32::max) + 8.0;
+                let count_width = [t("No matches"), tf("{at} of {n}", &[("at", &888), ("n", &888)]).as_str(), words.as_str()].iter().map(|w| text_width(ui.painter(), w, count_font.clone())).fold(0.0, f32::max) + 8.0;
                 let (slot, _) = ui.allocate_exact_size(egui::vec2(count_width, 30.0), Sense::hover());
                 ui.painter().text(Pos2::new(slot.min.x + 4.0, slot.center().y), Align2::LEFT_CENTER, words, count_font, ink);
             }
@@ -330,7 +331,7 @@ fn case_button(ui: &mut Ui, on: bool, pal: &Pal) -> egui::Response {
         pal.subtle
     };
     ui.painter().text(r.center(), Align2::CENTER_CENTER, "Aa", font(13.0), ink);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if on { "Match case: on" } else { "Match case" })
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if on { t("Match case: on") } else { t("Match case") })
 }
 
 #[cfg(test)]

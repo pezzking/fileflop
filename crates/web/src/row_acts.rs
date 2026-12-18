@@ -5,6 +5,7 @@
 
 use crate::app::{Action, FileflopApp, Place};
 use crate::icons::Icon;
+use crate::lang::{t, tf, tn};
 use crate::model::{self, Entry};
 use crate::theme::Pal;
 use eframe::egui::Color32;
@@ -35,12 +36,9 @@ pub fn act_tint(act: RowAct, pal: &Pal) -> Color32 {
 
 /// What the toast says when a link's address was copied: how long it still works.
 pub fn copied_words(expires: Option<u64>, now: u64) -> String {
-    let Some(end) = expires else { return "Link copied. It doesn't end.".to_string() };
+    let Some(end) = expires else { return t("Link copied. It doesn't end.").to_string() };
     let days = end.saturating_sub(now).div_ceil(86_400);
-    match days {
-        0 | 1 => "Link copied. It works for 1 more day.".to_string(),
-        n => format!("Link copied. It works for {n} days."),
-    }
+    tn(days.max(1), "Link copied. It works for 1 more day.", "Link copied. It works for {n} days.")
 }
 
 impl FileflopApp {
@@ -67,7 +65,7 @@ impl FileflopApp {
             Opening::Look => self.look_at(e, true),
             Opening::Edit => self.open_in_editor(&e),
             Opening::Download if self.may().download => self.actions.push(Action::SaveCopy(vec![e.path])),
-            Opening::Download => self.oops("Fileflop can't show this kind of file, and you may not download files. Ask an admin."),
+            Opening::Download => self.oops(t("Fileflop can't show this kind of file, and you may not download files. Ask an admin.")),
         }
     }
 
@@ -104,25 +102,25 @@ impl FileflopApp {
     pub fn row_acts(&self, e: &Entry) -> Vec<(Icon, String, RowAct)> {
         let mut acts: Vec<(Icon, String, RowAct)> = Vec::new();
         if e.is_dir {
-            acts.push((Icon::Eye, "Open".to_string(), RowAct::Look));
+            acts.push((Icon::Eye, t("Open").to_string(), RowAct::Look));
         } else if self.may_look(e) {
-            acts.push((Icon::Eye, "Look at it".to_string(), RowAct::Look));
+            acts.push((Icon::Eye, t("Look at it").to_string(), RowAct::Look));
         }
         if let Some(editor) = self.editor_for(e) {
-            acts.push((Icon::Pencil, format!("Edit in {}", editor.name), RowAct::Edit));
+            acts.push((Icon::Pencil, tf("Edit in {editor}", &[("editor", &editor.name)]), RowAct::Edit));
         } else if self.may_edit_text(e) {
-            acts.push((Icon::Pencil, "Edit".to_string(), RowAct::Edit));
+            acts.push((Icon::Pencil, t("Edit").to_string(), RowAct::Edit));
         }
         if self.may().download {
-            acts.push((Icon::Download, "Download".to_string(), RowAct::Download));
+            acts.push((Icon::Download, t("Download").to_string(), RowAct::Download));
         }
         if self.may_quick_share(e) {
-            let tip = if self.meta.link_for(&self.rel(&e.path)).is_some_and(|l| !l.expired(model::now())) { "Copy its sharing link" } else { "Make a sharing link and copy it" };
+            let tip = if self.meta.link_for(&self.rel(&e.path)).is_some_and(|l| !l.expired(model::now())) { t("Copy its sharing link") } else { t("Make a sharing link and copy it") };
             acts.push((Icon::Link, tip.to_string(), RowAct::Share));
         }
         if self.may_star(e) {
             let starred = self.starred(&e.path);
-            acts.push((if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }.to_string(), RowAct::Star));
+            acts.push((if starred { Icon::StarFull } else { Icon::Star }, if starred { t("Remove the star") } else { t("Star") }.to_string(), RowAct::Star));
         }
         acts
     }
@@ -181,7 +179,7 @@ impl FileflopApp {
                         }
                         None => {
                             crate::net::copy_now(None);
-                            app.oops("The link couldn't be made. Try again.");
+                            app.oops(t("The link couldn't be made. Try again."));
                         }
                     }
                 }

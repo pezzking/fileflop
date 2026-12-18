@@ -11,6 +11,7 @@
 use crate::app::{Action, DropAt, FileflopApp, Place};
 use crate::row_acts::RowAct;
 use crate::icons::{self, Icon};
+use crate::lang::t;
 use crate::model::{Entry, SortKey};
 use crate::net;
 use crate::theme::{self, font, Pal};
@@ -312,7 +313,7 @@ impl FileflopApp {
                 if !ui.is_rect_visible(edge) {
                     continue;
                 }
-                let pull = self.pull_edge(ui, edge, &format!("columns {i}"), false, "Pull to make the columns wider or narrower. Double-click: as they were.");
+                let pull = self.pull_edge(ui, edge, &format!("columns {i}"), false, t("Pull to make the columns wider or narrower. Double-click: as they were."));
                 if let Some(x) = pull.at {
                     self.settings.columns_width = fileflop_shared::columns::columns_width(((x - strip.min.x) / (i + 1) as f32).max(1.0));
                 }
@@ -371,7 +372,7 @@ impl FileflopApp {
         let inner = rect.shrink2(egui::vec2(PAD, 0.0));
         let n = match rows {
             Rows::Some(0) => {
-                ui.painter().text(Pos2::new(rect.center().x, rect.min.y + 28.0), egui::Align2::CENTER_CENTER, "Nothing here", font(13.0), pal.faint);
+                ui.painter().text(Pos2::new(rect.center().x, rect.min.y + 28.0), egui::Align2::CENTER_CENTER, t("Nothing here"), font(13.0), pal.faint);
                 return;
             }
             Rows::Some(n) => n,
@@ -588,7 +589,7 @@ fn way_fill(pal: &Pal) -> Color32 {
 fn short_error(e: &str) -> String {
     let first = e.lines().next().unwrap_or("").trim();
     if first.is_empty() {
-        "This folder couldn't be read.".into()
+        t("This folder couldn't be read.").into()
     } else if first.chars().count() > 160 {
         format!("{}…", first.chars().take(160).collect::<String>())
     } else {

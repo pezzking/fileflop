@@ -6,7 +6,7 @@ use fileflop_shared::api::RootKind;
 use crate::app::{Action, Dialog, DropAt, FileflopApp, Place};
 use crate::row_acts::RowAct;
 use crate::icons::{self, Icon};
-use crate::lang::{t, tn};
+use crate::lang::{t, tf, tn, tnf};
 use crate::model::{self, Entry, Kind, SortKey};
 use crate::theme::{self, font, mono, Pal};
 use fileflop_shared::meta::FilesView;
@@ -275,7 +275,7 @@ impl FileflopApp {
                         if grip > 0 {
                             let inner = ui.max_rect();
                             let edge = Rect::from_min_max(Pos2::new(inner.min.x - grip as f32, inner.min.y), Pos2::new(inner.min.x - 1.0, inner.max.y - 18.0));
-                            let pull = self.pull_edge(ui, edge, "details", true, "Pull: a wider or narrower details panel. Double-click: as it was.");
+                            let pull = self.pull_edge(ui, edge, "details", true, t("Pull: a wider or narrower details panel. Double-click: as it was."));
                             if let Some(x) = pull.at {
                                 let right = inner.max.x + beside as f32;
                                 self.settings.details_width = fileflop_shared::columns::details_in(right - x - grip as f32 / 2.0, room, FILES_LEAST);
@@ -291,7 +291,7 @@ impl FileflopApp {
                             self.details(ui);
                             // Hiding it, from the panel itself (the button in the bar above brings it back).
                             let close = Rect::from_min_size(Pos2::new(top.x - 28.0, top.y - 2.0), egui::vec2(30.0, 30.0));
-                            if ui.put(close, |ui: &mut Ui| icon_button(ui, Icon::Close, "Hide details", &pal, false, true)).clicked() {
+                            if ui.put(close, |ui: &mut Ui| icon_button(ui, Icon::Close, t("Hide details"), &pal, false, true)).clicked() {
                                 if self.narrow {
                                     self.details_open = false;
                                 } else {
@@ -353,10 +353,10 @@ impl FileflopApp {
                 self.dialog = Some(Dialog::NewFolder { name: t("New folder").into() });
             }
             if menu_row(ui, Icon::File, t("New text file"), &pal, false) {
-                self.dialog = Some(Dialog::NewFile { name: "New file.txt".into() });
+                self.dialog = Some(Dialog::NewFile { name: t("New file.txt").into() });
             }
             if menu_row(ui, Icon::File, t("New Markdown file"), &pal, false) {
-                self.dialog = Some(Dialog::NewFile { name: "New file.md".into() });
+                self.dialog = Some(Dialog::NewFile { name: t("New file.md").into() });
             }
         }
         if may.pad && menu_row(ui, Icon::Pencil, t("New pad"), &pal, false) {
@@ -656,7 +656,7 @@ impl FileflopApp {
                     ui.set_width(230.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let mut changed = false;
-                    for (key, label) in [(SortKey::Name, t("By name")), (SortKey::Modified, t("By date changed")), (SortKey::Size, t("By size")), (SortKey::Kind, t("By type")), (SortKey::Rating, t("By rating")), (SortKey::Created, "By date created"), (SortKey::Ending, "By ending")] {
+                    for (key, label) in [(SortKey::Name, t("By name")), (SortKey::Modified, t("By date changed")), (SortKey::Size, t("By size")), (SortKey::Kind, t("By type")), (SortKey::Rating, t("By rating")), (SortKey::Created, t("By date created")), (SortKey::Ending, t("By ending"))] {
                         if menu_check(ui, self.settings.sort_key == key, label, &pal) {
                             self.settings.sort_key = key;
                             changed = true;
@@ -776,7 +776,7 @@ impl FileflopApp {
             ui.painter().galley(Pos2::new(rect.min.x + 10.0, rect.center().y + 1.0), g, pal.subtle);
         }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let resp = if full { resp } else { resp.on_hover_text(format!("{name} ({role})")) };
+        let resp = if full { resp } else { resp.on_hover_text(tf("{name} ({role})", &[("name", &name), ("role", &role)])) };
         egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_END).show(|ui| {
             ui.set_width(210.0);
             ui.spacing_mut().item_spacing.y = 1.0;
@@ -976,14 +976,14 @@ impl FileflopApp {
                 let files = self.items.len() - folders;
                 let mut words = Vec::new();
                 if folders > 0 {
-                    words.push(if folders == 1 { "1 folder".to_string() } else { format!("{folders} folders") });
+                    words.push(tn(folders, "1 folder", "{n} folders"));
                 }
                 if files > 0 || folders == 0 {
-                    words.push(if files == 1 { "1 file".to_string() } else { format!("{files} files") });
+                    words.push(tn(files, "1 file", "{n} files"));
                 }
                 let mut line = words.join(", ");
                 if self.place == Place::Search {
-                    line = format!("{} for \"{}\"", if self.items.len() == 1 { "1 result".to_string() } else { format!("{} results", self.items.len()) }, self.search.trim());
+                    line = tnf(self.items.len(), "1 result for \"{words}\"", "{n} results for \"{words}\"", &[("words", &self.search.trim())]);
                     if let Some(note) = self.inside_note() {
                         line.push_str(&format!("  ·  {note}"));
                     }
@@ -994,10 +994,11 @@ impl FileflopApp {
                     }
                 }
                 if self.min_rating > 0 {
-                    line.push_str(&format!("  ·  rated {}{}", self.min_rating, if self.min_rating < 5 { " or more" } else { "" }));
+                    let rated = if self.min_rating < 5 { tf("rated {n} or more", &[("n", &self.min_rating)]) } else { tf("rated {n}", &[("n", &self.min_rating)]) };
+                    line.push_str(&format!("  ·  {rated}"));
                 }
                 if self.busy > 0 {
-                    line.push_str("  ·  Working…");
+                    line.push_str(&format!("  ·  {}", t("Working…")));
                 }
                 ui.add_space(4.0);
                 ui.label(RichText::new(line).font(font(13.0)).color(pal.subtle));
@@ -1007,11 +1008,11 @@ impl FileflopApp {
                     if !self.narrow {
                         self.details_button(ui);
                     }
-                    if icon_button(ui, Icon::Restore, "Read again", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Restore, t("Read again"), &pal, false, true).clicked() {
                         self.read_again();
                     }
                     if list_shown {
-                        let b = icon_button(ui, Icon::Sliders, "Columns in the list", &pal, false, true);
+                        let b = icon_button(ui, Icon::Sliders, t("Columns in the list"), &pal, false, true);
                         egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).align(egui::RectAlign::BOTTOM_END).show(|ui| {
                             ui.set_width(220.0);
                             self.column_menu(ui)
@@ -1028,70 +1029,70 @@ impl FileflopApp {
                     let mut end = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::right_to_left(Align::Center)));
                     self.details_button(&mut end);
                 }
-                if action_button(ui, Icon::Close, "Clear the selection (Esc)", &pal).clicked() {
+                if action_button(ui, Icon::Close, t("Clear the selection (Esc)"), &pal).clicked() {
                     self.selection.clear();
                 }
-                ui.label(RichText::new(format!("{} selected", selected.len())).font(font(14.0)).color(pal.text));
+                ui.label(RichText::new(tn(selected.len(), "1 selected", "{n} selected")).font(font(14.0)).color(pal.text));
                 ui.add_space(10.0);
                 let single = self.single().cloned();
                 if self.shown_collection().is_some() {
                     // In a collection: looking, downloading, and the collections themselves.
                     if let Some(e) = &single {
-                        if action_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal).clicked() {
+                        if action_button(ui, Icon::Eye, if e.is_dir { t("Open (Enter)") } else { t("Look at it (Space)") }, &pal).clicked() {
                             self.actions.push(if e.is_dir { Action::Open(e.clone()) } else { Action::Preview(e.clone()) });
                         }
                     }
-                    if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
+                    if self.may().download && action_button(ui, Icon::Download, t("Download"), &pal).clicked() {
                         self.actions.push(Action::SaveCopy(selected.to_vec()));
                     }
                     // (Someone else's collection: only looking and downloading.)
                     if self.lent_shown() {
                         return;
                     }
-                    if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
+                    if action_button(ui, Icon::Stack, t("Add to collection…"), &pal).clicked() {
                         self.actions.push(Action::AskCollect(selected.to_vec()));
                     }
-                    if action_button(ui, Icon::Minus, "Take out of this collection", &pal).clicked() {
+                    if action_button(ui, Icon::Minus, t("Take out of this collection"), &pal).clicked() {
                         self.actions.push(Action::TakeOut(selected.to_vec()));
                     }
                     return;
                 }
                 // (Starred things of another place are changed in their own folder: starred.rs.)
                 let far = selected.iter().any(|p| self.elsewhere(p).is_some());
-                const FAR: &str = "In another place: open its folder first (right-click, \"Go to its folder\")";
+                let far_words = t("In another place: open its folder first (right-click, \"Go to its folder\")");
                 if let Some(e) = &single {
-                    if action_button(ui, Icon::Eye, if e.is_dir { "Open (Enter)" } else { "Look at it (Space)" }, &pal).clicked() {
+                    if action_button(ui, Icon::Eye, if e.is_dir { t("Open (Enter)") } else { t("Look at it (Space)") }, &pal).clicked() {
                         self.actions.push(if e.is_dir { Action::Open(e.clone()) } else { Action::Preview(e.clone()) });
                     }
                     if let Some(editor) = self.editor_for(e) {
-                        if soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text(format!("Edit in {} (opens in a new tab)", editor.name)).clicked() {
+                        if soft_button(ui, t("Edit"), Some(Icon::Pencil), &pal, false).on_hover_text(tf("Edit in {editor} (opens in a new tab)", &[("editor", &editor.name)])).clicked() {
                             self.open_in_editor(e);
                         }
                     }
-                    if self.may().links && self.may().download && action_button_if(ui, Icon::Link, if far { FAR } else { "Sharing link…" }, &pal, !far).clicked() {
+                    if self.may().links && self.may().download && action_button_if(ui, Icon::Link, if far { far_words } else { t("Sharing link…") }, &pal, !far).clicked() {
                         self.actions.push(Action::AskShare(e.path.clone()));
                     }
-                    if action_button_if(ui, Icon::Pencil, if far { FAR } else { "Rename… (F2)" }, &pal, !far).clicked() {
+                    if action_button_if(ui, Icon::Pencil, if far { far_words } else { t("Rename… (F2)") }, &pal, !far).clicked() {
                         self.actions.push(Action::AskRename(e.path.clone()));
                     }
                 }
                 let all_starred = selected.iter().all(|p| self.starred(p));
-                if action_button(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal).clicked() {
+                if action_button(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { t("Remove the star") } else { t("Star") }, &pal).clicked() {
                     self.actions.push(Action::Star(selected.to_vec()));
                 }
-                if action_button(ui, Icon::Stack, "Add to collection…", &pal).clicked() {
+                if action_button(ui, Icon::Stack, t("Add to collection…"), &pal).clicked() {
                     self.actions.push(Action::AskCollect(selected.to_vec()));
                 }
-                if self.may().download && action_button(ui, Icon::Download, "Download", &pal).clicked() {
+                if self.may().download && action_button(ui, Icon::Download, t("Download"), &pal).clicked() {
                     self.actions.push(Action::SaveCopy(selected.to_vec()));
                 }
-                if action_button_if(ui, Icon::Move, if far { FAR } else { "Move to…" }, &pal, !far).clicked() {
+                if action_button_if(ui, Icon::Move, if far { far_words } else { t("Move to…") }, &pal, !far).clicked() {
                     self.actions.push(Action::AskTarget(selected.to_vec(), false));
                 }
-                if action_button_if(ui, Icon::Zip, if far { FAR } else { "Zip…" }, &pal, !far).clicked() {
+                if action_button_if(ui, Icon::Zip, if far { far_words } else { t("Zip…") }, &pal, !far).clicked() {
                     self.actions.push(Action::AskZip(selected.to_vec()));
                 }
-                if action_button_if(ui, Icon::Trash, if far { FAR } else { "Move to the trash (Delete)" }, &pal, !far).clicked() {
+                if action_button_if(ui, Icon::Trash, if far { far_words } else { t("Move to the trash (Delete)") }, &pal, !far).clicked() {
                     self.actions.push(Action::AskDelete(selected.to_vec()));
                 }
             }
@@ -1143,14 +1144,14 @@ impl FileflopApp {
         };
         let may = self.may();
         if folder.is_some() && self.writable() && (may.upload || may.pad) {
-            if may.upload && menu_row(ui, Icon::FolderPlus, "New folder", &pal, false) {
-                self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
+            if may.upload && menu_row(ui, Icon::FolderPlus, t("New folder"), &pal, false) {
+                self.dialog = Some(Dialog::NewFolder { name: t("New folder").into() });
             }
             if may.upload && menu_row(ui, Icon::File, t("New text file"), &pal, false) {
-                self.dialog = Some(Dialog::NewFile { name: "New file.txt".into() });
+                self.dialog = Some(Dialog::NewFile { name: t("New file.txt").into() });
             }
             if may.upload && menu_row(ui, Icon::File, t("New Markdown file"), &pal, false) {
-                self.dialog = Some(Dialog::NewFile { name: "New file.md".into() });
+                self.dialog = Some(Dialog::NewFile { name: t("New file.md").into() });
             }
             if may.pad && menu_row(ui, Icon::Pencil, t("New pad"), &pal, false) {
                 self.pad_new("", "");
@@ -1166,16 +1167,16 @@ impl FileflopApp {
         if from_path {
             self.collection_menu(ui);
         }
-        if !self.items.is_empty() && menu_row(ui, Icon::Check, "Select everything", &pal, false) {
+        if !self.items.is_empty() && menu_row(ui, Icon::Check, t("Select everything"), &pal, false) {
             *self.selection = self.items.iter().map(|e| e.path.clone()).collect();
         }
         if from_path {
             if let Some(d) = folder.clone().filter(|d| *d != self.home && may.links && may.download) {
-                if menu_row(ui, Icon::Link, "Sharing link…", &pal, false) {
+                if menu_row(ui, Icon::Link, t("Sharing link…"), &pal, false) {
                     self.actions.push(Action::AskShare(d));
                 }
             }
-            if folder.is_some() && menu_row(ui, Icon::Info, "Details of this folder", &pal, false) {
+            if folder.is_some() && menu_row(ui, Icon::Info, t("Details of this folder"), &pal, false) {
                 // With nothing selected, the details panel tells about the folder itself.
                 self.selection.clear();
                 self.detail = None;
@@ -1188,7 +1189,7 @@ impl FileflopApp {
             }
         }
         menu_line(ui, &pal);
-        if menu_row(ui, Icon::Restore, "Read again", &pal, false) {
+        if menu_row(ui, Icon::Restore, t("Read again"), &pal, false) {
             self.read_again();
         }
     }
@@ -1197,14 +1198,14 @@ impl FileflopApp {
     fn read_again(&mut self) {
         self.index_again_now();
         self.reload();
-        self.toast("Read again");
+        self.toast(t("Read again"));
     }
 
     /// The (i) button: when the details panel on the right shows. In a small window it opens and closes it.
     fn details_button(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let shown = if self.narrow { self.details_open } else { self.settings.details };
-        let info = icon_button(ui, Icon::Info, if self.narrow { if shown { "Hide details" } else { "Show details" } } else { "Details panel" }, &pal, shown, true);
+        let info = icon_button(ui, Icon::Info, if self.narrow { if shown { t("Hide details") } else { t("Show details") } } else { t("Details panel") }, &pal, shown, true);
         if self.narrow {
             if info.clicked() {
                 self.details_open = !self.details_open;
@@ -1216,13 +1217,13 @@ impl FileflopApp {
         let mut pick = None;
         egui::Popup::menu(&info).align(egui::RectAlign::BOTTOM_END).show(|ui| {
             ui.set_width(250.0);
-            if menu_choice(ui, now == (true, true), "Only when something is selected", &pal) {
+            if menu_choice(ui, now == (true, true), t("Only when something is selected"), &pal) {
                 pick = Some((true, true));
             }
-            if menu_choice(ui, now == (true, false), "Always show details", &pal) {
+            if menu_choice(ui, now == (true, false), t("Always show details"), &pal) {
                 pick = Some((true, false));
             }
-            if menu_choice(ui, !now.0, "Hide details", &pal) {
+            if menu_choice(ui, !now.0, t("Hide details"), &pal) {
                 pick = Some((false, now.1));
             }
         });
@@ -1240,21 +1241,21 @@ impl FileflopApp {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            caption(ui, "Columns in the list", &pal);
+            caption(ui, t("Columns in the list"), &pal);
         });
         ui.add_space(2.0);
         let s = &mut self.settings;
         let mut changed = false;
         for (label, on) in [
-            ("Size", &mut s.col_size),
-            ("Type", &mut s.col_kind),
-            ("Ending", &mut s.col_ending),
-            ("Rating", &mut s.col_rating),
-            ("Changed", &mut s.col_changed),
-            ("Created", &mut s.col_created),
-            ("Created by", &mut s.col_made_by),
-            ("Changed by", &mut s.col_changed_by),
-            ("Tags", &mut s.col_tags),
+            (t("Size"), &mut s.col_size),
+            (t("Type"), &mut s.col_kind),
+            (t("Ending"), &mut s.col_ending),
+            (t("Rating"), &mut s.col_rating),
+            (t("Changed"), &mut s.col_changed),
+            (t("Created"), &mut s.col_created),
+            (t("Created by"), &mut s.col_made_by),
+            (t("Changed by"), &mut s.col_changed_by),
+            (t("Tags"), &mut s.col_tags),
         ] {
             if menu_toggle(ui, *on, label, &pal) {
                 *on = !*on;
@@ -1266,7 +1267,7 @@ impl FileflopApp {
         }
         self.field_column_menu(ui, menu_toggle);
         let left_out = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::unique(LEFT_OUT))).unwrap_or_default();
-        let note = if left_out.is_empty() { "Without the type, the name gets a small badge with the ending.".to_string() } else { format!("Too narrow now for: {left_out}. They come back in a wider window.") };
+        let note = if left_out.is_empty() { t("Without the type, the name gets a small badge with the ending.").to_string() } else { tf("Too narrow now for: {columns}. They come back in a wider window.", &[("columns", &left_out)]) };
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
@@ -1279,20 +1280,20 @@ impl FileflopApp {
     fn empty_state(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let (title, line, icon) = match &self.place {
-            Place::Files(_) if self.listing => ("Opening…", "", Icon::Folder),
-            Place::Files(_) if !self.may().upload || !self.writable() => ("This folder is empty", "", Icon::Folder),
-            Place::Files(_) => ("This folder is empty", "Drop files here, or press New to add some.", Icon::Folder),
-            Place::Photos if !self.index_ready => ("Looking for pictures…", "", Icon::Picture),
-            Place::Photos => ("No pictures yet", "Pictures from all your folders show up here.", Icon::Picture),
-            Place::Recent => ("Nothing yet", "The files you changed last show up here.", Icon::Clock),
-            Place::Starred => ("No stars yet", "Star the things you want to keep close at hand.", Icon::Star),
-            Place::Search if !self.index_ready => ("Searching…", "", Icon::Search),
-            Place::Search => ("Nothing found", "Try other words, or part of a name.", Icon::Search),
+            Place::Files(_) if self.listing => (t("Opening…"), "", Icon::Folder),
+            Place::Files(_) if !self.may().upload || !self.writable() => (t("This folder is empty"), "", Icon::Folder),
+            Place::Files(_) => (t("This folder is empty"), t("Drop files here, or press New to add some."), Icon::Folder),
+            Place::Photos if !self.index_ready => (t("Looking for pictures…"), "", Icon::Picture),
+            Place::Photos => (t("No pictures yet"), t("Pictures from all your folders show up here."), Icon::Picture),
+            Place::Recent => (t("Nothing yet"), t("The files you changed last show up here."), Icon::Clock),
+            Place::Starred => (t("No stars yet"), t("Star the things you want to keep close at hand."), Icon::Star),
+            Place::Search if !self.index_ready => (t("Searching…"), "", Icon::Search),
+            Place::Search => (t("Nothing found"), t("Try other words, or part of a name."), Icon::Search),
             Place::Collection(_) => {
                 let (title, line) = self.collection_empty();
                 (title, line, Icon::Stack)
             }
-            _ => ("Nothing here", "", Icon::File),
+            _ => (t("Nothing here"), "", Icon::File),
         };
         let rect = ui.available_rect_before_wrap();
         let c = Pos2::new(rect.center().x, rect.min.y + (rect.height() * 0.38).max(90.0));
@@ -1429,7 +1430,7 @@ impl FileflopApp {
     /// A tick box takes a click for itself (into or out of the selection); a right-click on it is the
     /// item's own, as anywhere else on the row or tile.
     fn tick_clicks(&mut self, tick: &egui::Response, e: &Entry) {
-        let tip = if self.selection.contains(&e.path) { "Take out of the selection" } else { "Add to the selection" };
+        let tip = if self.selection.contains(&e.path) { t("Take out of the selection") } else { t("Add to the selection") };
         let tick = tick.clone().on_hover_text(tip);
         if tick.clicked() {
             self.toggle(&e.path);
@@ -1479,35 +1480,35 @@ impl FileflopApp {
             // A thing of the collection being shown: looked at here, changed where it is.
             if one {
                 if e.is_dir {
-                    if menu_row(ui, Icon::Folder, "Open", &pal, false) {
+                    if menu_row(ui, Icon::Folder, t("Open"), &pal, false) {
                         self.actions.push(Action::Open(e.clone()));
                     }
                 } else {
-                    if self.may_look(e) && menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                    if self.may_look(e) && menu_row(ui, Icon::Eye, t("Look at it"), &pal, false) {
                         self.actions.push(Action::Preview(e.clone()));
                     }
-                    if self.may_tab(e) && menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                    if self.may_tab(e) && menu_row(ui, Icon::Open, t("Open in a new tab"), &pal, false) {
                         self.actions.push(Action::OpenOutside(e.path.clone()));
                     }
                     self.edit_menu_row(ui, e);
                 }
-                if menu_row(ui, Icon::Folder, "Go to its folder", &pal, false) {
+                if menu_row(ui, Icon::Folder, t("Go to its folder"), &pal, false) {
                     let parent = Path::new(&item.path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
                     self.go_where(&item.root, &parent);
                 }
                 menu_line(ui, &pal);
             }
-            if self.may().download && menu_row(ui, Icon::Download, "Download", &pal, false) {
+            if self.may().download && menu_row(ui, Icon::Download, t("Download"), &pal, false) {
                 self.actions.push(Action::SaveCopy(paths.clone()));
             }
-            if self.may().download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
+            if self.may().download && menu_row(ui, Icon::Lock, t("Download encrypted…"), &pal, false) {
                 self.actions.push(Action::SaveEncrypted(paths.clone()));
             }
-            if menu_row(ui, Icon::Stack, "Add to collection…", &pal, false) {
+            if menu_row(ui, Icon::Stack, t("Add to collection…"), &pal, false) {
                 self.actions.push(Action::AskCollect(paths.clone()));
             }
             menu_line(ui, &pal);
-            if menu_row(ui, Icon::Minus, "Take out of this collection", &pal, false) {
+            if menu_row(ui, Icon::Minus, t("Take out of this collection"), &pal, false) {
                 self.actions.push(Action::TakeOut(paths));
             }
             return;
@@ -1516,24 +1517,24 @@ impl FileflopApp {
             // (A program has no row here: nothing to look at; the line comes only under rows.)
             let top = ui.cursor().min.y;
             if e.is_dir {
-                if menu_row(ui, Icon::Folder, "Open", &pal, false) {
+                if menu_row(ui, Icon::Folder, t("Open"), &pal, false) {
                     self.actions.push(Action::Open(e.clone()));
                 }
             } else {
-                if self.may_look(e) && menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                if self.may_look(e) && menu_row(ui, Icon::Eye, t("Look at it"), &pal, false) {
                     self.actions.push(Action::Preview(e.clone()));
                 }
-                if self.may_tab(e) && menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                if self.may_tab(e) && menu_row(ui, Icon::Open, t("Open in a new tab"), &pal, false) {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 self.edit_menu_row(ui, e);
-                if matches!(e.kind, Kind::Text | Kind::Code) && self.may().pad && menu_row(ui, Icon::Pencil, "Open a copy in Scratchpad", &pal, false) {
+                if matches!(e.kind, Kind::Text | Kind::Code) && self.may().pad && menu_row(ui, Icon::Pencil, t("Open a copy in Scratchpad"), &pal, false) {
                     self.pad_from_file(&e.path);
                 }
             }
             if !matches!(self.place, Place::Files(_)) {
                 if let Some(parent) = e.path.parent() {
-                    if menu_row(ui, Icon::Folder, "Go to its folder", &pal, false) {
+                    if menu_row(ui, Icon::Folder, t("Go to its folder"), &pal, false) {
                         self.actions.push(Action::Go(Place::Files(parent.to_path_buf())));
                     }
                 }
@@ -1543,72 +1544,72 @@ impl FileflopApp {
             }
         }
         let all_starred = paths.iter().all(|p| self.starred(p));
-        if menu_row(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { "Remove the star" } else { "Star" }, &pal, false) {
+        if menu_row(ui, if all_starred { Icon::StarFull } else { Icon::Star }, if all_starred { t("Remove the star") } else { t("Star") }, &pal, false) {
             self.actions.push(Action::Star(paths.clone()));
         }
-        if menu_row(ui, Icon::Stack, "Add to collection…", &pal, false) {
+        if menu_row(ui, Icon::Stack, t("Add to collection…"), &pal, false) {
             self.actions.push(Action::AskCollect(paths.clone()));
         }
         let own = self.root_kind() == Some(RootKind::Home);
         let may = self.may();
-        if one && self.may_quick_share(e) && menu_row(ui, Icon::Copy, "Copy a sharing link", &pal, false) {
+        if one && self.may_quick_share(e) && menu_row(ui, Icon::Copy, t("Copy a sharing link"), &pal, false) {
             self.actions.push(Action::QuickShare(e.path.clone()));
         }
-        if one && !self.in_shared() && may.links && may.download && menu_row(ui, Icon::Link, "Sharing link…", &pal, false) {
+        if one && !self.in_shared() && may.links && may.download && menu_row(ui, Icon::Link, t("Sharing link…"), &pal, false) {
             self.actions.push(Action::AskShare(e.path.clone()));
         }
-        if one && own && e.is_dir && may.share && menu_row(ui, Icon::People, "Share with people…", &pal, false) {
+        if one && own && e.is_dir && may.share && menu_row(ui, Icon::People, t("Share with people…"), &pal, false) {
             self.actions.push(Action::AskShareWith(e.path.clone()));
         }
-        if may.download && menu_row(ui, Icon::Download, "Download", &pal, false) {
+        if may.download && menu_row(ui, Icon::Download, t("Download"), &pal, false) {
             self.actions.push(Action::SaveCopy(paths.clone()));
         }
-        if may.download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
+        if may.download && menu_row(ui, Icon::Lock, t("Download encrypted…"), &pal, false) {
             self.actions.push(Action::SaveEncrypted(paths.clone()));
         }
         // Two text files: side by side, with what differs marked.
         if paths.len() == 2 {
             let two: Vec<Entry> = paths.iter().filter_map(|p| self.items.iter().find(|e| &e.path == p).cloned()).filter(|e| !e.is_dir && matches!(e.kind, Kind::Text | Kind::Code)).collect();
-            if two.len() == 2 && menu_row(ui, Icon::Columns, "Compare the two", &pal, false) {
+            if two.len() == 2 && menu_row(ui, Icon::Columns, t("Compare the two"), &pal, false) {
                 self.compare_open(&two[0], &two[1]);
             }
         }
         menu_line(ui, &pal);
         // The name as text, for a message or a search elsewhere (several: one on each line).
-        if menu_row(ui, Icon::Copy, if paths.len() == 1 { "Copy the name" } else { "Copy the names" }, &pal, false) {
+        if menu_row(ui, Icon::Copy, if paths.len() == 1 { t("Copy the name") } else { t("Copy the names") }, &pal, false) {
             let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).collect();
-            self.toast(if names.len() == 1 { format!("Copied: {}", names[0]) } else { format!("Copied {} names", names.len()) });
+            self.toast(if names.len() == 1 { tf("Copied: {name}", &[("name", &names[0])]) } else { tf("Copied {n} names", &[("n", &names.len())]) });
             ui.ctx().copy_text(names.join("\n"));
         }
-        if one && menu_row(ui, Icon::Pencil, "Rename…", &pal, false) {
+        if one && menu_row(ui, Icon::Pencil, t("Rename…"), &pal, false) {
             self.actions.push(Action::AskRename(e.path.clone()));
         }
-        if menu_row(ui, Icon::Copy, "Make a copy", &pal, false) {
+        if menu_row(ui, Icon::Copy, t("Make a copy"), &pal, false) {
             self.actions.push(Action::Duplicate(paths.clone()));
         }
-        if matches!(self.place, Place::Files(_)) && self.may().upload && menu_row(ui, Icon::FolderPlus, if one { "New folder with this…" } else { "New folder with these…" }, &pal, false) {
-            self.dialog = Some(Dialog::NewFolderWith { name: "New folder".into(), paths: paths.clone() });
+        if matches!(self.place, Place::Files(_)) && self.may().upload && menu_row(ui, Icon::FolderPlus, if one { t("New folder with this…") } else { t("New folder with these…") }, &pal, false) {
+            self.dialog = Some(Dialog::NewFolderWith { name: t("New folder").into(), paths: paths.clone() });
         }
-        if menu_row(ui, Icon::Move, "Move to…", &pal, false) {
+        if menu_row(ui, Icon::Move, t("Move to…"), &pal, false) {
             self.actions.push(Action::AskTarget(paths.clone(), false));
         }
-        if menu_row(ui, Icon::Copy, "Copy to…", &pal, false) {
+        if menu_row(ui, Icon::Copy, t("Copy to…"), &pal, false) {
             self.actions.push(Action::AskTarget(paths.clone(), true));
         }
         // Into another of the person's places: a shared section, a mount, their own files.
         for (i, root) in self.roots.clone().iter().enumerate() {
-            if i != self.root && root.writable && menu_row(ui, Icon::Copy, &format!("Copy to \"{}\"", root.name), &pal, false) {
+            if i != self.root && root.writable && menu_row(ui, Icon::Copy, &tf("Copy to \"{place}\"", &[("place", &root.name)]), &pal, false) {
                 self.actions.push(Action::SendTo(paths.clone(), i));
             }
         }
-        if menu_row(ui, Icon::Zip, "Zip…", &pal, false) {
+        if menu_row(ui, Icon::Zip, t("Zip…"), &pal, false) {
             self.actions.push(Action::AskZip(paths.clone()));
         }
-        if one && model::ext_of(&e.name) == "zip" && menu_row(ui, Icon::Folder, "Unzip here", &pal, false) {
+        if one && model::ext_of(&e.name) == "zip" && menu_row(ui, Icon::Folder, t("Unzip here"), &pal, false) {
             self.actions.push(Action::Unzip(e.path.clone()));
         }
         menu_line(ui, &pal);
-        if menu_row(ui, Icon::Trash, "Move to the trash", &pal, true) {
+        if menu_row(ui, Icon::Trash, t("Move to the trash"), &pal, true) {
             self.actions.push(Action::AskDelete(paths));
         }
     }
@@ -1639,11 +1640,11 @@ impl FileflopApp {
         if all_resp.hovered() {
             ui.painter().rect_stroke(b.expand(2.0), CornerRadius::same(5), Stroke::new(1.0, pal.accent.gamma_multiply(0.5)), StrokeKind::Outside);
         }
-        if all_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if state == Tick::All { "Select nothing" } else { "Select everything" }).clicked() {
+        if all_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if state == Tick::All { t("Select nothing") } else { t("Select everything") }).clicked() {
             self.toggle_all();
         }
         let mut x = head.min.x + w_tick;
-        let heads: Vec<(String, String, f32, Option<SortKey>)> = std::iter::once(("name".to_string(), "Name".to_string(), w_name, Some(SortKey::Name))).chain(laid.cols.iter().map(|c| (c.id.clone(), c.label.clone(), c.w, c.what.sort()))).collect();
+        let heads: Vec<(String, String, f32, Option<SortKey>)> = std::iter::once(("name".to_string(), t("Name").to_string(), w_name, Some(SortKey::Name))).chain(laid.cols.iter().map(|c| (c.id.clone(), c.label.clone(), c.w, c.what.sort()))).collect();
         for (id, label, w, key) in heads {
             let r = Rect::from_min_size(Pos2::new(x, head.min.y), egui::vec2(w, head.height()));
             x += w;
@@ -1887,13 +1888,13 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let starred = self.meta.stars.contains(&rel);
-                if soft_button(ui, if starred { "Starred" } else { "Star" }, Some(if starred { Icon::StarFull } else { Icon::Star }), &pal, false).clicked() {
+                if soft_button(ui, if starred { t("Starred") } else { t("Star") }, Some(if starred { Icon::StarFull } else { Icon::Star }), &pal, false).clicked() {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
-                if !self.in_shared() && self.may().links && self.may().download && soft_button(ui, if self.meta.link_for(&rel).is_some() { "Link made" } else { "Link" }, Some(Icon::Link), &pal, false).on_hover_text("Sharing link…").clicked() {
+                if !self.in_shared() && self.may().links && self.may().download && soft_button(ui, if self.meta.link_for(&rel).is_some() { t("Link made") } else { t("Link") }, Some(Icon::Link), &pal, false).on_hover_text(t("Sharing link…")).clicked() {
                     self.actions.push(Action::AskShare(e.path.clone()));
                 }
-                if self.may_tab(&e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if self.may_tab(&e) && icon_button(ui, Icon::Open, t("Open in a new tab"), &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
             });
@@ -1901,12 +1902,12 @@ impl FileflopApp {
             // A folder of the person's own files can be shared with people here.
             if e.is_dir && self.root_kind() == Some(RootKind::Home) {
                 ui.add_space(6.0);
-                if self.may().share && soft_button(ui, "Share with people…", Some(Icon::People), &pal, false).clicked() {
+                if self.may().share && soft_button(ui, t("Share with people…"), Some(Icon::People), &pal, false).clicked() {
                     self.actions.push(Action::AskShareWith(e.path.clone()));
                 }
                 let with: Vec<String> = self.shares_of(&rel).iter().map(|s| s.receiver()).collect();
                 if !with.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(format!("Shared with {}", with.join(", "))).font(font(12.5)).color(pal.subtle)).wrap());
+                    ui.add(egui::Label::new(RichText::new(tf("Shared with {names}", &[("names", &with.join(", "))])).font(font(12.5)).color(pal.subtle)).wrap());
                 }
             }
             ui.add_space(10.0);
@@ -1915,7 +1916,7 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let (cell, _) = ui.allocate_exact_size(egui::vec2(80.0, 18.0), Sense::hover());
-                ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, "Rating", font(12.5), pal.faint);
+                ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, t("Rating"), font(12.5), pal.faint);
                 if let Some(n) = rating_marks(ui, self.meta.rating(&rel), &pal, self.writable()) {
                     self.rate(&e.path, n);
                 }
@@ -1930,19 +1931,19 @@ impl FileflopApp {
             let detail = (detail.size, detail.model, detail.photo.clone());
             let mut facts: Vec<(String, String)> = Vec::new();
             if !e.is_dir {
-                facts.push(("Size".into(), model::human_size(e.size)));
+                facts.push((t("Size").into(), model::human_size(e.size)));
             }
             if let Some((pw, ph)) = detail.0 {
-                facts.push(("Picture".into(), format!("{pw} × {ph}")));
+                facts.push((t("Picture").into(), format!("{pw} × {ph}")));
             }
             if let Some((tris, b)) = detail.1 {
-                facts.push(("Model".into(), format!("{tris} triangles")));
-                facts.push(("Measures".into(), format!("{:.1} × {:.1} × {:.1}", b[0], b[1], b[2])));
+                facts.push((t("Model").into(), tn(tris, "1 triangle", "{n} triangles")));
+                facts.push((t("Measures").into(), format!("{:.1} × {:.1} × {:.1}", b[0], b[1], b[2])));
             }
             facts.extend(self.who_and_when(&e));
             facts.extend(self.open_line(&e));
             let folder = e.path.parent().map(|d| model::rel(&self.home, d)).unwrap_or_default();
-            facts.push(("Where".into(), if folder.is_empty() { self.root_name() } else { format!("{} / {}", self.root_name(), folder.replace('/', " / ")) }));
+            facts.push((t("Where").into(), if folder.is_empty() { self.root_name() } else { format!("{} / {}", self.root_name(), folder.replace('/', " / ")) }));
             facts.extend(detail.2);
             for (label, value) in facts {
                 ui.horizontal_top(|ui| {
@@ -1961,7 +1962,7 @@ impl FileflopApp {
             self.fields_detail(ui, &e);
 
             // Tags.
-            caption(ui, "Tags", &pal);
+            caption(ui, t("Tags"), &pal);
             ui.add_space(2.0);
             let tags = self.meta.tags.get(&rel).cloned().unwrap_or_default();
             let mut remove = None;
@@ -1972,7 +1973,7 @@ impl FileflopApp {
                         remove = Some(t.clone());
                     }
                 }
-                let edit = egui::TextEdit::singleline(&mut self.tag_input).hint_text(RichText::new("Add a tag").color(pal.faint)).desired_width(92.0).font(font(12.5)).margin(Margin::symmetric(8, 4));
+                let edit = egui::TextEdit::singleline(&mut self.tag_input).hint_text(RichText::new(t("Add a tag")).color(pal.faint)).desired_width(92.0).font(font(12.5)).margin(Margin::symmetric(8, 4));
                 let r = ui.add(edit);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     let t = self.tag_input.trim().trim_matches(',').to_lowercase();
@@ -1996,10 +1997,10 @@ impl FileflopApp {
             ui.add_space(12.0);
 
             // A note.
-            caption(ui, "Note", &pal);
+            caption(ui, t("Note"), &pal);
             ui.add_space(2.0);
             let mut note = self.meta.notes.get(&rel).cloned().unwrap_or_default();
-            let r = ui.add(egui::TextEdit::multiline(&mut note).hint_text(RichText::new("Write something to remember about this…").color(pal.faint)).desired_width(w).desired_rows(3).font(font(13.0)).margin(Margin::symmetric(8, 6)));
+            let r = ui.add(egui::TextEdit::multiline(&mut note).hint_text(RichText::new(t("Write something to remember about this…")).color(pal.faint)).desired_width(w).desired_rows(3).font(font(13.0)).margin(Margin::symmetric(8, 6)));
             if r.changed() {
                 if note.trim().is_empty() {
                     self.meta.notes.remove(&rel);
@@ -2024,21 +2025,21 @@ impl FileflopApp {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let (cell, _) = ui.allocate_exact_size(egui::vec2(label_width, 18.0), Sense::hover());
-            ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, "Size", font(12.5), pal.faint);
-            let files = |n: u64| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
+            ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, t("Size"), font(12.5), pal.faint);
+            let files = |n: u64| tn(n, "1 file", "{n} files");
             let words = match answer {
                 None => {
-                    let r = ui.add(egui::Label::new(RichText::new("Work it out").font(font(12.5)).color(pal.accent).underline()).sense(Sense::click()));
-                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Count every file inside, folders inside too. Links are not followed.").clicked() {
+                    let r = ui.add(egui::Label::new(RichText::new(t("Work it out")).font(font(12.5)).color(pal.accent).underline()).sense(Sense::click()));
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Count every file inside, folders inside too. Links are not followed.")).clicked() {
                         self.ask_size(dir.to_path_buf());
                     }
                     return;
                 }
-                Some(None) => "Working it out…".to_string(),
+                Some(None) => t("Working it out…").to_string(),
                 Some(Some(Ok(s))) if s.complete => format!("{} · {}", files(s.files), model::human_size(s.bytes)),
-                Some(Some(Ok(s))) if s.files > 0 => format!("Not known: it took too long. So far {} · {}", files(s.files), model::human_size(s.bytes)),
-                Some(Some(Ok(_))) => "Not known: it took too long.".to_string(),
-                Some(Some(Err(_))) => "Not known: the server didn't say.".to_string(),
+                Some(Some(Ok(s))) if s.files > 0 => tf("Not known: it took too long. So far {files} · {size}", &[("files", &files(s.files)), ("size", &model::human_size(s.bytes))]),
+                Some(Some(Ok(_))) => t("Not known: it took too long.").to_string(),
+                Some(Some(Err(_))) => t("Not known: the server didn't say.").to_string(),
             };
             ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
         });
@@ -2061,27 +2062,27 @@ impl FileflopApp {
         if selected.len() > 1 {
             let size = self.selected_size();
             p.text(well.center() - egui::vec2(0.0, 10.0), Align2::CENTER_CENTER, format!("{}", selected.len()), font(40.0), Color32::WHITE);
-            p.text(well.center() + egui::vec2(0.0, 26.0), Align2::CENTER_CENTER, format!("items selected · {}", model::human_size(size)), font(13.0), Color32::from_white_alpha(230));
+            p.text(well.center() + egui::vec2(0.0, 26.0), Align2::CENTER_CENTER, tf("items selected · {size}", &[("size", &model::human_size(size))]), font(13.0), Color32::from_white_alpha(230));
             ui.add_space(12.0);
-            ui.label(RichText::new("Use the buttons above the files, or right-click the selection, to star, move, zip or delete them together.").font(font(13.0)).color(pal.subtle));
+            ui.label(RichText::new(t("Use the buttons above the files, or right-click the selection, to star, move, zip or delete them together.")).font(font(13.0)).color(pal.subtle));
             return;
         }
         let (title, line) = match &self.place {
             Place::Files(d) if *d == self.home => (
                 self.root_name(),
                 match self.roots.get(self.root) {
-                    Some(r) if r.kind == RootKind::Section => "A shared section: everyone sees it".to_string(),
-                    Some(r) if r.kind == RootKind::Mount => "A mounted folder".to_string(),
-                    Some(r) if r.kind == RootKind::Shared && r.writable => format!("{}'s folder, shared with you: you can view and edit", r.owner),
-                    Some(r) if r.kind == RootKind::Shared => format!("{}'s folder, shared with you: you can view", r.owner),
-                    _ => "Your own files".to_string(),
+                    Some(r) if r.kind == RootKind::Section => t("A shared section: everyone sees it").to_string(),
+                    Some(r) if r.kind == RootKind::Mount => t("A mounted folder").to_string(),
+                    Some(r) if r.kind == RootKind::Shared && r.writable => tf("{name}'s folder, shared with you: you can view and edit", &[("name", &r.owner)]),
+                    Some(r) if r.kind == RootKind::Shared => tf("{name}'s folder, shared with you: you can view", &[("name", &r.owner)]),
+                    _ => t("Your own files").to_string(),
                 },
             ),
-            Place::Files(d) => (d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), "Folder".to_string()),
-            Place::Photos => ("Photos".into(), "Every picture, newest first".into()),
-            Place::Recent => ("Recent".into(), "What changed last".into()),
-            Place::Starred => ("Starred".into(), "Kept close at hand".into()),
-            Place::Search => ("Search".into(), if self.inside.on { "By name, by tag and inside files".into() } else { "By name and by tag".into() }),
+            Place::Files(d) => (d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), t("Folder").to_string()),
+            Place::Photos => (t("Photos").into(), t("Every picture, newest first").into()),
+            Place::Recent => (t("Recent").into(), t("What changed last").into()),
+            Place::Starred => (t("Starred").into(), t("Kept close at hand").into()),
+            Place::Search => (t("Search").into(), if self.inside.on { t("By name, by tag and inside files").into() } else { t("By name and by tag").into() }),
             Place::Collection(_) => (self.collection_name(), self.collection_line()),
             _ => (String::new(), String::new()),
         };
@@ -2094,7 +2095,7 @@ impl FileflopApp {
         ui.add_space(6.0);
         let files: Vec<&Entry> = self.items.iter().filter(|e| !e.is_dir).collect();
         let size: u64 = files.iter().map(|e| e.size).sum();
-        for (label, value) in [("Shown here", crate::app::count_words(self.items.len())), ("Files", format!("{} · {}", files.len(), model::human_size(size)))] {
+        for (label, value) in [(t("Shown here"), crate::app::count_words(self.items.len())), (t("Files"), format!("{} · {}", files.len(), model::human_size(size)))] {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let (cell, _) = ui.allocate_exact_size(egui::vec2(90.0, 18.0), Sense::hover());
@@ -2106,14 +2107,14 @@ impl FileflopApp {
             self.size_line(ui, &d, 90.0);
         }
         ui.add_space(14.0);
-        caption(ui, "Good to know", &pal);
+        caption(ui, t("Good to know"), &pal);
         ui.add_space(2.0);
         let drop_tip = if self.lent_shown() {
-            "Shared with you to look at: nothing here can be changed."
+            t("Shared with you to look at: nothing here can be changed.")
         } else if self.shown_collection().is_some() {
-            "Drag things onto another collection in the sidebar to add them there too."
-        } else if self.writable() { "Drag things onto a folder to move them; drop files from your computer to add them." } else { "You can look here, but not change anything." };
-        for tip in ["Click something to see its details here.", "Double-click to open it; Space to look at it.", drop_tip, "Right-click for everything else."] {
+            t("Drag things onto another collection in the sidebar to add them there too.")
+        } else if self.writable() { t("Drag things onto a folder to move them; drop files from your computer to add them.") } else { t("You can look here, but not change anything.") };
+        for tip in [t("Click something to see its details here."), t("Double-click to open it; Space to look at it."), drop_tip, t("Right-click for everything else.")] {
             ui.horizontal_top(|ui| {
                 let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 18.0), Sense::hover());
                 ui.painter().circle_filled(dot.center(), 2.5, pal.accent);

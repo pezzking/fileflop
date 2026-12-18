@@ -242,7 +242,7 @@ impl FileflopApp {
     /// lists what is hidden.
     pub fn hide_menu_row(&mut self, ui: &mut Ui, id: &str) {
         let pal = self.pal;
-        if menu_row(ui, Icon::Eye, "Hide from the side list", &pal, false) {
+        if menu_row(ui, Icon::Eye, t("Hide from the side list"), &pal, false) {
             self.side_row_set(id, false);
             self.side.keep_open = true;
         }

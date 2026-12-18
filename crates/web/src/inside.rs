@@ -2,6 +2,7 @@
 //! after the typing stops, added to what the names and tags found, with the line found under each name.
 
 use crate::app::{FileflopApp, Place};
+use crate::lang::t;
 use crate::net;
 use fileflop_shared::model::Entry;
 use fileflop_shared::search::{InsideAnswer, InsideHit};
@@ -138,13 +139,13 @@ impl FileflopApp {
             return None;
         }
         if let Some(h) = self.inside.hits.iter().find(|h| h.entry.path == path) {
-            return Some(if h.line > 0 { format!("Line {}: {}", h.line, h.text) } else { h.text.clone() });
+            return Some(if h.line > 0 { crate::lang::tf("Line {line}: {text}", &[("line", &h.line), ("text", &h.text)]) } else { h.text.clone() });
         }
         // (Not for one the name found too: that one is among the others.)
         let words = fileflop_shared::meta::search_words(&self.search).0;
         let h = self.inside.near.iter().find(|h| h.entry.path == path)?;
         let name = h.entry.name.to_lowercase();
-        (!words.iter().all(|w| name.contains(w.as_str()))).then(|| format!("By meaning · {}", h.text))
+        (!words.iter().all(|w| name.contains(w.as_str()))).then(|| crate::lang::tf("By meaning · {text}", &[("text", &h.text)]))
     }
 
     /// Words for the line above the results while the server is still reading files.
@@ -153,13 +154,13 @@ impl FileflopApp {
             return None;
         }
         if !self.inside.ready {
-            Some("still reading files, more may be found")
+            Some(t("still reading files, more may be found"))
         } else if self.inside.more {
-            Some("more inside files: try more words")
+            Some(t("more inside files: try more words"))
         } else if self.inside.near_waiting {
-            Some("looking by meaning…")
+            Some(t("looking by meaning…"))
         } else if self.inside.near_away {
-            Some("search by meaning doesn't answer now")
+            Some(t("search by meaning doesn't answer now"))
         } else {
             None
         }

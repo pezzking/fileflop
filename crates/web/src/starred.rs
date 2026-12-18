@@ -7,6 +7,7 @@
 
 use crate::app::{Action, FileflopApp, Place};
 use crate::icons::Icon;
+use crate::lang::{look, t, tf, tl};
 use crate::model::{self, Entry};
 use crate::theme::font;
 use crate::widgets::*;
@@ -19,9 +20,9 @@ use std::path::{Path, PathBuf};
 pub const ELSEWHERE: &str = "/.fileflop/elsewhere";
 
 /// Said when a change is asked of a row of another place.
-pub const OPEN_FIRST: &str = "This is in another place. Open its folder first: right-click it and choose \"Go to its folder\".";
+pub const OPEN_FIRST: &str = tl("This is in another place. Open its folder first: right-click it and choose \"Go to its folder\".");
 /// Said when one download would take things of several places.
-pub const ONE_PLACE: &str = "These are in different places: download the things of one place at a time.";
+pub const ONE_PLACE: &str = tl("These are in different places: download the things of one place at a time.");
 
 /// Starred things listed in the side list; the rest is on the page.
 const SIDE_MOST: usize = 12;
@@ -213,7 +214,7 @@ impl FileflopApp {
             }
             resp.context_menu(|ui| {
                 ui.set_width(200.0);
-                if menu_row(ui, Icon::Folder, "Go to its folder", &pal, false) {
+                if menu_row(ui, Icon::Folder, t("Go to its folder"), &pal, false) {
                     self.go_where(&i.root, &parent_of(&i.path));
                 }
             });
@@ -223,7 +224,7 @@ impl FileflopApp {
             if resp.hovered() {
                 ui.painter().rect_filled(rect, CornerRadius::same(8), pal.hover);
             }
-            ui.painter().text(egui::pos2(rect.min.x + 60.0, rect.center().y), egui::Align2::LEFT_CENTER, format!("All {} starred…", items.len()), font(13.0), pal.subtle);
+            ui.painter().text(egui::pos2(rect.min.x + 60.0, rect.center().y), egui::Align2::LEFT_CENTER, tf("All {n} starred…", &[("n", &items.len())]), font(13.0), pal.subtle);
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.actions.push(Action::Go(Place::Starred));
             }
@@ -247,13 +248,14 @@ impl FileflopApp {
     /// "Stars in Team can't be read right now", when some place didn't answer.
     pub fn starred_note(&self) -> Option<String> {
         let away = &self.starred.got.as_ref()?.away;
-        let names: Vec<String> = away.iter().map(|n| format!("\"{n}\"")).collect();
-        let list = match names.len() {
-            0 => return None,
-            1 => names[0].clone(),
-            n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-        };
-        Some(format!("Stars in {list} can't be read right now"))
+        match away.as_slice() {
+            [] => None,
+            [one] => Some(tf("Stars in \"{place}\" can't be read right now", &[("place", one)])),
+            [rest @ .., last] => {
+                let places = rest.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
+                Some(tf("Stars in {places} and \"{last}\" can't be read right now", &[("places", &places), ("last", last)]))
+            }
+        }
     }
 
     /// May the star of this row of another place be taken off? (Only where the person may change things.)
@@ -268,7 +270,7 @@ impl FileflopApp {
         for i in &items {
             if !self.may_unstar(i) {
                 let name = i.place.split(" / ").next().unwrap_or_default().to_string();
-                self.oops(format!("You can look in \"{name}\", but not change its stars."));
+                self.oops(tf("You can look in \"{name}\", but not change its stars.", &[("name", &name)]));
                 continue;
             }
             match by_place.iter_mut().find(|(r, _)| *r == i.root) {
@@ -320,11 +322,11 @@ impl FileflopApp {
                 true
             }
             Action::AskRename(p) | Action::AskShare(p) | Action::QuickShare(p) | Action::AskShareWith(p) | Action::Unzip(p) if self.elsewhere(p).is_some() => {
-                self.oops(OPEN_FIRST);
+                self.oops(look(OPEN_FIRST));
                 true
             }
             Action::AskDelete(paths) | Action::AskDeleteForGood(paths) | Action::AskTarget(paths, _) | Action::AskZip(paths) | Action::Duplicate(paths) | Action::SendTo(paths, _) if far(self, paths) => {
-                self.oops(OPEN_FIRST);
+                self.oops(look(OPEN_FIRST));
                 true
             }
             _ => false,
@@ -339,51 +341,51 @@ impl FileflopApp {
         let pal = self.pal;
         if paths.len() == 1 {
             if e.is_dir {
-                if menu_row(ui, Icon::Folder, "Open", &pal, false) {
+                if menu_row(ui, Icon::Folder, t("Open"), &pal, false) {
                     self.actions.push(Action::Open(e.clone()));
                 }
             } else {
-                if self.may_look(e) && menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                if self.may_look(e) && menu_row(ui, Icon::Eye, t("Look at it"), &pal, false) {
                     self.actions.push(Action::Preview(e.clone()));
                 }
-                if self.may_tab(e) && menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                if self.may_tab(e) && menu_row(ui, Icon::Open, t("Open in a new tab"), &pal, false) {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
                 self.edit_menu_row(ui, e);
             }
-            if menu_row(ui, Icon::Folder, "Go to its folder", &pal, false) {
+            if menu_row(ui, Icon::Folder, t("Go to its folder"), &pal, false) {
                 self.go_where(&item.root, &parent_of(&item.path));
             }
             menu_line(ui, &pal);
         }
         if self.may_unstar(item) {
-            if menu_row(ui, Icon::StarFull, "Remove the star", &pal, false) {
+            if menu_row(ui, Icon::StarFull, t("Remove the star"), &pal, false) {
                 self.actions.push(Action::Star(paths.clone()));
             }
         } else {
-            menu_row_off(ui, Icon::StarFull, "Remove the star", "You can look in this place, but not change its stars.", &pal);
+            menu_row_off(ui, Icon::StarFull, t("Remove the star"), t("You can look in this place, but not change its stars."), &pal);
         }
-        if menu_row(ui, Icon::Stack, "Add to collection…", &pal, false) {
+        if menu_row(ui, Icon::Stack, t("Add to collection…"), &pal, false) {
             self.actions.push(Action::AskCollect(paths.clone()));
         }
-        if self.may().download && menu_row(ui, Icon::Download, "Download", &pal, false) {
+        if self.may().download && menu_row(ui, Icon::Download, t("Download"), &pal, false) {
             self.actions.push(Action::SaveCopy(paths.clone()));
         }
-        if self.may().download && menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
+        if self.may().download && menu_row(ui, Icon::Lock, t("Download encrypted…"), &pal, false) {
             self.actions.push(Action::SaveEncrypted(paths.clone()));
         }
         menu_line(ui, &pal);
         // The name as text, for a message or a search elsewhere (several: one on each line).
-        if menu_row(ui, Icon::Copy, if paths.len() == 1 { "Copy the name" } else { "Copy the names" }, &pal, false) {
+        if menu_row(ui, Icon::Copy, if paths.len() == 1 { t("Copy the name") } else { t("Copy the names") }, &pal, false) {
             let names: Vec<String> = paths.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).collect();
-            self.toast(if names.len() == 1 { format!("Copied: {}", names[0]) } else { format!("Copied {} names", names.len()) });
+            self.toast(if names.len() == 1 { tf("Copied: {name}", &[("name", &names[0])]) } else { tf("Copied {n} names", &[("n", &names.len())]) });
             ui.ctx().copy_text(names.join("\n"));
         }
 
-        let tip = "It is in another place: open its folder first (\"Go to its folder\").";
-        menu_row_off(ui, Icon::Pencil, "Rename…", tip, &pal);
-        menu_row_off(ui, Icon::Link, "Sharing link…", tip, &pal);
-        menu_row_off(ui, Icon::Trash, "Move to the trash", tip, &pal);
+        let tip = t("It is in another place: open its folder first (\"Go to its folder\").");
+        menu_row_off(ui, Icon::Pencil, t("Rename…"), tip, &pal);
+        menu_row_off(ui, Icon::Link, t("Sharing link…"), tip, &pal);
+        menu_row_off(ui, Icon::Trash, t("Move to the trash"), tip, &pal);
     }
 
     /// The details panel for a row of another place: what it is and where. Its tags, notes and comments are
@@ -415,13 +417,13 @@ impl FileflopApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                if soft_button(ui, "Go to its folder", Some(Icon::Folder), &pal, false).clicked() {
+                if soft_button(ui, t("Go to its folder"), Some(Icon::Folder), &pal, false).clicked() {
                     self.go_where(&item.root, &parent_of(&item.path));
                 }
-                if self.may_tab(e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if self.may_tab(e) && icon_button(ui, Icon::Open, t("Open in a new tab"), &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
-                if icon_button(ui, Icon::StarFull, "Remove the star", &pal, true, self.may_unstar(item)).clicked() {
+                if icon_button(ui, Icon::StarFull, t("Remove the star"), &pal, true, self.may_unstar(item)).clicked() {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
             });
@@ -431,11 +433,11 @@ impl FileflopApp {
             }
             let mut facts: Vec<(String, String)> = Vec::new();
             if !e.is_dir {
-                facts.push(("Size".into(), model::human_size(e.size)));
+                facts.push((t("Size").into(), model::human_size(e.size)));
             }
             facts.extend(self.who_and_when(e));
             facts.extend(self.open_line(e));
-            facts.push(("Where".into(), item.place.clone()));
+            facts.push((t("Where").into(), item.place.clone()));
             for (label, value) in facts {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -447,7 +449,7 @@ impl FileflopApp {
             ui.add_space(12.0);
             self.collections_detail(ui, e);
             ui.add_space(8.0);
-            ui.add(egui::Label::new(RichText::new("Tags, notes and comments are kept where it is: open its folder to see them.").font(font(12.0)).color(pal.subtle)).wrap());
+            ui.add(egui::Label::new(RichText::new(t("Tags, notes and comments are kept where it is: open its folder to see them.")).font(font(12.0)).color(pal.subtle)).wrap());
         });
     }
 }
