@@ -1,2 +1,2030 @@
 {
+  "Folders you share with people here, and links anyone can use.": {
+    "nl": "Mappen die je hier met mensen deelt, en links die iedereen kan gebruiken.",
+    "de": "Ordner, die Sie hier mit anderen teilen, und Links, die jeder nutzen kann.",
+    "fr": "Les dossiers que vous partagez ici avec d'autres, et les liens utilisables par tous.",
+    "es": "Carpetas que comparte aquí con otras personas y enlaces que cualquiera puede usar."
+  },
+  "Whoever has a link can download that file or folder, without signing in.": {
+    "nl": "Wie een link heeft, kan dat bestand of die map downloaden, zonder in te loggen.",
+    "de": "Wer einen Link hat, kann diese Datei oder diesen Ordner herunterladen, ohne sich anzumelden.",
+    "fr": "Toute personne qui a un lien peut télécharger ce fichier ou ce dossier, sans se connecter.",
+    "es": "Quien tenga un enlace puede descargar ese archivo o carpeta sin iniciar sesión."
+  },
+  "Sharing is on. Links start with {address}": {
+    "nl": "Delen staat aan. Links beginnen met {address}",
+    "de": "Freigabe ist an. Links beginnen mit {address}",
+    "fr": "Le partage est activé. Les liens commencent par {address}",
+    "es": "El uso compartido está activado. Los enlaces empiezan por {address}"
+  },
+  "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on in the control panel, on the Sharing links page.": {
+    "nl": "Deellinks staan uit. Ze blijven bewaard, maar niemand kan ze gebruiken. Een beheerder kan ze aanzetten in Beheer, op de pagina Deellinks.",
+    "de": "Freigabelinks sind aus. Sie bleiben erhalten, aber niemand kann sie nutzen. Ein Administrator kann sie in der Verwaltung auf der Seite Freigabelinks einschalten.",
+    "fr": "Les liens de partage sont désactivés. Ils sont conservés, mais personne ne peut les utiliser. Un administrateur peut les activer dans l'administration, page Liens de partage.",
+    "es": "Los enlaces compartidos están desactivados. Se conservan, pero nadie puede usarlos. Un administrador puede activarlos en Administración, en la página Enlaces compartidos."
+  },
+  "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on.": {
+    "nl": "Deellinks staan uit. Ze blijven bewaard, maar niemand kan ze gebruiken. Een beheerder kan ze aanzetten.",
+    "de": "Freigabelinks sind aus. Sie bleiben erhalten, aber niemand kann sie nutzen. Ein Administrator kann sie einschalten.",
+    "fr": "Les liens de partage sont désactivés. Ils sont conservés, mais personne ne peut les utiliser. Un administrateur peut les activer.",
+    "es": "Los enlaces compartidos están desactivados. Se conservan, pero nadie puede usarlos. Un administrador puede activarlos."
+  },
+  "No links here yet": {
+    "nl": "Nog geen links",
+    "de": "Noch keine Links",
+    "fr": "Aucun lien pour l'instant",
+    "es": "Aún no hay enlaces"
+  },
+  "Right-click a file or folder and choose \"Sharing link…\".": {
+    "nl": "Klik met rechts op een bestand of map en kies \"Deellink…\".",
+    "de": "Klicken Sie mit rechts auf eine Datei oder einen Ordner und wählen Sie „Freigabelink…“.",
+    "fr": "Faites un clic droit sur un fichier ou un dossier et choisissez « Lien de partage… ».",
+    "es": "Haga clic derecho en un archivo o carpeta y elija «Enlace compartido…»."
+  },
+  "The file is gone": {
+    "nl": "Het bestand is weg",
+    "de": "Die Datei ist weg",
+    "fr": "Le fichier n'existe plus",
+    "es": "El archivo ya no está"
+  },
+  "Ended": {
+    "nl": "Afgelopen",
+    "de": "Abgelaufen",
+    "fr": "Terminé",
+    "es": "Terminado"
+  },
+  "Ends {when}": {
+    "nl": "Loopt af {when}",
+    "de": "Läuft ab {when}",
+    "fr": "Prend fin {when}",
+    "es": "Termina {when}"
+  },
+  "Never ends": {
+    "nl": "Loopt nooit af",
+    "de": "Läuft nie ab",
+    "fr": "Sans fin",
+    "es": "No termina nunca"
+  },
+  "1 download": {
+    "nl": "1 download",
+    "de": "1 Download",
+    "fr": "1 téléchargement",
+    "es": "1 descarga"
+  },
+  "made {when}": {
+    "nl": "gemaakt {when}",
+    "de": "erstellt {when}",
+    "fr": "créé {when}",
+    "es": "creado {when}"
+  },
+  "{n} downloads": {
+    "nl": "{n} downloads",
+    "de": "{n} Downloads",
+    "fr": "{n} téléchargements",
+    "es": "{n} descargas"
+  },
+  "Revoke": {
+    "nl": "Intrekken",
+    "de": "Widerrufen",
+    "fr": "Révoquer",
+    "es": "Revocar"
+  },
+  "The link stops working": {
+    "nl": "De link werkt dan niet meer",
+    "de": "Der Link funktioniert dann nicht mehr",
+    "fr": "Le lien cesse de fonctionner",
+    "es": "El enlace deja de funcionar"
+  },
+  "Copy link": {
+    "nl": "Link kopiëren",
+    "de": "Link kopieren",
+    "fr": "Copier le lien",
+    "es": "Copiar enlace"
+  },
+  "Link copied": {
+    "nl": "Link gekopieerd",
+    "de": "Link kopiert",
+    "fr": "Lien copié",
+    "es": "Enlace copiado"
+  },
+  "Change when it ends": {
+    "nl": "Wijzigen wanneer hij afloopt",
+    "de": "Ändern, wann er abläuft",
+    "fr": "Changer la date de fin",
+    "es": "Cambiar cuándo termina"
+  },
+  "With people": {
+    "nl": "Met mensen",
+    "de": "Mit Personen",
+    "fr": "Avec des personnes",
+    "es": "Con personas"
+  },
+  "No folder is shared with people yet. Right-click a folder in My files and choose \"Share with people…\".": {
+    "nl": "Er is nog geen map met mensen gedeeld. Klik met rechts op een map in Mijn bestanden en kies \"Delen met mensen…\".",
+    "de": "Noch kein Ordner ist mit anderen geteilt. Klicken Sie mit rechts auf einen Ordner in Meine Dateien und wählen Sie „Mit Personen teilen…“.",
+    "fr": "Aucun dossier n'est encore partagé. Faites un clic droit sur un dossier de Mes fichiers et choisissez « Partager avec des personnes… ».",
+    "es": "Aún no hay carpetas compartidas con personas. Haga clic derecho en una carpeta de Mis archivos y elija «Compartir con personas…»."
+  },
+  "No folder is shared with people: only folders of one's own files can be, and My files is switched off here.": {
+    "nl": "Er is geen map met mensen gedeeld: dat kan alleen met mappen van je eigen bestanden, en Mijn bestanden staat hier uit.",
+    "de": "Kein Ordner ist mit anderen geteilt: Das geht nur mit Ordnern eigener Dateien, und Meine Dateien ist hier ausgeschaltet.",
+    "fr": "Aucun dossier n'est partagé : seuls les dossiers de vos propres fichiers peuvent l'être, et Mes fichiers est désactivé ici.",
+    "es": "No hay carpetas compartidas: solo se pueden compartir carpetas de los archivos propios, y Mis archivos está desactivado aquí."
+  },
+  "{who} can edit  ·  shared {when}": {
+    "nl": "{who} kan bewerken  ·  gedeeld {when}",
+    "de": "{who} kann bearbeiten  ·  geteilt {when}",
+    "fr": "{who} peut modifier  ·  partagé {when}",
+    "es": "{who} puede editar  ·  compartido {when}"
+  },
+  "{who} can view  ·  shared {when}": {
+    "nl": "{who} kan bekijken  ·  gedeeld {when}",
+    "de": "{who} kann ansehen  ·  geteilt {when}",
+    "fr": "{who} peut afficher  ·  partagé {when}",
+    "es": "{who} puede ver  ·  compartido {when}"
+  },
+  "The folder isn't there now": {
+    "nl": "De map is er nu niet",
+    "de": "Der Ordner ist gerade nicht da",
+    "fr": "Le dossier n'est plus là",
+    "es": "La carpeta no está ahora"
+  },
+  "My files / {folder}": {
+    "nl": "Mijn bestanden / {folder}",
+    "de": "Meine Dateien / {folder}",
+    "fr": "Mes fichiers / {folder}",
+    "es": "Mis archivos / {folder}"
+  },
+  "End it": {
+    "nl": "Stoppen",
+    "de": "Beenden",
+    "fr": "Arrêter",
+    "es": "Terminar"
+  },
+  "{who} no longer sees it": {
+    "nl": "{who} ziet hem dan niet meer",
+    "de": "{who} sieht ihn dann nicht mehr",
+    "fr": "{who} ne le verra plus",
+    "es": "{who} deja de verla"
+  },
+  "Deleted things wait here until you empty the trash.": {
+    "nl": "Verwijderde dingen wachten hier tot je de prullenbak leegt.",
+    "de": "Gelöschtes wartet hier, bis Sie den Papierkorb leeren.",
+    "fr": "Les éléments supprimés attendent ici jusqu'à ce que vous vidiez la corbeille.",
+    "es": "Lo eliminado espera aquí hasta que vacíe la papelera."
+  },
+  "Empty the trash": {
+    "nl": "Prullenbak legen",
+    "de": "Papierkorb leeren",
+    "fr": "Vider la corbeille",
+    "es": "Vaciar la papelera"
+  },
+  "The trash is empty": {
+    "nl": "De prullenbak is leeg",
+    "de": "Der Papierkorb ist leer",
+    "fr": "La corbeille est vide",
+    "es": "La papelera está vacía"
+  },
+  "Was in {place}  ·  deleted {when}": {
+    "nl": "Stond in {place}  ·  verwijderd {when}",
+    "de": "War in {place}  ·  gelöscht {when}",
+    "fr": "Était dans {place}  ·  supprimé {when}",
+    "es": "Estaba en {place}  ·  eliminado {when}"
+  },
+  "Delete for good": {
+    "nl": "Definitief verwijderen",
+    "de": "Endgültig löschen",
+    "fr": "Supprimer définitivement",
+    "es": "Eliminar definitivamente"
+  },
+  "Put back": {
+    "nl": "Terugzetten",
+    "de": "Wiederherstellen",
+    "fr": "Restaurer",
+    "es": "Restaurar"
+  },
+  "Back to the files (Esc)": {
+    "nl": "Terug naar de bestanden (Esc)",
+    "de": "Zurück zu den Dateien (Esc)",
+    "fr": "Retour aux fichiers (Échap)",
+    "es": "Volver a los archivos (Esc)"
+  },
+  "Open in a new tab": {
+    "nl": "In een nieuw tabblad openen",
+    "de": "In neuem Tab öffnen",
+    "fr": "Ouvrir dans un nouvel onglet",
+    "es": "Abrir en una pestaña nueva"
+  },
+  "Download": {
+    "nl": "Downloaden",
+    "de": "Herunterladen",
+    "fr": "Télécharger",
+    "es": "Descargar"
+  },
+  "Edit in {editor} (opens in a new tab)": {
+    "nl": "Bewerken in {editor} (opent in een nieuw tabblad)",
+    "de": "Bearbeiten in {editor} (öffnet in neuem Tab)",
+    "fr": "Modifier dans {editor} (s'ouvre dans un nouvel onglet)",
+    "es": "Editar en {editor} (se abre en una pestaña nueva)"
+  },
+  "Edit": {
+    "nl": "Bewerken",
+    "de": "Bearbeiten",
+    "fr": "Modifier",
+    "es": "Editar"
+  },
+  "Edit the text here; saving goes back to the file.": {
+    "nl": "Bewerk de tekst hier; opslaan gaat terug naar het bestand.",
+    "de": "Text hier bearbeiten; Speichern schreibt in die Datei zurück.",
+    "fr": "Modifier le texte ici ; l'enregistrement retourne dans le fichier.",
+    "es": "Editar el texto aquí; al guardar, vuelve al archivo."
+  },
+  "Copy the part shown": {
+    "nl": "Het getoonde deel kopiëren",
+    "de": "Den gezeigten Teil kopieren",
+    "fr": "Copier la partie affichée",
+    "es": "Copiar la parte mostrada"
+  },
+  "Copy the whole text": {
+    "nl": "De hele tekst kopiëren",
+    "de": "Den ganzen Text kopieren",
+    "fr": "Copier tout le texte",
+    "es": "Copiar todo el texto"
+  },
+  "Copy": {
+    "nl": "Kopiëren",
+    "de": "Kopieren",
+    "fr": "Copier",
+    "es": "Copiar"
+  },
+  "Copied the part shown.": {
+    "nl": "Het getoonde deel is gekopieerd.",
+    "de": "Der gezeigte Teil ist kopiert.",
+    "fr": "La partie affichée est copiée.",
+    "es": "Se copió la parte mostrada."
+  },
+  "Copied the text.": {
+    "nl": "De tekst is gekopieerd.",
+    "de": "Der Text ist kopiert.",
+    "fr": "Le texte est copié.",
+    "es": "Se copió el texto."
+  },
+  "A column in the middle, easier to read": {
+    "nl": "Een kolom in het midden, makkelijker te lezen",
+    "de": "Eine Spalte in der Mitte, leichter zu lesen",
+    "fr": "Une colonne au milieu, plus facile à lire",
+    "es": "Una columna en el centro, más fácil de leer"
+  },
+  "Narrow": {
+    "nl": "Smal",
+    "de": "Schmal",
+    "fr": "Étroit",
+    "es": "Estrecho"
+  },
+  "The whole width of the window": {
+    "nl": "De hele breedte van het venster",
+    "de": "Die ganze Breite des Fensters",
+    "fr": "Toute la largeur de la fenêtre",
+    "es": "Todo el ancho de la ventana"
+  },
+  "Wide": {
+    "nl": "Breed",
+    "de": "Breit",
+    "fr": "Large",
+    "es": "Ancho"
+  },
+  "Long lines go on over several rows": {
+    "nl": "Lange regels lopen door over meerdere rijen",
+    "de": "Lange Zeilen gehen über mehrere Reihen",
+    "fr": "Les lignes longues continuent sur plusieurs rangées",
+    "es": "Las líneas largas siguen en varias filas"
+  },
+  "Long lines stay on one row and scroll sideways": {
+    "nl": "Lange regels blijven op één rij en schuiven opzij",
+    "de": "Lange Zeilen bleiben in einer Reihe und scrollen seitwärts",
+    "fr": "Les lignes longues restent sur une rangée et défilent sur le côté",
+    "es": "Las líneas largas quedan en una fila y se desplazan de lado"
+  },
+  "No wrap": {
+    "nl": "Niet afbreken",
+    "de": "Kein Umbruch",
+    "fr": "Sans retour",
+    "es": "Sin ajuste"
+  },
+  "Wrap": {
+    "nl": "Afbreken",
+    "de": "Umbruch",
+    "fr": "Retour à la ligne",
+    "es": "Ajustar"
+  },
+  "Find in the part shown": {
+    "nl": "Zoeken in het getoonde deel",
+    "de": "Im gezeigten Teil suchen",
+    "fr": "Rechercher dans la partie affichée",
+    "es": "Buscar en la parte mostrada"
+  },
+  "Find in the text": {
+    "nl": "Zoeken in de tekst",
+    "de": "Im Text suchen",
+    "fr": "Rechercher dans le texte",
+    "es": "Buscar en el texto"
+  },
+  "Find in this file": {
+    "nl": "Zoeken in dit bestand",
+    "de": "In dieser Datei suchen",
+    "fr": "Rechercher dans ce fichier",
+    "es": "Buscar en este archivo"
+  },
+  "Find in this file (Ctrl+F)": {
+    "nl": "Zoeken in dit bestand (Ctrl+F)",
+    "de": "In dieser Datei suchen (Strg+F)",
+    "fr": "Rechercher dans ce fichier (Ctrl+F)",
+    "es": "Buscar en este archivo (Ctrl+F)"
+  },
+  "Copy its sharing link": {
+    "nl": "De deellink kopiëren",
+    "de": "Den Freigabelink kopieren",
+    "fr": "Copier son lien de partage",
+    "es": "Copiar su enlace compartido"
+  },
+  "Make a sharing link and copy it": {
+    "nl": "Een deellink maken en kopiëren",
+    "de": "Freigabelink erstellen und kopieren",
+    "fr": "Créer un lien de partage et le copier",
+    "es": "Crear un enlace compartido y copiarlo"
+  },
+  "Remove the star": {
+    "nl": "Ster weghalen",
+    "de": "Markierung entfernen",
+    "fr": "Retirer des favoris",
+    "es": "Quitar destacado"
+  },
+  "Star": {
+    "nl": "Ster geven",
+    "de": "Markieren",
+    "fr": "Ajouter aux favoris",
+    "es": "Destacar"
+  },
+  "Next": {
+    "nl": "Volgende",
+    "de": "Weiter",
+    "fr": "Suivant",
+    "es": "Siguiente"
+  },
+  "{i} of {n}": {
+    "nl": "{i} van {n}",
+    "de": "{i} von {n}",
+    "fr": "{i} sur {n}",
+    "es": "{i} de {n}"
+  },
+  "Previous": {
+    "nl": "Vorige",
+    "de": "Zurück",
+    "fr": "Précédent",
+    "es": "Anterior"
+  },
+  "double-click to fit": {
+    "nl": "dubbelklik om passend te maken",
+    "de": "Doppelklick zum Einpassen",
+    "fr": "double-clic pour ajuster",
+    "es": "doble clic para ajustar"
+  },
+  "This file is empty.": {
+    "nl": "Dit bestand is leeg.",
+    "de": "Diese Datei ist leer.",
+    "fr": "Ce fichier est vide.",
+    "es": "Este archivo está vacío."
+  },
+  "… this is only the beginning of a long file.": {
+    "nl": "… dit is alleen het begin van een lang bestand.",
+    "de": "… das ist nur der Anfang einer langen Datei.",
+    "fr": "… ce n'est que le début d'un long fichier.",
+    "es": "… esto es solo el principio de un archivo largo."
+  },
+  "Drag to turn it  ·  1 triangle": {
+    "nl": "Sleep om te draaien  ·  1 driehoek",
+    "de": "Ziehen zum Drehen  ·  1 Dreieck",
+    "fr": "Faites glisser pour tourner  ·  1 triangle",
+    "es": "Arrastre para girar  ·  1 triángulo"
+  },
+  "Drag to turn it  ·  {n} triangles": {
+    "nl": "Sleep om te draaien  ·  {n} driehoeken",
+    "de": "Ziehen zum Drehen  ·  {n} Dreiecke",
+    "fr": "Faites glisser pour tourner  ·  {n} triangles",
+    "es": "Arrastre para girar  ·  {n} triángulos"
+  },
+  "1 file inside  ·  {size} unpacked": {
+    "nl": "1 bestand erin  ·  {size} uitgepakt",
+    "de": "1 Datei darin  ·  {size} entpackt",
+    "fr": "1 fichier dedans  ·  {size} une fois extrait",
+    "es": "1 archivo dentro  ·  {size} extraído"
+  },
+  "{n} files inside  ·  {size} unpacked": {
+    "nl": "{n} bestanden erin  ·  {size} uitgepakt",
+    "de": "{n} Dateien darin  ·  {size} entpackt",
+    "fr": "{n} fichiers dedans  ·  {size} une fois extraits",
+    "es": "{n} archivos dentro  ·  {size} extraídos"
+  },
+  "Unzip here": {
+    "nl": "Hier uitpakken",
+    "de": "Hier entpacken",
+    "fr": "Extraire ici",
+    "es": "Extraer aquí"
+  },
+  "Look at it in {editor}": {
+    "nl": "Bekijken in {editor}",
+    "de": "Ansehen in {editor}",
+    "fr": "Afficher dans {editor}",
+    "es": "Ver en {editor}"
+  },
+  "Opens in a new tab; nothing is saved until you choose Edit there.": {
+    "nl": "Opent in een nieuw tabblad; er wordt niets opgeslagen tot je daar Bewerken kiest.",
+    "de": "Öffnet in neuem Tab; nichts wird gespeichert, bis Sie dort Bearbeiten wählen.",
+    "fr": "S'ouvre dans un nouvel onglet ; rien n'est enregistré avant que vous choisissiez Modifier.",
+    "es": "Se abre en una pestaña nueva; no se guarda nada hasta que elija Editar allí."
+  },
+  "You may not download files. Ask an admin.": {
+    "nl": "Je mag geen bestanden downloaden. Vraag het een beheerder.",
+    "de": "Sie dürfen keine Dateien herunterladen. Fragen Sie einen Administrator.",
+    "fr": "Vous ne pouvez pas télécharger de fichiers. Demandez à un administrateur.",
+    "es": "No puede descargar archivos. Pregunte a un administrador."
+  },
+  "Formatted": {
+    "nl": "Opgemaakt",
+    "de": "Formatiert",
+    "fr": "Mis en forme",
+    "es": "Con formato"
+  },
+  "Text": {
+    "nl": "Tekst",
+    "de": "Text",
+    "fr": "Texte",
+    "es": "Texto"
+  },
+  "Welcome to Fileflop": {
+    "nl": "Welkom bij Fileflop",
+    "de": "Willkommen bei Fileflop",
+    "fr": "Bienvenue dans Fileflop",
+    "es": "Bienvenido a Fileflop"
+  },
+  "Your files, tidy and close at hand.": {
+    "nl": "Je bestanden, netjes en dichtbij.",
+    "de": "Ihre Dateien, ordentlich und griffbereit.",
+    "fr": "Vos fichiers, rangés et à portée de main.",
+    "es": "Sus archivos, ordenados y a mano."
+  },
+  "Nobody has an account here yet. You are the first person, and the admin: you can add other people later in the control panel.": {
+    "nl": "Er heeft hier nog niemand een account. Jij bent de eerste, en de beheerder: je kunt later andere mensen toevoegen in Beheer.",
+    "de": "Hier hat noch niemand ein Konto. Sie sind die erste Person und der Administrator: Weitere Personen können Sie später in der Verwaltung hinzufügen.",
+    "fr": "Personne n'a encore de compte ici. Vous êtes la première personne, et l'administrateur : vous pourrez ajouter d'autres personnes plus tard dans l'administration.",
+    "es": "Aún nadie tiene cuenta aquí. Usted es la primera persona y el administrador: puede añadir a otras personas más tarde en Administración."
+  },
+  "Your name to sign in with": {
+    "nl": "Je naam om mee in te loggen",
+    "de": "Ihr Name zum Anmelden",
+    "fr": "Votre nom pour vous connecter",
+    "es": "Su nombre para iniciar sesión"
+  },
+  "Add a few sample files to my folder": {
+    "nl": "Een paar voorbeeldbestanden in mijn map zetten",
+    "de": "Ein paar Beispieldateien in meinen Ordner legen",
+    "fr": "Ajouter quelques fichiers d'exemple à mon dossier",
+    "es": "Añadir algunos archivos de ejemplo a mi carpeta"
+  },
+  "Start": {
+    "nl": "Beginnen",
+    "de": "Los geht's",
+    "fr": "Commencer",
+    "es": "Empezar"
+  },
+  "Make folder": {
+    "nl": "Map maken",
+    "de": "Ordner erstellen",
+    "fr": "Créer le dossier",
+    "es": "Crear carpeta"
+  },
+  "New folder with the selection": {
+    "nl": "Nieuwe map met de selectie",
+    "de": "Neuer Ordner mit der Auswahl",
+    "fr": "Nouveau dossier avec la sélection",
+    "es": "Nueva carpeta con la selección"
+  },
+  "A new folder is made here and the selected one is moved into it.": {
+    "nl": "Hier komt een nieuwe map en het gekozen item gaat erin.",
+    "de": "Hier wird ein neuer Ordner erstellt und das Ausgewählte hineinverschoben.",
+    "fr": "Un nouveau dossier est créé ici et l'élément choisi y est déplacé.",
+    "es": "Se crea aquí una carpeta nueva y lo seleccionado se mueve a ella."
+  },
+  "A new folder is made here and the {n} selected are moved into it.": {
+    "nl": "Hier komt een nieuwe map en de {n} gekozen items gaan erin.",
+    "de": "Hier wird ein neuer Ordner erstellt und die {n} ausgewählten Elemente werden hineinverschoben.",
+    "fr": "Un nouveau dossier est créé ici et les {n} éléments choisis y sont déplacés.",
+    "es": "Se crea aquí una carpeta nueva y los {n} elementos seleccionados se mueven a ella."
+  },
+  "New file": {
+    "nl": "Nieuw bestand",
+    "de": "Neue Datei",
+    "fr": "Nouveau fichier",
+    "es": "Nuevo archivo"
+  },
+  "An empty text file in this folder. Open it to write in it.": {
+    "nl": "Een leeg tekstbestand in deze map. Open het om erin te schrijven.",
+    "de": "Eine leere Textdatei in diesem Ordner. Öffnen Sie sie, um darin zu schreiben.",
+    "fr": "Un fichier texte vide dans ce dossier. Ouvrez-le pour y écrire.",
+    "es": "Un archivo de texto vacío en esta carpeta. Ábralo para escribir en él."
+  },
+  "Make file": {
+    "nl": "Bestand maken",
+    "de": "Datei erstellen",
+    "fr": "Créer le fichier",
+    "es": "Crear archivo"
+  },
+  "Save a copy in your files": {
+    "nl": "Een kopie in je bestanden opslaan",
+    "de": "Eine Kopie in Ihren Dateien speichern",
+    "fr": "Enregistrer une copie dans vos fichiers",
+    "es": "Guardar una copia en sus archivos"
+  },
+  "The pad's text goes into \"{folder}\" as a file. The pad stays as it is. A name that is taken isn't overwritten.": {
+    "nl": "De tekst van de notitie gaat als bestand in \"{folder}\". De notitie blijft zoals hij is. Een naam die al bestaat wordt niet overschreven.",
+    "de": "Der Text der Notiz kommt als Datei in „{folder}“. Die Notiz bleibt, wie sie ist. Ein vergebener Name wird nicht überschrieben.",
+    "fr": "Le texte de la note va dans « {folder} » sous forme de fichier. La note reste telle quelle. Un nom déjà pris n'est pas écrasé.",
+    "es": "El texto de la nota va a «{folder}» como archivo. La nota se queda como está. Un nombre que ya existe no se sobrescribe."
+  },
+  "Save a copy": {
+    "nl": "Kopie opslaan",
+    "de": "Kopie speichern",
+    "fr": "Enregistrer une copie",
+    "es": "Guardar una copia"
+  },
+  "Remove this pad?": {
+    "nl": "Deze notitie verwijderen?",
+    "de": "Diese Notiz entfernen?",
+    "fr": "Retirer cette note ?",
+    "es": "¿Quitar esta nota?"
+  },
+  "\"{name}\" and its history leave your list. They stay under \"Removed pads\" for 30 days and can be brought back from there.": {
+    "nl": "\"{name}\" en de geschiedenis verdwijnen uit je lijst. Ze blijven 30 dagen onder \"Verwijderde notities\" en kunnen daar worden teruggehaald.",
+    "de": "„{name}“ und sein Verlauf verschwinden aus Ihrer Liste. Sie bleiben 30 Tage unter „Entfernte Notizen“ und lassen sich dort zurückholen.",
+    "fr": "« {name} » et son historique quittent votre liste. Ils restent 30 jours dans « Notes retirées » et peuvent être récupérés de là.",
+    "es": "«{name}» y su historial salen de su lista. Quedan 30 días en «Notas quitadas» y se pueden recuperar desde allí."
+  },
+  "Remove the pad": {
+    "nl": "Notitie verwijderen",
+    "de": "Notiz entfernen",
+    "fr": "Retirer la note",
+    "es": "Quitar la nota"
+  },
+  "Rename": {
+    "nl": "Naam wijzigen",
+    "de": "Umbenennen",
+    "fr": "Renommer",
+    "es": "Cambiar nombre"
+  },
+  "Download \"{name}\" as it is, or encrypted?": {
+    "nl": "\"{name}\" downloaden zoals het is, of versleuteld?",
+    "de": "„{name}“ unverändert oder verschlüsselt herunterladen?",
+    "fr": "Télécharger « {name} » tel quel ou chiffré ?",
+    "es": "¿Descargar «{name}» tal cual o cifrado?"
+  },
+  "Download {n} items as it is, or encrypted?": {
+    "nl": "{n} items downloaden zoals ze zijn, of versleuteld?",
+    "de": "{n} Elemente unverändert oder verschlüsselt herunterladen?",
+    "fr": "Télécharger {n} éléments tels quels ou chiffrés ?",
+    "es": "¿Descargar {n} elementos tal cual o cifrados?"
+  },
+  "As it is": {
+    "nl": "Zoals het is",
+    "de": "Unverändert",
+    "fr": "Tel quel",
+    "es": "Tal cual"
+  },
+  "Encrypted": {
+    "nl": "Versleuteld",
+    "de": "Verschlüsselt",
+    "fr": "Chiffré",
+    "es": "Cifrado"
+  },
+  "Download encrypted": {
+    "nl": "Versleuteld downloaden",
+    "de": "Verschlüsselt herunterladen",
+    "fr": "Télécharger chiffré",
+    "es": "Descargar cifrado"
+  },
+  "\"{name}\" comes as a zip file whose files are locked with a password (AES-256).": {
+    "nl": "\"{name}\" komt als zip-bestand waarvan de bestanden met een wachtwoord zijn afgesloten (AES-256).",
+    "de": "„{name}“ kommt als ZIP-Datei, deren Dateien mit einem Passwort verschlossen sind (AES-256).",
+    "fr": "« {name} » arrive dans un fichier zip dont les fichiers sont verrouillés par un mot de passe (AES-256).",
+    "es": "«{name}» llega como archivo ZIP cuyos archivos están protegidos con una contraseña (AES-256)."
+  },
+  "{n} items come as a zip file whose files are locked with a password (AES-256).": {
+    "nl": "{n} items komen als zip-bestand waarvan de bestanden met een wachtwoord zijn afgesloten (AES-256).",
+    "de": "{n} Elemente kommen als ZIP-Datei, deren Dateien mit einem Passwort verschlossen sind (AES-256).",
+    "fr": "{n} éléments arrivent dans un fichier zip dont les fichiers sont verrouillés par un mot de passe (AES-256).",
+    "es": "{n} elementos llegan como archivo ZIP cuyos archivos están protegidos con una contraseña (AES-256)."
+  },
+  "My default password": {
+    "nl": "Mijn standaardwachtwoord",
+    "de": "Mein Standardpasswort",
+    "fr": "Mon mot de passe par défaut",
+    "es": "Mi contraseña predeterminada"
+  },
+  "Type one for this download": {
+    "nl": "Er een typen voor deze download",
+    "de": "Eines für diesen Download eingeben",
+    "fr": "En taper un pour ce téléchargement",
+    "es": "Escribir una para esta descarga"
+  },
+  "Let Fileflop make one": {
+    "nl": "Fileflop er een laten maken",
+    "de": "Von Fileflop erstellen lassen",
+    "fr": "Laisser Fileflop en créer un",
+    "es": "Que Fileflop cree una"
+  },
+  "You see it once, as the download starts.": {
+    "nl": "Je ziet het één keer, als de download begint.",
+    "de": "Sie sehen es einmal, wenn der Download beginnt.",
+    "fr": "Vous le verrez une fois, au début du téléchargement.",
+    "es": "La verá una vez, al empezar la descarga."
+  },
+  "The password of your download": {
+    "nl": "Het wachtwoord van je download",
+    "de": "Das Passwort Ihres Downloads",
+    "fr": "Le mot de passe de votre téléchargement",
+    "es": "La contraseña de su descarga"
+  },
+  "\"{name}\" is locked with this password, made for it alone. Copy it now: it won't be shown again.": {
+    "nl": "\"{name}\" is afgesloten met dit wachtwoord, alleen hiervoor gemaakt. Kopieer het nu: het wordt niet nog eens getoond.",
+    "de": "„{name}“ ist mit diesem Passwort verschlossen, nur dafür erstellt. Kopieren Sie es jetzt: Es wird nicht noch einmal gezeigt.",
+    "fr": "« {name} » est verrouillé par ce mot de passe, créé pour lui seul. Copiez-le maintenant : il ne sera plus affiché.",
+    "es": "«{name}» está protegido con esta contraseña, creada solo para él. Cópiela ahora: no se volverá a mostrar."
+  },
+  "Password copied": {
+    "nl": "Wachtwoord gekopieerd",
+    "de": "Passwort kopiert",
+    "fr": "Mot de passe copié",
+    "es": "Contraseña copiada"
+  },
+  "Done": {
+    "nl": "Klaar",
+    "de": "Fertig",
+    "fr": "Terminé",
+    "es": "Listo"
+  },
+  "Make a zip file": {
+    "nl": "Een zip-bestand maken",
+    "de": "Eine ZIP-Datei erstellen",
+    "fr": "Créer un fichier zip",
+    "es": "Crear un archivo ZIP"
+  },
+  "Packs 1 item into one file, next to it.": {
+    "nl": "Pakt 1 item in één bestand in, ernaast.",
+    "de": "Packt 1 Element in eine Datei daneben.",
+    "fr": "Regroupe 1 élément dans un seul fichier, à côté de lui.",
+    "es": "Empaqueta 1 elemento en un archivo, a su lado."
+  },
+  "Packs {n} items into one file, next to them.": {
+    "nl": "Pakt {n} items in één bestand in, ernaast.",
+    "de": "Packt {n} Elemente in eine Datei daneben.",
+    "fr": "Regroupe {n} éléments dans un seul fichier, à côté d'eux.",
+    "es": "Empaqueta {n} elementos en un archivo, a su lado."
+  },
+  "Zip": {
+    "nl": "Inpakken",
+    "de": "Packen",
+    "fr": "Compresser",
+    "es": "Comprimir"
+  },
+  "This zip file is protected": {
+    "nl": "Dit zip-bestand is beveiligd",
+    "de": "Diese ZIP-Datei ist geschützt",
+    "fr": "Ce fichier zip est protégé",
+    "es": "Este archivo ZIP está protegido"
+  },
+  "Type the password of \"{name}\" to unzip it.": {
+    "nl": "Typ het wachtwoord van \"{name}\" om het uit te pakken.",
+    "de": "Geben Sie das Passwort von „{name}“ ein, um sie zu entpacken.",
+    "fr": "Tapez le mot de passe de « {name} » pour l'extraire.",
+    "es": "Escriba la contraseña de «{name}» para extraerlo."
+  },
+  "That password doesn't open this zip file. Try again.": {
+    "nl": "Dat wachtwoord opent dit zip-bestand niet. Probeer het opnieuw.",
+    "de": "Dieses Passwort öffnet die ZIP-Datei nicht. Versuchen Sie es noch einmal.",
+    "fr": "Ce mot de passe n'ouvre pas ce fichier zip. Réessayez.",
+    "es": "Esa contraseña no abre este archivo ZIP. Inténtelo de nuevo."
+  },
+  "Unzip": {
+    "nl": "Uitpakken",
+    "de": "Entpacken",
+    "fr": "Extraire",
+    "es": "Extraer"
+  },
+  "Move to the trash?": {
+    "nl": "Naar de prullenbak?",
+    "de": "In den Papierkorb?",
+    "fr": "Mettre à la corbeille ?",
+    "es": "¿Mover a la papelera?"
+  },
+  "\"{name}\" will wait in {owner}'s trash. Only {owner} can put it back.": {
+    "nl": "\"{name}\" wacht in de prullenbak van {owner}. Alleen {owner} kan het terugzetten.",
+    "de": "„{name}“ wartet im Papierkorb von {owner}. Nur {owner} kann es wiederherstellen.",
+    "fr": "« {name} » attendra dans la corbeille de {owner}. Seul {owner} peut le restaurer.",
+    "es": "«{name}» esperará en la papelera de {owner}. Solo {owner} puede restaurarlo."
+  },
+  "{n} items will wait in {owner}'s trash. Only {owner} can put it back.": {
+    "nl": "{n} items wachten in de prullenbak van {owner}. Alleen {owner} kan ze terugzetten.",
+    "de": "{n} Elemente warten im Papierkorb von {owner}. Nur {owner} kann sie wiederherstellen.",
+    "fr": "{n} éléments attendront dans la corbeille de {owner}. Seul {owner} peut les restaurer.",
+    "es": "{n} elementos esperarán en la papelera de {owner}. Solo {owner} puede restaurarlos."
+  },
+  "\"{name}\" will wait in the trash, from where you can put it back.": {
+    "nl": "\"{name}\" wacht in de prullenbak, waar je het kunt terugzetten.",
+    "de": "„{name}“ wartet im Papierkorb, wo Sie es wiederherstellen können.",
+    "fr": "« {name} » attendra dans la corbeille, d'où vous pourrez le restaurer.",
+    "es": "«{name}» esperará en la papelera, desde donde puede restaurarlo."
+  },
+  "{n} items will wait in the trash, from where you can put it back.": {
+    "nl": "{n} items wachten in de prullenbak, waar je ze kunt terugzetten.",
+    "de": "{n} Elemente warten im Papierkorb, wo Sie sie wiederherstellen können.",
+    "fr": "{n} éléments attendront dans la corbeille, d'où vous pourrez les restaurer.",
+    "es": "{n} elementos esperarán en la papelera, desde donde puede restaurarlos."
+  },
+  "Move to the trash": {
+    "nl": "Naar de prullenbak",
+    "de": "In den Papierkorb",
+    "fr": "Mettre à la corbeille",
+    "es": "Mover a la papelera"
+  },
+  "Delete for good…": {
+    "nl": "Definitief verwijderen…",
+    "de": "Endgültig löschen…",
+    "fr": "Supprimer définitivement…",
+    "es": "Eliminar definitivamente…"
+  },
+  "Delete for good?": {
+    "nl": "Definitief verwijderen?",
+    "de": "Endgültig löschen?",
+    "fr": "Supprimer définitivement ?",
+    "es": "¿Eliminar definitivamente?"
+  },
+  "\"{name}\" will be gone. This can't be undone.": {
+    "nl": "\"{name}\" is dan weg. Dit kan niet ongedaan worden gemaakt.",
+    "de": "„{name}“ ist dann weg. Das lässt sich nicht rückgängig machen.",
+    "fr": "« {name} » aura disparu. C'est irréversible.",
+    "es": "«{name}» desaparecerá. No se puede deshacer."
+  },
+  "{n} items will be gone. This can't be undone.": {
+    "nl": "{n} items zijn dan weg. Dit kan niet ongedaan worden gemaakt.",
+    "de": "{n} Elemente sind dann weg. Das lässt sich nicht rückgängig machen.",
+    "fr": "{n} éléments auront disparu. C'est irréversible.",
+    "es": "{n} elementos desaparecerán. No se puede deshacer."
+  },
+  "Empty the trash?": {
+    "nl": "Prullenbak legen?",
+    "de": "Papierkorb leeren?",
+    "fr": "Vider la corbeille ?",
+    "es": "¿Vaciar la papelera?"
+  },
+  "1 item will be deleted for good. This can't be undone.": {
+    "nl": "1 item wordt definitief verwijderd. Dit kan niet ongedaan worden gemaakt.",
+    "de": "1 Element wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
+    "fr": "1 élément sera supprimé définitivement. C'est irréversible.",
+    "es": "1 elemento se eliminará definitivamente. No se puede deshacer."
+  },
+  "{n} items will be deleted for good. This can't be undone.": {
+    "nl": "{n} items worden definitief verwijderd. Dit kan niet ongedaan worden gemaakt.",
+    "de": "{n} Elemente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
+    "fr": "{n} éléments seront supprimés définitivement. C'est irréversible.",
+    "es": "{n} elementos se eliminarán definitivamente. No se puede deshacer."
+  },
+  "Copy to…": {
+    "nl": "Kopiëren naar…",
+    "de": "Kopieren nach…",
+    "fr": "Copier vers…",
+    "es": "Copiar a…"
+  },
+  "Move to…": {
+    "nl": "Verplaatsen naar…",
+    "de": "Verschieben nach…",
+    "fr": "Déplacer vers…",
+    "es": "Mover a…"
+  },
+  "Choose the folder for 1 item.": {
+    "nl": "Kies de map voor 1 item.",
+    "de": "Wählen Sie den Ordner für 1 Element.",
+    "fr": "Choisissez le dossier pour 1 élément.",
+    "es": "Elija la carpeta para 1 elemento."
+  },
+  "Choose the folder for {n} items.": {
+    "nl": "Kies de map voor {n} items.",
+    "de": "Wählen Sie den Ordner für {n} Elemente.",
+    "fr": "Choisissez le dossier pour {n} éléments.",
+    "es": "Elija la carpeta para {n} elementos."
+  },
+  "Copy here": {
+    "nl": "Hierheen kopiëren",
+    "de": "Hierher kopieren",
+    "fr": "Copier ici",
+    "es": "Copiar aquí"
+  },
+  "Move here": {
+    "nl": "Hierheen verplaatsen",
+    "de": "Hierher verschieben",
+    "fr": "Déplacer ici",
+    "es": "Mover aquí"
+  },
+  "New folder on the server": {
+    "nl": "Nieuwe map op de server",
+    "de": "Neuer Ordner auf dem Server",
+    "fr": "Nouveau dossier sur le serveur",
+    "es": "Nueva carpeta en el servidor"
+  },
+  "Rename on the server": {
+    "nl": "Naam wijzigen op de server",
+    "de": "Auf dem Server umbenennen",
+    "fr": "Renommer sur le serveur",
+    "es": "Cambiar nombre en el servidor"
+  },
+  "Remove from the bucket?": {
+    "nl": "Uit de bucket verwijderen?",
+    "de": "Aus dem Bucket entfernen?",
+    "fr": "Retirer du bucket ?",
+    "es": "¿Quitar del bucket?"
+  },
+  "Remove from the server?": {
+    "nl": "Van de server verwijderen?",
+    "de": "Vom Server entfernen?",
+    "fr": "Retirer du serveur ?",
+    "es": "¿Quitar del servidor?"
+  },
+  "Remove from the share?": {
+    "nl": "Uit de share verwijderen?",
+    "de": "Aus der Freigabe entfernen?",
+    "fr": "Retirer du partage ?",
+    "es": "¿Quitar del recurso compartido?"
+  },
+  "The folder \"{name}\" will be removed from the bucket, if it is empty. This can't be undone.": {
+    "nl": "De map \"{name}\" wordt uit de bucket verwijderd, als hij leeg is. Dit kan niet ongedaan worden gemaakt.",
+    "de": "Der Ordner „{name}“ wird aus dem Bucket entfernt, wenn er leer ist. Das lässt sich nicht rückgängig machen.",
+    "fr": "Le dossier « {name} » sera retiré du bucket s'il est vide. C'est irréversible.",
+    "es": "La carpeta «{name}» se quitará del bucket si está vacía. No se puede deshacer."
+  },
+  "The folder \"{name}\" will be removed from the server, if it is empty. This can't be undone.": {
+    "nl": "De map \"{name}\" wordt van de server verwijderd, als hij leeg is. Dit kan niet ongedaan worden gemaakt.",
+    "de": "Der Ordner „{name}“ wird vom Server entfernt, wenn er leer ist. Das lässt sich nicht rückgängig machen.",
+    "fr": "Le dossier « {name} » sera retiré du serveur s'il est vide. C'est irréversible.",
+    "es": "La carpeta «{name}» se quitará del servidor si está vacía. No se puede deshacer."
+  },
+  "The folder \"{name}\" will be removed from the share, if it is empty. This can't be undone.": {
+    "nl": "De map \"{name}\" wordt uit de share verwijderd, als hij leeg is. Dit kan niet ongedaan worden gemaakt.",
+    "de": "Der Ordner „{name}“ wird aus der Freigabe entfernt, wenn er leer ist. Das lässt sich nicht rückgängig machen.",
+    "fr": "Le dossier « {name} » sera retiré du partage s'il est vide. C'est irréversible.",
+    "es": "La carpeta «{name}» se quitará del recurso compartido si está vacía. No se puede deshacer."
+  },
+  "\"{name}\" will be deleted in the bucket. There is no trash there, so this can't be undone.": {
+    "nl": "\"{name}\" wordt in de bucket verwijderd. Daar is geen prullenbak, dus dit kan niet ongedaan worden gemaakt.",
+    "de": "„{name}“ wird im Bucket gelöscht. Dort gibt es keinen Papierkorb, daher lässt sich das nicht rückgängig machen.",
+    "fr": "« {name} » sera supprimé dans le bucket. Il n'y a pas de corbeille là-bas : c'est irréversible.",
+    "es": "«{name}» se eliminará en el bucket. Allí no hay papelera, así que no se puede deshacer."
+  },
+  "\"{name}\" will be deleted in the share. There is no trash there, so this can't be undone.": {
+    "nl": "\"{name}\" wordt in de share verwijderd. Daar is geen prullenbak, dus dit kan niet ongedaan worden gemaakt.",
+    "de": "„{name}“ wird in der Freigabe gelöscht. Dort gibt es keinen Papierkorb, daher lässt sich das nicht rückgängig machen.",
+    "fr": "« {name} » sera supprimé dans le partage. Il n'y a pas de corbeille là-bas : c'est irréversible.",
+    "es": "«{name}» se eliminará en el recurso compartido. Allí no hay papelera, así que no se puede deshacer."
+  },
+  "\"{name}\" will be deleted on the server. There is no trash there, so this can't be undone.": {
+    "nl": "\"{name}\" wordt op de server verwijderd. Daar is geen prullenbak, dus dit kan niet ongedaan worden gemaakt.",
+    "de": "„{name}“ wird auf dem Server gelöscht. Dort gibt es keinen Papierkorb, daher lässt sich das nicht rückgängig machen.",
+    "fr": "« {name} » sera supprimé sur le serveur. Il n'y a pas de corbeille là-bas : c'est irréversible.",
+    "es": "«{name}» se eliminará en el servidor. Allí no hay papelera, así que no se puede deshacer."
+  },
+  "Delete this account?": {
+    "nl": "Dit account verwijderen?",
+    "de": "Dieses Konto löschen?",
+    "fr": "Supprimer ce compte ?",
+    "es": "¿Eliminar esta cuenta?"
+  },
+  "{name} can't sign in any more. Their files stay in their folder on the server; nothing is deleted.": {
+    "nl": "{name} kan niet meer inloggen. De bestanden blijven in de eigen map op de server; er wordt niets verwijderd.",
+    "de": "{name} kann sich nicht mehr anmelden. Die Dateien bleiben im eigenen Ordner auf dem Server; nichts wird gelöscht.",
+    "fr": "{name} ne pourra plus se connecter. Ses fichiers restent dans son dossier sur le serveur ; rien n'est supprimé.",
+    "es": "{name} ya no podrá iniciar sesión. Sus archivos se quedan en su carpeta del servidor; no se elimina nada."
+  },
+  "Delete": {
+    "nl": "Verwijderen",
+    "de": "Löschen",
+    "fr": "Supprimer",
+    "es": "Eliminar"
+  },
+  "Delete this group?": {
+    "nl": "Deze groep verwijderen?",
+    "de": "Diese Gruppe löschen?",
+    "fr": "Supprimer ce groupe ?",
+    "es": "¿Eliminar este grupo?"
+  },
+  "The people in \"{name}\" lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted.": {
+    "nl": "De mensen in \"{name}\" verliezen de gedeelde ruimtes en mappen die aan de groep gegeven zijn; een gedeelde ruimte alleen voor groepen blijft dicht voor alle anderen. Er worden geen bestanden verwijderd.",
+    "de": "Die Personen in „{name}“ verlieren die gemeinsamen Bereiche und Ordner der Gruppe; ein gemeinsamer Bereich nur für Gruppen bleibt für alle anderen geschlossen. Keine Dateien werden gelöscht.",
+    "fr": "Les personnes de « {name} » perdent les espaces partagés et les dossiers donnés au groupe ; un espace partagé réservé aux groupes reste fermé à tous les autres. Aucun fichier n'est supprimé.",
+    "es": "Las personas de «{name}» pierden los espacios compartidos y las carpetas dados al grupo; un espacio compartido solo para grupos queda cerrado para los demás. No se elimina ningún archivo."
+  },
+  "Delete group": {
+    "nl": "Groep verwijderen",
+    "de": "Gruppe löschen",
+    "fr": "Supprimer le groupe",
+    "es": "Eliminar grupo"
+  },
+  "Delete this field set?": {
+    "nl": "Deze veldenset verwijderen?",
+    "de": "Diesen Feldsatz löschen?",
+    "fr": "Supprimer cet ensemble de champs ?",
+    "es": "¿Eliminar este conjunto de campos?"
+  },
+  "\"{name}\" and its values go from every file, hidden fields too. This can't be undone.": {
+    "nl": "\"{name}\" en de waarden verdwijnen van elk bestand, ook verborgen velden. Dit kan niet ongedaan worden gemaakt.",
+    "de": "„{name}“ und seine Werte verschwinden aus jeder Datei, auch verborgene Felder. Das lässt sich nicht rückgängig machen.",
+    "fr": "« {name} » et ses valeurs disparaissent de chaque fichier, champs masqués compris. C'est irréversible.",
+    "es": "«{name}» y sus valores desaparecen de todos los archivos, también los campos ocultos. No se puede deshacer."
+  },
+  "Delete it and its values": {
+    "nl": "Set en waarden verwijderen",
+    "de": "Satz und Werte löschen",
+    "fr": "Supprimer l'ensemble et ses valeurs",
+    "es": "Eliminar el conjunto y sus valores"
+  },
+  "Use these defaults for everyone now?": {
+    "nl": "Deze standaarden nu voor iedereen gebruiken?",
+    "de": "Diese Standards jetzt für alle verwenden?",
+    "fr": "Appliquer ces réglages par défaut à tous maintenant ?",
+    "es": "¿Usar estos valores predeterminados para todos ahora?"
+  },
+  "What people chose for the details panel, list or tiles, sorting, columns, hidden files and the sidebar is replaced, yours too. They can change it again. This can't be undone.": {
+    "nl": "Wat mensen kozen voor het detailpaneel, lijst of tegels, sorteren, kolommen, verborgen bestanden en de zijbalk wordt vervangen, ook dat van jou. Ze kunnen het weer wijzigen. Dit kan niet ongedaan worden gemaakt.",
+    "de": "Was Personen für das Detailfeld, Liste oder Kacheln, Sortierung, Spalten, verborgene Dateien und die Seitenleiste gewählt haben, wird ersetzt, auch Ihre Wahl. Sie können es wieder ändern. Das lässt sich nicht rückgängig machen.",
+    "fr": "Ce que chacun a choisi pour le panneau de détails, liste ou vignettes, le tri, les colonnes, les fichiers masqués et la barre latérale est remplacé, vos choix aussi. Chacun peut les modifier ensuite. C'est irréversible.",
+    "es": "Lo que cada persona eligió para el panel de detalles, lista o mosaico, el orden, las columnas, los archivos ocultos y la barra lateral se reemplaza, también lo suyo. Pueden cambiarlo de nuevo. No se puede deshacer."
+  },
+  "Use for everyone": {
+    "nl": "Voor iedereen gebruiken",
+    "de": "Für alle verwenden",
+    "fr": "Appliquer à tous",
+    "es": "Usar para todos"
+  },
+  "Remove external storage?": {
+    "nl": "Externe opslag verwijderen?",
+    "de": "Externen Speicher entfernen?",
+    "fr": "Retirer le stockage externe ?",
+    "es": "¿Quitar el almacenamiento externo?"
+  },
+  "Remove this shared section?": {
+    "nl": "Deze gedeelde ruimte verwijderen?",
+    "de": "Diesen gemeinsamen Bereich entfernen?",
+    "fr": "Retirer cet espace partagé ?",
+    "es": "¿Quitar este espacio compartido?"
+  },
+  "\"{name}\" leaves the sidebar for everyone who saw it. Its files are kept.": {
+    "nl": "\"{name}\" verdwijnt uit de zijbalk van iedereen die hem zag. De bestanden blijven bewaard.",
+    "de": "„{name}“ verschwindet aus der Seitenleiste aller, die ihn sahen. Die Dateien bleiben erhalten.",
+    "fr": "« {name} » quitte la barre latérale de tous ceux qui le voyaient. Ses fichiers sont conservés.",
+    "es": "«{name}» sale de la barra lateral de todos los que lo veían. Sus archivos se conservan."
+  },
+  "Sharing link": {
+    "nl": "Deellink",
+    "de": "Freigabelink",
+    "fr": "Lien de partage",
+    "es": "Enlace compartido"
+  },
+  "1 day": {
+    "nl": "1 dag",
+    "de": "1 Tag",
+    "fr": "1 jour",
+    "es": "1 día"
+  },
+  "{n} days": {
+    "nl": "{n} dagen",
+    "de": "{n} Tage",
+    "fr": "{n} jours",
+    "es": "{n} días"
+  },
+  "30 days": {
+    "nl": "30 dagen",
+    "de": "30 Tage",
+    "fr": "30 jours",
+    "es": "30 días"
+  },
+  "7 days": {
+    "nl": "7 dagen",
+    "de": "7 Tage",
+    "fr": "7 jours",
+    "es": "7 días"
+  },
+  "Never": {
+    "nl": "Nooit",
+    "de": "Nie",
+    "fr": "Jamais",
+    "es": "Nunca"
+  },
+  "Whoever has this link can download \"{name}\", without signing in.": {
+    "nl": "Wie deze link heeft, kan \"{name}\" downloaden, zonder in te loggen.",
+    "de": "Wer diesen Link hat, kann „{name}“ herunterladen, ohne sich anzumelden.",
+    "fr": "Toute personne qui a ce lien peut télécharger « {name} », sans se connecter.",
+    "es": "Quien tenga este enlace puede descargar «{name}» sin iniciar sesión."
+  },
+  "Ended {when}": {
+    "nl": "Afgelopen {when}",
+    "de": "Abgelaufen {when}",
+    "fr": "Terminé {when}",
+    "es": "Terminó {when}"
+  },
+  "1 download so far": {
+    "nl": "Tot nu toe 1 download",
+    "de": "Bisher 1 Download",
+    "fr": "1 téléchargement jusqu'ici",
+    "es": "1 descarga hasta ahora"
+  },
+  "{n} downloads so far": {
+    "nl": "Tot nu toe {n} downloads",
+    "de": "Bisher {n} Downloads",
+    "fr": "{n} téléchargements jusqu'ici",
+    "es": "{n} descargas hasta ahora"
+  },
+  "Let it end after": {
+    "nl": "Laten aflopen na",
+    "de": "Ablaufen lassen nach",
+    "fr": "Fin après",
+    "es": "Que termine después de"
+  },
+  "Sharing is switched off, so this link doesn't work right now.": {
+    "nl": "Delen staat uit, dus deze link werkt nu niet.",
+    "de": "Die Freigabe ist ausgeschaltet, daher funktioniert dieser Link gerade nicht.",
+    "fr": "Le partage est désactivé, ce lien ne fonctionne donc pas pour l'instant.",
+    "es": "El uso compartido está desactivado, así que este enlace no funciona ahora."
+  },
+  "Close": {
+    "nl": "Sluiten",
+    "de": "Schließen",
+    "fr": "Fermer",
+    "es": "Cerrar"
+  },
+  "Stop sharing": {
+    "nl": "Niet meer delen",
+    "de": "Freigabe beenden",
+    "fr": "Arrêter le partage",
+    "es": "Dejar de compartir"
+  },
+  "Make a link to \"{name}\". Whoever has it can download the files in this folder, without signing in.": {
+    "nl": "Maak een link naar \"{name}\". Wie hem heeft, kan de bestanden in deze map downloaden, zonder in te loggen.",
+    "de": "Einen Link zu „{name}“ erstellen. Wer ihn hat, kann die Dateien in diesem Ordner herunterladen, ohne sich anzumelden.",
+    "fr": "Créer un lien vers « {name} ». Toute personne qui l'a peut télécharger les fichiers de ce dossier, sans se connecter.",
+    "es": "Crear un enlace a «{name}». Quien lo tenga puede descargar los archivos de esta carpeta sin iniciar sesión."
+  },
+  "Make a link to \"{name}\". Whoever has it can download this file, without signing in.": {
+    "nl": "Maak een link naar \"{name}\". Wie hem heeft, kan dit bestand downloaden, zonder in te loggen.",
+    "de": "Einen Link zu „{name}“ erstellen. Wer ihn hat, kann diese Datei herunterladen, ohne sich anzumelden.",
+    "fr": "Créer un lien vers « {name} ». Toute personne qui l'a peut télécharger ce fichier, sans se connecter.",
+    "es": "Crear un enlace a «{name}». Quien lo tenga puede descargar este archivo sin iniciar sesión."
+  },
+  "Make link": {
+    "nl": "Link maken",
+    "de": "Link erstellen",
+    "fr": "Créer le lien",
+    "es": "Crear enlace"
+  },
+  "Share with people": {
+    "nl": "Delen met mensen",
+    "de": "Mit Personen teilen",
+    "fr": "Partager avec des personnes",
+    "es": "Compartir con personas"
+  },
+  "The people and groups you choose see \"{name}\" under \"Shared with me\". They can't share it on.": {
+    "nl": "De mensen en groepen die je kiest zien \"{name}\" onder \"Met mij gedeeld\". Ze kunnen het niet verder delen.",
+    "de": "Die Personen und Gruppen, die Sie wählen, sehen „{name}“ unter „Mit mir geteilt“. Sie können ihn nicht weiterteilen.",
+    "fr": "Les personnes et groupes que vous choisissez voient « {name} » dans « Partagés avec moi ». Ils ne peuvent pas le repartager.",
+    "es": "Las personas y grupos que elija verán «{name}» en «Compartidos conmigo». No pueden volver a compartirlo."
+  },
+  "There is nobody else here yet. An admin can add people in the control panel.": {
+    "nl": "Er is hier nog niemand anders. Een beheerder kan mensen toevoegen in Beheer.",
+    "de": "Hier ist noch niemand sonst. Ein Administrator kann Personen in der Verwaltung hinzufügen.",
+    "fr": "Il n'y a encore personne d'autre ici. Un administrateur peut ajouter des personnes dans l'administration.",
+    "es": "Aún no hay nadie más aquí. Un administrador puede añadir personas en Administración."
+  },
+  "group · has it": {
+    "nl": "groep · heeft het",
+    "de": "Gruppe · hat es",
+    "fr": "groupe · l'a déjà",
+    "es": "grupo · ya lo tiene"
+  },
+  "has it": {
+    "nl": "heeft het",
+    "de": "hat es",
+    "fr": "l'a déjà",
+    "es": "ya lo tiene"
+  },
+  "group": {
+    "nl": "groep",
+    "de": "Gruppe",
+    "fr": "groupe",
+    "es": "grupo"
+  },
+  "Access": {
+    "nl": "Toegang",
+    "de": "Zugriff",
+    "fr": "Accès",
+    "es": "Acceso"
+  },
+  "Can edit": {
+    "nl": "Kan bewerken",
+    "de": "Kann bearbeiten",
+    "fr": "Peut modifier",
+    "es": "Puede editar"
+  },
+  "Can view": {
+    "nl": "Kan bekijken",
+    "de": "Kann ansehen",
+    "fr": "Peut afficher",
+    "es": "Puede ver"
+  },
+  "They can add, rename and remove things in it. What they remove goes to your trash.": {
+    "nl": "Ze kunnen er dingen in toevoegen, hernoemen en verwijderen. Wat ze verwijderen gaat naar jouw prullenbak.",
+    "de": "Sie können darin Dinge hinzufügen, umbenennen und entfernen. Was sie entfernen, kommt in Ihren Papierkorb.",
+    "fr": "Ils peuvent y ajouter, renommer et retirer des éléments. Ce qu'ils retirent va dans votre corbeille.",
+    "es": "Pueden añadir, cambiar de nombre y quitar cosas dentro. Lo que quiten va a su papelera."
+  },
+  "They can open and download what is in it, nothing more.": {
+    "nl": "Ze kunnen openen en downloaden wat erin staat, verder niets.",
+    "de": "Sie können öffnen und herunterladen, was darin ist, sonst nichts.",
+    "fr": "Ils peuvent ouvrir et télécharger ce qu'il contient, rien de plus.",
+    "es": "Pueden abrir y descargar lo que hay dentro, nada más."
+  },
+  "To stop sharing with someone, end it in \"Shared by me\".": {
+    "nl": "Wil je stoppen met delen met iemand, doe dat dan in \"Door mij gedeeld\".",
+    "de": "Um die Freigabe für jemanden zu beenden, beenden Sie sie unter „Von mir geteilt“.",
+    "fr": "Pour arrêter de partager avec quelqu'un, arrêtez-le dans « Partagés par moi ».",
+    "es": "Para dejar de compartir con alguien, termínelo en «Compartidos por mí»."
+  },
+  "Share": {
+    "nl": "Delen",
+    "de": "Teilen",
+    "fr": "Partager",
+    "es": "Compartir"
+  },
+  "The folder for external storage": {
+    "nl": "De map voor externe opslag",
+    "de": "Der Ordner für externen Speicher",
+    "fr": "Le dossier du stockage externe",
+    "es": "La carpeta del almacenamiento externo"
+  },
+  "The folder of the shared section": {
+    "nl": "De map van de gedeelde ruimte",
+    "de": "Der Ordner des gemeinsamen Bereichs",
+    "fr": "Le dossier de l'espace partagé",
+    "es": "La carpeta del espacio compartido"
+  },
+  "The volumes given to the container (under /mnt, unless set otherwise).": {
+    "nl": "De volumes die de container heeft gekregen (onder /mnt, tenzij anders ingesteld).",
+    "de": "Die Volumes des Containers (unter /mnt, sofern nicht anders eingestellt).",
+    "fr": "Les volumes donnés au conteneur (sous /mnt, sauf réglage contraire).",
+    "es": "Los volúmenes dados al contenedor (en /mnt, salvo que se indique otra cosa)."
+  },
+  "Up one folder": {
+    "nl": "Eén map omhoog",
+    "de": "Einen Ordner nach oben",
+    "fr": "Dossier parent",
+    "es": "Subir una carpeta"
+  },
+  "No folders here. Give the container a volume under this folder, then look again.": {
+    "nl": "Hier zijn geen mappen. Geef de container een volume onder deze map en kijk dan opnieuw.",
+    "de": "Hier gibt es keine Ordner. Geben Sie dem Container ein Volume unter diesem Ordner und sehen Sie dann noch einmal nach.",
+    "fr": "Aucun dossier ici. Donnez au conteneur un volume sous ce dossier, puis regardez à nouveau.",
+    "es": "No hay carpetas aquí. Dé al contenedor un volumen bajo esta carpeta y vuelva a mirar."
+  },
+  "Choose this folder": {
+    "nl": "Deze map kiezen",
+    "de": "Diesen Ordner wählen",
+    "fr": "Choisir ce dossier",
+    "es": "Elegir esta carpeta"
+  },
+  "Undo": {
+    "nl": "Ongedaan maken",
+    "de": "Rückgängig",
+    "fr": "Annuler l'action",
+    "es": "Deshacer"
+  },
+  "Drop to add to \"{name}\"": {
+    "nl": "Loslaten om toe te voegen aan \"{name}\"",
+    "de": "Loslassen, um zu „{name}“ hinzuzufügen",
+    "fr": "Déposez pour ajouter à « {name} »",
+    "es": "Suelte para añadir a «{name}»"
+  },
+  "Drop to keep it in \"{folder}\" and put its place in the pad": {
+    "nl": "Loslaten om het in \"{folder}\" te bewaren en de plek in de notitie te zetten",
+    "de": "Loslassen, um es in „{folder}“ abzulegen und seinen Ort in die Notiz zu setzen",
+    "fr": "Déposez pour le garder dans « {folder} » et mettre son emplacement dans la note",
+    "es": "Suelte para guardarlo en «{folder}» y poner su ubicación en la nota"
+  },
+  "You were signed out. Please sign in again.": {
+    "nl": "Je bent uitgelogd. Log opnieuw in.",
+    "de": "Sie wurden abgemeldet. Bitte melden Sie sich erneut an.",
+    "fr": "Vous avez été déconnecté. Reconnectez-vous.",
+    "es": "Se cerró su sesión. Vuelva a iniciar sesión."
+  },
+  "The server's answer couldn't be read.": {
+    "nl": "Het antwoord van de server kon niet worden gelezen.",
+    "de": "Die Antwort des Servers ließ sich nicht lesen.",
+    "fr": "La réponse du serveur n'a pas pu être lue.",
+    "es": "No se pudo leer la respuesta del servidor."
+  },
+  "A password needs at least 8 characters.": {
+    "nl": "Een wachtwoord heeft minstens 8 tekens nodig.",
+    "de": "Ein Passwort braucht mindestens 8 Zeichen.",
+    "fr": "Un mot de passe doit avoir au moins 8 caractères.",
+    "es": "Una contraseña necesita al menos 8 caracteres."
+  },
+  "Your choices couldn't be kept: {error}": {
+    "nl": "Je keuzes konden niet worden bewaard: {error}",
+    "de": "Ihre Auswahl ließ sich nicht speichern: {error}",
+    "fr": "Vos choix n'ont pas pu être conservés : {error}",
+    "es": "No se pudieron guardar sus preferencias: {error}"
+  },
+  "That picture is too big: it may have at most {n} KB.": {
+    "nl": "Die afbeelding is te groot: hij mag hoogstens {n} KB zijn.",
+    "de": "Das Bild ist zu groß: Es darf höchstens {n} KB haben.",
+    "fr": "Cette image est trop grande : elle peut faire au plus {n} Ko.",
+    "es": "Esa imagen es demasiado grande: puede tener como máximo {n} KB."
+  },
+  "The picture is in": {
+    "nl": "De afbeelding staat erin",
+    "de": "Das Bild ist eingesetzt",
+    "fr": "L'image est en place",
+    "es": "La imagen está puesta"
+  },
+  "You can look here, but not change anything.": {
+    "nl": "Je kunt hier kijken, maar niets wijzigen.",
+    "de": "Sie können hier schauen, aber nichts ändern.",
+    "fr": "Vous pouvez regarder ici, mais rien modifier.",
+    "es": "Puede mirar aquí, pero no cambiar nada."
+  },
+  "Not known": {
+    "nl": "Onbekend",
+    "de": "Unbekannt",
+    "fr": "Inconnu",
+    "es": "Desconocido"
+  },
+  "Changed": {
+    "nl": "Gewijzigd",
+    "de": "Geändert",
+    "fr": "Modifié",
+    "es": "Modificado"
+  },
+  "Created": {
+    "nl": "Gemaakt",
+    "de": "Erstellt",
+    "fr": "Créé",
+    "es": "Creado"
+  },
+  "Created by": {
+    "nl": "Maker",
+    "de": "Ersteller",
+    "fr": "Créé par",
+    "es": "Creado por"
+  },
+  "Changed by": {
+    "nl": "Bewerker",
+    "de": "Bearbeiter",
+    "fr": "Modifié par",
+    "es": "Editado por"
+  },
+  "Choose someone to share it with.": {
+    "nl": "Kies iemand om het mee te delen.",
+    "de": "Wählen Sie jemanden, mit dem Sie teilen.",
+    "fr": "Choisissez quelqu'un avec qui partager.",
+    "es": "Elija a alguien con quien compartirlo."
+  },
+  "Shared with 1 person": {
+    "nl": "Gedeeld met 1 persoon",
+    "de": "Mit 1 Person geteilt",
+    "fr": "Partagé avec 1 personne",
+    "es": "Compartido con 1 persona"
+  },
+  "Shared with {n} people": {
+    "nl": "Gedeeld met {n} mensen",
+    "de": "Mit {n} Personen geteilt",
+    "fr": "Partagé avec {n} personnes",
+    "es": "Compartido con {n} personas"
+  },
+  "Shared with 1 group": {
+    "nl": "Gedeeld met 1 groep",
+    "de": "Mit 1 Gruppe geteilt",
+    "fr": "Partagé avec 1 groupe",
+    "es": "Compartido con 1 grupo"
+  },
+  "Shared with {n} groups": {
+    "nl": "Gedeeld met {n} groepen",
+    "de": "Mit {n} Gruppen geteilt",
+    "fr": "Partagé avec {n} groupes",
+    "es": "Compartido con {n} grupos"
+  },
+  "Shared with 1 person and 1 group": {
+    "nl": "Gedeeld met 1 persoon en 1 groep",
+    "de": "Mit 1 Person und 1 Gruppe geteilt",
+    "fr": "Partagé avec 1 personne et 1 groupe",
+    "es": "Compartido con 1 persona y 1 grupo"
+  },
+  "Shared with 1 person and {g} groups": {
+    "nl": "Gedeeld met 1 persoon en {g} groepen",
+    "de": "Mit 1 Person und {g} Gruppen geteilt",
+    "fr": "Partagé avec 1 personne et {g} groupes",
+    "es": "Compartido con 1 persona y {g} grupos"
+  },
+  "Shared with {n} people and 1 group": {
+    "nl": "Gedeeld met {n} mensen en 1 groep",
+    "de": "Mit {n} Personen und 1 Gruppe geteilt",
+    "fr": "Partagé avec {n} personnes et 1 groupe",
+    "es": "Compartido con {n} personas y 1 grupo"
+  },
+  "Shared with {n} people and {g} groups": {
+    "nl": "Gedeeld met {n} mensen en {g} groepen",
+    "de": "Mit {n} Personen und {g} Gruppen geteilt",
+    "fr": "Partagé avec {n} personnes et {g} groupes",
+    "es": "Compartido con {n} personas y {g} grupos"
+  },
+  "You may not upload. Ask an admin.": {
+    "nl": "Je mag niet uploaden. Vraag het een beheerder.",
+    "de": "Sie dürfen nicht hochladen. Fragen Sie einen Administrator.",
+    "fr": "Vous ne pouvez pas importer. Demandez à un administrateur.",
+    "es": "No puede subir archivos. Pregunte a un administrador."
+  },
+  "Only the person who shared this folder can do that.": {
+    "nl": "Alleen wie deze map deelde, kan dat doen.",
+    "de": "Nur die Person, die diesen Ordner geteilt hat, kann das.",
+    "fr": "Seule la personne qui a partagé ce dossier peut le faire.",
+    "es": "Solo la persona que compartió esta carpeta puede hacerlo."
+  },
+  "Only {owner} can delete things here for good. Move them to the trash instead.": {
+    "nl": "Alleen {owner} kan hier dingen definitief verwijderen. Zet ze in plaats daarvan in de prullenbak.",
+    "de": "Nur {owner} kann hier endgültig löschen. Verschieben Sie es stattdessen in den Papierkorb.",
+    "fr": "Seul {owner} peut supprimer définitivement ici. Mettez-les plutôt à la corbeille.",
+    "es": "Solo {owner} puede eliminar definitivamente aquí. Muévalos a la papelera en su lugar."
+  },
+  "You may not delete things for good. Ask an admin.": {
+    "nl": "Je mag niets definitief verwijderen. Vraag het een beheerder.",
+    "de": "Sie dürfen nicht endgültig löschen. Fragen Sie einen Administrator.",
+    "fr": "Vous ne pouvez pas supprimer définitivement. Demandez à un administrateur.",
+    "es": "No puede eliminar definitivamente. Pregunte a un administrador."
+  },
+  "You may not make sharing links. Ask an admin.": {
+    "nl": "Je mag geen deellinks maken. Vraag het een beheerder.",
+    "de": "Sie dürfen keine Freigabelinks erstellen. Fragen Sie einen Administrator.",
+    "fr": "Vous ne pouvez pas créer de liens de partage. Demandez à un administrateur.",
+    "es": "No puede crear enlaces compartidos. Pregunte a un administrador."
+  },
+  "Sharing links are switched off here.": {
+    "nl": "Deellinks staan hier uit.",
+    "de": "Freigabelinks sind hier ausgeschaltet.",
+    "fr": "Les liens de partage sont désactivés ici.",
+    "es": "Los enlaces compartidos están desactivados aquí."
+  },
+  "You may not share folders with people. Ask an admin.": {
+    "nl": "Je mag geen mappen met mensen delen. Vraag het een beheerder.",
+    "de": "Sie dürfen keine Ordner mit anderen teilen. Fragen Sie einen Administrator.",
+    "fr": "Vous ne pouvez pas partager de dossiers avec d'autres. Demandez à un administrateur.",
+    "es": "No puede compartir carpetas con otras personas. Pregunte a un administrador."
+  },
+  "You may not use the Scratchpad. Ask an admin.": {
+    "nl": "Je mag het Kladblok niet gebruiken. Vraag het een beheerder.",
+    "de": "Sie dürfen den Notizblock nicht nutzen. Fragen Sie einen Administrator.",
+    "fr": "Vous ne pouvez pas utiliser le Bloc-notes. Demandez à un administrateur.",
+    "es": "No puede usar el Bloc de notas. Pregunte a un administrador."
+  },
+  "You can't put things there.": {
+    "nl": "Daar kun je niets neerzetten.",
+    "de": "Dort können Sie nichts ablegen.",
+    "fr": "Vous ne pouvez rien mettre là.",
+    "es": "No puede poner nada ahí."
+  },
+  "Archive": {
+    "nl": "Archief",
+    "de": "Archiv",
+    "fr": "Archive",
+    "es": "Archivo comprimido"
+  },
+  "Only folders of your own files can be shared with people.": {
+    "nl": "Alleen mappen van je eigen bestanden kunnen met mensen worden gedeeld.",
+    "de": "Nur Ordner Ihrer eigenen Dateien lassen sich mit anderen teilen.",
+    "fr": "Seuls les dossiers de vos propres fichiers peuvent être partagés.",
+    "es": "Solo se pueden compartir carpetas de sus propios archivos."
+  },
+  "Sharing ended": {
+    "nl": "Delen gestopt",
+    "de": "Freigabe beendet",
+    "fr": "Partage arrêté",
+    "es": "Se dejó de compartir"
+  },
+  "\"{name}\" comes encrypted": {
+    "nl": "\"{name}\" komt versleuteld",
+    "de": "„{name}“ kommt verschlüsselt",
+    "fr": "« {name} » arrive chiffré",
+    "es": "«{name}» llega cifrado"
+  },
+  "To the trash": {
+    "nl": "Naar de prullenbak",
+    "de": "In den Papierkorb",
+    "fr": "Vers la corbeille",
+    "es": "A la papelera"
+  },
+  "Add to the collection": {
+    "nl": "Aan de collectie toevoegen",
+    "de": "Zur Sammlung hinzufügen",
+    "fr": "Ajouter à la collection",
+    "es": "Añadir a la colección"
+  },
+  "\"{name}\" already exists here.": {
+    "nl": "\"{name}\" bestaat hier al.",
+    "de": "„{name}“ gibt es hier schon.",
+    "fr": "« {name} » existe déjà ici.",
+    "es": "«{name}» ya existe aquí."
+  },
+  "Fileflop can't show this file, so it is downloaded.": {
+    "nl": "Fileflop kan dit bestand niet tonen, dus het wordt gedownload.",
+    "de": "Fileflop kann diese Datei nicht zeigen, daher wird sie heruntergeladen.",
+    "fr": "Fileflop ne peut pas afficher ce fichier, il est donc téléchargé.",
+    "es": "Fileflop no puede mostrar este archivo, así que se descarga."
+  },
+  "Fileflop can't show this file: it isn't text.": {
+    "nl": "Fileflop kan dit bestand niet tonen: het is geen tekst.",
+    "de": "Fileflop kann diese Datei nicht zeigen: Sie ist kein Text.",
+    "fr": "Fileflop ne peut pas afficher ce fichier : ce n'est pas du texte.",
+    "es": "Fileflop no puede mostrar este archivo: no es texto."
+  },
+  "This file couldn't be shown.": {
+    "nl": "Dit bestand kon niet worden getoond.",
+    "de": "Diese Datei ließ sich nicht zeigen.",
+    "fr": "Ce fichier n'a pas pu être affiché.",
+    "es": "No se pudo mostrar este archivo."
+  },
+  "Your browser shows this in a tab of its own.": {
+    "nl": "Je browser toont dit in een eigen tabblad.",
+    "de": "Ihr Browser zeigt das in einem eigenen Tab.",
+    "fr": "Votre navigateur l'affiche dans son propre onglet.",
+    "es": "Su navegador lo muestra en una pestaña propia."
+  },
+  "Browsers can't play this kind of file. Download it to play it.": {
+    "nl": "Browsers kunnen dit soort bestand niet afspelen. Download het om het af te spelen.",
+    "de": "Browser können diese Art Datei nicht abspielen. Laden Sie sie herunter, um sie abzuspielen.",
+    "fr": "Les navigateurs ne savent pas lire ce type de fichier. Téléchargez-le pour le lire.",
+    "es": "Los navegadores no pueden reproducir este tipo de archivo. Descárguelo para reproducirlo."
+  },
+  "A program or installer: download it to use it.": {
+    "nl": "Een programma of installatiebestand: download het om het te gebruiken.",
+    "de": "Ein Programm oder Installationsprogramm: Laden Sie es herunter, um es zu verwenden.",
+    "fr": "Un programme ou un installateur : téléchargez-le pour l'utiliser.",
+    "es": "Un programa o instalador: descárguelo para usarlo."
+  },
+  "Fileflop can't show this kind of file itself.": {
+    "nl": "Fileflop kan dit soort bestand niet zelf tonen.",
+    "de": "Fileflop kann diese Art Datei nicht selbst zeigen.",
+    "fr": "Fileflop ne peut pas afficher lui-même ce type de fichier.",
+    "es": "Fileflop no puede mostrar por sí mismo este tipo de archivo."
+  },
+  "Give it a name first.": {
+    "nl": "Geef het eerst een naam.",
+    "de": "Geben Sie zuerst einen Namen ein.",
+    "fr": "Donnez-lui d'abord un nom.",
+    "es": "Primero póngale un nombre."
+  },
+  "A name can't contain / \\ or :": {
+    "nl": "Een naam mag geen / \\ of : bevatten",
+    "de": "Ein Name darf kein / \\ oder : enthalten",
+    "fr": "Un nom ne peut pas contenir / \\ ou :",
+    "es": "Un nombre no puede contener / \\ ni :"
+  },
+  "That name is reserved.": {
+    "nl": "Die naam is gereserveerd.",
+    "de": "Dieser Name ist reserviert.",
+    "fr": "Ce nom est réservé.",
+    "es": "Ese nombre está reservado."
+  },
+  "The server answered with an error ({status}).": {
+    "nl": "De server antwoordde met een fout ({status}).",
+    "de": "Der Server antwortete mit einem Fehler ({status}).",
+    "fr": "Le serveur a répondu par une erreur ({status}).",
+    "es": "El servidor respondió con un error ({status})."
+  },
+  "1 item": {
+    "nl": "1 item",
+    "de": "1 Element",
+    "fr": "1 élément",
+    "es": "1 elemento"
+  },
+  "{n} items": {
+    "nl": "{n} items",
+    "de": "{n} Elemente",
+    "fr": "{n} éléments",
+    "es": "{n} elementos"
+  },
+  "Asking the bucket…": {
+    "nl": "De bucket vragen…",
+    "de": "Bucket wird abgefragt…",
+    "fr": "Interrogation du bucket…",
+    "es": "Consultando el bucket…"
+  },
+  "Asking the server…": {
+    "nl": "De server vragen…",
+    "de": "Server wird abgefragt…",
+    "fr": "Interrogation du serveur…",
+    "es": "Consultando el servidor…"
+  },
+  "Asking the share…": {
+    "nl": "De share vragen…",
+    "de": "Freigabe wird abgefragt…",
+    "fr": "Interrogation du partage…",
+    "es": "Consultando el recurso compartido…"
+  },
+  "1 folder": {
+    "nl": "1 map",
+    "de": "1 Ordner",
+    "fr": "1 dossier",
+    "es": "1 carpeta"
+  },
+  "{n} folders": {
+    "nl": "{n} mappen",
+    "de": "{n} Ordner",
+    "fr": "{n} dossiers",
+    "es": "{n} carpetas"
+  },
+  "{folders}, {files} in the bucket": {
+    "nl": "{folders}, {files} in de bucket",
+    "de": "{folders}, {files} im Bucket",
+    "fr": "{folders}, {files} dans le bucket",
+    "es": "{folders}, {files} en el bucket"
+  },
+  "{folders}, {files} in the share": {
+    "nl": "{folders}, {files} in de share",
+    "de": "{folders}, {files} in der Freigabe",
+    "fr": "{folders}, {files} dans le partage",
+    "es": "{folders}, {files} en el recurso compartido"
+  },
+  "{folders}, {files} on the server": {
+    "nl": "{folders}, {files} op de server",
+    "de": "{folders}, {files} auf dem Server",
+    "fr": "{folders}, {files} sur le serveur",
+    "es": "{folders}, {files} en el servidor"
+  },
+  "Working…": {
+    "nl": "Bezig…",
+    "de": "In Arbeit…",
+    "fr": "En cours…",
+    "es": "Trabajando…"
+  },
+  "Clear the selection": {
+    "nl": "Selectie wissen",
+    "de": "Auswahl aufheben",
+    "fr": "Effacer la sélection",
+    "es": "Borrar la selección"
+  },
+  "Copy to My files (to work on it there)": {
+    "nl": "Naar Mijn bestanden kopiëren (om er daar aan te werken)",
+    "de": "Nach Meine Dateien kopieren (um dort daran zu arbeiten)",
+    "fr": "Copier dans Mes fichiers (pour y travailler)",
+    "es": "Copiar a Mis archivos (para trabajar allí)"
+  },
+  "Remove from the bucket…": {
+    "nl": "Uit de bucket verwijderen…",
+    "de": "Aus dem Bucket entfernen…",
+    "fr": "Retirer du bucket…",
+    "es": "Quitar del bucket…"
+  },
+  "Remove from the server…": {
+    "nl": "Van de server verwijderen…",
+    "de": "Vom Server entfernen…",
+    "fr": "Retirer du serveur…",
+    "es": "Quitar del servidor…"
+  },
+  "Remove from the share…": {
+    "nl": "Uit de share verwijderen…",
+    "de": "Aus der Freigabe entfernen…",
+    "fr": "Retirer du partage…",
+    "es": "Quitar del recurso compartido…"
+  },
+  "Ask again": {
+    "nl": "Opnieuw vragen",
+    "de": "Erneut abfragen",
+    "fr": "Redemander",
+    "es": "Volver a consultar"
+  },
+  "Up": {
+    "nl": "Omhoog",
+    "de": "Nach oben",
+    "fr": "Remonter",
+    "es": "Subir"
+  },
+  "The bucket couldn't be asked": {
+    "nl": "De bucket kon niet worden gevraagd",
+    "de": "Der Bucket ließ sich nicht abfragen",
+    "fr": "Le bucket n'a pas pu être interrogé",
+    "es": "No se pudo consultar el bucket"
+  },
+  "The server couldn't be asked": {
+    "nl": "De server kon niet worden gevraagd",
+    "de": "Der Server ließ sich nicht abfragen",
+    "fr": "Le serveur n'a pas pu être interrogé",
+    "es": "No se pudo consultar el servidor"
+  },
+  "The share couldn't be asked": {
+    "nl": "De share kon niet worden gevraagd",
+    "de": "Die Freigabe ließ sich nicht abfragen",
+    "fr": "Le partage n'a pas pu être interrogé",
+    "es": "No se pudo consultar el recurso compartido"
+  },
+  "This folder in the bucket is empty": {
+    "nl": "Deze map in de bucket is leeg",
+    "de": "Dieser Ordner im Bucket ist leer",
+    "fr": "Ce dossier du bucket est vide",
+    "es": "Esta carpeta del bucket está vacía"
+  },
+  "This folder in the share is empty": {
+    "nl": "Deze map in de share is leeg",
+    "de": "Dieser Ordner in der Freigabe ist leer",
+    "fr": "Ce dossier du partage est vide",
+    "es": "Esta carpeta del recurso compartido está vacía"
+  },
+  "This folder on the server is empty": {
+    "nl": "Deze map op de server is leeg",
+    "de": "Dieser Ordner auf dem Server ist leer",
+    "fr": "Ce dossier du serveur est vide",
+    "es": "Esta carpeta del servidor está vacía"
+  },
+  "Drop files onto the page to send them there.": {
+    "nl": "Laat bestanden op de pagina los om ze daarheen te sturen.",
+    "de": "Ziehen Sie Dateien auf die Seite, um sie dorthin zu senden.",
+    "fr": "Déposez des fichiers sur la page pour les y envoyer.",
+    "es": "Suelte archivos en la página para enviarlos allí."
+  },
+  "The server can't be reached. Check the connection and try again.": {
+    "nl": "De server is niet bereikbaar. Controleer de verbinding en probeer het opnieuw.",
+    "de": "Der Server ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+    "fr": "Le serveur est injoignable. Vérifiez la connexion et réessayez.",
+    "es": "No se puede contactar con el servidor. Compruebe la conexión e inténtelo de nuevo."
+  },
+  "That file can't be read.": {
+    "nl": "Dat bestand kan niet worden gelezen.",
+    "de": "Diese Datei lässt sich nicht lesen.",
+    "fr": "Ce fichier ne peut pas être lu.",
+    "es": "No se puede leer ese archivo."
+  },
+  "Edit in {editor}": {
+    "nl": "Bewerken in {editor}",
+    "de": "Bearbeiten in {editor}",
+    "fr": "Modifier dans {editor}",
+    "es": "Editar en {editor}"
+  },
+  "Opens in a new tab. You can look here, but saving keeps a copy in your own files.": {
+    "nl": "Opent in een nieuw tabblad. Je kunt hier kijken, maar opslaan bewaart een kopie in je eigen bestanden.",
+    "de": "Öffnet in neuem Tab. Sie können hier schauen, aber Speichern legt eine Kopie in Ihren eigenen Dateien ab.",
+    "fr": "S'ouvre dans un nouvel onglet. Vous pouvez regarder ici, mais l'enregistrement garde une copie dans vos propres fichiers.",
+    "es": "Se abre en una pestaña nueva. Puede mirar aquí, pero al guardar se guarda una copia en sus propios archivos."
+  },
+  "Opens in a new tab; saving goes back here.": {
+    "nl": "Opent in een nieuw tabblad; opslaan komt hier terug.",
+    "de": "Öffnet in neuem Tab; Speichern schreibt hierher zurück.",
+    "fr": "S'ouvre dans un nouvel onglet ; l'enregistrement revient ici.",
+    "es": "Se abre en una pestaña nueva; al guardar, vuelve aquí."
+  },
+  "\"{name}\"": {
+    "nl": "\"{name}\"",
+    "de": "„{name}“",
+    "fr": "« {name} »",
+    "es": "«{name}»"
+  },
+  "The file had arrived.": {
+    "nl": "Het bestand was aangekomen.",
+    "de": "Die Datei war angekommen.",
+    "fr": "Le fichier était arrivé.",
+    "es": "El archivo había llegado."
+  },
+  "All {n} files had arrived.": {
+    "nl": "Alle {n} bestanden waren aangekomen.",
+    "de": "Alle {n} Dateien waren angekommen.",
+    "fr": "Les {n} fichiers étaient arrivés.",
+    "es": "Los {n} archivos habían llegado."
+  },
+  "\"{name}\" didn't arrive; nothing of it was kept.": {
+    "nl": "\"{name}\" is niet aangekomen; er is niets van bewaard.",
+    "de": "„{name}“ ist nicht angekommen; nichts davon wurde behalten.",
+    "fr": "« {name} » n'est pas arrivé ; rien n'en a été gardé.",
+    "es": "«{name}» no llegó; no se guardó nada de él."
+  },
+  "{arrived} of {files} arrived; \"{name}\" didn't. Nothing of a file cut off is kept.": {
+    "nl": "{arrived} van {files} aangekomen; \"{name}\" niet. Van een afgebroken bestand wordt niets bewaard.",
+    "de": "{arrived} von {files} angekommen; „{name}“ nicht. Von einer abgebrochenen Datei wird nichts behalten.",
+    "fr": "{arrived} sur {files} arrivés ; « {name} » non. Rien n'est gardé d'un fichier interrompu.",
+    "es": "Llegaron {arrived} de {files}; «{name}» no. No se guarda nada de un archivo cortado."
+  },
+  "{arrived} of {files} arrived; \"{name}\" and {more} more didn't. Nothing of a file cut off is kept.": {
+    "nl": "{arrived} van {files} aangekomen; \"{name}\" en {more} andere niet. Van een afgebroken bestand wordt niets bewaard.",
+    "de": "{arrived} von {files} angekommen; „{name}“ und {more} weitere nicht. Von einer abgebrochenen Datei wird nichts behalten.",
+    "fr": "{arrived} sur {files} arrivés ; « {name} » et {more} autres non. Rien n'est gardé d'un fichier interrompu.",
+    "es": "Llegaron {arrived} de {files}; «{name}» y {more} más no. No se guarda nada de un archivo cortado."
+  },
+  "{arrived} of {files} arrived.": {
+    "nl": "{arrived} van {files} aangekomen.",
+    "de": "{arrived} von {files} angekommen.",
+    "fr": "{arrived} sur {files} arrivés.",
+    "es": "Llegaron {arrived} de {files}."
+  },
+  "{arrived} of {files} arrived; {failed} didn't.": {
+    "nl": "{arrived} van {files} aangekomen; {failed} niet.",
+    "de": "{arrived} von {files} angekommen; {failed} nicht.",
+    "fr": "{arrived} sur {files} arrivés ; {failed} non.",
+    "es": "Llegaron {arrived} de {files}; {failed} no."
+  },
+  "Reading the folder…": {
+    "nl": "De map lezen…",
+    "de": "Ordner wird gelesen…",
+    "fr": "Lecture du dossier…",
+    "es": "Leyendo la carpeta…"
+  },
+  "Reading the folder… 1 file found": {
+    "nl": "De map lezen… 1 bestand gevonden",
+    "de": "Ordner wird gelesen… 1 Datei gefunden",
+    "fr": "Lecture du dossier… 1 fichier trouvé",
+    "es": "Leyendo la carpeta… 1 archivo encontrado"
+  },
+  "Reading the folder… {n} files found": {
+    "nl": "De map lezen… {n} bestanden gevonden",
+    "de": "Ordner wird gelesen… {n} Dateien gefunden",
+    "fr": "Lecture du dossier… {n} fichiers trouvés",
+    "es": "Leyendo la carpeta… {n} archivos encontrados"
+  },
+  "a few seconds left": {
+    "nl": "nog een paar seconden",
+    "de": "noch wenige Sekunden",
+    "fr": "encore quelques secondes",
+    "es": "quedan unos segundos"
+  },
+  "{n} s left": {
+    "nl": "nog {n} s",
+    "de": "noch {n} s",
+    "fr": "encore {n} s",
+    "es": "quedan {n} s"
+  },
+  "{n} min left": {
+    "nl": "nog {n} min",
+    "de": "noch {n} Min.",
+    "fr": "encore {n} min",
+    "es": "quedan {n} min"
+  },
+  "{h} h {m} min left": {
+    "nl": "nog {h} u {m} min",
+    "de": "noch {h} Std. {m} Min.",
+    "fr": "encore {h} h {m} min",
+    "es": "quedan {h} h {m} min"
+  },
+  "That folder is empty: nothing to upload": {
+    "nl": "Die map is leeg: niets om te uploaden",
+    "de": "Dieser Ordner ist leer: nichts zum Hochladen",
+    "fr": "Ce dossier est vide : rien à importer",
+    "es": "Esa carpeta está vacía: no hay nada que subir"
+  },
+  "Uploaded \"{name}\" ({files})": {
+    "nl": "\"{name}\" geüpload ({files})",
+    "de": "„{name}“ hochgeladen ({files})",
+    "fr": "« {name} » importé ({files})",
+    "es": "«{name}» subido ({files})"
+  },
+  "Uploaded 1 file": {
+    "nl": "1 bestand geüpload",
+    "de": "1 Datei hochgeladen",
+    "fr": "1 fichier importé",
+    "es": "1 archivo subido"
+  },
+  "Uploaded {files}": {
+    "nl": "{files} geüpload",
+    "de": "{files} hochgeladen",
+    "fr": "{files} importés",
+    "es": "{files} subidos"
+  },
+  "Uploading folders is switched off here.": {
+    "nl": "Mappen uploaden staat hier uit.",
+    "de": "Das Hochladen von Ordnern ist hier ausgeschaltet.",
+    "fr": "L'import de dossiers est désactivé ici.",
+    "es": "Subir carpetas está desactivado aquí."
+  },
+  "A folder can't be put into a pad. Drop files.": {
+    "nl": "Een map kan niet in een notitie. Laat bestanden los.",
+    "de": "Ein Ordner passt nicht in eine Notiz. Legen Sie Dateien ab.",
+    "fr": "Un dossier ne peut pas aller dans une note. Déposez des fichiers.",
+    "es": "Una carpeta no puede ir en una nota. Suelte archivos."
+  },
+  "Part of what was dropped couldn't be read by the browser. The rest is uploaded.": {
+    "nl": "Een deel van wat je losliet, kon de browser niet lezen. De rest wordt geüpload.",
+    "de": "Einen Teil des Abgelegten konnte der Browser nicht lesen. Der Rest wird hochgeladen.",
+    "fr": "Le navigateur n'a pas pu lire une partie de ce qui a été déposé. Le reste est importé.",
+    "es": "El navegador no pudo leer parte de lo que soltó. El resto se sube."
+  },
+  "Upload stopped": {
+    "nl": "Uploaden gestopt",
+    "de": "Hochladen angehalten",
+    "fr": "Import arrêté",
+    "es": "Subida detenida"
+  },
+  "Couldn't upload \"{name}\"": {
+    "nl": "Kon \"{name}\" niet uploaden",
+    "de": "„{name}“ nicht hochgeladen",
+    "fr": "Impossible d'importer « {name} »",
+    "es": "No se pudo subir «{name}»"
+  },
+  "Uploading {what}": {
+    "nl": "{what} uploaden",
+    "de": "{what} wird hochgeladen",
+    "fr": "Import de {what}",
+    "es": "Subiendo {what}"
+  },
+  "Dismiss": {
+    "nl": "Sluiten",
+    "de": "Schließen",
+    "fr": "Fermer",
+    "es": "Cerrar"
+  },
+  "{arrived} of {files}": {
+    "nl": "{arrived} van {files}",
+    "de": "{arrived} von {files}",
+    "fr": "{arrived} sur {files}",
+    "es": "{arrived} de {files}"
+  },
+  "{sent} of {total}": {
+    "nl": "{sent} van {total}",
+    "de": "{sent} von {total}",
+    "fr": "{sent} sur {total}",
+    "es": "{sent} de {total}"
+  },
+  "Finishing…": {
+    "nl": "Afronden…",
+    "de": "Wird abgeschlossen…",
+    "fr": "Finalisation…",
+    "es": "Terminando…"
+  },
+  "Comments": {
+    "nl": "Opmerkingen",
+    "de": "Kommentare",
+    "fr": "Commentaires",
+    "es": "Comentarios"
+  },
+  "Comments ({n})": {
+    "nl": "Opmerkingen ({n})",
+    "de": "Kommentare ({n})",
+    "fr": "Commentaires ({n})",
+    "es": "Comentarios ({n})"
+  },
+  "Details": {
+    "nl": "Details",
+    "de": "Details",
+    "fr": "Détails",
+    "es": "Detalles"
+  },
+  "Looking for comments…": {
+    "nl": "Opmerkingen zoeken…",
+    "de": "Kommentare werden gesucht…",
+    "fr": "Recherche des commentaires…",
+    "es": "Buscando comentarios…"
+  },
+  "The comments couldn't be read. {error}": {
+    "nl": "De opmerkingen konden niet worden gelezen. {error}",
+    "de": "Die Kommentare ließen sich nicht lesen. {error}",
+    "fr": "Les commentaires n'ont pas pu être lus. {error}",
+    "es": "No se pudieron leer los comentarios. {error}"
+  },
+  "No comments yet.": {
+    "nl": "Nog geen opmerkingen.",
+    "de": "Noch keine Kommentare.",
+    "fr": "Aucun commentaire pour l'instant.",
+    "es": "Aún no hay comentarios."
+  },
+  "Write the first one below. Everyone who can see this here can read it.": {
+    "nl": "Schrijf hieronder de eerste. Iedereen die dit hier kan zien, kan hem lezen.",
+    "de": "Schreiben Sie unten den ersten. Alle, die dies hier sehen, können ihn lesen.",
+    "fr": "Écrivez le premier ci-dessous. Tous ceux qui voient ceci peuvent le lire.",
+    "es": "Escriba el primero abajo. Todos los que vean esto aquí pueden leerlo."
+  },
+  "You can't change files here, but you may comment.": {
+    "nl": "Je kunt hier geen bestanden wijzigen, maar je mag wel reageren.",
+    "de": "Sie können hier keine Dateien ändern, aber kommentieren.",
+    "fr": "Vous ne pouvez pas modifier les fichiers ici, mais vous pouvez commenter.",
+    "es": "No puede cambiar archivos aquí, pero sí comentar."
+  },
+  "Write a comment (files here are look-only)…": {
+    "nl": "Schrijf een opmerking (bestanden hier zijn alleen te bekijken)…",
+    "de": "Kommentar schreiben (Dateien hier nur ansehen)…",
+    "fr": "Écrire un commentaire (fichiers ici en lecture seule)…",
+    "es": "Escribir un comentario (aquí los archivos son solo de lectura)…"
+  },
+  "Write a comment…": {
+    "nl": "Schrijf een opmerking…",
+    "de": "Kommentar schreiben…",
+    "fr": "Écrire un commentaire…",
+    "es": "Escribir un comentario…"
+  },
+  "Cmd+Enter sends": {
+    "nl": "Cmd+Enter verstuurt",
+    "de": "Cmd+Enter sendet",
+    "fr": "Cmd+Entrée envoie",
+    "es": "Cmd+Intro envía"
+  },
+  "Ctrl+Enter sends": {
+    "nl": "Ctrl+Enter verstuurt",
+    "de": "Strg+Enter sendet",
+    "fr": "Ctrl+Entrée envoie",
+    "es": "Ctrl+Intro envía"
+  },
+  "Send": {
+    "nl": "Versturen",
+    "de": "Senden",
+    "fr": "Envoyer",
+    "es": "Enviar"
+  },
+  "Sending…": {
+    "nl": "Versturen…",
+    "de": "Wird gesendet…",
+    "fr": "Envoi…",
+    "es": "Enviando…"
+  },
+  "{when} · changed": {
+    "nl": "{when} · gewijzigd",
+    "de": "{when} · geändert",
+    "fr": "{when} · modifié",
+    "es": "{when} · modificado"
+  },
+  "Save": {
+    "nl": "Opslaan",
+    "de": "Speichern",
+    "fr": "Enregistrer",
+    "es": "Guardar"
+  },
+  "Remove it?": {
+    "nl": "Verwijderen?",
+    "de": "Entfernen?",
+    "fr": "Le retirer ?",
+    "es": "¿Quitarlo?"
+  },
+  "Yes, remove": {
+    "nl": "Ja, verwijderen",
+    "de": "Ja, entfernen",
+    "fr": "Oui, retirer",
+    "es": "Sí, quitar"
+  },
+  "No": {
+    "nl": "Nee",
+    "de": "Nein",
+    "fr": "Non",
+    "es": "No"
+  },
+  "Take off": {
+    "nl": "Weghalen",
+    "de": "Abnehmen",
+    "fr": "Retirer",
+    "es": "Quitar"
+  },
+  "Take this set and its values off the file": {
+    "nl": "Deze set en de waarden van het bestand weghalen",
+    "de": "Diesen Satz und seine Werte von der Datei nehmen",
+    "fr": "Retirer cet ensemble et ses valeurs du fichier",
+    "es": "Quitar este conjunto y sus valores del archivo"
+  },
+  "Add details": {
+    "nl": "Details toevoegen",
+    "de": "Details hinzufügen",
+    "fr": "Ajouter des détails",
+    "es": "Añadir detalles"
+  },
+  "Give this file a set of fields": {
+    "nl": "Dit bestand een set velden geven",
+    "de": "Dieser Datei einen Feldsatz geben",
+    "fr": "Donner un ensemble de champs à ce fichier",
+    "es": "Dar a este archivo un conjunto de campos"
+  },
+  "Yes": {
+    "nl": "Ja",
+    "de": "Ja",
+    "fr": "Oui",
+    "es": "Sí"
+  },
+  "Choose…": {
+    "nl": "Kiezen…",
+    "de": "Wählen…",
+    "fr": "Choisir…",
+    "es": "Elegir…"
+  },
+  "Like {example}": {
+    "nl": "Bijvoorbeeld {example}",
+    "de": "Zum Beispiel {example}",
+    "fr": "Par exemple {example}",
+    "es": "Por ejemplo {example}"
+  },
+  "Fields": {
+    "nl": "Velden",
+    "de": "Felder",
+    "fr": "Champs",
+    "es": "Campos"
+  }
 }

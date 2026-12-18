@@ -1,6 +1,7 @@
 //! The page's state and what happens when the person does something. Files live on the server:
 //! every change is a request, and the answer says what to show.
 
+use crate::lang::{t, tf, tn};
 use crate::model::{self, Entry, Kind, OWN_DIR};
 use crate::tracked::Tracked;
 use crate::net::{self, Body};
@@ -949,7 +950,7 @@ impl FileflopApp {
             inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
                 if signed_out && app.user.is_some() {
                     app.signed_out();
-                    app.sign_in.error = Some("You were signed out. Please sign in again.".into());
+                    app.sign_in.error = Some(t("You were signed out. Please sign in again.").into());
                     return;
                 }
                 done(app, result)
@@ -971,7 +972,7 @@ impl FileflopApp {
             inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| {
                 if signed_out && app.user.is_some() {
                     app.signed_out();
-                    app.sign_in.error = Some("You were signed out. Please sign in again.".into());
+                    app.sign_in.error = Some(t("You were signed out. Please sign in again.").into());
                     return;
                 }
                 done(app, pixels)
@@ -982,7 +983,7 @@ impl FileflopApp {
 
     fn send<T: DeserializeOwned + 'static>(&self, method: &'static str, url: String, body: Body, done: impl FnOnce(&mut FileflopApp, Result<T, String>) + 'static) {
         self.send_raw(method, url, body, move |app, r| {
-            let r = r.and_then(|bytes| serde_json::from_slice::<T>(&bytes).map_err(|_| "The server's answer couldn't be read.".to_string()));
+            let r = r.and_then(|bytes| serde_json::from_slice::<T>(&bytes).map_err(|_| t("The server's answer couldn't be read.").to_string()));
             done(app, r)
         });
     }
@@ -1083,7 +1084,7 @@ impl FileflopApp {
 
     pub fn first_user(&mut self, name: &str, password: &str, samples: bool) -> Result<(), String> {
         if password.chars().count() < 8 {
-            return Err("A password needs at least 8 characters.".into());
+            return Err(t("A password needs at least 8 characters.").into());
         }
         let body = FirstRun { name: name.trim().to_string(), password: password.to_string(), samples };
         self.busy += 1;
@@ -1345,7 +1346,7 @@ impl FileflopApp {
         if self.user.is_some() {
             self.post("/api/prefs", &fileflop_shared::start::chosen(&self.settings, &self.given), |app, r: Result<Prefs, String>| {
                 if let Err(e) = r {
-                    app.oops(format!("Your choices couldn't be kept: {e}"));
+                    app.oops(tf("Your choices couldn't be kept: {error}", &[("error", &e)]));
                 }
             });
         }
@@ -1452,8 +1453,8 @@ impl FileflopApp {
             net::spawn(async move {
                 let read = net::read_file(&file).await;
                 inbox.borrow_mut().push(Box::new(move |app: &mut FileflopApp| match read {
-                    Ok(bytes) if bytes.len() > MOST_PICTURE => app.oops(format!("That picture is too big: it may have at most {} KB.", MOST_PICTURE / 1024)),
-                    Ok(bytes) => app.control_op(AdminOp::SetPicture { bytes }, "The picture is in"),
+                    Ok(bytes) if bytes.len() > MOST_PICTURE => app.oops(tf("That picture is too big: it may have at most {n} KB.", &[("n", &(MOST_PICTURE / 1024))])),
+                    Ok(bytes) => app.control_op(AdminOp::SetPicture { bytes }, t("The picture is in")),
                     Err(e) => app.oops(e),
                 }));
                 ctx.request_repaint();
@@ -1503,7 +1504,7 @@ impl FileflopApp {
         if self.writable() {
             Ok(())
         } else {
-            Err("You can look here, but not change anything.".into())
+            Err(t("You can look here, but not change anything.").into())
         }
     }
 
@@ -1703,7 +1704,7 @@ impl FileflopApp {
     fn remote_writable(&mut self) -> bool {
         let ok = self.remote.as_ref().map(|r| r.mount.writable).unwrap_or(false);
         if !ok {
-            self.oops("You can look here, but not change anything.");
+            self.oops(t("You can look here, but not change anything."));
         }
         ok
     }
@@ -2476,10 +2477,10 @@ impl FileflopApp {
         let who = self.detail_for(e).who.clone();
         let asked = who.is_none();
         let (made, made_by, changed_by) = who.unwrap_or_default();
-        let or = |v: Option<String>| v.unwrap_or_else(|| if asked { "…" } else { "Not known" }.into());
-        let mut v = vec![("Created".into(), or(made.map(model::full_time))), ("Created by".into(), or(made_by)), ("Changed".into(), model::full_time(e.modified))];
+        let or = |v: Option<String>| v.unwrap_or_else(|| if asked { "…" } else { t("Not known") }.into());
+        let mut v = vec![(t("Created").into(), or(made.map(model::full_time))), (t("Created by").into(), or(made_by)), (t("Changed").into(), model::full_time(e.modified))];
         if !e.is_dir {
-            v.push(("Changed by".into(), or(changed_by)));
+            v.push((t("Changed by").into(), or(changed_by)));
         }
         v
     }
@@ -2579,16 +2580,17 @@ impl FileflopApp {
     /// (chosen as `GROUP_MARK` and their id).
     pub fn share_with(&mut self, rel: &str, chosen: Vec<String>, writable: bool) -> Result<(), String> {
         if chosen.is_empty() {
-            return Err("Choose someone to share it with.".into());
+            return Err(t("Choose someone to share it with.").into());
         }
         let (groups, names): (Vec<String>, Vec<String>) = chosen.into_iter().partition(|c| c.starts_with(GROUP_MARK));
         let groups: Vec<String> = groups.into_iter().map(|g| g[GROUP_MARK.len()..].to_string()).collect();
         let said = match (names.len(), groups.len()) {
-            (1, 0) => "Shared with 1 person".to_string(),
-            (n, 0) => format!("Shared with {n} people"),
-            (0, 1) => "Shared with 1 group".to_string(),
-            (0, g) => format!("Shared with {g} groups"),
-            (n, g) => format!("Shared with {n} {} and {g} {}", if n == 1 { "person" } else { "people" }, if g == 1 { "group" } else { "groups" }),
+            (n, 0) => tn(n, "Shared with 1 person", "Shared with {n} people"),
+            (0, g) => tn(g, "Shared with 1 group", "Shared with {n} groups"),
+            (1, 1) => t("Shared with 1 person and 1 group").to_string(),
+            (1, g) => tf("Shared with 1 person and {g} groups", &[("g", &g)]),
+            (n, 1) => tf("Shared with {n} people and 1 group", &[("n", &n)]),
+            (n, g) => tf("Shared with {n} people and {g} groups", &[("n", &n), ("g", &g)]),
         };
         self.share_op(ShareOp::Give { path: format!("/{rel}"), to: names, writable, groups }, said);
         Ok(())
@@ -2690,7 +2692,7 @@ impl FileflopApp {
             return;
         }
         if !self.may().upload {
-            return self.oops("You may not upload. Ask an admin.");
+            return self.oops(t("You may not upload. Ask an admin."));
         }
         let url_of: Box<dyn Fn(&str) -> String> = if self.place == Place::Remote {
             if !self.remote_writable() {
@@ -2728,27 +2730,27 @@ impl FileflopApp {
             Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Restore(_) | Action::Star(_) | Action::AskShare(_) | Action::QuickShare(_) | Action::StopLink(_)
         ) || (matches!(action, Action::AddFiles) && self.place != Place::Remote);
         if changes && !self.writable() {
-            self.oops("You can look here, but not change anything.");
+            self.oops(t("You can look here, but not change anything."));
             return;
         }
         if matches!(action, Action::AskShare(_) | Action::QuickShare(_) | Action::StopLink(_) | Action::Restore(_) | Action::AskShareWith(_)) && self.in_shared() {
-            self.oops("Only the person who shared this folder can do that.");
+            self.oops(t("Only the person who shared this folder can do that."));
             return;
         }
         if let (Action::AskDeleteForGood(_), Some(owner)) = (&action, self.shared_by()) {
-            self.oops(format!("Only {owner} can delete things here for good. Move them to the trash instead."));
+            self.oops(tf("Only {owner} can delete things here for good. Move them to the trash instead.", &[("owner", &owner)]));
             return;
         }
         // What is switched off for the person (the server refuses it too).
         let may = self.may();
         let off = match &action {
-            Action::AddFiles if !may.upload => Some("You may not upload. Ask an admin."),
-            Action::AskDeleteForGood(_) if !may.empty_trash => Some("You may not delete things for good. Ask an admin."),
-            Action::SaveCopy(_) | Action::SaveEncrypted(_) if !may.download => Some("You may not download files. Ask an admin."),
-            Action::AskShare(_) | Action::QuickShare(_) if !may.links || !may.download => Some("You may not make sharing links. Ask an admin."),
-            Action::QuickShare(_) if !self.features().sharing => Some("Sharing links are switched off here."),
-            Action::AskShareWith(_) if !may.share => Some("You may not share folders with people. Ask an admin."),
-            Action::Go(Place::Pads) if !may.pad => Some("You may not use the Scratchpad. Ask an admin."),
+            Action::AddFiles if !may.upload => Some(t("You may not upload. Ask an admin.")),
+            Action::AskDeleteForGood(_) if !may.empty_trash => Some(t("You may not delete things for good. Ask an admin.")),
+            Action::SaveCopy(_) | Action::SaveEncrypted(_) if !may.download => Some(t("You may not download files. Ask an admin.")),
+            Action::AskShare(_) | Action::QuickShare(_) if !may.links || !may.download => Some(t("You may not make sharing links. Ask an admin.")),
+            Action::QuickShare(_) if !self.features().sharing => Some(t("Sharing links are switched off here.")),
+            Action::AskShareWith(_) if !may.share => Some(t("You may not share folders with people. Ask an admin.")),
+            Action::Go(Place::Pads) if !may.pad => Some(t("You may not use the Scratchpad. Ask an admin.")),
             _ => None,
         };
         if let Some(text) = off {
@@ -2763,7 +2765,7 @@ impl FileflopApp {
             Action::OpenRemote(id) => self.open_remote(&id),
             Action::SendTo(paths, index) => {
                 let Some(root) = self.roots.get(index).cloned().filter(|r| r.writable) else {
-                    self.oops("You can't put things there.");
+                    self.oops(t("You can't put things there."));
                     return;
                 };
                 self.op(Op::SendTo { paths, to: root.id }, |_, _| {});
@@ -2839,7 +2841,7 @@ impl FileflopApp {
             }
             Action::AskZip(paths) => {
                 if let Some(first) = paths.first() {
-                    let name = if paths.len() == 1 { first.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Archive".into()) } else { "Archive".into() };
+                    let name = if paths.len() == 1 { first.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| t("Archive").into()) } else { t("Archive").into() };
                     self.dialog = Some(Dialog::ZipName { paths, name });
                 }
             }
@@ -2849,7 +2851,7 @@ impl FileflopApp {
             Action::QuickShare(p) => self.quick_share(&p),
             Action::AskShareWith(p) => {
                 if self.root_kind() != Some(RootKind::Home) {
-                    self.oops("Only folders of your own files can be shared with people.");
+                    self.oops(t("Only folders of your own files can be shared with people."));
                     return;
                 }
                 if self.people.is_none() || self.share_groups.is_none() {
@@ -2862,7 +2864,7 @@ impl FileflopApp {
                 let chosen = have.iter().map(|s| self.share_key(s)).collect();
                 self.dialog = Some(Dialog::ShareWith { rel, chosen, writable });
             }
-            Action::EndShare(id) => self.share_op(ShareOp::End { id }, "Sharing ended".into()),
+            Action::EndShare(id) => self.share_op(ShareOp::End { id }, t("Sharing ended").into()),
             Action::Unzip(path) => self.op(Op::Unzip { path, password: None }, |_, _| {}),
             Action::SaveCopy(paths) => match self.settings.encrypt {
                 EncryptDownloads::Never => self.plain_download(&paths),
@@ -2910,7 +2912,7 @@ impl FileflopApp {
     /// settings say.
     pub fn ticket_download(&mut self, paths: Vec<PathBuf>, encrypt: Option<bool>, password: ZipPassword) {
         let Some((root, paths)) = self.one_place_of(&paths) else {
-            return self.oops(crate::starred::ONE_PLACE);
+            return self.oops(crate::lang::look(crate::starred::ONE_PLACE));
         };
         let ask = DownloadAsk { root, paths, encrypt, password };
         self.post("/api/download", &ask, |app, r: Result<DownloadReady, String>| match r {
@@ -2918,7 +2920,7 @@ impl FileflopApp {
                 net::download(&format!("/api/ticket/{}", net::encode(&ready.ticket)));
                 match ready.password {
                     Some(password) => app.dialog = Some(Dialog::MadePassword { password, name: ready.name }),
-                    None if ready.encrypted => app.toast(format!("\"{}\" comes encrypted", ready.name)),
+                    None if ready.encrypted => app.toast(tf("\"{name}\" comes encrypted", &[("name", &ready.name)])),
                     None => {}
                 }
             }
@@ -2959,7 +2961,7 @@ impl FileflopApp {
 
     pub fn do_target(&mut self, paths: Vec<PathBuf>, copy: bool, target: PathBuf) {
         if paths.iter().any(|p| self.elsewhere(p).is_some()) {
-            return self.oops(crate::starred::OPEN_FIRST);
+            return self.oops(crate::lang::look(crate::starred::OPEN_FIRST));
         }
         if let Err(e) = self.check_writable() {
             self.oops(e);
@@ -3114,11 +3116,11 @@ impl FileflopApp {
         let Some(drag) = &self.drag else { return };
         let pal = self.pal;
         let word = match &self.drop_at {
-            Some(DropAt::Folder(_)) if copy => "Copy here",
-            Some(DropAt::Folder(_)) => "Move here",
-            Some(DropAt::Root(_)) => "Copy here",
-            Some(DropAt::Trash) => "To the trash",
-            Some(DropAt::Collection(_)) => "Add to the collection",
+            Some(DropAt::Folder(_)) if copy => t("Copy here"),
+            Some(DropAt::Folder(_)) => t("Move here"),
+            Some(DropAt::Root(_)) => t("Copy here"),
+            Some(DropAt::Trash) => t("To the trash"),
+            Some(DropAt::Collection(_)) => t("Add to the collection"),
             None => "",
         };
         ctx.set_cursor_icon(if self.drop_at.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::NoDrop });
@@ -3154,7 +3156,7 @@ impl FileflopApp {
             self.go(Place::Files(self.home.clone()));
         }
         if self.items.iter().any(|e| e.name == name.trim()) {
-            return Err(format!("\"{}\" already exists here.", name.trim()));
+            return Err(tf("\"{name}\" already exists here.", &[("name", &name.trim())]));
         }
         self.op(Op::NewFolder { dir: self.current_dir(), name: name.trim().to_string() }, |_, _| {});
         Ok(())
@@ -3166,7 +3168,7 @@ impl FileflopApp {
         self.check_writable()?;
         let name = name.trim().to_string();
         if self.items.iter().any(|e| e.name == name) {
-            return Err(format!("\"{name}\" already exists here."));
+            return Err(tf("\"{name}\" already exists here.", &[("name", &name)]));
         }
         let dir = self.current_dir();
         let (target, paths) = (dir.join(&name), paths.to_vec());
@@ -3187,7 +3189,7 @@ impl FileflopApp {
         let name = name.trim();
         let name = if std::path::Path::new(name).extension().is_some() { name.to_string() } else { format!("{name}.txt") };
         if self.items.iter().any(|e| e.name == name) {
-            return Err(format!("\"{name}\" already exists here."));
+            return Err(tf("\"{name}\" already exists here.", &[("name", &name)]));
         }
         self.op(Op::NewNote { dir: self.current_dir(), name }, |_, _| {});
         Ok(())
@@ -3239,10 +3241,10 @@ impl FileflopApp {
                             if download_binary && app.may().download && app.viewer.as_ref().is_some_and(|v| v.entry.path == at) {
                                 app.viewer = None;
                                 app.actions.push(Action::SaveCopy(vec![at]));
-                                app.toast("Fileflop can't show this file, so it is downloaded.");
+                                app.toast(crate::lang::t("Fileflop can't show this file, so it is downloaded."));
                                 return;
                             }
-                            ViewContent::Nothing("Fileflop can't show this file: it isn't text.".into())
+                            ViewContent::Nothing(crate::lang::t("Fileflop can't show this file: it isn't text.").into())
                         }
                         Ok(t) => {
                             let md = matches!(model::ext_of(&name).as_str(), "md" | "markdown").then(|| Rc::new(crate::markdown::parse(&t.text)));
@@ -3279,17 +3281,17 @@ impl FileflopApp {
                 self.get_picture(net::url("/api/preview", &[("root", &root), ("path", &p)]), move |app, pixels| {
                     let c = match pixels {
                         Some(p) => ViewContent::Picture(p.texture(&ctx, "preview")),
-                        None => ViewContent::Nothing("This file couldn't be shown.".into()),
+                        None => ViewContent::Nothing(t("This file couldn't be shown.").into()),
                     };
                     shown(app, c)
                 });
                 ViewContent::Loading
             }
             // (Only the kinds a browser plays or shows itself, by the table of endings: not a .mkv or a .wma.)
-            Kind::Video | Kind::Audio | Kind::Pdf if fileflop_shared::endings::of(&e.name).shown_as.is_some() => ViewContent::InTab("Your browser shows this in a tab of its own.".into()),
-            Kind::Video | Kind::Audio => ViewContent::Nothing("Browsers can't play this kind of file. Download it to play it.".into()),
-            Kind::Program => ViewContent::Nothing("A program or installer: download it to use it.".into()),
-            _ => ViewContent::Nothing("Fileflop can't show this kind of file itself.".into()),
+            Kind::Video | Kind::Audio | Kind::Pdf if fileflop_shared::endings::of(&e.name).shown_as.is_some() => ViewContent::InTab(t("Your browser shows this in a tab of its own.").into()),
+            Kind::Video | Kind::Audio => ViewContent::Nothing(t("Browsers can't play this kind of file. Download it to play it.").into()),
+            Kind::Program => ViewContent::Nothing(t("A program or installer: download it to use it.").into()),
+            _ => ViewContent::Nothing(t("Fileflop can't show this kind of file itself.").into()),
         };
         self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default() });
     }
@@ -3457,7 +3459,7 @@ impl FileflopApp {
             self.detail = None;
         }
         if cmd && shift && pressed(Key::N) && self.may().upload {
-            self.dialog = Some(Dialog::NewFolder { name: "New folder".into() });
+            self.dialog = Some(Dialog::NewFolder { name: t("New folder").into() });
         }
         let selected = self.selected();
         // Delete asks to move to the trash; Shift+Delete asks to delete for good at once.
@@ -3508,13 +3510,13 @@ impl FileflopApp {
 pub fn valid_name(name: &str) -> Result<(), String> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("Give it a name first.".into());
+        return Err(t("Give it a name first.").into());
     }
     if n.contains('/') || n.contains('\\') || n.contains(':') {
-        return Err("A name can't contain / \\ or :".into());
+        return Err(t("A name can't contain / \\ or :").into());
     }
     if n == "." || n == ".." || n == OWN_DIR {
-        return Err("That name is reserved.".into());
+        return Err(t("That name is reserved.").into());
     }
     Ok(())
 }
@@ -3526,7 +3528,7 @@ pub(crate) fn answer_of(answer: Result<(u16, Vec<u8>), String>) -> (bool, Result
         Ok((status, bytes)) if (200..300).contains(&status) => (false, Ok(bytes)),
         Ok((status, bytes)) => {
             let text = String::from_utf8_lossy(&bytes).trim().to_string();
-            let text = if text.is_empty() || text.len() > 400 || text.starts_with('<') { format!("The server answered with an error ({status}).") } else { text };
+            let text = if text.is_empty() || text.len() > 400 || text.starts_with('<') { tf("The server answered with an error ({status}).", &[("status", &status)]) } else { text };
             (status == 401, Err(text))
         }
         Err(e) => (false, Err(e)),
@@ -3534,11 +3536,7 @@ pub(crate) fn answer_of(answer: Result<(u16, Vec<u8>), String>) -> (bool, Result
 }
 
 pub fn count_words(n: usize) -> String {
-    if n == 1 {
-        "1 item".into()
-    } else {
-        format!("{n} items")
-    }
+    tn(n, "1 item", "{n} items")
 }
 
 impl eframe::App for FileflopApp {

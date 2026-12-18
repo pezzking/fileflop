@@ -3,6 +3,7 @@
 //! The server keeps them and decides who may see and change them (`crates/server/src/comments.rs`).
 
 use crate::app::FileflopApp;
+use crate::lang::{t, tf};
 use crate::net;
 use crate::theme::{font, Pal};
 use crate::widgets::*;
@@ -118,9 +119,9 @@ impl FileflopApp {
             return false;
         }
         let n = self.comment_count(path);
-        let label = if n == 0 { "Comments".to_string() } else { format!("Comments ({n})") };
+        let label = if n == 0 { t("Comments").to_string() } else { tf("Comments ({n})", &[("n", &n)]) };
         let current = if self.comments.open { "comments" } else { "details" };
-        if let Some(k) = segmented(ui, &[("details", "Details"), ("comments", &label)], current, &pal) {
+        if let Some(k) = segmented(ui, &[("details", t("Details")), ("comments", &label)], current, &pal) {
             self.comments.open = k == "comments";
         }
         ui.add_space(10.0);
@@ -147,12 +148,12 @@ impl FileflopApp {
         ScrollArea::vertical().id_salt("comments").max_height(list_height).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
             ui.set_width(w);
             match &self.comments.list {
-                None => small(ui, "Looking for comments…", &pal),
-                Some(Err(e)) => note(ui, &format!("The comments couldn't be read. {e}"), true, &pal),
+                None => small(ui, t("Looking for comments…"), &pal),
+                Some(Err(e)) => note(ui, &tf("The comments couldn't be read. {error}", &[("error", &e)]), true, &pal),
                 Some(Ok(list)) if list.is_empty() => {
                     ui.add_space(4.0);
-                    ui.add(egui::Label::new(RichText::new("No comments yet.").font(font(13.5)).color(pal.text)).wrap());
-                    ui.add(egui::Label::new(RichText::new("Write the first one below. Everyone who can see this here can read it.").font(font(12.5)).color(pal.subtle)).wrap());
+                    ui.add(egui::Label::new(RichText::new(t("No comments yet.")).font(font(13.5)).color(pal.text)).wrap());
+                    ui.add(egui::Label::new(RichText::new(t("Write the first one below. Everyone who can see this here can read it.")).font(font(12.5)).color(pal.subtle)).wrap());
                 }
                 Some(Ok(list)) => {
                     let now = crate::model::now();
@@ -175,7 +176,7 @@ impl FileflopApp {
         // (In a low window this goes into the box's hint.)
         let look_only = !self.writable();
         if look_only && !low {
-            small(ui, "You can't change files here, but you may comment.", &pal);
+            small(ui, t("You can't change files here, but you may comment."), &pal);
         }
         // The box to write in; Ctrl+Enter (Cmd+Enter on a Mac) sends, as the button does.
         let id = ui.make_persistent_id("comment draft");
@@ -183,7 +184,7 @@ impl FileflopApp {
         ui.add(
             egui::TextEdit::multiline(&mut self.comments.draft)
                 .id(id)
-                .hint_text(RichText::new(if look_only && low { "Write a comment (files here are look-only)…" } else { "Write a comment…" }).color(pal.faint))
+                .hint_text(RichText::new(if look_only && low { t("Write a comment (files here are look-only)…") } else { t("Write a comment…") }).color(pal.faint))
                 .desired_width(w)
                 .desired_rows(if low { 2 } else { 3 })
                 .font(font(13.0))
@@ -192,11 +193,11 @@ impl FileflopApp {
         ui.add_space(6.0);
         let mut send = send_key;
         ui.horizontal(|ui| {
-            let hint = if ui.ctx().os() == egui::os::OperatingSystem::Mac { "Cmd+Enter sends" } else { "Ctrl+Enter sends" };
+            let hint = if ui.ctx().os() == egui::os::OperatingSystem::Mac { t("Cmd+Enter sends") } else { t("Ctrl+Enter sends") };
             ui.label(RichText::new(hint).font(font(11.5)).color(pal.faint));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ready = !self.comments.sending && !self.comments.draft.trim().is_empty();
-                if ui.add_enabled_ui(ready, |ui| primary_button(ui, if self.comments.sending { "Sending…" } else { "Send" }, None, None)).inner.clicked() {
+                if ui.add_enabled_ui(ready, |ui| primary_button(ui, if self.comments.sending { t("Sending…") } else { t("Send") }, None, None)).inner.clicked() {
                     send = true;
                 }
             });
@@ -213,7 +214,7 @@ impl FileflopApp {
     fn one_comment(&mut self, ui: &mut Ui, c: &CommentView, now: u64, pal: &Pal) -> Option<CommentOp> {
         let mut op = None;
         let when = match c.edited {
-            Some(_) => format!("{} · changed", said_when(c.at, now)),
+            Some(_) => tf("{when} · changed", &[("when", &said_when(c.at, now))]),
             None => said_when(c.at, now),
         };
         ui.horizontal_wrapped(|ui| {
@@ -230,10 +231,10 @@ impl FileflopApp {
                 }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    if link(ui, "Save", pal.accent) {
+                    if link(ui, t("Save"), pal.accent) {
                         op = Some(CommentOp::Change { id: c.id.clone(), text });
                     }
-                    if link(ui, "Cancel", pal.subtle) {
+                    if link(ui, t("Cancel"), pal.subtle) {
                         self.comments.editing = None;
                     }
                 });
@@ -244,19 +245,19 @@ impl FileflopApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         if self.comments.removing.as_deref() == Some(c.id.as_str()) {
-                            ui.label(RichText::new("Remove it?").font(font(12.0)).color(pal.subtle));
-                            if link(ui, "Yes, remove", pal.danger) {
+                            ui.label(RichText::new(t("Remove it?")).font(font(12.0)).color(pal.subtle));
+                            if link(ui, t("Yes, remove"), pal.danger) {
                                 op = Some(CommentOp::Remove { id: c.id.clone() });
                             }
-                            if link(ui, "No", pal.subtle) {
+                            if link(ui, t("No"), pal.subtle) {
                                 self.comments.removing = None;
                             }
                         } else {
-                            if c.mine && link(ui, "Change", pal.accent) {
+                            if c.mine && link(ui, t("Change"), pal.accent) {
                                 self.comments.editing = Some((c.id.clone(), c.text.clone()));
                                 self.comments.removing = None;
                             }
-                            if c.may_remove && link(ui, "Remove", pal.subtle) {
+                            if c.may_remove && link(ui, t("Remove"), pal.subtle) {
                                 self.comments.removing = Some(c.id.clone());
                             }
                         }

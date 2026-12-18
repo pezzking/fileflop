@@ -47,7 +47,8 @@
 //! password too. FILEFLOP_SHOT_DIALOG=encrypt|ask|made: the dialog of "Download encrypted…" (for "Photos"), the
 //! one "Ask me every time" shows, or a made-up password made for a download; =delete|delete-many (move to the
 //! trash, for one or three things), for-good|for-good-many (the second question before deleting for good),
-//! rename, new-folder, zip, empty-trash, move ("Move to…"). FILEFLOP_SHOT_DIALOG_FIRST=<one of those>: that
+//! rename, new-folder, zip, empty-trash, move ("Move to…"), new-folder-with, share-link, share-with, remote-delete,
+//! welcome. FILEFLOP_SHOT_DIALOG_FIRST=<one of those>: that
 //! dialog is shown first and FILEFLOP_SHOT_DIALOG takes its place a few frames later (a short dialog after a tall one).
 //! FILEFLOP_SHOT_UPLOAD=start|one|finishing|many|failed|stopped|two: made-up uploads on the uploads card (nothing
 //! is sent): just begun, one big file under way, all of it sent, a folder of 12 files, one of them refused,
@@ -1000,6 +1001,11 @@ fn shot_dialog(app: &FileflopApp, name: &str) -> Option<crate::app::Dialog> {
         "zip-password-wrong" => Dialog::ZipPassword { path: PathBuf::from("/Photos/Holiday.zip"), typed: String::new(), shown: false, wrong: true },
         "empty-trash" => Dialog::EmptyTrash,
         "move" => Dialog::Target { paths: one(), copy: false, target: app.home.clone() },
+        "new-folder-with" => Dialog::NewFolderWith { name: "New folder".into(), paths: three() },
+        "share-link" => Dialog::Share { rel: "Photos/Dunes.jpg".into(), days: Some(7) },
+        "share-with" => Dialog::ShareWith { rel: "Photos".into(), chosen: Default::default(), writable: false },
+        "remote-delete" => Dialog::RemoteDelete { name: "Old report.pdf".into(), is_dir: false },
+        "welcome" => Dialog::Welcome { samples: true, name: String::new(), password: String::new(), error: None },
         // (With FILEFLOP_SHOT_PADS=shared: the admin's "Trip plans", as it is shared.)
         "pad-share" => {
             let pad = app.pads.list.iter().find(|p| p.title == "Trip plans");

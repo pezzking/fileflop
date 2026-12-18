@@ -9,6 +9,7 @@
 //! every few seconds, and once when a batch is over.
 
 use crate::app::{FileflopApp, Place};
+use crate::lang::{t, tf};
 use crate::model::human_size;
 use crate::net::{self, Body};
 use crate::theme::{font, Pal};
@@ -275,8 +276,8 @@ impl Batch {
     /// "12 files", or the one file's name.
     pub fn what(&self) -> String {
         match (&self.after, self.names.len()) {
-            (After::Tree(top), _) => format!("\"{top}\""),
-            (_, 1) => format!("\"{}\"", self.names[0]),
+            (After::Tree(top), _) => tf("\"{name}\"", &[("name", top)]),
+            (_, 1) => tf("\"{name}\"", &[("name", &self.names[0])]),
             (_, n) => files(n),
         }
     }
@@ -285,15 +286,13 @@ impl Batch {
     pub fn stopped_text(&self) -> String {
         let not: Vec<&str> = self.states.iter().zip(&self.names).filter(|(s, _)| **s != State::Arrived).map(|(_, n)| n.as_str()).collect();
         let arrived = self.arrived();
-        let missing = match not.len() {
-            0 => return format!("All {} had arrived.", files(arrived)),
-            1 => format!("\"{}\" didn't", not[0]),
-            n => format!("\"{}\" and {} more didn't", not[0], n - 1),
-        };
-        if self.names.len() == 1 {
-            format!("\"{}\" didn't arrive; nothing of it was kept.", not[0])
-        } else {
-            format!("{} of {} arrived; {missing}. Nothing of a file cut off is kept.", arrived, files(self.names.len()))
+        let all = files(self.names.len());
+        match not.len() {
+            0 if arrived == 1 => t("The file had arrived.").into(),
+            0 => tf("All {n} files had arrived.", &[("n", &count(arrived))]),
+            _ if self.names.len() == 1 => tf("\"{name}\" didn't arrive; nothing of it was kept.", &[("name", &not[0])]),
+            1 => tf("{arrived} of {files} arrived; \"{name}\" didn't. Nothing of a file cut off is kept.", &[("arrived", &arrived), ("files", &all), ("name", &not[0])]),
+            n => tf("{arrived} of {files} arrived; \"{name}\" and {more} more didn't. Nothing of a file cut off is kept.", &[("arrived", &arrived), ("files", &all), ("name", &not[0]), ("more", &(n - 1))]),
         }
     }
 
@@ -303,8 +302,8 @@ impl Batch {
         let failed = self.states.iter().filter(|s| matches!(s, State::Failed(_))).count();
         match (n, failed) {
             (1, _) => String::new(),
-            (_, 1) => format!("{} of {} arrived.", self.arrived(), files(n)),
-            (_, f) => format!("{} of {} arrived; {f} didn't.", self.arrived(), files(n)),
+            (_, 1) => tf("{arrived} of {files} arrived.", &[("arrived", &self.arrived()), ("files", &files(n))]),
+            (_, f) => tf("{arrived} of {files} arrived; {failed} didn't.", &[("arrived", &self.arrived()), ("files", &files(n)), ("failed", &f)]),
         }
     }
 }
@@ -312,9 +311,9 @@ impl Batch {
 /// "1 file", "12 files", "3,000 files".
 pub fn files(n: usize) -> String {
     if n == 1 {
-        "1 file".into()
+        t("1 file").into()
     } else {
-        format!("{} files", count(n))
+        tf("{n} files", &[("n", &count(n))])
     }
 }
 
@@ -334,9 +333,9 @@ fn count(n: usize) -> String {
 /// What the card says while a folder dropped is still being read.
 pub fn reading_text(found: usize) -> String {
     match found {
-        0 => "Reading the folder…".into(),
-        1 => "Reading the folder… 1 file found".into(),
-        n => format!("Reading the folder… {} files found", count(n)),
+        0 => t("Reading the folder…").into(),
+        1 => t("Reading the folder… 1 file found").into(),
+        n => tf("Reading the folder… {n} files found", &[("n", &count(n))]),
     }
 }
 
@@ -355,14 +354,14 @@ pub fn speed(rate: f64) -> String {
 pub fn time_left(secs: f64) -> String {
     let s = secs.max(0.0).round() as u64;
     if s < 10 {
-        "a few seconds left".into()
+        t("a few seconds left").into()
     } else if s < 60 {
-        format!("{} s left", s.div_ceil(5) * 5)
+        tf("{n} s left", &[("n", &(s.div_ceil(5) * 5))])
     } else if s < 3600 {
-        format!("{} min left", s.div_ceil(60))
+        tf("{n} min left", &[("n", &s.div_ceil(60))])
     } else {
         let m = s.div_ceil(60);
-        format!("{} h {} min left", m / 60, m % 60)
+        tf("{h} h {m} min left", &[("h", &(m / 60)), ("m", &(m % 60))])
     }
 }
 
@@ -523,7 +522,7 @@ impl FileflopApp {
         if signed_out && self.user.is_some() {
             // (Signing out stops every upload, this one too.)
             self.signed_out();
-            self.sign_in.error = Some("You were signed out. Please sign in again.".into());
+            self.sign_in.error = Some(t("You were signed out. Please sign in again.").into());
             return;
         }
         match result {
@@ -565,14 +564,14 @@ impl FileflopApp {
             // (A folder dropped that held nothing.)
             self.uploads.batches.retain(|b| b.id != id);
             if !stopped {
-                self.toast("That folder is empty: nothing to upload");
+                self.toast(t("That folder is empty: nothing to upload"));
             }
         } else if !failed && !stopped {
             self.uploads.batches.retain(|b| b.id != id);
             let text = match &after {
-                After::Tree(top) => format!("Uploaded \"{top}\" ({})", files(n)),
-                _ if n == 1 => said.unwrap_or_else(|| "Uploaded 1 file".into()),
-                _ => format!("Uploaded {}", files(n)),
+                After::Tree(top) => tf("Uploaded \"{name}\" ({files})", &[("name", top), ("files", &files(n))]),
+                _ if n == 1 => said.unwrap_or_else(|| t("Uploaded 1 file").into()),
+                _ => tf("Uploaded {files}", &[("files", &files(n))]),
             };
             self.toast(text);
         }
@@ -633,10 +632,10 @@ impl FileflopApp {
     /// something else is shown), or why it can't.
     fn folder_target(&mut self) -> Result<(String, String), String> {
         if !self.may().upload {
-            return Err("You may not upload. Ask an admin.".into());
+            return Err(t("You may not upload. Ask an admin.").into());
         }
         if !self.features().folder_uploads {
-            return Err("Uploading folders is switched off here.".into());
+            return Err(t("Uploading folders is switched off here.").into());
         }
         self.check_writable()?;
         if !matches!(self.place, Place::Files(_)) {
@@ -657,7 +656,7 @@ impl FileflopApp {
                 let batch = if self.user.is_none() || self.dialog.is_some() {
                     None
                 } else if self.place == Place::Pads {
-                    self.oops("A folder can't be put into a pad. Drop files.");
+                    self.oops(t("A folder can't be put into a pad. Drop files."));
                     None
                 } else {
                     match self.folder_target() {
@@ -690,7 +689,7 @@ impl FileflopApp {
         if last {
             self.uploads.drops.remove(k);
             if unread > 0 && self.uploads.find(id).is_some_and(|b| !b.stopped) {
-                self.oops("Part of what was dropped couldn't be read by the browser. The rest is uploaded.");
+                self.oops(t("Part of what was dropped couldn't be read by the browser. The rest is uploaded."));
             }
             if let Some(b) = self.uploads.find(id) {
                 b.reading = false;
@@ -754,22 +753,22 @@ fn batch_ui(ui: &mut Ui, b: &mut Batch, pal: &Pal) -> Option<Press> {
     let now = b.started.elapsed().as_secs_f64();
     let failure = b.failure().map(|(n, w)| (n.to_string(), w.to_string()));
     let (title, ink) = if b.stopped {
-        ("Upload stopped".to_string(), pal.text)
+        (t("Upload stopped").to_string(), pal.text)
     } else if let Some((name, _)) = &failure {
         let name = name.rsplit('/').next().unwrap_or(name);
-        (format!("Couldn't upload \"{name}\""), pal.danger)
+        (tf("Couldn't upload \"{name}\"", &[("name", &name)]), pal.danger)
     } else {
-        (format!("Uploading {}", b.what()), pal.text)
+        (tf("Uploading {what}", &[("what", &b.what())]), pal.text)
     };
     // The title, and the button on its right.
     let over = b.over();
     button_row(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         if over {
-            if soft_button(ui, "Dismiss", None, pal, false).clicked() {
+            if soft_button(ui, t("Dismiss"), None, pal, false).clicked() {
                 press = Some(Press::Dismiss);
             }
-        } else if !b.finishing() && soft_button(ui, "Cancel", None, pal, false).clicked() {
+        } else if !b.finishing() && soft_button(ui, t("Cancel"), None, pal, false).clicked() {
             press = Some(Press::Stop);
         }
         let room = ui.available_width();
@@ -781,12 +780,12 @@ fn batch_ui(ui: &mut Ui, b: &mut Batch, pal: &Pal) -> Option<Press> {
         let words = if b.stopped {
             b.stopped_text()
         } else {
-            let mut t = failure.map(|(_, why)| why).unwrap_or_default();
+            let mut out = failure.map(|(_, why)| why).unwrap_or_default();
             let more = b.failed_text();
             if !more.is_empty() {
-                t = format!("{t} {more}");
+                out = format!("{out} {more}");
             }
-            t
+            out
         };
         ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.subtle)).wrap());
         return press;
@@ -813,10 +812,10 @@ fn batch_ui(ui: &mut Ui, b: &mut Batch, pal: &Pal) -> Option<Press> {
     ui.add_space(2.0);
     let left_words = if b.reading {
         reading_text(b.names.len())
-    } else if b.total() > 0 { format!("{} %  ·  {} of {}", (fraction * 100.0).floor() as u32, human_size(b.sent_total()), human_size(b.total())) } else { format!("{} of {}", b.arrived(), files(b.names.len())) };
+    } else if b.total() > 0 { format!("{} %  ·  {}", (fraction * 100.0).floor() as u32, tf("{sent} of {total}", &[("sent", &human_size(b.sent_total())), ("total", &human_size(b.total()))])) } else { tf("{arrived} of {files}", &[("arrived", &b.arrived()), ("files", &files(b.names.len()))]) };
     // Everything sent, the answer not there yet: the server is putting the file in its place.
     let right_words = if b.finishing() {
-        "Finishing…".to_string()
+        t("Finishing…").to_string()
     } else {
         match (b.rate(now), b.left(now)) {
             (Some(r), Some(l)) => format!("{}  ·  {}", speed(r), time_left(l)),

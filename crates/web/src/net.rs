@@ -32,7 +32,7 @@ fn news_is_dead(open: bool, silent_ms: f64) -> bool {
     silent_ms > most * 1000.0 || silent_ms < -most * 1000.0
 }
 
-const UNREACHABLE: &str = "The server can't be reached. Check the connection and try again.";
+const UNREACHABLE: &str = crate::lang::tl("The server can't be reached. Check the connection and try again.");
 
 /// "/api/list?root=...&path=..." with every value encoded.
 pub fn url(path: &str, params: &[(&str, &str)]) -> String {
@@ -116,7 +116,7 @@ mod browser {
 
     /// The same, with what the answer says it is (its content type).
     pub async fn fetch_typed(method: &str, url: &str, body: Body) -> Result<(u16, String, Vec<u8>), String> {
-        let fail = |_: JsValue| UNREACHABLE.to_string();
+        let fail = |_: JsValue| crate::lang::look(UNREACHABLE).to_string();
         let init = web_sys::RequestInit::new();
         init.set_method(method);
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
@@ -134,7 +134,7 @@ mod browser {
         }
         init.set_headers(&headers);
         let request = web_sys::Request::new_with_str_and_init(url, &init).map_err(fail)?;
-        let w = window().ok_or(UNREACHABLE)?;
+        let w = window().ok_or(crate::lang::look(UNREACHABLE))?;
         let response: web_sys::Response = JsFuture::from(w.fetch_with_request(&request)).await.map_err(fail)?.dyn_into().map_err(fail)?;
         let status = response.status();
         let kind = response.headers().get("Content-Type").ok().flatten().unwrap_or_default();
@@ -481,8 +481,8 @@ mod browser {
     /// how much of what is sent has gone: `progress` gets the bytes so far, `done` the status and answer as
     /// `fetch` would. The page's header and its cookies go with it, as with every change.
     pub fn send_with_progress(url: &str, body: Body, progress: impl FnMut(f64) + 'static, done: impl FnOnce(Result<(u16, Vec<u8>), String>) + 'static) -> Result<Sending, String> {
-        let w = window().ok_or(UNREACHABLE)?;
-        let send: js_sys::Function = js_sys::Reflect::get(&w, &JsValue::from_str("fileflopSend")).ok().and_then(|f| f.dyn_into().ok()).ok_or(UNREACHABLE)?;
+        let w = window().ok_or(crate::lang::look(UNREACHABLE))?;
+        let send: js_sys::Function = js_sys::Reflect::get(&w, &JsValue::from_str("fileflopSend")).ok().and_then(|f| f.dyn_into().ok()).ok_or(crate::lang::look(UNREACHABLE))?;
         let body: JsValue = match body {
             Body::Empty => JsValue::NULL,
             Body::Json(text) => JsValue::from_str(&text),
@@ -492,13 +492,13 @@ mod browser {
         // (Status 0: the server couldn't be reached.)
         let done = Closure::<dyn FnMut(f64, JsValue)>::new(move |status: f64, text: JsValue| {
             if let Some(d) = done.take() {
-                d(if status < 1.0 { Err(UNREACHABLE.to_string()) } else { Ok((status as u16, text.as_string().unwrap_or_default().into_bytes())) });
+                d(if status < 1.0 { Err(crate::lang::look(UNREACHABLE).to_string()) } else { Ok((status as u16, text.as_string().unwrap_or_default().into_bytes())) });
             }
         });
         let progress = Closure::<dyn FnMut(f64)>::new(progress);
         let args = js_sys::Array::of5(&JsValue::from_str(url), &JsValue::from_str(CHANGE_HEADER), &JsValue::from_str(&page_name()), &body, progress.as_ref());
         args.push(done.as_ref());
-        let request = send.apply(&w, &args).map_err(|_| UNREACHABLE.to_string())?;
+        let request = send.apply(&w, &args).map_err(|_| crate::lang::look(UNREACHABLE).to_string())?;
         Ok(Sending { request, _progress: progress, _done: done })
     }
 
@@ -511,7 +511,7 @@ mod browser {
 
     /// What a file chosen on the computer holds.
     pub async fn read_file(file: &web_sys::File) -> Result<Vec<u8>, String> {
-        let buffer = JsFuture::from(file.array_buffer()).await.map_err(|_| "That file can't be read.".to_string())?;
+        let buffer = JsFuture::from(file.array_buffer()).await.map_err(|_| crate::lang::t("That file can't be read.").to_string())?;
         Ok(js_sys::Uint8Array::new(&buffer).to_vec())
     }
 }
@@ -608,7 +608,7 @@ mod local {
     fn fetch_with_type(method: &str, url: &str, body: Body) -> Result<(u16, String, Vec<u8>), String> {
         let (server, session) = SERVER.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if server.is_empty() {
-            return Err(UNREACHABLE.into());
+            return Err(crate::lang::look(UNREACHABLE).into());
         }
         let agent = ureq::AgentBuilder::new().timeout(TIME_LIMIT).redirects(0).build();
         let mut request = agent.request(method, &format!("{server}{url}"));
@@ -625,7 +625,7 @@ mod local {
         let answer = match answer {
             Ok(a) => a,
             Err(ureq::Error::Status(_, a)) => a,
-            Err(_) => return Err(UNREACHABLE.into()),
+            Err(_) => return Err(crate::lang::look(UNREACHABLE).into()),
         };
         // The session the server hands out is kept, as a browser keeps its cookie.
         if let Some(cookie) = answer.header("Set-Cookie").and_then(|c| c.split(';').next()) {
@@ -636,7 +636,7 @@ mod local {
         let status = answer.status();
         let kind = answer.header("Content-Type").unwrap_or_default().to_string();
         let mut bytes = Vec::new();
-        answer.into_reader().take(MOST_BYTES).read_to_end(&mut bytes).map_err(|_| UNREACHABLE.to_string())?;
+        answer.into_reader().take(MOST_BYTES).read_to_end(&mut bytes).map_err(|_| crate::lang::look(UNREACHABLE).to_string())?;
         if COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
             ASKED.lock().unwrap_or_else(|e| e.into_inner()).push((format!("{method} {url}"), bytes.len()));
         }
