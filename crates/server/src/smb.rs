@@ -65,6 +65,12 @@ const NO_USER: &str = "Fill in the user name (guest access isn't used).";
 const BAD_LOGIN: &str = "The domain, user name or password has a character that can't be sent.";
 
 const REFUSED_LOGIN: &str = "The SMB server refused the user name or password.";
+const LOCKED_OUT: &str = "The SMB server says this account is locked out after too many wrong passwords.";
+const SWITCHED_OFF: &str = "The SMB server says this account is switched off.";
+const EXPIRED: &str = "The SMB server says this account's password has expired or must be changed first.";
+const RESTRICTED: &str = "The SMB server says this account may not sign in from here or at this time.";
+const NO_NTLM: &str = "The SMB server doesn't take this kind of sign-in (NTLM is switched off there).";
+const TWO_DOMAINS: &str = "Write the domain once: in its own field, or in front of the user name as DOMAIN\\user.";
 const NO_SHARE: &str = "The SMB server has no share of that name.";
 const NOT_ALLOWED: &str = "The SMB server says you are not allowed to do that.";
 const GONE: &str = "That file or folder isn't there any more.";
@@ -109,14 +115,23 @@ impl Target {
         let dir = f.dir.trim().replace('\\', "/");
         let parts = path_parts(&dir).filter(|p| p.iter().all(|part| !part.chars().any(bad_char))).ok_or_else(|| BAD_DIR.to_string())?;
         let dir = parts.join("/");
-        let (domain, user) = (f.domain.trim().to_string(), f.user.trim().to_string());
+        let (mut domain, mut user) = (f.domain.trim().to_string(), f.user.trim().to_string());
+        // (`DOMAIN\user`, as Windows writes it, is the domain and the user.)
+        if let Some((d, u)) = user.split_once('\\').map(|(d, u)| (d.trim().to_string(), u.trim().to_string())) {
+            if !domain.is_empty() && !domain.eq_ignore_ascii_case(&d) {
+                return Err(TWO_DOMAINS.into());
+            }
+            (domain, user) = (d, u);
+        }
+        // (A pasted password often brings the end of its line along.)
+        let password = f.password.trim_end_matches(['\r', '\n']).to_string();
         if user.is_empty() {
             return Err(NO_USER.into());
         }
-        if domain.chars().chain(user.chars()).any(|c| c.is_control() || c == '\\') || f.password.chars().any(char::is_control) {
+        if domain.chars().chain(user.chars()).any(|c| c.is_control() || c == '\\') || password.chars().any(char::is_control) {
             return Err(BAD_LOGIN.into());
         }
-        Ok(Target { server, port, share, dir, domain, user, password: f.password.clone(), outside_only: false })
+        Ok(Target { server, port, share, dir, domain, user, password, outside_only: false })
     }
 
     fn port(&self) -> u16 {
@@ -390,9 +405,16 @@ fn said(e: smb::Error, what: &str) -> String {
     use smb::transport::TransportError as T;
     if let Some(s) = status_of(&e) {
         return match s {
-            x if x == Status::LogonFailure as u32 || x == Status::UserAccountLockedOut as u32 => REFUSED_LOGIN,
-            // Account disabled, account restricted, password expired, password must change.
-            0xC000_0072 | 0xC000_006E | 0xC000_0071 | 0xC000_0224 => REFUSED_LOGIN,
+            x if x == Status::LogonFailure as u32 => REFUSED_LOGIN,
+            x if x == Status::UserAccountLockedOut as u32 => LOCKED_OUT,
+            // Account disabled; its time has run out.
+            0xC000_0072 | 0xC000_0193 => SWITCHED_OFF,
+            // Password expired; password must change.
+            0xC000_0071 | 0xC000_0224 => EXPIRED,
+            // Account restricted; not at these hours; not from this computer; this kind of sign-in not granted.
+            0xC000_006E | 0xC000_006F | 0xC000_0070 | 0xC000_015B => RESTRICTED,
+            // NTLM blocked.
+            0xC000_0418 => NO_NTLM,
             x if x == Status::AccessDenied as u32 => NOT_ALLOWED,
             x if x == Status::BadNetworkName as u32 => NO_SHARE,
             x if x == Status::ObjectNameNotFound as u32 || x == Status::ObjectPathNotFound as u32 => GONE,
@@ -438,6 +460,20 @@ fn io_kind(e: &io::Error) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// Against a real share, by hand: `FILEFLOP_TRY_SMB_SERVER`, `_SHARE`, `_DOMAIN`, `_USER`, `_PASSWORD` (and
+    /// `_DIR`), then `cargo test -p fileflop-server try_a_real_share -- --ignored --nocapture`. Says how many
+    /// names the folder holds, or the sentence a person would see. Never part of the usual tests.
+    #[test]
+    #[ignore]
+    fn try_a_real_share() {
+        let v = |n: &str| std::env::var(format!("FILEFLOP_TRY_SMB_{n}")).unwrap_or_default();
+        let t = super::Target { server: v("SERVER"), port: 0, share: v("SHARE"), dir: v("DIR"), domain: v("DOMAIN"), user: v("USER"), password: v("PASSWORD"), outside_only: false };
+        match super::list(&t, "") {
+            Ok(all) => println!("TRY: listed {} names", all.len()),
+            Err(e) => println!("TRY: refused: {e}"),
+        }
+    }
+
     use super::*;
 
     fn form() -> SmbForm {
@@ -455,7 +491,13 @@ mod tests {
         assert_eq!(Target::from_form(&SmbForm { share: "a:b".into(), ..form() }).unwrap_err(), BAD_SHARE);
         assert_eq!(Target::from_form(&SmbForm { dir: "a/../b".into(), ..form() }).unwrap_err(), BAD_DIR);
         assert_eq!(Target::from_form(&SmbForm { user: String::new(), ..form() }).unwrap_err(), NO_USER);
-        assert_eq!(Target::from_form(&SmbForm { user: "a\\b".into(), ..form() }).unwrap_err(), BAD_LOGIN);
+        // `DOMAIN\user` in the user's field is the domain and the user; two different domains are refused.
+        let t = Target::from_form(&SmbForm { domain: String::new(), user: " EXAMPLE\\alice ".into(), password: "pw\r\n".into(), ..form() }).unwrap();
+        assert_eq!((t.domain.as_str(), t.user.as_str(), t.password.as_str()), ("EXAMPLE", "alice", "pw"));
+        assert!(Target::from_form(&SmbForm { domain: "example".into(), user: "EXAMPLE\\alice".into(), ..form() }).is_ok());
+        assert_eq!(Target::from_form(&SmbForm { domain: "other".into(), user: "EXAMPLE\\alice".into(), ..form() }).unwrap_err(), TWO_DOMAINS);
+        assert_eq!(Target::from_form(&SmbForm { user: "a\\b\\c".into(), domain: String::new(), ..form() }).unwrap_err(), BAD_LOGIN);
+        assert_eq!(Target::from_form(&SmbForm { password: "a\nb".into(), ..form() }).unwrap_err(), BAD_LOGIN);
     }
 
     #[test]
@@ -484,6 +526,9 @@ mod tests {
     fn statuses_become_plain_sentences() {
         let s = |code: u32| said(smb::Error::UnexpectedMessageStatus(code), "no");
         assert_eq!(s(Status::LogonFailure as u32), REFUSED_LOGIN);
+        // Why an account can't sign in is said, each in its own words.
+        assert_eq!(s(Status::UserAccountLockedOut as u32), LOCKED_OUT);
+        assert_eq!((s(0xC000_0072), s(0xC000_0071), s(0xC000_006E), s(0xC000_0418)), (SWITCHED_OFF.to_string(), EXPIRED.to_string(), RESTRICTED.to_string(), NO_NTLM.to_string()));
         assert_eq!(s(Status::ObjectNameCollision as u32), TAKEN);
         assert_eq!(s(Status::DirectoryNotEmpty as u32), NOT_EMPTY);
         assert_eq!(s(Status::BadNetworkName as u32), NO_SHARE);
