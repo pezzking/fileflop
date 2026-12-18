@@ -148,7 +148,7 @@ pub fn parse(data: &[u8]) -> Result<Mesh, String> {
         }
     }
     if tris.is_empty() {
-        return Err("This doesn't look like a 3D model.".into());
+        return Err(crate::words::t("This doesn't look like a 3D model.").into());
     }
     Ok(Mesh::new(tris, normals))
 }

@@ -249,11 +249,11 @@ pub fn read_by_libreoffice() -> Vec<&'static str> {
     ENDINGS.iter().filter(|x| x.words == Words::Old).map(|x| x.ext).collect()
 }
 
-/// A list of endings for the page: ".a, .b and .c".
+/// A list of endings for the page: ".a, .b and .c" (the "and" in the page's language).
 pub fn listed(endings: &[&str]) -> String {
     let dotted: Vec<String> = endings.iter().map(|x| format!(".{x}")).collect();
     match dotted.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        Some((last, rest)) if !rest.is_empty() => crate::words::tf("{list} and {last}", &[("list", &rest.join(", ")), ("last", last)]),
         _ => dotted.join(""),
     }
 }

@@ -21,13 +21,15 @@ pub enum FieldKind {
 impl FieldKind {
     pub const ALL: [FieldKind; 5] = [FieldKind::Text, FieldKind::Number, FieldKind::Date, FieldKind::YesNo, FieldKind::Choice];
 
+    /// Its name as the page shows it (in the page's language); what is kept is the kind itself.
     pub fn label(self) -> &'static str {
+        use crate::words::t;
         match self {
-            FieldKind::Text => "Text",
-            FieldKind::Number => "Number",
-            FieldKind::Date => "Date",
-            FieldKind::YesNo => "Yes or no",
-            FieldKind::Choice => "One of a list",
+            FieldKind::Text => t("Text"),
+            FieldKind::Number => t("Number"),
+            FieldKind::Date => t("Date"),
+            FieldKind::YesNo => t("Yes or no"),
+            FieldKind::Choice => t("One of a list"),
         }
     }
 }
@@ -285,11 +287,12 @@ pub fn column<'a>(sets: &'a [FieldSet], id: &str) -> Option<(&'a FieldSet, &'a F
     Some((set, field))
 }
 
-/// A value as shown: "Yes" and "No" with a capital, the rest as kept.
+/// A value as shown: "Yes" and "No" with a capital (in the page's language), the rest as kept. Only
+/// for showing: what is kept and compared is "yes" or "no".
 pub fn shown_value(field: &Field, value: &str) -> String {
     match (field.kind, value) {
-        (FieldKind::YesNo, "yes") => "Yes".into(),
-        (FieldKind::YesNo, "no") => "No".into(),
+        (FieldKind::YesNo, "yes") => crate::words::t("Yes").into(),
+        (FieldKind::YesNo, "no") => crate::words::t("No").into(),
         _ => value.to_string(),
     }
 }

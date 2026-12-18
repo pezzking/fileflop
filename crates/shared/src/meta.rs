@@ -259,13 +259,13 @@ pub const THEME_IDS: [&str; 17] = [
 pub fn valid_name(name: &str) -> Result<String, String> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("Give it a name, or choose \"Back to Fileflop's own\".".into());
+        return Err(crate::words::t("Give it a name, or choose \"Back to Fileflop's own\".").into());
     }
     if n.chars().count() > MOST_NAME {
-        return Err(format!("A name has at most {MOST_NAME} characters."));
+        return Err(crate::words::tf("A name has at most {n} characters.", &[("n", &MOST_NAME)]));
     }
     if n.chars().any(|c| c.is_control()) {
-        return Err("A name is one line of plain text.".into());
+        return Err(crate::words::t("A name is one line of plain text.").into());
     }
     Ok(n.to_string())
 }

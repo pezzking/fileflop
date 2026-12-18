@@ -457,10 +457,10 @@ impl MountKind {
         matches!(self, MountKind::Ftp | MountKind::S3 | MountKind::Smb)
     }
 
-    /// The short word for the kind, as the side list and the control panel show it.
+    /// The short word for the kind, as the side list and the control panel show it (in the page's language).
     pub fn tag(self) -> &'static str {
         match self {
-            MountKind::Folder => "Mounted folder",
+            MountKind::Folder => crate::words::t("Mounted folder"),
             MountKind::Nfs => "NFS",
             MountKind::Ftp => "FTP",
             MountKind::S3 => "S3",
@@ -974,12 +974,14 @@ pub enum MailKind {
 }
 
 impl MailKind {
+    /// Its name as the page shows it (in the page's language).
     pub fn label(self) -> &'static str {
+        use crate::words::t;
         match self {
-            MailKind::Shared => "A shared folder",
-            MailKind::Comment => "A comment",
-            MailKind::Ending => "Account expires soon",
-            MailKind::Test => "Test mail",
+            MailKind::Shared => t("A shared folder"),
+            MailKind::Comment => t("A comment"),
+            MailKind::Ending => t("Account expires soon"),
+            MailKind::Test => t("Test mail"),
         }
     }
 }
@@ -1104,13 +1106,15 @@ impl LogGroup {
         LogGroup::ALL.into_iter().find(|g| g.key() == key)
     }
 
+    /// Its name as the page shows it (in the page's language); `key` is what a request carries.
     pub fn label(self) -> &'static str {
+        use crate::words::t;
         match self {
-            LogGroup::SignIns => "Sign-ins",
-            LogGroup::Files => "File changes",
-            LogGroup::Downloads => "Downloads",
-            LogGroup::Links => "Sharing",
-            LogGroup::Admin => "Admin changes",
+            LogGroup::SignIns => t("Sign-ins"),
+            LogGroup::Files => t("File changes"),
+            LogGroup::Downloads => t("Downloads"),
+            LogGroup::Links => t("Sharing"),
+            LogGroup::Admin => t("Admin changes"),
         }
     }
 }
@@ -1127,31 +1131,33 @@ impl LogKind {
         }
     }
 
-    /// What happened, in a few words.
+    /// What happened, in a few words: in the page's language on the page, English on the server (which
+    /// searches the log in these words and writes them nowhere).
     pub fn words(self) -> &'static str {
+        use crate::words::t;
         use LogKind::*;
         match self {
-            SignIn => "Signed in",
-            SignInFailed => "Sign-in refused",
-            SignInSlowed => "Too many refused sign-ins: this address waits a minute",
-            SignOut => "Signed out",
-            Upload => "Uploaded",
-            Download => "Downloaded",
-            Rename => "Renamed",
-            Move => "Moved",
-            Copy => "Copied",
-            Trash => "Moved to the trash",
-            Restore => "Put back from the trash",
-            Purge => "Deleted for good",
-            Made => "Made",
-            LinkMade => "Made a sharing link",
-            LinkEnded => "Revoked a sharing link",
-            LinkUsed => "Downloaded through a sharing link",
-            Shared => "Shared a folder",
-            ShareEnded => "Ended sharing a folder",
-            People => "Changed an account",
-            Settings => "Changed the settings",
-            KeyRefused => "A key was refused",
+            SignIn => t("Signed in"),
+            SignInFailed => t("Sign-in refused"),
+            SignInSlowed => t("Too many refused sign-ins: this address waits a minute"),
+            SignOut => t("Signed out"),
+            Upload => t("Uploaded"),
+            Download => t("Downloaded"),
+            Rename => t("Renamed"),
+            Move => t("Moved"),
+            Copy => t("Copied"),
+            Trash => t("Moved to the trash"),
+            Restore => t("Put back from the trash"),
+            Purge => t("Deleted for good"),
+            Made => t("Made"),
+            LinkMade => t("Made a sharing link"),
+            LinkEnded => t("Revoked a sharing link"),
+            LinkUsed => t("Downloaded through a sharing link"),
+            Shared => t("Shared a folder"),
+            ShareEnded => t("Ended sharing a folder"),
+            People => t("Changed an account"),
+            Settings => t("Changed the settings"),
+            KeyRefused => t("A key was refused"),
         }
     }
 }
@@ -1230,18 +1236,19 @@ impl LogEvent {
 
     /// What it happened to: the place and the paths, and where to.
     pub fn object(&self) -> String {
+        use crate::words::{tf, tnf};
         let mut out = self.paths.join(", ");
         if self.more > 0 {
-            out.push_str(&format!(" and {} more", self.more));
+            out = tnf(self.more, "{paths} and 1 more", "{paths} and {n} more", &[("paths", &out)]);
         }
         if !self.place.is_empty() {
             out = if out.is_empty() { self.place.clone() } else { format!("{}: {out}", self.place) };
         }
         if !self.to.is_empty() && !matches!(self.kind, LogKind::People | LogKind::Settings) {
             let to = match self.kind {
-                LogKind::Rename => format!("to \"{}\"", self.to),
-                LogKind::Move | LogKind::Copy => format!("to {}", self.to),
-                LogKind::Shared | LogKind::ShareEnded => format!("with {}", self.to_shown()),
+                LogKind::Rename => tf("to \"{name}\"", &[("name", &self.to)]),
+                LogKind::Move | LogKind::Copy => tf("to {folder}", &[("folder", &self.to)]),
+                LogKind::Shared | LogKind::ShareEnded => tf("with {who}", &[("who", &self.to_shown())]),
                 _ => self.to.clone(),
             };
             out = if out.is_empty() { to } else { format!("{out} {to}") };
@@ -1408,7 +1415,7 @@ impl ShareView {
         if self.group.is_empty() {
             self.to.shown_name().to_string()
         } else {
-            format!("{} (group)", self.group)
+            crate::words::tf("{group} (group)", &[("group", &self.group)])
         }
     }
 }
