@@ -12,8 +12,8 @@
 //!   handed over as a readable copy that goes when it is done (`sealed::plain_copy`).
 //! - Kept in `<data>/cache/made`, under a SHA-256 of the file's place, changed time, size and what was made,
 //!   so a changed file is made again; sealed when the server has a key, as thumbnails are; never inside
-//!   anyone's files. Above `KEEP_MOST_FILES` or `KEEP_MOST_BYTES` the oldest used go first. When a file is
-//!   deleted for good, what was made of it goes too (`forget`, from `thumbs::forget`).
+//!   anyone's files. Above `KEEP_MOST_FILES` or `KEEP_MOST_BYTES` the oldest used go first. When a file goes
+//!   to the trash or is deleted for good, what was made of it goes too (`forget`, from `thumbs::forget`).
 //! - A failure is remembered for a while (`FAILED_FOR`), so a file LibreOffice can't read isn't tried
 //!   again and again.
 
@@ -96,7 +96,9 @@ pub fn dir() -> PathBuf {
 pub fn kept_at(dir: &Path, path: &Path, md: &std::fs::Metadata, to: To) -> PathBuf {
     use sha2::Digest;
     let changed = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
-    let key = format!("v1|{}|{changed}|{}|{}", path.display(), md.len(), to.ext());
+    // (By the path with links resolved, so the same file has one name however it was reached.)
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let key = format!("v1|{}|{changed}|{}|{}", real.display(), md.len(), to.ext());
     let hash: String = sha2::Sha256::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     dir.join(format!("{hash}.{}", to.ext()))
 }

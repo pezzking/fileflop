@@ -15,6 +15,10 @@ use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, Rect, RichText, Ui};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Counts the files asked about, so only the newest one's asking goes on.
+static ASKING: AtomicU64 = AtomicU64::new(0);
 
 /// Where the PDF of a file is.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +58,8 @@ impl FileflopApp {
     pub fn ask_as_pdf(&mut self, e: &Entry) {
         let path = e.path.clone();
         self.as_pdf = Some((path.clone(), Made::Asking));
+        // (Only the newest file's asking goes on: stepping to the next file ends the one before.)
+        let turn = ASKING.fetch_add(1, Ordering::Relaxed) + 1;
         let url = self.as_pdf_url(&path, true);
         let later = self.later();
         net::spawn(async move {
@@ -63,9 +69,12 @@ impl FileflopApp {
                 #[serde(default)]
                 why: Option<String>,
             }
-            // (The server waits a moment each time and stops LibreOffice after two minutes: this ends.)
-            let mut made = Made::Failed("failed".into());
-            for _ in 0..300 {
+            // (The server stops LibreOffice after two minutes; past that, waiting in line included, it's "slow".)
+            let mut made = Made::Failed("slow".into());
+            for _ in 0..200 {
+                if ASKING.load(Ordering::Relaxed) != turn {
+                    return;
+                }
                 let said = match net::fetch("GET", &url, net::Body::Empty).await {
                     Ok((200, bytes)) => serde_json::from_slice::<Said>(&bytes).ok(),
                     _ => None,

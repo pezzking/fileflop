@@ -453,6 +453,9 @@ pub fn trash(home: &Path, meta: &mut Meta, path: &Path) -> Result<Trashed, Strin
     std::fs::create_dir_all(&dir).map_err(err)?;
     let is_dir = path.is_dir();
     let size = tree_size(path);
+    // (What LibreOffice made of it is kept by its path, which changes now: it goes, and is made again when
+    // the file is put back and opened.)
+    crate::thumbs::forget(path, None);
     move_path(path, &dir.join(&stored))?;
     let from = model::rel(home, path);
     // Sharing links to it stop; stars, tags and notes wait for it to come back. Its comments are put aside

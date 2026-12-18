@@ -264,6 +264,13 @@ fn all_pages_as_a_pdf_only_for_who_may_look() {
     // (What was made before is still shown: it is the same file.)
     assert_eq!(s.ask("GET", &route, &hr, b"").0, 200);
     assert_eq!(s.ask("GET", &format!("/api/edit?root={home}&path=/Old%20talk.odp"), &hr, b"").0, 404);
+    // In the trash, what was made of it goes (it is kept by the file's path, which the trash changes).
+    // (Minutes.pages's PDF and the .odp's .pptx stay.)
+    let pdfs = || std::fs::read_dir(dir.join("data/cache/made")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".pdf")).count();
+    let before = pdfs();
+    let trash = json!({ "root": home, "op": { "Trash": { "paths": ["/Talk.key"] } } }).to_string();
+    assert_eq!(s.page(&riley, "POST", "/api/op", trash.as_bytes()).0, 200);
+    assert_eq!((before, pdfs()), (2, 1));
     let deck = s.state(&riley)["editors"].as_array().unwrap().iter().find(|e| e["folder"] == "deckcraft").unwrap().clone();
     assert!(!deck["endings"].as_array().unwrap().contains(&json!("odp")) && deck["endings"].as_array().unwrap().contains(&json!("pptm")));
     drop(s);

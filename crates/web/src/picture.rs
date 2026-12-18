@@ -602,6 +602,13 @@ fn shot_as_pdf(app: &mut crate::app::FileflopApp, how: &str) {
             h.found = true;
         }
         s.server.helpers.insert("soffice".into(), true);
+        // (DeckCraft as the image has it, with what the server lists for it once LibreOffice is there.)
+        for e in s.editors.iter_mut().filter(|e| e.folder == "deckcraft") {
+            e.found = true;
+            if !e.endings.iter().any(|x| x == "odp") {
+                e.endings.push("odp".into());
+            }
+        }
     }
     let made = match how {
         "ready" => Made::Ready,

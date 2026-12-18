@@ -811,10 +811,17 @@ fn as_pdf(req: Request, app: &App, user: &User) {
         if path.is_dir() || !fileflop_shared::endings::of(&name).as_pdf {
             return Err(bad("Only Pages, Numbers and Keynote files are shown as a PDF."));
         }
+        // (Asking where it is holds no worker: the page asks again in a second.)
         let asking = q(&req, "ask") == "1";
-        let state = crate::converted::ask(&path, crate::converted::To::Pdf, app.helpers().soffice.as_deref(), crate::converted::ASK_WAIT);
-        if !asking && matches!(state, State::Ready(_)) && p.lent() {
-            crate::collection_share::noted(user, &p, &path, true);
+        let wait = if asking { std::time::Duration::ZERO } else { crate::converted::ASK_WAIT };
+        let state = crate::converted::ask(&path, crate::converted::To::Pdf, app.helpers().soffice.as_deref(), wait);
+        // (Written down as `/api/file` writes down looking at a file.)
+        if !asking && matches!(state, State::Ready(_)) && !crate::parts::goes_on(&req, &user.id, &path) {
+            if p.lent() {
+                crate::collection_share::noted(user, &p, &path, true);
+            } else {
+                crate::log::file(user, crate::log::Kind::Download, &crate::log::shown_place(&p.root), &p.virt(&path).to_string_lossy());
+            }
         }
         Ok((state, name, asking))
     })();
