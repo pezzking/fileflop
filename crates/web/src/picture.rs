@@ -65,6 +65,8 @@
 //! of all pages of the file looked at.
 //! FILEFLOP_SHOT_PROGRAMS=1: made-up programs, an installer, a disk image, a "Makefile" and "seeds.dat" in
 //! "Installers" (FILEFLOP_SHOT_PLACE=folder:/Installers), to see how each opens.
+//! FILEFLOP_SHOT_MEDIA=1: made-up video and sound files in "Media" ("look:/Media/Morning song.mp3": what is
+//! around the sound player); =cant: shown as files the browser can't play ("look:/Media/Evening walk.mkv").
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
@@ -245,6 +247,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
     }
     if std::env::var("FILEFLOP_SHOT_PROGRAMS").is_ok() {
         sample_programs()?;
+    }
+    if std::env::var("FILEFLOP_SHOT_MEDIA").is_ok() {
+        sample_media()?;
     }
     let col_fields = if std::env::var("FILEFLOP_SHOT_FIELDS").is_ok() { sample_fields(&password, member)? } else { Vec::new() };
     let real_room = (member && std::env::var("FILEFLOP_SHOT_ROOM").as_deref() == Ok("real")).then(|| person_id("riley")).transpose()?;
@@ -759,6 +764,25 @@ fn sample_programs() -> Result<(), String> {
     for (name, text) in files {
         let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Installers")]);
         match net::fetch_now("POST", &url, Body::Json(text.to_string()))? {
+            (200..=299, _) => {}
+            (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
+        }
+    }
+    Ok(())
+}
+
+/// FILEFLOP_SHOT_MEDIA: made-up video and sound files in "Media" (plan 055: the sound player's surroundings, and
+/// with =cant the card of a file the browser can't play; the player itself is the browser's and isn't drawn).
+fn sample_media() -> Result<(), String> {
+    use fileflop_shared::api::{RootKind, State};
+    let state: State = match net::fetch_now("GET", "/api/state", Body::Empty)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        (status, _) => return Err(format!("The server refused its state ({status})")),
+    };
+    let home = state.roots.into_iter().find(|r| r.kind == RootKind::Home).map(|r| r.id).ok_or("the admin has no home")?;
+    for name in ["Evening walk.mkv", "Evening walk.srt", "Morning song.mp3", "Night song.flac", "Harbour.mp4"] {
+        let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", name), ("sub", "Media")]);
+        match net::fetch_now("POST", &url, Body::Json("made-up sound and pictures".to_string()))? {
             (200..=299, _) => {}
             (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
         }

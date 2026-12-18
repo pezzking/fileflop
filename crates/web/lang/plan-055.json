@@ -1,0 +1,50 @@
+{
+  "Play the folder": {
+    "nl": "Map afspelen",
+    "de": "Ordner abspielen",
+    "fr": "Lire le dossier",
+    "es": "Reproducir la carpeta"
+  },
+  "This browser can't play this kind of file.": {
+    "nl": "Deze browser kan dit soort bestand niet afspelen.",
+    "de": "Dieser Browser kann diese Art von Datei nicht abspielen.",
+    "fr": "Ce navigateur ne peut pas lire ce type de fichier.",
+    "es": "Este navegador no puede reproducir este tipo de archivo."
+  },
+  "This browser can't play this file, not even its playable copy.": {
+    "nl": "Deze browser kan dit bestand niet afspelen, ook de afspeelbare kopie niet.",
+    "de": "Dieser Browser kann diese Datei nicht abspielen, auch nicht ihre abspielbare Kopie.",
+    "fr": "Ce navigateur ne peut pas lire ce fichier, même pas sa copie lisible.",
+    "es": "Este navegador no puede reproducir este archivo, ni siquiera su copia reproducible."
+  },
+  "Make a playable copy": {
+    "nl": "Afspeelbare kopie maken",
+    "de": "Abspielbare Kopie erstellen",
+    "fr": "Créer une copie lisible",
+    "es": "Crear una copia reproducible"
+  },
+  "Try again": {
+    "nl": "Opnieuw proberen",
+    "de": "Erneut versuchen",
+    "fr": "Réessayer",
+    "es": "Reintentar"
+  },
+  "The server makes a copy this browser plays and keeps it for a while. The file itself isn't changed.": {
+    "nl": "De server maakt een kopie die deze browser afspeelt en bewaart die een tijdje. Het bestand zelf blijft ongewijzigd.",
+    "de": "Der Server erstellt eine Kopie, die dieser Browser abspielt, und behält sie eine Weile. Die Datei selbst bleibt unverändert.",
+    "fr": "Le serveur crée une copie que ce navigateur peut lire et la garde un moment. Le fichier lui-même n'est pas modifié.",
+    "es": "El servidor crea una copia que este navegador reproduce y la guarda un tiempo. El archivo en sí no cambia."
+  },
+  "Making a playable copy… {percent}%": {
+    "nl": "Afspeelbare kopie maken… {percent}%",
+    "de": "Abspielbare Kopie wird erstellt… {percent} %",
+    "fr": "Création d'une copie lisible… {percent} %",
+    "es": "Creando una copia reproducible… {percent} %"
+  },
+  "Making a playable copy…": {
+    "nl": "Afspeelbare kopie maken…",
+    "de": "Abspielbare Kopie wird erstellt…",
+    "fr": "Création d'une copie lisible…",
+    "es": "Creando una copia reproducible…"
+  }
+}

@@ -55,6 +55,7 @@ mod remote;
 mod room;
 #[cfg(feature = "picture")]
 mod picture;
+mod playable;
 mod search;
 mod s3;
 mod sealed;

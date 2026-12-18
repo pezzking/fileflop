@@ -783,6 +783,28 @@ pub fn own_bytes(at: &Path, content: &[u8]) -> Result<Vec<u8>, String> {
     w.finish().map_err(|e| e.to_string())
 }
 
+/// Puts a file Fileflop made itself (a playable copy, playable.rs) at `to`: sealed while it is copied when this
+/// server has a key to seal with, else moved there as it is. `from` is gone afterwards either way.
+pub fn own_keep_file(from: &Path, to: &Path) -> Result<(), String> {
+    let keys = own_keys();
+    let Ok(key) = keys.for_sealing() else {
+        return std::fs::rename(from, to).map_err(|e| e.to_string());
+    };
+    let beside = to.with_extension("sealing");
+    let made = (|| {
+        let mut r = io::BufReader::new(std::fs::File::open(from)?);
+        let mut w = SealWriter::new(io::BufWriter::new(std::fs::File::create(&beside)?), key)?;
+        io::copy(&mut r, &mut w)?;
+        w.finish()?.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        std::fs::rename(&beside, to)
+    })();
+    let _ = std::fs::remove_file(from);
+    if made.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    made.map_err(|e| e.to_string())
+}
+
 /// As `own_write`, a file only Fileflop's own user can read.
 pub fn own_write_private(path: &Path, content: &[u8]) -> Result<(), String> {
     let bytes = own_bytes(path, content)?;

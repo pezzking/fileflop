@@ -735,7 +735,8 @@ fn shown_type(name: &str) -> &'static str {
 }
 
 /// Sends a file for the browser to show in a tab of its own. It can't run anything as Fileflop:
-/// the page is sandboxed (PDFs excepted, which the browser's own viewer shows).
+/// the page is sandboxed (PDFs excepted, which the browser's own viewer shows). A PDF may also be shown in
+/// a frame of Fileflop's own page (the viewer, plan 055), and of no other page; everything else never.
 fn send_inline(req: Request, path: &Path, name: &str) {
     let mark = crate::parts::mark(path);
     match sealed::open_any(path) {
@@ -749,7 +750,10 @@ fn send_inline_from<R: Read + std::io::Seek + Send + 'static>(req: Request, from
     let kind = shown_type(name);
     let disposition = format!("inline; filename*=UTF-8''{}", url_encode(name).replace('/', "%2F"));
     let mut headers = vec![header("Content-Type", kind), header("Content-Disposition", &disposition), header("Cache-Control", "private, no-cache")];
-    if kind != "application/pdf" {
+    if kind == "application/pdf" {
+        headers.push(header("X-Frame-Options", "SAMEORIGIN"));
+        headers.push(header("Content-Security-Policy", "frame-ancestors 'self'"));
+    } else {
         headers.push(header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'"));
     }
     crate::parts::send(req, from, len, mark, headers);
@@ -2446,6 +2450,10 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("file", false) => file(req, app, &user),
         // All the pages of an Apple file, as a PDF LibreOffice makes (converted.rs, plan 054).
         ("as-pdf", false) => as_pdf(req, app, &user),
+        // A copy of a video or sound file the browser can't play (playable.rs, plan 055).
+        ("playable", false) => crate::playable::state_route(req, app, &user),
+        ("playable", true) => crate::playable::start_route(req, app, &user),
+        ("playable/file", false) => crate::playable::file_route(req, app, &user),
         ("op", true) => op(req, app, &user),
         ("upload", true) => upload(req, app, &user),
         // Big files in pieces that go on where they stopped (upload_pieces.rs).
