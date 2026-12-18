@@ -42,10 +42,10 @@
     "es": "el Bloc de notas"
   },
   "read and write": {
-    "nl": "lezen en schrijven",
-    "de": "lesen und schreiben",
-    "fr": "lecture et écriture",
-    "es": "lectura y escritura"
+    "nl": "lezen/schrijven",
+    "de": "lesen/schreiben",
+    "fr": "lecture/écriture",
+    "es": "lectura/escritura"
   },
   "read": {
     "nl": "lezen",
@@ -126,10 +126,10 @@
     "es": "nunca"
   },
   "mixed access": {
-    "nl": "gemengde toegang",
-    "de": "gemischter Zugriff",
-    "fr": "accès mixte",
-    "es": "acceso mixto"
+    "nl": "gemengd",
+    "de": "gemischt",
+    "fr": "mixte",
+    "es": "mixto"
   },
   "read only": {
     "nl": "alleen lezen",
@@ -1170,10 +1170,10 @@
     "es": "no cifrado"
   },
   "Section": {
-    "nl": "Gedeelde ruimte",
-    "de": "Gemeinsamer Bereich",
-    "fr": "Espace partagé",
-    "es": "Espacio compartido"
+    "nl": "Ruimte",
+    "de": "Bereich",
+    "fr": "Espace",
+    "es": "Espacio"
   },
   "Storage": {
     "nl": "Opslag",
@@ -1186,6 +1186,12 @@
     "de": "Eigener Speicher",
     "fr": "Stockage propre",
     "es": "Almacenamiento propio"
+  },
+  "Everyone": {
+    "nl": "Iedereen",
+    "de": "Alle",
+    "fr": "Tout le monde",
+    "es": "Todos"
   },
   "Fileflop's own storage": {
     "nl": "Eigen opslag van Fileflop",

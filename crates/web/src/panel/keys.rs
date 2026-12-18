@@ -936,7 +936,8 @@ impl FileflopApp {
                 return;
             }
             let fit = fit_table(ui.available_width(), 40.0, 100.0, 180.0, &KEY_COLS, &KEY_DROP);
-            table_head(ui, &fit, t("Key"), &KEY_COLS, &pal);
+            let cols = KEY_COLS.map(|c| TableCol { label: crate::lang::look(c.label), width: c.width, grow: c.grow });
+            table_head(ui, &fit, t("Key"), &cols, &pal);
             ui.spacing_mut().item_spacing.y = 2.0;
             for k in &keys {
                 let tags: Vec<(String, egui::Color32)> = if k.limit.is_some() { vec![(t("agent").into(), pal.subtle)] } else { Vec::new() };

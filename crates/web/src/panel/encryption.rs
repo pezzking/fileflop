@@ -120,14 +120,17 @@ fn kind_name(kind: &str) -> &str {
         "Section" => t("Section"),
         "Storage" => t("Storage"),
         "Own storage" => t("Own storage"),
+        "Everyone" => t("Everyone"),
         "My files" => t("My files"),
         other => other,
     }
 }
 
 /// A place's name, in the language shown where the server made it up.
-fn place_name(name: &str) -> &str {
-    if name == "Fileflop's own storage" {
+fn place_name<'a>(id: &str, name: &'a str) -> &'a str {
+    if id == USERS {
+        t("Users")
+    } else if name == "Fileflop's own storage" {
         t("Fileflop's own storage")
     } else {
         name
@@ -331,7 +334,8 @@ impl FileflopApp {
                 })
                 .fold(0.0, f32::max);
             let lay = lay_out(ui.available_width(), widest.clamp(160.0, 360.0));
-            table_head(ui, &lay.fit, t("Place"), lay.cols(), &pal);
+            let cols: Vec<TableCol> = lay.cols().iter().map(|c| TableCol { label: crate::lang::look(c.label), width: c.width, grow: c.grow }).collect();
+            table_head(ui, &lay.fit, t("Place"), &cols, &pal);
             ui.spacing_mut().item_spacing.y = 2.0;
             let ctx = PlaceCtx { pal, can, idle, flip: flip.clone(), sure: sure.clone(), places: &i.places };
             let mut pressed = Pressed::default();
@@ -584,7 +588,7 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
         vec![(kind_name(&p.kind).to_string(), pal.subtle, false), (found_cell, found_ink, false)]
     };
     let mark = RowMark::Dot(if p.away || c.stuck > 0 { pal.danger } else if p.encrypt { pal.good } else { pal.faint });
-    let row = RowLook { mark, name: place_name(&p.name), off: false, tags: &tags, second: &second, cells: &cells };
+    let row = RowLook { mark, name: place_name(&p.id, &p.name), off: false, tags: &tags, second: &second, cells: &cells };
     let r = list_row(ui, &lay.row_fit(ui.available_width()), &row, false, &pal);
     let dot = Pos2::new(r.rect.min.x + 20.0, r.rect.center().y);
     // The switch: new files here are encrypted, or not. The environment's word can't be changed here.
@@ -662,7 +666,7 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
                 } else {
                     vec![(kind_name(&part.kind).to_string(), pal.subtle, false), (found_cell, ink, false)]
                 };
-                let look = RowLook { mark: RowMark::Dot(if stuck { pal.danger } else { pal.faint }), name: place_name(&part.name), off: false, tags: &[], second: "", cells: &cells };
+                let look = RowLook { mark: RowMark::Dot(if stuck { pal.danger } else { pal.faint }), name: place_name("", &part.name), off: false, tags: &[], second: "", cells: &cells };
                 let to = set_in_by(ui, INDENT, |ui| {
                     let r = list_row(ui, &inner.row_fit(ui.available_width()), &look, false, &pal);
                     if let Some(w) = &found_under {
