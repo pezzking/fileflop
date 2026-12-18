@@ -4,14 +4,15 @@
 use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
+use crate::lang::{look, t, tf, tl};
 use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui};
 use fileflop_shared::api::{AccessView, AdminOp, SignInFirst};
 use fileflop_shared::env::*;
 
-pub const SCREEN_CAPTION: &str = "Login screen";
-pub const WHO_CAPTION: &str = "Who may sign in";
+pub const SCREEN_CAPTION: &str = tl("Login screen");
+pub const WHO_CAPTION: &str = tl("Who may sign in");
 
 /// Who may sign in, as typed or as saved.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -125,14 +126,14 @@ impl FileflopApp {
         let mut pick = None;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, SCREEN_CAPTION, &pal);
+            caption(ui, look(SCREEN_CAPTION), &pal);
             ui.add_space(4.0);
-            small(ui, "What people see when they come to sign in.", &pal);
+            small(ui, t("What people see when they come to sign in."), &pal);
             ui.add_space(6.0);
             let w = (ui.available_width() - 16.0) / 3.0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                for (first, label) in [(SignInFirst::Both, "Both"), (SignInFirst::Provider, "SSO first"), (SignInFirst::Password, "Password first")] {
+                for (first, label) in [(SignInFirst::Both, t("Both")), (SignInFirst::Provider, t("SSO first")), (SignInFirst::Password, t("Password first"))] {
                     if screen_tile(ui, w, first, label, now == first, &pal) && now != first {
                         pick = Some(first);
                     }
@@ -142,21 +143,21 @@ impl FileflopApp {
             small(
                 ui,
                 match now {
-                    SignInFirst::Both => "SSO and the name and password are side by side.",
-                    SignInFirst::Provider => "SSO is in the middle. A small button in the top right corner opens the name and password, for LDAP and Fileflop passwords.",
-                    SignInFirst::Password => "The name and password are in the middle, for LDAP and Fileflop passwords. A small button in the top right corner goes to SSO.",
+                    SignInFirst::Both => t("SSO and the name and password are side by side."),
+                    SignInFirst::Provider => t("SSO is in the middle. A small button in the top right corner opens the name and password, for LDAP and Fileflop passwords."),
+                    SignInFirst::Password => t("The name and password are in the middle, for LDAP and Fileflop passwords. A small button in the top right corner goes to SSO."),
                 },
                 &pal,
             );
             if !self.admin.provider.enabled {
-                small(ui, "OIDC is off now, so only the name and password are shown.", &pal);
+                small(ui, t("OIDC is off now, so only the name and password are shown."), &pal);
             } else if now != SignInFirst::Both {
-                small(ui, "Both keep working; this only changes the screen.", &pal);
+                small(ui, t("Both keep working; this only changes the screen."), &pal);
             }
         });
         if let Some(first) = pick {
             self.admin_op(AdminOp::SetSignInFirst(first), |app, r| match r {
-                Ok(()) => app.toast("Login screen saved"),
+                Ok(()) => app.toast(t("Login screen saved")),
                 Err(e) => app.toast(&e),
             });
         }
@@ -171,37 +172,46 @@ impl FileflopApp {
         let mut save = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, WHO_CAPTION, &pal);
+            caption(ui, look(WHO_CAPTION), &pal);
             ui.add_space(4.0);
             let given: Vec<&str> = SIGN_IN_GROUPS.iter().copied().filter(|n| env.locked(n)).collect();
             if !given.is_empty() {
                 env_banner(ui, &env, SIGN_IN_GROUPS, &pal);
-                small(ui, &format!("To manage the groups here, take {} out of the configuration and restart Fileflop. The groups stay as they are now.", given.join(" and ")), &pal);
+                let words = match given.as_slice() {
+                    [one] => tf("To manage the groups here, take {name} out of the configuration and restart Fileflop. The groups stay as they are now.", &[("name", one)]),
+                    [first, second, ..] => tf("To manage the groups here, take {first} and {second} out of the configuration and restart Fileflop. The groups stay as they are now.", &[("first", first), ("second", second)]),
+                    [] => String::new(),
+                };
+                small(ui, &words, &pal);
                 ui.add_space(4.0);
             }
             let f = &mut self.forms.access;
-            small(ui, "Through SSO (OIDC) and LDAP: members of these groups, and the people named below. Fileflop passwords aren't affected.", &pal);
+            small(ui, t("Through SSO (OIDC) and LDAP: members of these groups, and the people named below. Fileflop passwords aren't affected."), &pal);
             // (What is open to everyone now, as saved.)
             let saved = f.saved.clone().unwrap_or_default();
             let open: Vec<&str> = [(oidc, &saved.provider_groups, "OIDC"), (ldap, &saved.directory_groups, "LDAP")].into_iter().filter(|(on, groups, _)| *on && groups.trim().is_empty() && saved.users.is_empty()).map(|x| x.2).collect();
             if !open.is_empty() {
                 ui.add_space(2.0);
-                note(ui, &format!("No group or person is named for {}, so everyone there may sign in.", open.join(" and ")), true, &pal);
+                let words = match open.as_slice() {
+                    [one] => tf("No group or person is named for {name}, so everyone there may sign in.", &[("name", one)]),
+                    _ => t("No group or person is named for OIDC and LDAP, so everyone there may sign in.").to_string(),
+                };
+                note(ui, &words, true, &pal);
             }
             ui.add_space(4.0);
             // (The groups of a way in that is off, only when there are some; with both off, both.)
             let shown = |on: bool, groups: &str| on || !groups.trim().is_empty() || (!oidc && !ldap);
             let (provider, directory) = (shown(oidc, &f.now.provider_groups) || env.locked(OIDC_GROUPS), shown(ldap, &f.now.directory_groups) || env.locked(LDAP_MEMBER_GROUP));
             let AccessSnap { provider_groups, directory_groups, .. } = &mut f.now;
-            let mut left = |ui: &mut Ui| env_field(ui, &env, OIDC_GROUPS, "OIDC groups", provider_groups, false, "staff, design", &pal);
-            let mut right = |ui: &mut Ui| env_field(ui, &env, LDAP_MEMBER_GROUP, "LDAP groups", directory_groups, false, "staff, design or cn=…;cn=…", &pal);
+            let mut left = |ui: &mut Ui| env_field(ui, &env, OIDC_GROUPS, t("OIDC groups"), provider_groups, false, "staff, design", &pal);
+            let mut right = |ui: &mut Ui| env_field(ui, &env, LDAP_MEMBER_GROUP, t("LDAP groups"), directory_groups, false, t("staff, design or cn=…;cn=…"), &pal);
             match (provider, directory) {
                 (true, true) => field_pair(ui, left, right),
                 (true, false) => left(ui),
                 _ => right(ui),
             }
             ui.add_space(4.0);
-            ui.label(egui::RichText::new("People").font(font(12.5)).color(pal.subtle));
+            ui.label(egui::RichText::new(t("People")).font(font(12.5)).color(pal.subtle));
             let mut gone = None;
             if !f.now.users.is_empty() {
                 ScrollArea::vertical().id_salt("people who may sign in").max_height(210.0).show(ui, |ui| {
@@ -214,7 +224,7 @@ impl FileflopApp {
                         let x = Rect::from_center_size(Pos2::new(row.max.x - 17.0, row.center().y), egui::vec2(26.0, 26.0));
                         let cross = ui.interact(x, ui.scope_id().with(("take off", u)), Sense::click());
                         icons::draw(ui.painter(), x.shrink(8.0), Icon::Close, if cross.hovered() { pal.danger } else { pal.subtle });
-                        if cross.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Take off the list").clicked() {
+                        if cross.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Take off the list")).clicked() {
                             gone = Some(i);
                         }
                     }
@@ -227,8 +237,8 @@ impl FileflopApp {
             let row = egui::vec2(ui.available_width(), 34.0);
             ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let pressed = ui.add_enabled_ui(!f.add.trim().is_empty(), |ui| soft_button(ui, "Add", Some(Icon::Plus), &pal, false)).inner.clicked();
-                let typed = field(ui, "", &mut f.add, false, "alice or alice@example.com", &pal);
+                let pressed = ui.add_enabled_ui(!f.add.trim().is_empty(), |ui| soft_button(ui, t("Add"), Some(Icon::Plus), &pal, false)).inner.clicked();
+                let typed = field(ui, "", &mut f.add, false, t("alice or alice@example.com"), &pal);
                 let entered = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if pressed || entered {
                     f.take_typed();
@@ -237,21 +247,21 @@ impl FileflopApp {
                 }
             });
             let with = match (oidc || !ldap, ldap || !oidc) {
-                (true, true) => format!("the OIDC claim \"{}\" and the LDAP attribute \"{}\"", view.provider_claim, view.directory_attribute),
-                (true, false) => format!("the OIDC claim \"{}\"", view.provider_claim),
-                _ => format!("the LDAP attribute \"{}\"", view.directory_attribute),
+                (true, true) => tf("Usernames are compared with the OIDC claim \"{claim}\" and the LDAP attribute \"{attribute}\".", &[("claim", &view.provider_claim), ("attribute", &view.directory_attribute)]),
+                (true, false) => tf("Usernames are compared with the OIDC claim \"{claim}\".", &[("claim", &view.provider_claim)]),
+                _ => tf("Usernames are compared with the LDAP attribute \"{attribute}\".", &[("attribute", &view.directory_attribute)]),
             };
-            small(ui, &format!("Usernames are compared with {with}."), &pal);
+            small(ui, &with, &pal);
             more_about(ui, "who-may-sign-in", &pal, |ui| {
-                small(ui, "\"alice\" is alice at any domain; \"alice@example.com\" is only that one. Capitals don't matter. Someone named here needs no group.", &pal);
-                small(ui, &format!("Another claim or attribute is set in the server's configuration: {OIDC_USERNAME_CLAIM} and {LDAP_USERNAME_CLAIM}."), &pal);
-                small(ui, "It is checked at every sign-in. Someone you take off who is signed in now stays so until they sign out; to stop them at once, switch their account off on the Users page.", &pal);
+                small(ui, t("\"alice\" is alice at any domain; \"alice@example.com\" is only that one. Capitals don't matter. Someone named here needs no group."), &pal);
+                small(ui, &tf("Another claim or attribute is set in the server's configuration: {oidc} and {ldap}.", &[("oidc", &OIDC_USERNAME_CLAIM), ("ldap", &LDAP_USERNAME_CLAIM)]), &pal);
+                small(ui, t("It is checked at every sign-in. Someone you take off who is signed in now stays so until they sign out; to stop them at once, switch their account off on the Users page."), &pal);
             });
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
             }
             ui.add_space(6.0);
-            save = ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked();
+            save = ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, t("Save"), None, None)).inner.clicked();
         });
         if save {
             self.save_who_may_sign_in();
@@ -272,7 +282,7 @@ impl FileflopApp {
                     f.now = server.clone();
                 }
                 f.set_saved(server);
-                f.note = Some(("Saved".into(), false));
+                f.note = Some((t("Saved").into(), false));
             }
             Err(e) => app.forms.access.note = Some((e, true)),
         });

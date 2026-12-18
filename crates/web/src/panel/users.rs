@@ -5,6 +5,7 @@
 
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
+use crate::lang::{look, t, tf, tl, tn};
 use crate::theme::{font, mono, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, CornerRadius, Frame, Margin, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui};
@@ -41,8 +42,8 @@ pub struct Chooser {
     pub new_name: Option<String>,
 }
 
-const OLD_FILES: &str = "Nothing is moved or deleted. Their files stay where they are now, and are there again if you switch back.";
-const OWN_FOLDER: &str = "Fileflop keeps a hidden folder \".fileflop\" (notes, stars, trash) inside the chosen folder: other programs that read this share will see it. Folders they shared with other people stop being shared; their sharing links stay with the old place.";
+const OLD_FILES: &str = tl("Nothing is moved or deleted. Their files stay where they are now, and are there again if you switch back.");
+const OWN_FOLDER: &str = tl("Fileflop keeps a hidden folder \".fileflop\" (notes, stars, trash) inside the chosen folder: other programs that read this share will see it. Folders they shared with other people stop being shared; their sharing links stay with the old place.");
 
 /// The mounted sources that can't hold anyone's files, in one line: "Old server, Bucket: FTP, S3 and SMB …".
 fn cannot_hold(ui: &mut Ui, v: &UsersView, pal: &Pal) {
@@ -110,23 +111,23 @@ impl FileflopApp {
     /// The storage quota of everyone's own files, for people without one of their own or of a group.
     fn home_quota_card(&mut self, ui: &mut Ui) {
         let locked = set_var(&self.admin.env, fileflop_shared::env::HOME_QUOTA_MB);
-        let lines = ["For users with no quota of their own or of a group (those come first). Admins have none.", "Uploads, copies, unzips and saves past it are refused. The trash counts too."];
-        self.quota_card(ui, super::quota::HOMES, self.admin.home_quota_mb, "Storage quota for everyone's files", "Limit how much each user's files may hold", &lines, locked);
+        let lines = [t("For users with no quota of their own or of a group (those come first). Admins have none."), t("Uploads, copies, unzips and saves past it are refused. The trash counts too.")];
+        self.quota_card(ui, super::quota::HOMES, self.admin.home_quota_mb, t("Storage quota for everyone's files"), t("Limit how much each user's files may hold"), &lines, locked);
     }
 
     fn sync_card(&mut self, ui: &mut Ui, v: &UsersView) {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Accounts from the directory", &pal);
+            caption(ui, t("Accounts from the directory"), &pal);
             ui.add_space(4.0);
             if !v.sync_off.is_empty() {
                 small(ui, &v.sync_off, &pal);
                 return;
             }
-            small(ui, "Makes the account of everyone the directory's groups let in, as their first sign-in would, so you can prepare their folders and groups. Nobody is removed or switched off.", &pal);
+            small(ui, t("Makes the account of everyone the directory's groups let in, as their first sign-in would, so you can prepare their folders and groups. Nobody is removed or switched off."), &pal);
             if v.sync_hours > 0 {
-                small(ui, &format!("Also done by itself every {} hour{} (FILEFLOP_LDAP_SYNC_HOURS).", v.sync_hours, if v.sync_hours == 1 { "" } else { "s" }), &pal);
+                small(ui, &tn(v.sync_hours, "Also done by itself every hour (FILEFLOP_LDAP_SYNC_HOURS).", "Also done by itself every {n} hours (FILEFLOP_LDAP_SYNC_HOURS)."), &pal);
             }
             if !v.sync_warning.is_empty() {
                 note(ui, &v.sync_warning, true, &pal);
@@ -136,8 +137,8 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 if running {
                     ui.spinner();
-                    ui.label(RichText::new("Asking the directory…").font(font(13.5)).color(pal.subtle));
-                } else if primary_button(ui, "Sync users now", None, None).clicked() {
+                    ui.label(RichText::new(t("Asking the directory…")).font(font(13.5)).color(pal.subtle));
+                } else if primary_button(ui, t("Sync users now"), None, None).clicked() {
                     self.forms.people.users.syncing = true;
                     self.post("/api/users/sync", &(), |app, r: Result<SyncReport, String>| {
                         app.forms.people.users.syncing = false;
@@ -160,11 +161,12 @@ impl FileflopApp {
 
     /// What the last sync did, and the accounts whose person left the groups, each to be opened.
     fn sync_report(&mut self, ui: &mut Ui, r: &SyncReport, pal: &Pal) {
-        let by = if r.by.is_empty() { "by itself".to_string() } else { format!("by {}", r.by) };
-        ui.label(RichText::new(format!("Last sync: {}, {by}", fileflop_shared::model::human_time(r.at))).font(font(12.0)).color(pal.faint));
+        let at = fileflop_shared::model::human_time(r.at);
+        let last = if r.by.is_empty() { tf("Last sync: {time}, by itself", &[("time", &at)]) } else { tf("Last sync: {time}, by {name}", &[("time", &at), ("name", &r.by)]) };
+        ui.label(RichText::new(last).font(font(12.0)).color(pal.faint));
         note(ui, &r.words(), !r.error.is_empty(), pal);
         if r.skipped > 0 {
-            small(ui, &format!("{} entr{} of the groups can't sign in (not found by the sign-in filter, or a group inside a group), so got no account.", r.skipped, if r.skipped == 1 { "y" } else { "ies" }), pal);
+            small(ui, &tn(r.skipped, "1 entry of the groups can't sign in (not found by the sign-in filter, or a group inside a group), so got no account.", "{n} entries of the groups can't sign in (not found by the sign-in filter, or a group inside a group), so got no account."), pal);
         }
         for n in &r.home_notes {
             small(ui, n, pal);
@@ -173,7 +175,7 @@ impl FileflopApp {
             return;
         }
         ui.add_space(6.0);
-        small(ui, "Their accounts still work while they have a password or the directory lets them in. To stop one, open it and choose Disable or Delete account.", pal);
+        small(ui, t("Their accounts still work while they have a password or the directory lets them in. To stop one, open it and choose Disable or Delete account."), pal);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             for g in &r.gone {
@@ -199,16 +201,16 @@ impl FileflopApp {
         let d = &v.default_home;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Where new users' files go", &pal);
+            caption(ui, t("Where new users' files go"), &pal);
             ui.add_space(4.0);
-            let now = if d.mount.is_empty() { "Fileflop's own storage".to_string() } else { format!("{} / {}", d.mount_name, d.pattern) };
+            let now = if d.mount.is_empty() { t("Fileflop's own storage").to_string() } else { format!("{} / {}", d.mount_name, d.pattern) };
             let editing = self.forms.people.users.default_form.is_some();
             ui.horizontal(|ui| {
                 ui.add(egui::Label::new(RichText::new(&now).font(font(14.5)).color(pal.text)).truncate());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if !d.locked.is_empty() {
                         env_tag(ui, &d.locked, &pal);
-                    } else if !editing && soft_button(ui, "Change", None, &pal, false).clicked() {
+                    } else if !editing && soft_button(ui, t("Change"), None, &pal, false).clicked() {
                         self.forms.people.users.default_form = Some((d.mount.clone(), if d.pattern.is_empty() { "users/{name}".into() } else { d.pattern.clone() }));
                         self.forms.people.users.default_error = None;
                     }
@@ -217,9 +219,9 @@ impl FileflopApp {
             if !d.example.is_empty() {
                 small(ui, &format!("{}.", d.example), &pal);
             }
-            small(ui, "For accounts made from now on: by a sync, a first sign-in or New user. A place set on a user's own page always wins.", &pal);
+            small(ui, t("For accounts made from now on: by a sync, a first sign-in or New user. A place set on a user's own page always wins."), &pal);
             if let Some(m) = v.mounts.iter().find(|m| m.id == d.mount && m.members_see) {
-                note(ui, &format!("Members see the whole of \"{}\", so everyone's folders in it. On External storage, give it to admins only.", m.name), true, &pal);
+                note(ui, &tf("Members see the whole of \"{name}\", so everyone's folders in it. On External storage, give it to admins only.", &[("name", &m.name)]), true, &pal);
             }
             if editing {
                 ui.add_space(8.0);
@@ -236,7 +238,7 @@ impl FileflopApp {
     fn default_form(&mut self, ui: &mut Ui, v: &UsersView) {
         let pal = self.pal;
         let Some((mount, pattern)) = self.forms.people.users.default_form.as_mut() else { return };
-        if choice_row(ui, "Fileflop's own storage", mount.is_empty(), &pal) {
+        if choice_row(ui, t("Fileflop's own storage"), mount.is_empty(), &pal) {
             mount.clear();
         }
         for m in v.mounts.iter().filter(|m| m.why_not.is_empty()) {
@@ -246,18 +248,18 @@ impl FileflopApp {
         }
         cannot_hold(ui, v, &pal);
         if v.mounts.iter().all(|m| !m.why_not.is_empty()) {
-            small(ui, "To keep people's files on other storage, first add it on External storage as a folder of the server or a network folder.", &pal);
+            small(ui, t("To keep people's files on other storage, first add it on External storage as a folder of the server or a network folder."), &pal);
         }
         let mut example = String::new();
         if !mount.is_empty() {
             ui.add_space(4.0);
-            field(ui, "Folder for each user, inside it", pattern, false, "users/{name}", &pal);
-            small(ui, "{name} is the sign-in name before the @ (alice@example.com gives alice); {login} is all of it. The folder above it must be there; each user's own folder is made with their account, or taken when it is there already (whatever its capitals).", &pal);
+            field(ui, t("Folder for each user, inside it"), pattern, false, "users/{name}", &pal);
+            small(ui, t("{name} is the sign-in name before the @ (alice@example.com gives alice); {login} is all of it. The folder above it must be there; each user's own folder is made with their account, or taken when it is there already (whatever its capitals)."), &pal);
             // What it gives for a real person here.
             if let Some(u) = self.admin.users.iter().find(|u| u.name.contains('@')).or_else(|| self.admin.users.last()) {
                 let local = u.name.split('@').next().unwrap_or(&u.name);
                 let name = v.mounts.iter().find(|m| m.id == *mount).map(|m| m.name.as_str()).unwrap_or("");
-                example = format!("For {} that is {name} / {}", u.name, pattern.trim().trim_matches('/').replace(NAME_MARK, local).replace(LOGIN_MARK, &u.name));
+                example = tf("For {user} that is {source} / {folder}", &[("user", &u.name), ("source", &name), ("folder", &pattern.trim().trim_matches('/').replace(NAME_MARK, local).replace(LOGIN_MARK, &u.name))]);
             }
         }
         if !example.is_empty() {
@@ -270,7 +272,7 @@ impl FileflopApp {
         let (ok, cancel) = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                (primary_button(ui, "Save", None, None).clicked(), soft_button(ui, "Cancel", None, &pal, false).clicked())
+                (primary_button(ui, t("Save"), None, None).clicked(), soft_button(ui, t("Cancel"), None, &pal, false).clicked())
             })
             .inner;
         if cancel {
@@ -281,7 +283,7 @@ impl FileflopApp {
             self.users_change("/api/users/default-home", &SetDefaultHome { mount, pattern }, |app, r| match r {
                 Ok(()) => {
                     app.forms.people.users.default_form = None;
-                    app.toast("Saved");
+                    app.toast(t("Saved"));
                 }
                 Err(e) => app.forms.people.users.default_error = Some(e),
             });
@@ -294,14 +296,14 @@ impl FileflopApp {
         let n = v.to_apply.len();
         let open = self.forms.people.users.apply_open;
         ui.horizontal(|ui| {
-            ui.add(egui::Label::new(RichText::new(if n == 1 { "1 user still has their files elsewhere".to_string() } else { format!("{n} users still have their files elsewhere") }).font(font(13.5)).color(pal.text)).truncate());
+            ui.add(egui::Label::new(RichText::new(tn(n, "1 user still has their files elsewhere", "{n} users still have their files elsewhere")).font(font(13.5)).color(pal.text)).truncate());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if soft_button(ui, if open { "Hide" } else { "Show them" }, None, &pal, false).clicked() {
+                if soft_button(ui, if open { t("Hide") } else { t("Show them") }, None, &pal, false).clicked() {
                     self.forms.people.users.apply_open = !open;
                 }
             });
         });
-        small(ui, "They were made before this default. It isn't given to them by itself, as their files would not come along.", &pal);
+        small(ui, t("They were made before this default. It isn't given to them by itself, as their files would not come along."), &pal);
         if !open {
             return;
         }
@@ -313,23 +315,23 @@ impl FileflopApp {
                 if r.problem.is_empty() {
                     ui.label(RichText::new(format!("{}  →  {}", r.from, r.to)).font(font(12.5)).color(pal.subtle));
                 } else {
-                    ui.label(RichText::new(format!("stays: {}", r.problem)).font(font(12.5)).color(pal.danger));
+                    ui.label(RichText::new(tf("stays: {why}", &[("why", &r.problem)])).font(font(12.5)).color(pal.danger));
                 }
             });
         }
         let ids: Vec<String> = v.to_apply.iter().filter(|r| r.problem.is_empty()).map(|r| r.id.clone()).collect();
         ui.add_space(4.0);
-        small(ui, OLD_FILES, &pal);
+        small(ui, look(OLD_FILES), &pal);
         if let Some(e) = &self.forms.people.users.apply_error {
             note(ui, e, true, &pal);
         }
-        if !ids.is_empty() && primary_button(ui, &if ids.len() == 1 { "Give 1 user the default".to_string() } else { format!("Give {} users the default", ids.len()) }, None, None).clicked() {
+        if !ids.is_empty() && primary_button(ui, &tn(ids.len(), "Give 1 user the default", "Give {n} users the default"), None, None).clicked() {
             let count = ids.len();
             self.users_change("/api/users/apply-default", &ApplyDefault { ids }, move |app, r| match r {
                 Ok(()) => {
                     app.forms.people.users.apply_open = false;
                     app.forms.people.users.apply_error = None;
-                    app.toast(if count == 1 { "1 user has the default now".to_string() } else { format!("{count} users have the default now") });
+                    app.toast(tn(count, "1 user has the default now", "{n} users have the default now"));
                 }
                 Err(e) => app.forms.people.users.apply_error = Some(e),
             });
@@ -356,28 +358,28 @@ impl FileflopApp {
         ui.add_space(10.0);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Their files", &pal);
+            caption(ui, t("Their files"), &pal);
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(RichText::new(&h.place).font(font(14.5)).color(pal.text));
-                tag(ui, if h.by_hand { "Set by hand" } else { "Default" }, &pal);
+                tag(ui, if h.by_hand { t("Set by hand") } else { t("Default") }, &pal);
             });
             if !h.away.is_empty() {
-                note(ui, "They can't be reached now: the storage isn't there. Nothing is made anywhere else meanwhile.", true, &pal);
+                note(ui, t("They can't be reached now: the storage isn't there. Nothing is made anywhere else meanwhile."), true, &pal);
             }
             if !u.admin && self.admin.no_member_homes {
-                small(ui, "My files is off for members (Features), so this place is only used once it is on again.", &pal);
+                small(ui, t("My files is off for members (Features), so this place is only used once it is on again."), &pal);
             }
             if !h.default_now.is_empty() {
-                small(ui, &format!("The default for new users would put them in {}.", h.default_now), &pal);
+                small(ui, &tf("The default for new users would put them in {place}.", &[("place", &h.default_now)]), &pal);
             }
             let open = self.forms.people.users.chooser.as_ref().is_some_and(|c| c.id == u.id);
             if !open {
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    if soft_button(ui, "Choose a folder…", Some(Icon::Folder), &pal, false).clicked() {
+                    if soft_button(ui, t("Choose a folder…"), Some(Icon::Folder), &pal, false).clicked() {
                         let first = v.mounts.iter().filter(|m| m.why_not.is_empty()).map(|m| m.id.clone()).collect::<Vec<_>>();
                         let mount = if h.mount.is_empty() { if first.len() == 1 { first[0].clone() } else { String::new() } } else { h.mount.clone() };
                         let path = if h.mount == mount { h.path.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default() } else { String::new() };
@@ -386,11 +388,11 @@ impl FileflopApp {
                             self.chooser_at(&mount, &path);
                         }
                     }
-                    if h.by_hand && soft_button(ui, "Back to the default", None, &pal, false).clicked() {
-                        self.set_home(&u.id, HomeChoice::Default, "Back to the default");
+                    if h.by_hand && soft_button(ui, t("Back to the default"), None, &pal, false).clicked() {
+                        self.set_home(&u.id, HomeChoice::Default, t("Back to the default"));
                     }
-                    if !h.mount.is_empty() && !(h.by_hand && v.default_home.mount.is_empty()) && soft_button(ui, "Fileflop's own storage", None, &pal, false).clicked() {
-                        self.set_home(&u.id, HomeChoice::Own, "Their files are in Fileflop's own storage");
+                    if !h.mount.is_empty() && !(h.by_hand && v.default_home.mount.is_empty()) && soft_button(ui, t("Fileflop's own storage"), None, &pal, false).clicked() {
+                        self.set_home(&u.id, HomeChoice::Own, t("Their files are in Fileflop's own storage"));
                     }
                 });
             } else {
@@ -440,9 +442,9 @@ impl FileflopApp {
         // Which mounted source.
         let usable: Vec<&HomeMount> = v.mounts.iter().filter(|m| m.why_not.is_empty()).collect();
         if usable.is_empty() {
-            small(ui, "There is no mounted source that can hold someone's files. Add one on External storage: a folder of the server or a network folder. FTP, S3 and SMB storage can't: they aren't folders on this server.", &pal);
+            small(ui, t("There is no mounted source that can hold someone's files. Add one on External storage: a folder of the server or a network folder. FTP, S3 and SMB storage can't: they aren't folders on this server."), &pal);
         } else if usable.len() > 1 || mount.is_empty() {
-            ui.label(RichText::new("Mounted source").font(font(12.5)).color(pal.subtle));
+            ui.label(RichText::new(t("Mounted source")).font(font(12.5)).color(pal.subtle));
             for m in &usable {
                 if choice_row(ui, &m.name, mount == m.id, &pal) && mount != m.id {
                     go = Some((m.id.clone(), String::new()));
@@ -463,13 +465,13 @@ impl FileflopApp {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 let mut rows: Vec<(String, String, Icon)> = Vec::new();
                 if !l.path.is_empty() {
-                    rows.push((l.path.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default(), "Up one folder".into(), Icon::Up));
+                    rows.push((l.path.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default(), t("Up one folder").into(), Icon::Up));
                 }
                 for f in &l.folders {
                     rows.push((if l.path.is_empty() { f.clone() } else { format!("{}/{f}", l.path) }, f.clone(), Icon::Folder));
                 }
                 if rows.is_empty() {
-                    ui.label(RichText::new("No folders here.").font(font(13.0)).color(pal.subtle));
+                    ui.label(RichText::new(t("No folders here.")).font(font(13.0)).color(pal.subtle));
                 }
                 let mut draw = |ui: &mut Ui, i: usize| {
                     let (to, label, icon) = &rows[i];
@@ -492,7 +494,7 @@ impl FileflopApp {
                 }
             });
             if !l.writable {
-                note(ui, "Fileflop can't write here (it runs as user 10001 in its image). Give that user the right to write, or choose another folder.", true, &pal);
+                note(ui, t("Fileflop can't write here (it runs as user 10001 in its image). Give that user the right to write, or choose another folder."), true, &pal);
             }
             // A new folder here.
             ui.add_space(4.0);
@@ -503,18 +505,18 @@ impl FileflopApp {
                     Some(name) => {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            let r = ui.add(egui::TextEdit::singleline(name).hint_text("Name of the new folder").desired_width((ui.available_width() - 150.0).max(120.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                            let r = ui.add(egui::TextEdit::singleline(name).hint_text(t("Name of the new folder")).desired_width((ui.available_width() - 150.0).max(120.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            if soft_button(ui, "Make", None, &pal, false).clicked() || enter {
+                            if soft_button(ui, t("Make"), None, &pal, false).clicked() || enter {
                                 make = Some(name.clone());
                             }
-                            if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                            if soft_button(ui, t("Cancel"), None, &pal, false).clicked() {
                                 stop_new = true;
                             }
                         });
                     }
                     None => {
-                        if l.writable && soft_button(ui, "New folder", Some(Icon::FolderPlus), &pal, false).clicked() {
+                        if l.writable && soft_button(ui, t("New folder"), Some(Icon::FolderPlus), &pal, false).clicked() {
                             c.new_name = Some(String::new());
                         }
                     }
@@ -545,26 +547,26 @@ impl FileflopApp {
             note(ui, &e, true, &pal);
         }
         ui.add_space(6.0);
-        small(ui, &format!("{OLD_FILES} Now: {}.", h.place), &pal);
-        small(ui, OWN_FOLDER, &pal);
+        small(ui, &tf("{old} Now: {place}.", &[("old", &look(OLD_FILES)), ("place", &h.place)]), &pal);
+        small(ui, look(OWN_FOLDER), &pal);
         ui.add_space(6.0);
         let here = list.as_ref().filter(|l| !l.path.is_empty() && l.writable).map(|l| (l.mount.clone(), l.path.clone()));
         let (ok, cancel) = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let ok = ui.add_enabled_ui(here.is_some(), |ui| primary_button(ui, "Use this folder", None, None)).inner.clicked();
-                (ok, soft_button(ui, "Cancel", None, &pal, false).clicked())
+                let ok = ui.add_enabled_ui(here.is_some(), |ui| primary_button(ui, t("Use this folder"), None, None)).inner.clicked();
+                (ok, soft_button(ui, t("Cancel"), None, &pal, false).clicked())
             })
             .inner;
         if list.as_ref().is_some_and(|l| l.path.is_empty()) {
-            small(ui, "Open the folder that should hold their files: not the whole mounted source.", &pal);
+            small(ui, t("Open the folder that should hold their files: not the whole mounted source."), &pal);
         }
         if cancel {
             self.forms.people.users.chooser = None;
             return;
         }
         if let (true, Some((mount, path))) = (ok, here) {
-            self.set_home(&id, HomeChoice::Mount { mount, path }, "Their files are in the chosen folder now");
+            self.set_home(&id, HomeChoice::Mount { mount, path }, t("Their files are in the chosen folder now"));
             return;
         }
         if let Some((mount, path)) = go {

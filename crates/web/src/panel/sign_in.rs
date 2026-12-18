@@ -2,7 +2,7 @@
 //! a directory (LDAP), with the directory's "Test sign-in".
 
 use super::draft::Draft;
-use crate::lang::tl;
+use crate::lang::{t, tl};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::mono;
@@ -15,10 +15,10 @@ pub const PAGE: super::Page = super::Page {
     id: "sign-in", title: tl("Sign-in"), line: tl("Besides Fileflop's own passwords: an identity provider (OpenID Connect) or a directory (LDAP)."), icon: Icon::Exit, draw: FileflopApp::sign_in_page,
     kind: super::Kind::Cards,
     words: &[
-        (super::access::SCREEN_CAPTION, &["SSO first", "Password first"]),
-        (super::access::WHO_CAPTION, &["OIDC groups", "LDAP groups", "People", "Usernames"]),
-        (OIDC_CAPTION, &["OpenID Connect", "OIDC sign-in", "Issuer URL", "Client ID", "Client secret", "Redirect URI", "Create an account on first sign-in", "\"groups\" scope", "CA certificate"]),
-        (LDAP_CAPTION, &["LDAP sign-in", "Active Directory", "Server URL", "StartTLS", "Bind DN", "Bind password", "User base DN", "User filter", "Unique ID attribute", "Display name attribute", "Admin group", "CA certificate", "Server", "Finding people", "Existing accounts", "Match existing accounts by username", "Link the accounts of one person", "OIDC claim", "Matching LDAP attribute", "Test sign-in"]),
+        (super::access::SCREEN_CAPTION, &[tl("SSO first"), tl("Password first")]),
+        (super::access::WHO_CAPTION, &[tl("OIDC groups"), tl("LDAP groups"), tl("People"), tl("Usernames")]),
+        (OIDC_CAPTION, &["OpenID Connect", tl("OIDC sign-in"), tl("Issuer URL"), tl("Client ID"), tl("Client secret"), tl("Redirect URI"), tl("Create an account on first sign-in"), tl("\"groups\" scope"), tl("CA certificate")]),
+        (LDAP_CAPTION, &[tl("LDAP sign-in"), "Active Directory", tl("Server URL"), "StartTLS", tl("Bind DN"), tl("Bind password"), tl("User base DN"), tl("User filter"), tl("Unique ID attribute"), tl("Display name attribute"), tl("Admin group"), tl("CA certificate"), tl("Server"), tl("Finding people"), tl("Existing accounts"), tl("Match existing accounts by username"), tl("Link the accounts of one person"), tl("OIDC claim"), tl("Matching LDAP attribute"), tl("Test sign-in")]),
     ],
     env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
     tag: Some(FileflopApp::sign_in_tag),
@@ -162,9 +162,9 @@ fn without_groups(names: &'static [&'static str]) -> Vec<&'static str> {
 /// The state of a way in as saved, for its card's head.
 fn on_tag(on: bool, pal: &crate::theme::Pal) -> (&'static str, eframe::egui::Color32) {
     if on {
-        ("On", pal.good)
+        (t("On"), pal.good)
     } else {
-        ("Off", pal.subtle)
+        (t("Off"), pal.subtle)
     }
 }
 
@@ -175,10 +175,10 @@ impl FileflopApp {
         let ldap = self.admin.directory.settings.enabled;
         Some((
             match (oidc, ldap) {
-                (false, false) => "Password only",
-                (true, false) => "Password and OIDC",
-                (false, true) => "Password and LDAP",
-                (true, true) => "Password, OIDC and LDAP",
+                (false, false) => t("Password only"),
+                (true, false) => t("Password and OIDC"),
+                (false, true) => t("Password and LDAP"),
+                (true, true) => t("Password, OIDC and LDAP"),
             },
             self.pal.subtle,
         ))
@@ -218,39 +218,39 @@ impl FileflopApp {
             caption_tag(ui, OIDC_CAPTION, Some(on_tag(self.admin.provider.enabled, &pal)), &pal);
             ui.add_space(4.0);
             env_banner(ui, &env, &without_groups(OIDC), &pal);
-            small(ui, "People sign in at your identity provider and come back to Fileflop.", &pal);
+            small(ui, t("People sign in at your identity provider and come back to Fileflop."), &pal);
             ui.add_space(4.0);
-            env_check(ui, &env, OIDC_ENABLED, &mut self.forms.provider.now.enabled, "Enable OIDC sign-in", &pal);
+            env_check(ui, &env, OIDC_ENABLED, &mut self.forms.provider.now.enabled, t("Enable OIDC sign-in"), &pal);
             let f = &self.forms.provider;
             let shown = f.now.enabled || env.any(OIDC) || !f.secret.is_empty() || f.note.as_ref().is_some_and(|n| n.1) || f.dirty() || self.forms.directory.fields_shown[0];
             if shown {
                 ui.add_space(4.0);
                 // (First what the provider asks for first.)
                 let back = self.admin.provider.redirect.clone();
-                small(ui, "Redirect URI (register exactly this at your provider):", &pal);
+                small(ui, t("Redirect URI (register exactly this at your provider):"), &pal);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&back).font(mono(12.5)).color(pal.text));
-                    if icon_button(ui, Icon::Copy, "Copy", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Copy, t("Copy"), &pal, false, true).clicked() {
                         ui.ctx().copy_text(back.clone());
-                        self.toast("Copied");
+                        self.toast(t("Copied"));
                     }
                 });
-                small(ui, "Made from FILEFLOP_PUBLIC_URL, the address people use to reach Fileflop.", &pal);
+                small(ui, t("Made from FILEFLOP_PUBLIC_URL, the address people use to reach Fileflop."), &pal);
                 ui.add_space(4.0);
-                env_field(ui, &env, OIDC_ISSUER, "Issuer URL", &mut self.forms.provider.now.issuer, false, "https://login.example.org/realms/office", &pal);
+                env_field(ui, &env, OIDC_ISSUER, t("Issuer URL"), &mut self.forms.provider.now.issuer, false, "https://login.example.org/realms/office", &pal);
                 let has_secret = self.admin.provider.has_secret;
                 field_pair(
                     ui,
-                    |ui| env_field(ui, &env, OIDC_CLIENT_ID, "Client ID", &mut self.forms.provider.now.client_id, false, "fileflop", &pal),
-                    |ui| env_field(ui, &env, OIDC_CLIENT_SECRET, "Client secret (optional)", &mut self.forms.provider.secret, true, if has_secret { "Saved. Type to replace it." } else { "" }, &pal),
+                    |ui| env_field(ui, &env, OIDC_CLIENT_ID, t("Client ID"), &mut self.forms.provider.now.client_id, false, "fileflop", &pal),
+                    |ui| env_field(ui, &env, OIDC_CLIENT_SECRET, t("Client secret (optional)"), &mut self.forms.provider.secret, true, if has_secret { t("Saved. Type to replace it.") } else { "" }, &pal),
                 );
-                env_field(ui, &env, OIDC_CA_CERT, "CA certificate, a file in the data folder (empty: public CAs)", &mut self.forms.provider.now.ca_file, false, "oidc-ca.pem", &pal);
+                env_field(ui, &env, OIDC_CA_CERT, t("CA certificate, a file in the data folder (empty: public CAs)"), &mut self.forms.provider.now.ca_file, false, "oidc-ca.pem", &pal);
                 ui.add_space(2.0);
-                env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider.now.create, "Create an account on first sign-in (as a member)", &pal);
-                small(ui, "Off: only people who already have an account can sign in this way.", &pal);
+                env_check(ui, &env, OIDC_CREATE_ACCOUNTS, &mut self.forms.provider.now.create, t("Create an account on first sign-in (as a member)"), &pal);
+                small(ui, t("Off: only people who already have an account can sign in this way."), &pal);
                 ui.add_space(2.0);
-                env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider.now.groups_scope, "Request the \"groups\" scope", &pal);
-                small(ui, "Asked only when groups are needed: groups that may sign in, or a group synced at sign-in. Switch it off if your provider refuses the scope.", &pal);
+                env_check(ui, &env, OIDC_GROUPS_SCOPE, &mut self.forms.provider.now.groups_scope, t("Request the \"groups\" scope"), &pal);
+                small(ui, t("Asked only when groups are needed: groups that may sign in, or a group synced at sign-in. Switch it off if your provider refuses the scope."), &pal);
             }
             if let Some((text, bad)) = &self.forms.provider.note {
                 note(ui, text, *bad, &pal);
@@ -258,7 +258,7 @@ impl FileflopApp {
             if !env.all(&without_groups(OIDC)) {
                 ui.add_space(6.0);
                 // (Nothing changed: Save is there, and says so by being greyed.)
-                if ui.add_enabled_ui(self.forms.provider.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                if ui.add_enabled_ui(self.forms.provider.dirty(), |ui| primary_button(ui, t("Save"), None, None)).inner.clicked() {
                     self.save_provider();
                 }
             }
@@ -287,7 +287,7 @@ impl FileflopApp {
         self.admin_op(op, move |app, r| match r {
             Ok(()) => {
                 app.forms.provider.sent(sent, &secret_sent);
-                app.forms.provider.note = Some(("Saved".into(), false));
+                app.forms.provider.note = Some((t("Saved").into(), false));
             }
             Err(e) => app.forms.provider.note = Some((e, true)),
         });
@@ -300,7 +300,7 @@ impl FileflopApp {
         self.admin_op(AdminOp::SaveDirectory(f.to_send()), move |app, r| match r {
             Ok(()) => {
                 app.forms.directory.sent(sent, &secret_sent);
-                app.forms.directory.note = Some(("Saved".into(), false));
+                app.forms.directory.note = Some((t("Saved").into(), false));
             }
             Err(e) => app.forms.directory.note = Some((e, true)),
         });
@@ -315,58 +315,58 @@ impl FileflopApp {
             caption_tag(ui, LDAP_CAPTION, Some(on_tag(self.admin.directory.settings.enabled, &pal)), &pal);
             ui.add_space(4.0);
             env_banner(ui, &env, &without_groups(LDAP), &pal);
-            small(ui, "People type their LDAP username and password on Fileflop's sign-in screen. A Fileflop password is tried first, so an admin with one can always get in.", &pal);
+            small(ui, t("People type their LDAP username and password on Fileflop's sign-in screen. A Fileflop password is tried first, so an admin with one can always get in."), &pal);
             ui.add_space(4.0);
             let f = &mut self.forms.directory;
-            env_check(ui, &env, LDAP_ENABLED, &mut f.settings.enabled, "Enable LDAP sign-in", &pal);
+            env_check(ui, &env, LDAP_ENABLED, &mut f.settings.enabled, t("Enable LDAP sign-in"), &pal);
             // (While off in what is typed, and nothing of it from the environment: only the box.)
             let shown = f.settings.enabled || env.any(LDAP) || !f.password.is_empty() || f.note.as_ref().is_some_and(|n| n.1) || f.dirty() || f.test_open || f.fields_shown[1];
             if shown {
                 let has_password = self.admin.directory.has_password;
-                sub_caption(ui, "Server", &pal);
-                env_field(ui, &env, LDAP_ADDRESS, "Server URL", &mut f.settings.address, false, "ldaps://ldap.example.com", &pal);
-                env_check(ui, &env, LDAP_STARTTLS, &mut f.settings.starttls, "Use StartTLS for ldap:// URLs (plain ldap:// only works to this computer)", &pal);
+                sub_caption(ui, t("Server"), &pal);
+                env_field(ui, &env, LDAP_ADDRESS, t("Server URL"), &mut f.settings.address, false, "ldaps://ldap.example.com", &pal);
+                env_check(ui, &env, LDAP_STARTTLS, &mut f.settings.starttls, t("Use StartTLS for ldap:// URLs (plain ldap:// only works to this computer)"), &pal);
                 field_pair(
                     ui,
-                    |ui| env_field(ui, &env, LDAP_BIND_DN, "Bind DN", &mut f.settings.bind_dn, false, "empty: anonymous", &pal),
-                    |ui| env_field(ui, &env, LDAP_BIND_PASSWORD, "Bind password", &mut f.password, true, if has_password { "Saved. Type to replace it." } else { "" }, &pal),
+                    |ui| env_field(ui, &env, LDAP_BIND_DN, t("Bind DN"), &mut f.settings.bind_dn, false, t("empty: anonymous"), &pal),
+                    |ui| env_field(ui, &env, LDAP_BIND_PASSWORD, t("Bind password"), &mut f.password, true, if has_password { t("Saved. Type to replace it.") } else { "" }, &pal),
                 );
-                env_field(ui, &env, LDAP_CA_CERT, "CA certificate, a file in the data folder (empty: system CAs)", &mut f.settings.ca_file, false, "ldap-ca.pem", &pal);
-                sub_caption(ui, "Finding people", &pal);
+                env_field(ui, &env, LDAP_CA_CERT, t("CA certificate, a file in the data folder (empty: system CAs)"), &mut f.settings.ca_file, false, "ldap-ca.pem", &pal);
+                sub_caption(ui, t("Finding people"), &pal);
                 field_pair(
                     ui,
-                    |ui| env_field(ui, &env, LDAP_BASE, "User base DN", &mut f.settings.base, false, "ou=people,dc=example,dc=com", &pal),
-                    |ui| env_field(ui, &env, LDAP_FILTER, "User filter ({name} is the typed username)", &mut f.settings.filter, false, "(uid={name})", &pal),
+                    |ui| env_field(ui, &env, LDAP_BASE, t("User base DN"), &mut f.settings.base, false, "ou=people,dc=example,dc=com", &pal),
+                    |ui| env_field(ui, &env, LDAP_FILTER, t("User filter ({name} is the typed username)"), &mut f.settings.filter, false, "(uid={name})", &pal),
                 );
-                small(ui, "Active Directory: the filter (sAMAccountName={name}) and the id objectGUID.", &pal);
+                small(ui, t("Active Directory: the filter (sAMAccountName={name}) and the id objectGUID."), &pal);
                 field_pair(
                     ui,
-                    |ui| env_field(ui, &env, LDAP_ID_ATTRIBUTE, "Unique ID attribute", &mut f.settings.id_attribute, false, "entryUUID", &pal),
-                    |ui| env_field(ui, &env, LDAP_NAME_ATTRIBUTE, "Display name attribute", &mut f.settings.name_attribute, false, "cn", &pal),
+                    |ui| env_field(ui, &env, LDAP_ID_ATTRIBUTE, t("Unique ID attribute"), &mut f.settings.id_attribute, false, "entryUUID", &pal),
+                    |ui| env_field(ui, &env, LDAP_NAME_ATTRIBUTE, t("Display name attribute"), &mut f.settings.name_attribute, false, "cn", &pal),
                 );
-                sub_caption(ui, "Accounts", &pal);
-                env_field(ui, &env, LDAP_ADMIN_GROUP, "Admin group (DN)", &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal);
-                small(ui, "Its members are admins here. Empty: admins are made by hand.", &pal);
+                sub_caption(ui, t("Accounts"), &pal);
+                env_field(ui, &env, LDAP_ADMIN_GROUP, t("Admin group (DN)"), &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal);
+                small(ui, t("Its members are admins here. Empty: admins are made by hand."), &pal);
                 ui.add_space(2.0);
-                env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, "Create an account on first sign-in (as a member)", &pal);
-                sub_caption(ui, "Existing accounts", &pal);
-                env_check(ui, &env, LDAP_JOIN_BY_NAME, &mut f.settings.join_by_name, "Match existing accounts by username", &pal);
-                small(ui, "Without this, \"alice\" of the directory gets her own account (\"alice2\") when Fileflop already has an \"alice\". Only switch it on when the names mean the same people.", &pal);
+                env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, t("Create an account on first sign-in (as a member)"), &pal);
+                sub_caption(ui, t("Existing accounts"), &pal);
+                env_check(ui, &env, LDAP_JOIN_BY_NAME, &mut f.settings.join_by_name, t("Match existing accounts by username"), &pal);
+                small(ui, t("Without this, \"alice\" of the directory gets her own account (\"alice2\") when Fileflop already has an \"alice\". Only switch it on when the names mean the same people."), &pal);
                 ui.add_space(2.0);
-                env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, "Link the accounts of one person", &pal);
+                env_check(ui, &env, LDAP_JOIN_PROVIDER, &mut f.settings.join_provider, t("Link the accounts of one person"), &pal);
                 // (The risk of it, always seen and in red: the rest of what it does is under the fields.)
-                note(ui, "Only switch it on when the claim and the attribute name one person, and people can't change them themselves. Otherwise someone could get into another person's account.", true, &pal);
+                note(ui, t("Only switch it on when the claim and the attribute name one person, and people can't change them themselves. Otherwise someone could get into another person's account."), true, &pal);
                 // (The claim and attribute only while linking is on, or set.)
                 if f.settings.join_provider || env.any(&[LDAP_JOIN_CLAIM, LDAP_JOIN_ATTRIBUTE]) {
                     field_pair(
                         ui,
-                        |ui| env_field(ui, &env, LDAP_JOIN_CLAIM, "OIDC claim", &mut f.settings.join_claim, false, "preferred_username", &pal),
-                        |ui| env_field(ui, &env, LDAP_JOIN_ATTRIBUTE, "Matching LDAP attribute", &mut f.settings.join_attribute, false, "uid", &pal),
+                        |ui| env_field(ui, &env, LDAP_JOIN_CLAIM, t("OIDC claim"), &mut f.settings.join_claim, false, "preferred_username", &pal),
+                        |ui| env_field(ui, &env, LDAP_JOIN_ATTRIBUTE, t("Matching LDAP attribute"), &mut f.settings.join_attribute, false, "uid", &pal),
                     );
                 }
                 more_about(ui, "ldap-existing", &pal, |ui| {
-                    small(ui, "Matching by username: with it, someone of the directory gets into the Fileflop account of the same name, unless that account has a Fileflop password of its own. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.", &pal);
-                    small(ui, "Linking: every OIDC and LDAP login with the same value (the claim, the attribute) opens one account, with the groups and admin rights of all of them. For people with several logins, use what those share: the claim email and the attribute mail. Accounts with a Fileflop password are never linked.", &pal);
+                    small(ui, t("Matching by username: with it, someone of the directory gets into the Fileflop account of the same name, unless that account has a Fileflop password of its own. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page."), &pal);
+                    small(ui, t("Linking: every OIDC and LDAP login with the same value (the claim, the attribute) opens one account, with the groups and admin rights of all of them. For people with several logins, use what those share: the claim email and the attribute mail. Accounts with a Fileflop password are never linked."), &pal);
                 });
             }
             if let Some((text, bad)) = &f.note {
@@ -377,10 +377,10 @@ impl FileflopApp {
             let mut save = false;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if !env.all(&without_groups(LDAP)) && ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                if !env.all(&without_groups(LDAP)) && ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, t("Save"), None, None)).inner.clicked() {
                     save = true;
                 }
-                if soft_button(ui, if f.test_open { "Close the test" } else { "Test sign-in" }, None, &pal, false).clicked() {
+                if soft_button(ui, if f.test_open { t("Close the test") } else { t("Test sign-in") }, None, &pal, false).clicked() {
                     f.test_open = !f.test_open;
                 }
             });
@@ -392,16 +392,16 @@ impl FileflopApp {
                 return;
             }
             ui.add_space(12.0);
-            caption(ui, "Test sign-in", &pal);
-            small(ui, "With the settings of this card, saved or not, and who may sign in as saved. Without a password, the person is only looked up. Nobody is signed in and no account is made.", &pal);
-            field_pair(ui, |ui| { field(ui, "Name", &mut f.try_name, false, "alice", &pal); }, |ui| { field(ui, "Password (optional)", &mut f.try_password, true, "", &pal); });
+            caption(ui, t("Test sign-in"), &pal);
+            small(ui, t("With the settings of this card, saved or not, and who may sign in as saved. Without a password, the person is only looked up. Nobody is signed in and no account is made."), &pal);
+            field_pair(ui, |ui| { field(ui, t("Name"), &mut f.try_name, false, "alice", &pal); }, |ui| { field(ui, t("Password (optional)"), &mut f.try_password, true, "", &pal); });
             if let Some((text, bad)) = &f.try_note {
                 note(ui, text, *bad, &pal);
             }
             ui.add_space(4.0);
             if f.trying {
                 ui.spinner();
-            } else if soft_button(ui, "Test", None, &pal, false).clicked() {
+            } else if soft_button(ui, t("Test"), None, &pal, false).clicked() {
                 let body = DirectoryTry { settings: f.to_send(), name: f.try_name.clone(), password: std::mem::take(&mut f.try_password) };
                 f.trying = true;
                 f.try_note = None;

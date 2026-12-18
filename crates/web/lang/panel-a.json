@@ -1,2 +1,2378 @@
 {
+  "Allow editing (admins always can)": {
+    "nl": "Bewerken toestaan (beheerders altijd)",
+    "de": "Bearbeiten erlauben (Administratoren immer)",
+    "fr": "Autoriser la modification (toujours pour les administrateurs)",
+    "es": "Permitir editar (los administradores siempre pueden)"
+  },
+  "Existing server folder": {
+    "nl": "Bestaande servermap",
+    "de": "Vorhandener Serverordner",
+    "fr": "Dossier existant du serveur",
+    "es": "Carpeta existente del servidor"
+  },
+  "Fileflop storage": {
+    "nl": "Fileflop-opslag",
+    "de": "Fileflop-Speicher",
+    "fr": "Stockage Fileflop",
+    "es": "Almacenamiento de Fileflop"
+  },
+  "Limit how much it may hold": {
+    "nl": "Beperken hoeveel erin past",
+    "de": "Begrenzen, wie viel hineinpasst",
+    "fr": "Limiter ce qu'il peut contenir",
+    "es": "Limitar cuánto puede contener"
+  },
+  "Remove section": {
+    "nl": "Gedeelde ruimte verwijderen",
+    "de": "Gemeinsamen Bereich entfernen",
+    "fr": "Retirer l'espace partagé",
+    "es": "Quitar el espacio compartido"
+  },
+  "Where it is": {
+    "nl": "Waar het staat",
+    "de": "Wo er liegt",
+    "fr": "Où il se trouve",
+    "es": "Dónde está"
+  },
+  "Who sees it": {
+    "nl": "Wie het ziet",
+    "de": "Wer ihn sieht",
+    "fr": "Qui le voit",
+    "es": "Quién lo ve"
+  },
+  "Bucket": {
+    "nl": "Bucket",
+    "de": "Bucket",
+    "fr": "Bucket",
+    "es": "Bucket"
+  },
+  "Disconnect": {
+    "nl": "Loskoppelen",
+    "de": "Trennen",
+    "fr": "Déconnecter",
+    "es": "Desconectar"
+  },
+  "Domain or workgroup": {
+    "nl": "Domein of werkgroep",
+    "de": "Domäne oder Arbeitsgruppe",
+    "fr": "Domaine ou groupe de travail",
+    "es": "Dominio o grupo de trabajo"
+  },
+  "Encrypt what Fileflop puts there": {
+    "nl": "Versleutel wat Fileflop daar neerzet",
+    "de": "Verschlüsseln, was Fileflop dort ablegt",
+    "fr": "Chiffrer ce que Fileflop y place",
+    "es": "Cifrar lo que Fileflop guarda allí"
+  },
+  "FTP server": {
+    "nl": "FTP-server",
+    "de": "FTP-Server",
+    "fr": "Serveur FTP",
+    "es": "Servidor FTP"
+  },
+  "Members may add their own": {
+    "nl": "Leden mogen zelf toevoegen",
+    "de": "Mitglieder dürfen eigene hinzufügen",
+    "fr": "Les membres peuvent ajouter les leurs",
+    "es": "Los miembros pueden añadir las suyas"
+  },
+  "Mounted folder": {
+    "nl": "Gekoppelde map",
+    "de": "Eingebundener Ordner",
+    "fr": "Dossier monté",
+    "es": "Carpeta montada"
+  },
+  "NFS share": {
+    "nl": "NFS-share",
+    "de": "NFS-Freigabe",
+    "fr": "Partage NFS",
+    "es": "Recurso NFS"
+  },
+  "Remove storage": {
+    "nl": "Opslag verwijderen",
+    "de": "Speicher entfernen",
+    "fr": "Retirer le stockage",
+    "es": "Quitar el almacenamiento"
+  },
+  "S3 bucket": {
+    "nl": "S3-bucket",
+    "de": "S3-Bucket",
+    "fr": "Bucket S3",
+    "es": "Bucket S3"
+  },
+  "SMB share": {
+    "nl": "SMB-share",
+    "de": "SMB-Freigabe",
+    "fr": "Partage SMB",
+    "es": "Recurso SMB"
+  },
+  "Secret key": {
+    "nl": "Geheime sleutel",
+    "de": "Geheimer Schlüssel",
+    "fr": "Clé secrète",
+    "es": "Clave secreta"
+  },
+  "New external storage": {
+    "nl": "Nieuwe externe opslag",
+    "de": "Neuer externer Speicher",
+    "fr": "Nouveau stockage externe",
+    "es": "Nuevo almacenamiento externo"
+  },
+  "Where": {
+    "nl": "Waar",
+    "de": "Wo",
+    "fr": "Où",
+    "es": "Dónde"
+  },
+  "Kind": {
+    "nl": "Soort",
+    "de": "Art",
+    "fr": "Type",
+    "es": "Tipo"
+  },
+  "A folder already mounted into the container, such as a volume of the pod, under /mnt.": {
+    "nl": "Een map die al in de container is gekoppeld, zoals een volume van de pod, onder /mnt.",
+    "de": "Ein Ordner, der bereits in den Container eingebunden ist, etwa ein Volume des Pods, unter /mnt.",
+    "fr": "Un dossier déjà monté dans le conteneur, comme un volume du pod, sous /mnt.",
+    "es": "Una carpeta ya montada en el contenedor, como un volumen del pod, bajo /mnt."
+  },
+  "Fileflop asks the system to connect it. A container usually may not: then mount it as a volume and choose Mounted folder.": {
+    "nl": "Fileflop vraagt het systeem om te koppelen. Een container mag dat meestal niet: koppel het dan als volume en kies Gekoppelde map.",
+    "de": "Fileflop bittet das System, es einzubinden. Ein Container darf das meist nicht: Binden Sie es dann als Volume ein und wählen Sie Eingebundener Ordner.",
+    "fr": "Fileflop demande au système de le connecter. Un conteneur ne le peut généralement pas : montez-le alors comme volume et choisissez Dossier monté.",
+    "es": "Fileflop pide al sistema que lo conecte. Un contenedor normalmente no puede: móntelo entonces como volumen y elija Carpeta montada."
+  },
+  "A server spoken to with FTP.": {
+    "nl": "Een server waarmee via FTP wordt gepraat.",
+    "de": "Ein Server, mit dem per FTP gesprochen wird.",
+    "fr": "Un serveur auquel on parle en FTP.",
+    "es": "Un servidor con el que se habla por FTP."
+  },
+  "AWS or any store that works like S3.": {
+    "nl": "AWS of een andere opslag die werkt als S3.",
+    "de": "AWS oder ein anderer Speicher, der wie S3 funktioniert.",
+    "fr": "AWS ou tout stockage qui fonctionne comme S3.",
+    "es": "AWS o cualquier almacén que funcione como S3."
+  },
+  "A Windows or Samba share, spoken to with SMB 2 or 3, signed. The old SMB 1 isn't used.": {
+    "nl": "Een Windows- of Samba-share, via SMB 2 of 3, ondertekend. Het oude SMB 1 wordt niet gebruikt.",
+    "de": "Eine Windows- oder Samba-Freigabe, über SMB 2 oder 3, signiert. Das alte SMB 1 wird nicht verwendet.",
+    "fr": "Un partage Windows ou Samba, en SMB 2 ou 3, signé. L'ancien SMB 1 n'est pas utilisé.",
+    "es": "Un recurso de Windows o Samba, por SMB 2 o 3, firmado. El antiguo SMB 1 no se usa."
+  },
+  "can't be reached now": {
+    "nl": "nu niet bereikbaar",
+    "de": "gerade nicht erreichbar",
+    "fr": "injoignable pour l'instant",
+    "es": "no se puede alcanzar ahora"
+  },
+  "not connected: connects when opened": {
+    "nl": "niet verbonden: verbindt bij openen",
+    "de": "nicht verbunden: verbindet beim Öffnen",
+    "fr": "non connecté : se connecte à l'ouverture",
+    "es": "no conectado: se conecta al abrirlo"
+  },
+  "connected": {
+    "nl": "verbonden",
+    "de": "verbunden",
+    "fr": "connecté",
+    "es": "conectado"
+  },
+  "All of these shared sections come from the environment.": {
+    "nl": "Al deze gedeelde ruimtes komen uit de omgeving.",
+    "de": "Alle diese gemeinsamen Bereiche stammen aus der Umgebung.",
+    "fr": "Tous ces espaces partagés viennent de l'environnement.",
+    "es": "Todos estos espacios compartidos vienen del entorno."
+  },
+  "All of these connections come from the environment.": {
+    "nl": "Al deze verbindingen komen uit de omgeving.",
+    "de": "Alle diese Verbindungen stammen aus der Umgebung.",
+    "fr": "Toutes ces connexions viennent de l'environnement.",
+    "es": "Todas estas conexiones vienen del entorno."
+  },
+  "This shared section comes from the environment.": {
+    "nl": "Deze gedeelde ruimte komt uit de omgeving.",
+    "de": "Dieser gemeinsame Bereich stammt aus der Umgebung.",
+    "fr": "Cet espace partagé vient de l'environnement.",
+    "es": "Este espacio compartido viene del entorno."
+  },
+  "This connection comes from the environment.": {
+    "nl": "Deze verbinding komt uit de omgeving.",
+    "de": "Diese Verbindung stammt aus der Umgebung.",
+    "fr": "Cette connexion vient de l'environnement.",
+    "es": "Esta conexión viene del entorno."
+  },
+  "1 of these shared sections comes from the environment.": {
+    "nl": "1 van deze gedeelde ruimtes komt uit de omgeving.",
+    "de": "1 dieser gemeinsamen Bereiche stammt aus der Umgebung.",
+    "fr": "1 de ces espaces partagés vient de l'environnement.",
+    "es": "1 de estos espacios compartidos viene del entorno."
+  },
+  "{n} of these shared sections come from the environment.": {
+    "nl": "{n} van deze gedeelde ruimtes komen uit de omgeving.",
+    "de": "{n} dieser gemeinsamen Bereiche stammen aus der Umgebung.",
+    "fr": "{n} de ces espaces partagés viennent de l'environnement.",
+    "es": "{n} de estos espacios compartidos vienen del entorno."
+  },
+  "1 of these connections comes from the environment.": {
+    "nl": "1 van deze verbindingen komt uit de omgeving.",
+    "de": "1 dieser Verbindungen stammt aus der Umgebung.",
+    "fr": "1 de ces connexions vient de l'environnement.",
+    "es": "1 de estas conexiones viene del entorno."
+  },
+  "{n} of these connections come from the environment.": {
+    "nl": "{n} van deze verbindingen komen uit de omgeving.",
+    "de": "{n} dieser Verbindungen stammen aus der Umgebung.",
+    "fr": "{n} de ces connexions viennent de l'environnement.",
+    "es": "{n} de estas conexiones vienen del entorno."
+  },
+  "All of these settings come from the environment ({variable}_…).": {
+    "nl": "Al deze instellingen komen uit de omgeving ({variable}_…).",
+    "de": "Alle diese Einstellungen stammen aus der Umgebung ({variable}_…).",
+    "fr": "Tous ces paramètres viennent de l'environnement ({variable}_…).",
+    "es": "Todos estos ajustes vienen del entorno ({variable}_…)."
+  },
+  "A shared section is a folder everyone, or chosen groups, find in their sidebar.": {
+    "nl": "Een gedeelde ruimte is een map die iedereen, of gekozen groepen, in de zijbalk vindt.",
+    "de": "Ein gemeinsamer Bereich ist ein Ordner, den alle oder ausgewählte Gruppen in der Seitenleiste finden.",
+    "fr": "Un espace partagé est un dossier que tout le monde, ou des groupes choisis, trouve dans sa barre latérale.",
+    "es": "Un espacio compartido es una carpeta que todos, o grupos elegidos, encuentran en su barra lateral."
+  },
+  "New shared section": {
+    "nl": "Nieuwe gedeelde ruimte",
+    "de": "Neuer gemeinsamer Bereich",
+    "fr": "Nouvel espace partagé",
+    "es": "Nuevo espacio compartido"
+  },
+  "No shared sections yet": {
+    "nl": "Nog geen gedeelde ruimtes",
+    "de": "Noch keine gemeinsamen Bereiche",
+    "fr": "Pas encore d'espaces partagés",
+    "es": "Aún no hay espacios compartidos"
+  },
+  "1 shared section": {
+    "nl": "1 gedeelde ruimte",
+    "de": "1 gemeinsamer Bereich",
+    "fr": "1 espace partagé",
+    "es": "1 espacio compartido"
+  },
+  "{n} shared sections": {
+    "nl": "{n} gedeelde ruimtes",
+    "de": "{n} gemeinsame Bereiche",
+    "fr": "{n} espaces partagés",
+    "es": "{n} espacios compartidos"
+  },
+  "encrypted": {
+    "nl": "versleuteld",
+    "de": "verschlüsselt",
+    "fr": "chiffré",
+    "es": "cifrado"
+  },
+  "was encrypted": {
+    "nl": "was versleuteld",
+    "de": "war verschlüsselt",
+    "fr": "était chiffré",
+    "es": "estaba cifrado"
+  },
+  "from environment": {
+    "nl": "uit de omgeving",
+    "de": "aus der Umgebung",
+    "fr": "de l'environnement",
+    "es": "del entorno"
+  },
+  "Server folder": {
+    "nl": "Servermap",
+    "de": "Serverordner",
+    "fr": "Dossier du serveur",
+    "es": "Carpeta del servidor"
+  },
+  "Admins always see it and can edit it.": {
+    "nl": "Beheerders zien het altijd en kunnen het bewerken.",
+    "de": "Administratoren sehen ihn immer und können ihn bearbeiten.",
+    "fr": "Les administrateurs le voient toujours et peuvent le modifier.",
+    "es": "Los administradores siempre lo ven y pueden editarlo."
+  },
+  "Storage": {
+    "nl": "Opslag",
+    "de": "Speicher",
+    "fr": "Stockage",
+    "es": "Almacenamiento"
+  },
+  "A folder Fileflop made in its data volume.": {
+    "nl": "Een map die Fileflop in zijn gegevensvolume heeft gemaakt.",
+    "de": "Ein Ordner, den Fileflop in seinem Datenvolume angelegt hat.",
+    "fr": "Un dossier que Fileflop a créé dans son volume de données.",
+    "es": "Una carpeta que Fileflop creó en su volumen de datos."
+  },
+  "A folder of the server": {
+    "nl": "Een map van de server",
+    "de": "Ein Ordner des Servers",
+    "fr": "Un dossier du serveur",
+    "es": "Una carpeta del servidor"
+  },
+  "Folder": {
+    "nl": "Map",
+    "de": "Ordner",
+    "fr": "Dossier",
+    "es": "Carpeta"
+  },
+  "Off; what was encrypted still opens": {
+    "nl": "Uit; wat versleuteld was, gaat nog open",
+    "de": "Aus; was verschlüsselt war, lässt sich weiter öffnen",
+    "fr": "Désactivé ; ce qui était chiffré s'ouvre encore",
+    "es": "Desactivado; lo que estaba cifrado aún se abre"
+  },
+  "Encryption page": {
+    "nl": "Pagina Versleuteling",
+    "de": "Seite Verschlüsselung",
+    "fr": "Page Chiffrement",
+    "es": "Página Cifrado"
+  },
+  "The most this section may hold, its trash too. Uploads, copies, unzips and saves past it are refused.": {
+    "nl": "Het meeste dat deze ruimte mag bevatten, de prullenbak meegeteld. Uploads, kopieën, uitpakken en opslaan daarboven worden geweigerd.",
+    "de": "Das Meiste, das dieser Bereich enthalten darf, Papierkorb eingeschlossen. Uploads, Kopien, Entpacken und Speichern darüber hinaus werden abgelehnt.",
+    "fr": "Le maximum que cet espace peut contenir, corbeille comprise. Les importations, copies, extractions et enregistrements au-delà sont refusés.",
+    "es": "Lo máximo que puede contener este espacio, papelera incluida. Las subidas, copias, extracciones y guardados que lo superen se rechazan."
+  },
+  "Set by the environment: remove it there.": {
+    "nl": "Ingesteld door de omgeving: verwijder het daar.",
+    "de": "Durch die Umgebung festgelegt: Entfernen Sie ihn dort.",
+    "fr": "Défini par l'environnement : retirez-le là-bas.",
+    "es": "Definido por el entorno: quítelo allí."
+  },
+  "Everyone can view and edit it.": {
+    "nl": "Iedereen kan het bekijken en bewerken.",
+    "de": "Alle können ihn ansehen und bearbeiten.",
+    "fr": "Tout le monde peut le voir et le modifier.",
+    "es": "Todos pueden verlo y editarlo."
+  },
+  "Everyone can view it; only admins can edit it.": {
+    "nl": "Iedereen kan het bekijken; alleen beheerders kunnen het bewerken.",
+    "de": "Alle können ihn ansehen; nur Administratoren können ihn bearbeiten.",
+    "fr": "Tout le monde peut le voir ; seuls les administrateurs peuvent le modifier.",
+    "es": "Todos pueden verlo; solo los administradores pueden editarlo."
+  },
+  "A folder in the sidebar of everyone, or of chosen groups.": {
+    "nl": "Een map in de zijbalk van iedereen, of van gekozen groepen.",
+    "de": "Ein Ordner in der Seitenleiste aller oder ausgewählter Gruppen.",
+    "fr": "Un dossier dans la barre latérale de tout le monde, ou de groupes choisis.",
+    "es": "Una carpeta en la barra lateral de todos, o de grupos elegidos."
+  },
+  "Team": {
+    "nl": "Team",
+    "de": "Team",
+    "fr": "Équipe",
+    "es": "Equipo"
+  },
+  "Choose folder…": {
+    "nl": "Map kiezen…",
+    "de": "Ordner wählen …",
+    "fr": "Choisir un dossier…",
+    "es": "Elegir carpeta…"
+  },
+  "A folder the server can open, such as a volume mounted into the container.": {
+    "nl": "Een map die de server kan openen, zoals een volume dat in de container is gekoppeld.",
+    "de": "Ein Ordner, den der Server öffnen kann, etwa ein Volume, das in den Container eingebunden ist.",
+    "fr": "Un dossier que le serveur peut ouvrir, comme un volume monté dans le conteneur.",
+    "es": "Una carpeta que el servidor puede abrir, como un volumen montado en el contenedor."
+  },
+  "Fileflop creates a folder with this name in its data volume. Nothing else to set up.": {
+    "nl": "Fileflop maakt een map met deze naam in zijn gegevensvolume. Verder hoef je niets in te stellen.",
+    "de": "Fileflop legt einen Ordner mit diesem Namen in seinem Datenvolume an. Sonst ist nichts einzurichten.",
+    "fr": "Fileflop crée un dossier de ce nom dans son volume de données. Rien d'autre à configurer.",
+    "es": "Fileflop crea una carpeta con este nombre en su volumen de datos. No hay nada más que configurar."
+  },
+  "Set view or edit per group above.": {
+    "nl": "Stel hierboven per groep inzien of bewerken in.",
+    "de": "Legen Sie oben je Gruppe Ansehen oder Bearbeiten fest.",
+    "fr": "Choisissez ci-dessus, par groupe, lecture ou modification.",
+    "es": "Defina arriba, por grupo, ver o editar."
+  },
+  "Create shared section": {
+    "nl": "Gedeelde ruimte maken",
+    "de": "Gemeinsamen Bereich erstellen",
+    "fr": "Créer l'espace partagé",
+    "es": "Crear espacio compartido"
+  },
+  "Enter a name.": {
+    "nl": "Vul een naam in.",
+    "de": "Geben Sie einen Namen ein.",
+    "fr": "Saisissez un nom.",
+    "es": "Introduzca un nombre."
+  },
+  "Choose a folder, or use Fileflop storage.": {
+    "nl": "Kies een map, of gebruik Fileflop-opslag.",
+    "de": "Wählen Sie einen Ordner, oder verwenden Sie den Fileflop-Speicher.",
+    "fr": "Choisissez un dossier, ou utilisez le stockage Fileflop.",
+    "es": "Elija una carpeta, o use el almacenamiento de Fileflop."
+  },
+  "Members may add their own: Off.": {
+    "nl": "Leden mogen zelf toevoegen: uit.",
+    "de": "Mitglieder dürfen eigene hinzufügen: Aus.",
+    "fr": "Les membres peuvent ajouter les leurs : désactivé.",
+    "es": "Los miembros pueden añadir las suyas: desactivado."
+  },
+  "Members may add their own: On. The server then connects to any address a member types.": {
+    "nl": "Leden mogen zelf toevoegen: aan. De server verbindt dan met elk adres dat een lid intypt.",
+    "de": "Mitglieder dürfen eigene hinzufügen: An. Der Server verbindet sich dann mit jeder Adresse, die ein Mitglied eingibt.",
+    "fr": "Les membres peuvent ajouter les leurs : activé. Le serveur se connecte alors à toute adresse saisie par un membre.",
+    "es": "Los miembros pueden añadir las suyas: activado. El servidor se conecta entonces a cualquier dirección que escriba un miembro."
+  },
+  "Change it on Features": {
+    "nl": "Wijzigen bij Functies",
+    "de": "Unter Funktionen ändern",
+    "fr": "Modifier dans Fonctions",
+    "es": "Cambiar en Funciones"
+  },
+  "Connect an FTP server, an S3 bucket or an SMB share to your sidebar.": {
+    "nl": "Koppel een FTP-server, een S3-bucket of een SMB-share aan je zijbalk.",
+    "de": "Verbinden Sie einen FTP-Server, einen S3-Bucket oder eine SMB-Freigabe mit Ihrer Seitenleiste.",
+    "fr": "Connectez un serveur FTP, un bucket S3 ou un partage SMB à votre barre latérale.",
+    "es": "Conecte un servidor FTP, un bucket S3 o un recurso SMB a su barra lateral."
+  },
+  "Only admins add external storage here. What you added before still works, and you can remove it.": {
+    "nl": "Alleen beheerders voegen hier externe opslag toe. Wat je eerder hebt toegevoegd werkt nog, en je kunt het verwijderen.",
+    "de": "Nur Administratoren fügen hier externen Speicher hinzu. Was Sie früher hinzugefügt haben, funktioniert weiter, und Sie können es entfernen.",
+    "fr": "Seuls les administrateurs ajoutent ici du stockage externe. Ce que vous avez ajouté avant fonctionne encore, et vous pouvez le retirer.",
+    "es": "Solo los administradores añaden aquí almacenamiento externo. Lo que añadió antes sigue funcionando y puede quitarlo."
+  },
+  "Only admins add external storage here. Ask one if you need a server connected.": {
+    "nl": "Alleen beheerders voegen hier externe opslag toe. Vraag het aan een beheerder als je een server gekoppeld wilt hebben.",
+    "de": "Nur Administratoren fügen hier externen Speicher hinzu. Fragen Sie einen, wenn Sie einen Server verbunden haben möchten.",
+    "fr": "Seuls les administrateurs ajoutent ici du stockage externe. Demandez à l'un d'eux si vous avez besoin d'un serveur connecté.",
+    "es": "Solo los administradores añaden aquí almacenamiento externo. Pídaselo a uno si necesita un servidor conectado."
+  },
+  "Bring in an S3 bucket, a Windows share, an FTP server or a folder mounted into the container.": {
+    "nl": "Breng een S3-bucket, een Windows-share, een FTP-server of een map die in de container is gekoppeld binnen.",
+    "de": "Binden Sie einen S3-Bucket, eine Windows-Freigabe, einen FTP-Server oder einen in den Container eingebundenen Ordner ein.",
+    "fr": "Ajoutez un bucket S3, un partage Windows, un serveur FTP ou un dossier monté dans le conteneur.",
+    "es": "Incorpore un bucket S3, un recurso de Windows, un servidor FTP o una carpeta montada en el contenedor."
+  },
+  "Nothing is connected for you yet.": {
+    "nl": "Er is nog niets voor je gekoppeld.",
+    "de": "Für Sie ist noch nichts verbunden.",
+    "fr": "Rien n'est encore connecté pour vous.",
+    "es": "Aún no hay nada conectado para usted."
+  },
+  "No external storage yet": {
+    "nl": "Nog geen externe opslag",
+    "de": "Noch kein externer Speicher",
+    "fr": "Pas encore de stockage externe",
+    "es": "Aún no hay almacenamiento externo"
+  },
+  "1 connection": {
+    "nl": "1 verbinding",
+    "de": "1 Verbindung",
+    "fr": "1 connexion",
+    "es": "1 conexión"
+  },
+  "{n} connections": {
+    "nl": "{n} verbindingen",
+    "de": "{n} Verbindungen",
+    "fr": "{n} connexions",
+    "es": "{n} conexiones"
+  },
+  "Only you": {
+    "nl": "Alleen jij",
+    "de": "Nur Sie",
+    "fr": "Vous seul",
+    "es": "Solo usted"
+  },
+  "Only {name}": {
+    "nl": "Alleen {name}",
+    "de": "Nur {name}",
+    "fr": "{name} seulement",
+    "es": "Solo {name}"
+  },
+  "Your groups": {
+    "nl": "Je groepen",
+    "de": "Ihre Gruppen",
+    "fr": "Vos groupes",
+    "es": "Sus grupos"
+  },
+  "{who}, view only": {
+    "nl": "{who}, alleen bekijken",
+    "de": "{who}, nur ansehen",
+    "fr": "{who}, lecture seule",
+    "es": "{who}, solo ver"
+  },
+  "Added by them for themselves. Admins see it here, not in their sidebar.": {
+    "nl": "Door hen voor zichzelf toegevoegd. Beheerders zien het hier, niet in hun zijbalk.",
+    "de": "Von ihnen für sich selbst hinzugefügt. Administratoren sehen es hier, nicht in ihrer Seitenleiste.",
+    "fr": "Ajouté par eux pour eux-mêmes. Les administrateurs le voient ici, pas dans leur barre latérale.",
+    "es": "Añadido por ellos para sí mismos. Los administradores lo ven aquí, no en su barra lateral."
+  },
+  "Place": {
+    "nl": "Plek",
+    "de": "Ort",
+    "fr": "Emplacement",
+    "es": "Ubicación"
+  },
+  "Connection": {
+    "nl": "Verbinding",
+    "de": "Verbindung",
+    "fr": "Connexion",
+    "es": "Conexión"
+  },
+  "can be reached": {
+    "nl": "bereikbaar",
+    "de": "erreichbar",
+    "fr": "joignable",
+    "es": "se puede alcanzar"
+  },
+  "To change where it is or its password, add it again and remove this one.": {
+    "nl": "Wil je wijzigen waar het staat of het wachtwoord, voeg het dan opnieuw toe en verwijder deze.",
+    "de": "Um den Ort oder das Passwort zu ändern, fügen Sie ihn erneut hinzu und entfernen Sie diesen.",
+    "fr": "Pour changer son emplacement ou son mot de passe, ajoutez-le de nouveau et retirez celui-ci.",
+    "es": "Para cambiar dónde está o su contraseña, añádalo de nuevo y quite este."
+  },
+  "\"{name}\" is disconnected": {
+    "nl": "\"{name}\" is losgekoppeld",
+    "de": "„{name}“ ist getrennt",
+    "fr": "« {name} » est déconnecté",
+    "es": "«{name}» está desconectado"
+  },
+  "A folder mounted into the container, an NFS share, an FTP server, an S3 bucket or an SMB share, in the sidebar.": {
+    "nl": "Een map die in de container is gekoppeld, een NFS-share, een FTP-server, een S3-bucket of een SMB-share, in de zijbalk.",
+    "de": "Ein in den Container eingebundener Ordner, eine NFS-Freigabe, ein FTP-Server, ein S3-Bucket oder eine SMB-Freigabe, in der Seitenleiste.",
+    "fr": "Un dossier monté dans le conteneur, un partage NFS, un serveur FTP, un bucket S3 ou un partage SMB, dans la barre latérale.",
+    "es": "Una carpeta montada en el contenedor, un recurso NFS, un servidor FTP, un bucket S3 o un recurso SMB, en la barra lateral."
+  },
+  "An FTP server, an S3 bucket or an SMB share of your own, in your sidebar.": {
+    "nl": "Een eigen FTP-server, S3-bucket of SMB-share, in je zijbalk.",
+    "de": "Ein eigener FTP-Server, S3-Bucket oder eine eigene SMB-Freigabe in Ihrer Seitenleiste.",
+    "fr": "Un serveur FTP, un bucket S3 ou un partage SMB à vous, dans votre barre latérale.",
+    "es": "Un servidor FTP, un bucket S3 o un recurso SMB propio, en su barra lateral."
+  },
+  "Archive": {
+    "nl": "Archief",
+    "de": "Archiv",
+    "fr": "Archives",
+    "es": "Archivo"
+  },
+  "NFS export, as server:/path": {
+    "nl": "NFS-export, als server:/pad",
+    "de": "NFS-Export, als server:/pfad",
+    "fr": "Export NFS, sous la forme serveur:/chemin",
+    "es": "Exportación NFS, como servidor:/ruta"
+  },
+  "Or choose the folder it is already mounted at:": {
+    "nl": "Of kies de map waar het al is gekoppeld:",
+    "de": "Oder wählen Sie den Ordner, in den es bereits eingebunden ist:",
+    "fr": "Ou choisissez le dossier où il est déjà monté :",
+    "es": "O elija la carpeta donde ya está montado:"
+  },
+  "Choose mounted folder…": {
+    "nl": "Gekoppelde map kiezen…",
+    "de": "Eingebundenen Ordner wählen …",
+    "fr": "Choisir le dossier monté…",
+    "es": "Elegir carpeta montada…"
+  },
+  "Port": {
+    "nl": "Poort",
+    "de": "Port",
+    "fr": "Port",
+    "es": "Puerto"
+  },
+  "Server": {
+    "nl": "Server",
+    "de": "Server",
+    "fr": "Serveur",
+    "es": "Servidor"
+  },
+  "empty: anonymous": {
+    "nl": "leeg: anoniem",
+    "de": "leer: anonym",
+    "fr": "vide : anonyme",
+    "es": "vacío: anónimo"
+  },
+  "Folder on the server (optional)": {
+    "nl": "Map op de server (optioneel)",
+    "de": "Ordner auf dem Server (optional)",
+    "fr": "Dossier sur le serveur (facultatif)",
+    "es": "Carpeta en el servidor (opcional)"
+  },
+  "FTP sends the username and password unencrypted. Use it only on a network you trust.": {
+    "nl": "FTP verstuurt gebruikersnaam en wachtwoord onversleuteld. Gebruik het alleen op een netwerk dat je vertrouwt.",
+    "de": "FTP sendet Benutzername und Passwort unverschlüsselt. Verwenden Sie es nur in einem Netzwerk, dem Sie vertrauen.",
+    "fr": "FTP envoie le nom d'utilisateur et le mot de passe sans chiffrement. Ne l'utilisez que sur un réseau de confiance.",
+    "es": "FTP envía el nombre de usuario y la contraseña sin cifrar. Úselo solo en una red de confianza."
+  },
+  "Address of the store": {
+    "nl": "Adres van de opslag",
+    "de": "Adresse des Speichers",
+    "fr": "Adresse du stockage",
+    "es": "Dirección del almacén"
+  },
+  "Region": {
+    "nl": "Regio",
+    "de": "Region",
+    "fr": "Région",
+    "es": "Región"
+  },
+  "empty: AWS": {
+    "nl": "leeg: AWS",
+    "de": "leer: AWS",
+    "fr": "vide : AWS",
+    "es": "vacío: AWS"
+  },
+  "Folder in it (optional)": {
+    "nl": "Map daarin (optioneel)",
+    "de": "Ordner darin (optional)",
+    "fr": "Dossier à l'intérieur (facultatif)",
+    "es": "Carpeta dentro (opcional)"
+  },
+  "Access key": {
+    "nl": "Toegangssleutel",
+    "de": "Zugriffsschlüssel",
+    "fr": "Clé d'accès",
+    "es": "Clave de acceso"
+  },
+  "Bucket name in the path (most stores other than AWS)": {
+    "nl": "Bucketnaam in het pad (de meeste opslag buiten AWS)",
+    "de": "Bucket-Name im Pfad (die meisten Speicher außer AWS)",
+    "fr": "Nom du bucket dans le chemin (la plupart des stockages hors AWS)",
+    "es": "Nombre del bucket en la ruta (la mayoría de los almacenes que no son AWS)"
+  },
+  "For AWS leave the address empty; for another store write it as https://s3.example.org. Renaming or moving a folder copies every file in it, which can be slow for big folders.": {
+    "nl": "Laat het adres bij AWS leeg; schrijf het bij andere opslag als https://s3.example.org. Een map hernoemen of verplaatsen kopieert elk bestand erin, wat bij grote mappen traag kan zijn.",
+    "de": "Lassen Sie die Adresse bei AWS leer; bei einem anderen Speicher schreiben Sie sie als https://s3.example.org. Das Umbenennen oder Verschieben eines Ordners kopiert jede Datei darin, was bei großen Ordnern langsam sein kann.",
+    "fr": "Pour AWS, laissez l'adresse vide ; pour un autre stockage, écrivez-la sous la forme https://s3.example.org. Renommer ou déplacer un dossier copie chaque fichier qu'il contient, ce qui peut être lent pour les gros dossiers.",
+    "es": "Para AWS deje la dirección vacía; para otro almacén escríbala como https://s3.example.org. Cambiar el nombre o mover una carpeta copia cada archivo que contiene, lo que puede ser lento en carpetas grandes."
+  },
+  "Share": {
+    "nl": "Share",
+    "de": "Freigabe",
+    "fr": "Partage",
+    "es": "Recurso"
+  },
+  "Domain or workgroup (optional)": {
+    "nl": "Domein of werkgroep (optioneel)",
+    "de": "Domäne oder Arbeitsgruppe (optional)",
+    "fr": "Domaine ou groupe de travail (facultatif)",
+    "es": "Dominio o grupo de trabajo (opcional)"
+  },
+  "Only me": {
+    "nl": "Alleen ik",
+    "de": "Nur ich",
+    "fr": "Moi seul",
+    "es": "Solo yo"
+  },
+  "Allow editing": {
+    "nl": "Bewerken toestaan",
+    "de": "Bearbeiten erlauben",
+    "fr": "Autoriser la modification",
+    "es": "Permitir editar"
+  },
+  "Files are encrypted with this server's key before they are stored there. Other programs see unreadable files ending in .ffenc; names and folders stay readable. Files already there stay as they are. If the key is lost, so are these files.": {
+    "nl": "Bestanden worden met de sleutel van deze server versleuteld voordat ze daar worden opgeslagen. Andere programma's zien onleesbare bestanden die op .ffenc eindigen; namen en mappen blijven leesbaar. Bestanden die er al staan, blijven zoals ze zijn. Als de sleutel verloren gaat, gaan deze bestanden ook verloren.",
+    "de": "Dateien werden mit dem Schlüssel dieses Servers verschlüsselt, bevor sie dort gespeichert werden. Andere Programme sehen unlesbare Dateien mit der Endung .ffenc; Namen und Ordner bleiben lesbar. Dateien, die schon dort liegen, bleiben, wie sie sind. Geht der Schlüssel verloren, gehen auch diese Dateien verloren.",
+    "fr": "Les fichiers sont chiffrés avec la clé de ce serveur avant d'y être enregistrés. Les autres programmes voient des fichiers illisibles se terminant par .ffenc ; les noms et les dossiers restent lisibles. Les fichiers déjà présents restent tels quels. Si la clé est perdue, ces fichiers le sont aussi.",
+    "es": "Los archivos se cifran con la clave de este servidor antes de guardarse allí. Otros programas ven archivos ilegibles que terminan en .ffenc; los nombres y las carpetas siguen siendo legibles. Los archivos que ya están allí se quedan como están. Si se pierde la clave, también se pierden estos archivos."
+  },
+  "Add external storage": {
+    "nl": "Externe opslag toevoegen",
+    "de": "Externen Speicher hinzufügen",
+    "fr": "Ajouter le stockage externe",
+    "es": "Añadir almacenamiento externo"
+  },
+  "Choose a folder.": {
+    "nl": "Kies een map.",
+    "de": "Wählen Sie einen Ordner.",
+    "fr": "Choisissez un dossier.",
+    "es": "Elija una carpeta."
+  },
+  "Usernames": {
+    "nl": "Gebruikersnamen",
+    "de": "Benutzernamen",
+    "fr": "Noms d'utilisateur",
+    "es": "Nombres de usuario"
+  },
+  "\"groups\" scope": {
+    "nl": "\"groups\"-scope",
+    "de": "Scope „groups“",
+    "fr": "portée « groups »",
+    "es": "ámbito «groups»"
+  },
+  "CA certificate": {
+    "nl": "CA-certificaat",
+    "de": "CA-Zertifikat",
+    "fr": "Certificat d'AC",
+    "es": "Certificado de CA"
+  },
+  "Client ID": {
+    "nl": "Client-ID",
+    "de": "Client-ID",
+    "fr": "ID client",
+    "es": "ID de cliente"
+  },
+  "Client secret": {
+    "nl": "Clientgeheim",
+    "de": "Client-Geheimnis",
+    "fr": "Secret client",
+    "es": "Secreto de cliente"
+  },
+  "Create an account on first sign-in": {
+    "nl": "Account maken bij de eerste keer inloggen",
+    "de": "Konto bei der ersten Anmeldung erstellen",
+    "fr": "Créer un compte à la première connexion",
+    "es": "Crear una cuenta en el primer inicio de sesión"
+  },
+  "Issuer URL": {
+    "nl": "Issuer-URL",
+    "de": "Issuer-URL",
+    "fr": "URL de l'émetteur",
+    "es": "URL del emisor"
+  },
+  "OIDC sign-in": {
+    "nl": "OIDC-login",
+    "de": "OIDC-Anmeldung",
+    "fr": "Connexion OIDC",
+    "es": "Acceso OIDC"
+  },
+  "Redirect URI": {
+    "nl": "Redirect-URI",
+    "de": "Redirect-URI",
+    "fr": "URI de redirection",
+    "es": "URI de redirección"
+  },
+  "Admin group": {
+    "nl": "Beheerdersgroep",
+    "de": "Administratorgruppe",
+    "fr": "Groupe d'administrateurs",
+    "es": "Grupo de administradores"
+  },
+  "Bind DN": {
+    "nl": "Bind-DN",
+    "de": "Bind-DN",
+    "fr": "DN de liaison",
+    "es": "DN de enlace"
+  },
+  "Bind password": {
+    "nl": "Bind-wachtwoord",
+    "de": "Bind-Passwort",
+    "fr": "Mot de passe de liaison",
+    "es": "Contraseña de enlace"
+  },
+  "Display name attribute": {
+    "nl": "Attribuut voor de weergavenaam",
+    "de": "Attribut für den Anzeigenamen",
+    "fr": "Attribut du nom affiché",
+    "es": "Atributo del nombre mostrado"
+  },
+  "Existing accounts": {
+    "nl": "Bestaande accounts",
+    "de": "Vorhandene Konten",
+    "fr": "Comptes existants",
+    "es": "Cuentas existentes"
+  },
+  "Finding people": {
+    "nl": "Mensen zoeken",
+    "de": "Personen finden",
+    "fr": "Recherche des personnes",
+    "es": "Búsqueda de personas"
+  },
+  "LDAP sign-in": {
+    "nl": "LDAP-login",
+    "de": "LDAP-Anmeldung",
+    "fr": "Connexion LDAP",
+    "es": "Acceso LDAP"
+  },
+  "Link the accounts of one person": {
+    "nl": "De accounts van één persoon koppelen",
+    "de": "Die Konten einer Person verknüpfen",
+    "fr": "Lier les comptes d'une même personne",
+    "es": "Vincular las cuentas de una misma persona"
+  },
+  "Match existing accounts by username": {
+    "nl": "Bestaande accounts op gebruikersnaam koppelen",
+    "de": "Vorhandene Konten nach Benutzername zuordnen",
+    "fr": "Associer les comptes existants par nom d'utilisateur",
+    "es": "Asociar las cuentas existentes por nombre de usuario"
+  },
+  "Matching LDAP attribute": {
+    "nl": "Bijbehorend LDAP-attribuut",
+    "de": "Passendes LDAP-Attribut",
+    "fr": "Attribut LDAP correspondant",
+    "es": "Atributo LDAP correspondiente"
+  },
+  "OIDC claim": {
+    "nl": "OIDC-claim",
+    "de": "OIDC-Claim",
+    "fr": "Claim OIDC",
+    "es": "Claim OIDC"
+  },
+  "Server URL": {
+    "nl": "Server-URL",
+    "de": "Server-URL",
+    "fr": "URL du serveur",
+    "es": "URL del servidor"
+  },
+  "Test sign-in": {
+    "nl": "Inloggen testen",
+    "de": "Anmeldung testen",
+    "fr": "Tester la connexion",
+    "es": "Probar el acceso"
+  },
+  "Unique ID attribute": {
+    "nl": "Attribuut voor het unieke ID",
+    "de": "Attribut für die eindeutige ID",
+    "fr": "Attribut de l'identifiant unique",
+    "es": "Atributo del ID único"
+  },
+  "User base DN": {
+    "nl": "Basis-DN voor gebruikers",
+    "de": "Basis-DN für Benutzer",
+    "fr": "DN de base des utilisateurs",
+    "es": "DN base de usuarios"
+  },
+  "User filter": {
+    "nl": "Gebruikersfilter",
+    "de": "Benutzerfilter",
+    "fr": "Filtre des utilisateurs",
+    "es": "Filtro de usuarios"
+  },
+  "Password only": {
+    "nl": "Alleen wachtwoord",
+    "de": "Nur Passwort",
+    "fr": "Mot de passe seulement",
+    "es": "Solo contraseña"
+  },
+  "Password and OIDC": {
+    "nl": "Wachtwoord en OIDC",
+    "de": "Passwort und OIDC",
+    "fr": "Mot de passe et OIDC",
+    "es": "Contraseña y OIDC"
+  },
+  "Password and LDAP": {
+    "nl": "Wachtwoord en LDAP",
+    "de": "Passwort und LDAP",
+    "fr": "Mot de passe et LDAP",
+    "es": "Contraseña y LDAP"
+  },
+  "Password, OIDC and LDAP": {
+    "nl": "Wachtwoord, OIDC en LDAP",
+    "de": "Passwort, OIDC und LDAP",
+    "fr": "Mot de passe, OIDC et LDAP",
+    "es": "Contraseña, OIDC y LDAP"
+  },
+  "People sign in at your identity provider and come back to Fileflop.": {
+    "nl": "Mensen loggen in bij je identiteitsprovider en komen terug bij Fileflop.",
+    "de": "Personen melden sich bei Ihrem Identitätsanbieter an und kommen zu Fileflop zurück.",
+    "fr": "Les gens se connectent chez votre fournisseur d'identité et reviennent dans Fileflop.",
+    "es": "Las personas inician sesión en su proveedor de identidad y vuelven a Fileflop."
+  },
+  "Enable OIDC sign-in": {
+    "nl": "OIDC-login inschakelen",
+    "de": "OIDC-Anmeldung aktivieren",
+    "fr": "Activer la connexion OIDC",
+    "es": "Activar el acceso OIDC"
+  },
+  "Redirect URI (register exactly this at your provider):": {
+    "nl": "Redirect-URI (registreer precies deze bij je provider):",
+    "de": "Redirect-URI (registrieren Sie genau diese bei Ihrem Anbieter):",
+    "fr": "URI de redirection (enregistrez exactement celle-ci chez votre fournisseur) :",
+    "es": "URI de redirección (registre exactamente esta en su proveedor):"
+  },
+  "Copy": {
+    "nl": "Kopiëren",
+    "de": "Kopieren",
+    "fr": "Copier",
+    "es": "Copiar"
+  },
+  "Copied": {
+    "nl": "Gekopieerd",
+    "de": "Kopiert",
+    "fr": "Copié",
+    "es": "Copiado"
+  },
+  "Made from FILEFLOP_PUBLIC_URL, the address people use to reach Fileflop.": {
+    "nl": "Gemaakt van FILEFLOP_PUBLIC_URL, het adres waarmee mensen Fileflop bereiken.",
+    "de": "Gebildet aus FILEFLOP_PUBLIC_URL, der Adresse, unter der Personen Fileflop erreichen.",
+    "fr": "Construite à partir de FILEFLOP_PUBLIC_URL, l'adresse par laquelle les gens atteignent Fileflop.",
+    "es": "Formada a partir de FILEFLOP_PUBLIC_URL, la dirección con la que las personas llegan a Fileflop."
+  },
+  "Client secret (optional)": {
+    "nl": "Clientgeheim (optioneel)",
+    "de": "Client-Geheimnis (optional)",
+    "fr": "Secret client (facultatif)",
+    "es": "Secreto de cliente (opcional)"
+  },
+  "Saved. Type to replace it.": {
+    "nl": "Opgeslagen. Typ om te vervangen.",
+    "de": "Gespeichert. Tippen Sie, um es zu ersetzen.",
+    "fr": "Enregistré. Saisissez pour le remplacer.",
+    "es": "Guardado. Escriba para reemplazarlo."
+  },
+  "CA certificate, a file in the data folder (empty: public CAs)": {
+    "nl": "CA-certificaat, een bestand in de gegevensmap (leeg: openbare CA's)",
+    "de": "CA-Zertifikat, eine Datei im Datenordner (leer: öffentliche CAs)",
+    "fr": "Certificat d'AC, un fichier du dossier de données (vide : AC publiques)",
+    "es": "Certificado de CA, un archivo de la carpeta de datos (vacío: CA públicas)"
+  },
+  "Create an account on first sign-in (as a member)": {
+    "nl": "Account maken bij de eerste keer inloggen (als lid)",
+    "de": "Konto bei der ersten Anmeldung erstellen (als Mitglied)",
+    "fr": "Créer un compte à la première connexion (comme membre)",
+    "es": "Crear una cuenta en el primer inicio de sesión (como miembro)"
+  },
+  "Off: only people who already have an account can sign in this way.": {
+    "nl": "Uit: alleen mensen die al een account hebben, kunnen zo inloggen.",
+    "de": "Aus: Nur Personen, die schon ein Konto haben, können sich so anmelden.",
+    "fr": "Désactivé : seules les personnes qui ont déjà un compte peuvent se connecter ainsi.",
+    "es": "Desactivado: solo las personas que ya tienen una cuenta pueden acceder así."
+  },
+  "Request the \"groups\" scope": {
+    "nl": "Vraag de scope \"groups\" aan",
+    "de": "Den Scope „groups“ anfordern",
+    "fr": "Demander la portée « groups »",
+    "es": "Solicitar el ámbito «groups»"
+  },
+  "Asked only when groups are needed: groups that may sign in, or a group synced at sign-in. Switch it off if your provider refuses the scope.": {
+    "nl": "Alleen gevraagd wanneer groepen nodig zijn: groepen die mogen inloggen, of een groep die bij het inloggen wordt gesynchroniseerd. Zet het uit als je provider de scope weigert.",
+    "de": "Nur angefordert, wenn Gruppen gebraucht werden: Gruppen, die sich anmelden dürfen, oder eine Gruppe, die bei der Anmeldung synchronisiert wird. Schalten Sie es aus, wenn Ihr Anbieter den Scope ablehnt.",
+    "fr": "Demandée seulement quand des groupes sont nécessaires : groupes autorisés à se connecter, ou groupe synchronisé à la connexion. Désactivez-la si votre fournisseur refuse la portée.",
+    "es": "Solo se solicita cuando hacen falta grupos: grupos que pueden acceder, o un grupo sincronizado al iniciar sesión. Desactívelo si su proveedor rechaza el ámbito."
+  },
+  "People type their LDAP username and password on Fileflop's sign-in screen. A Fileflop password is tried first, so an admin with one can always get in.": {
+    "nl": "Mensen typen hun LDAP-gebruikersnaam en wachtwoord op het inlogscherm van Fileflop. Een Fileflop-wachtwoord wordt eerst geprobeerd, zodat een beheerder met zo'n wachtwoord er altijd in kan.",
+    "de": "Personen geben ihren LDAP-Benutzernamen und ihr Passwort auf dem Anmeldebildschirm von Fileflop ein. Ein Fileflop-Passwort wird zuerst versucht, sodass ein Administrator mit einem solchen immer hineinkommt.",
+    "fr": "Les gens saisissent leur nom d'utilisateur et leur mot de passe LDAP sur l'écran de connexion de Fileflop. Un mot de passe Fileflop est essayé en premier, si bien qu'un administrateur qui en a un peut toujours entrer.",
+    "es": "Las personas escriben su nombre de usuario y contraseña LDAP en la pantalla de acceso de Fileflop. Primero se prueba una contraseña de Fileflop, así que un administrador que tenga una siempre puede entrar."
+  },
+  "Enable LDAP sign-in": {
+    "nl": "LDAP-login inschakelen",
+    "de": "LDAP-Anmeldung aktivieren",
+    "fr": "Activer la connexion LDAP",
+    "es": "Activar el acceso LDAP"
+  },
+  "Use StartTLS for ldap:// URLs (plain ldap:// only works to this computer)": {
+    "nl": "StartTLS gebruiken voor ldap://-URL's (gewoon ldap:// werkt alleen naar deze computer)",
+    "de": "StartTLS für ldap://-URLs verwenden (einfaches ldap:// funktioniert nur zu diesem Computer)",
+    "fr": "Utiliser StartTLS pour les URL ldap:// (ldap:// seul ne fonctionne que vers cet ordinateur)",
+    "es": "Usar StartTLS para las URL ldap:// (ldap:// a secas solo funciona hacia este equipo)"
+  },
+  "CA certificate, a file in the data folder (empty: system CAs)": {
+    "nl": "CA-certificaat, een bestand in de gegevensmap (leeg: CA's van het systeem)",
+    "de": "CA-Zertifikat, eine Datei im Datenordner (leer: System-CAs)",
+    "fr": "Certificat d'AC, un fichier du dossier de données (vide : AC du système)",
+    "es": "Certificado de CA, un archivo de la carpeta de datos (vacío: CA del sistema)"
+  },
+  "User filter ({name} is the typed username)": {
+    "nl": "Gebruikersfilter ({name} is de getypte gebruikersnaam)",
+    "de": "Benutzerfilter ({name} ist der eingegebene Benutzername)",
+    "fr": "Filtre des utilisateurs ({name} est le nom d'utilisateur saisi)",
+    "es": "Filtro de usuarios ({name} es el nombre de usuario escrito)"
+  },
+  "Active Directory: the filter (sAMAccountName={name}) and the id objectGUID.": {
+    "nl": "Active Directory: het filter (sAMAccountName={name}) en het id objectGUID.",
+    "de": "Active Directory: der Filter (sAMAccountName={name}) und die ID objectGUID.",
+    "fr": "Active Directory : le filtre (sAMAccountName={name}) et l'identifiant objectGUID.",
+    "es": "Active Directory: el filtro (sAMAccountName={name}) y el id objectGUID."
+  },
+  "Accounts": {
+    "nl": "Accounts",
+    "de": "Konten",
+    "fr": "Comptes",
+    "es": "Cuentas"
+  },
+  "Admin group (DN)": {
+    "nl": "Beheerdersgroep (DN)",
+    "de": "Administratorgruppe (DN)",
+    "fr": "Groupe d'administrateurs (DN)",
+    "es": "Grupo de administradores (DN)"
+  },
+  "Its members are admins here. Empty: admins are made by hand.": {
+    "nl": "De leden zijn hier beheerders. Leeg: beheerders worden met de hand gemaakt.",
+    "de": "Ihre Mitglieder sind hier Administratoren. Leer: Administratoren werden von Hand erstellt.",
+    "fr": "Ses membres sont administrateurs ici. Vide : les administrateurs sont créés à la main.",
+    "es": "Sus miembros son administradores aquí. Vacío: los administradores se crean a mano."
+  },
+  "Without this, \"alice\" of the directory gets her own account (\"alice2\") when Fileflop already has an \"alice\". Only switch it on when the names mean the same people.": {
+    "nl": "Zonder dit krijgt \"alice\" uit de directory een eigen account (\"alice2\") als Fileflop al een \"alice\" heeft. Zet het alleen aan als de namen dezelfde mensen betekenen.",
+    "de": "Ohne dies erhält „alice“ aus dem Verzeichnis ein eigenes Konto („alice2“), wenn Fileflop schon eine „alice“ hat. Schalten Sie es nur ein, wenn die Namen dieselben Personen meinen.",
+    "fr": "Sans cela, « alice » de l'annuaire reçoit son propre compte (« alice2 ») quand Fileflop a déjà une « alice ». Ne l'activez que si les noms désignent les mêmes personnes.",
+    "es": "Sin esto, «alice» del directorio recibe su propia cuenta («alice2») cuando Fileflop ya tiene una «alice». Actívelo solo cuando los nombres signifiquen las mismas personas."
+  },
+  "Only switch it on when the claim and the attribute name one person, and people can't change them themselves. Otherwise someone could get into another person's account.": {
+    "nl": "Zet het alleen aan als de claim en het attribuut één persoon aanwijzen en mensen ze niet zelf kunnen wijzigen. Anders zou iemand in het account van een ander kunnen komen.",
+    "de": "Schalten Sie es nur ein, wenn der Claim und das Attribut genau eine Person bezeichnen und Personen sie nicht selbst ändern können. Sonst könnte jemand in das Konto einer anderen Person gelangen.",
+    "fr": "Ne l'activez que si la claim et l'attribut désignent une seule personne et que les gens ne peuvent pas les modifier eux-mêmes. Sinon, quelqu'un pourrait entrer dans le compte d'une autre personne.",
+    "es": "Actívelo solo cuando el claim y el atributo identifiquen a una sola persona y las personas no puedan cambiarlos por sí mismas. De lo contrario, alguien podría entrar en la cuenta de otra persona."
+  },
+  "Matching by username: with it, someone of the directory gets into the Fileflop account of the same name, unless that account has a Fileflop password of its own. Accounts can also be linked by hand, under \"Linked sign-in\" on the Users page.": {
+    "nl": "Koppelen op gebruikersnaam: daarmee komt iemand uit de directory in het Fileflop-account met dezelfde naam, tenzij dat account een eigen Fileflop-wachtwoord heeft. Accounts kunnen ook met de hand worden gekoppeld, onder \"Gekoppeld inloggen\" op de pagina Gebruikers.",
+    "de": "Zuordnen nach Benutzername: Damit gelangt jemand aus dem Verzeichnis in das Fileflop-Konto mit demselben Namen, es sei denn, dieses Konto hat ein eigenes Fileflop-Passwort. Konten lassen sich auch von Hand verknüpfen, unter „Verknüpfte Anmeldung“ auf der Seite Benutzer.",
+    "fr": "Association par nom d'utilisateur : ainsi, quelqu'un de l'annuaire entre dans le compte Fileflop du même nom, sauf si ce compte a son propre mot de passe Fileflop. Les comptes peuvent aussi être liés à la main, sous « Connexion liée » sur la page Utilisateurs.",
+    "es": "Asociar por nombre de usuario: así, alguien del directorio entra en la cuenta de Fileflop con el mismo nombre, salvo que esa cuenta tenga su propia contraseña de Fileflop. Las cuentas también se pueden vincular a mano, en «Acceso vinculado» en la página Usuarios."
+  },
+  "Linking: every OIDC and LDAP login with the same value (the claim, the attribute) opens one account, with the groups and admin rights of all of them. For people with several logins, use what those share: the claim email and the attribute mail. Accounts with a Fileflop password are never linked.": {
+    "nl": "Koppelen: elke OIDC- en LDAP-login met dezelfde waarde (de claim, het attribuut) opent één account, met de groepen en beheerrechten van allemaal. Gebruik voor mensen met meerdere logins wat die delen: de claim email en het attribuut mail. Accounts met een Fileflop-wachtwoord worden nooit gekoppeld.",
+    "de": "Verknüpfen: Jede OIDC- und LDAP-Anmeldung mit demselben Wert (dem Claim, dem Attribut) öffnet ein Konto, mit den Gruppen und Administratorrechten aller. Verwenden Sie für Personen mit mehreren Anmeldungen, was diese gemeinsam haben: den Claim email und das Attribut mail. Konten mit einem Fileflop-Passwort werden nie verknüpft.",
+    "fr": "Liaison : chaque connexion OIDC et LDAP ayant la même valeur (la claim, l'attribut) ouvre un seul compte, avec les groupes et les droits d'administrateur de toutes. Pour les personnes ayant plusieurs connexions, utilisez ce qu'elles ont en commun : la claim email et l'attribut mail. Les comptes avec un mot de passe Fileflop ne sont jamais liés.",
+    "es": "Vinculación: cada acceso OIDC y LDAP con el mismo valor (el claim, el atributo) abre una sola cuenta, con los grupos y derechos de administrador de todos. Para personas con varios accesos, use lo que comparten: el claim email y el atributo mail. Las cuentas con una contraseña de Fileflop nunca se vinculan."
+  },
+  "Close the test": {
+    "nl": "Test sluiten",
+    "de": "Test schließen",
+    "fr": "Fermer le test",
+    "es": "Cerrar la prueba"
+  },
+  "With the settings of this card, saved or not, and who may sign in as saved. Without a password, the person is only looked up. Nobody is signed in and no account is made.": {
+    "nl": "Met de instellingen van deze kaart, opgeslagen of niet, en met wie mag inloggen zoals opgeslagen. Zonder wachtwoord wordt de persoon alleen opgezocht. Niemand wordt ingelogd en er wordt geen account gemaakt.",
+    "de": "Mit den Einstellungen dieser Karte, gespeichert oder nicht, und mit den gespeicherten Angaben, wer sich anmelden darf. Ohne Passwort wird die Person nur gesucht. Niemand wird angemeldet und es wird kein Konto erstellt.",
+    "fr": "Avec les paramètres de cette carte, enregistrés ou non, et avec les personnes autorisées à se connecter telles qu'enregistrées. Sans mot de passe, la personne est seulement recherchée. Personne n'est connecté et aucun compte n'est créé.",
+    "es": "Con los ajustes de esta tarjeta, guardados o no, y con quién puede acceder tal como está guardado. Sin contraseña, solo se busca a la persona. No se inicia sesión de nadie ni se crea ninguna cuenta."
+  },
+  "Password (optional)": {
+    "nl": "Wachtwoord (optioneel)",
+    "de": "Passwort (optional)",
+    "fr": "Mot de passe (facultatif)",
+    "es": "Contraseña (opcional)"
+  },
+  "Test": {
+    "nl": "Testen",
+    "de": "Testen",
+    "fr": "Tester",
+    "es": "Probar"
+  },
+  "Account expires": {
+    "nl": "Account verloopt",
+    "de": "Konto läuft ab",
+    "fr": "Le compte expire",
+    "es": "La cuenta caduca"
+  },
+  "Admin: can open the control panel": {
+    "nl": "Beheerder: mag het beheer openen",
+    "de": "Administrator: darf die Verwaltung öffnen",
+    "fr": "Administrateur : peut ouvrir l'administration",
+    "es": "Administrador: puede abrir la administración"
+  },
+  "Back to the default": {
+    "nl": "Terug naar de standaard",
+    "de": "Zurück zum Standard",
+    "fr": "Revenir au réglage par défaut",
+    "es": "Volver a lo predeterminado"
+  },
+  "Choose a folder…": {
+    "nl": "Map kiezen…",
+    "de": "Ordner wählen …",
+    "fr": "Choisir un dossier…",
+    "es": "Elegir carpeta…"
+  },
+  "Company": {
+    "nl": "Bedrijf",
+    "de": "Firma",
+    "fr": "Société",
+    "es": "Empresa"
+  },
+  "Delete account": {
+    "nl": "Account verwijderen",
+    "de": "Konto löschen",
+    "fr": "Supprimer le compte",
+    "es": "Eliminar la cuenta"
+  },
+  "Disable": {
+    "nl": "Uitschakelen",
+    "de": "Deaktivieren",
+    "fr": "Désactiver",
+    "es": "Desactivar"
+  },
+  "Find a user": {
+    "nl": "Gebruiker zoeken",
+    "de": "Benutzer suchen",
+    "fr": "Rechercher un utilisateur",
+    "es": "Buscar un usuario"
+  },
+  "Full name": {
+    "nl": "Volledige naam",
+    "de": "Vollständiger Name",
+    "fr": "Nom complet",
+    "es": "Nombre completo"
+  },
+  "Linked sign-in": {
+    "nl": "Gekoppeld inloggen",
+    "de": "Verknüpfte Anmeldung",
+    "fr": "Connexion liée",
+    "es": "Acceso vinculado"
+  },
+  "Make admin": {
+    "nl": "Beheerder maken",
+    "de": "Zum Administrator machen",
+    "fr": "Nommer administrateur",
+    "es": "Hacer administrador"
+  },
+  "New user": {
+    "nl": "Nieuwe gebruiker",
+    "de": "Neuer Benutzer",
+    "fr": "Nouvel utilisateur",
+    "es": "Nuevo usuario"
+  },
+  "Note": {
+    "nl": "Notitie",
+    "de": "Notiz",
+    "fr": "Note",
+    "es": "Nota"
+  },
+  "Username": {
+    "nl": "Gebruikersnaam",
+    "de": "Benutzername",
+    "fr": "Nom d'utilisateur",
+    "es": "Nombre de usuario"
+  },
+  "Fileflop's own storage": {
+    "nl": "Eigen opslag van Fileflop",
+    "de": "Eigener Speicher von Fileflop",
+    "fr": "Stockage propre de Fileflop",
+    "es": "Almacenamiento propio de Fileflop"
+  },
+  "Folder for each user, inside it": {
+    "nl": "Map voor elke gebruiker, daarbinnen",
+    "de": "Ordner für jeden Benutzer, darin",
+    "fr": "Dossier pour chaque utilisateur, à l'intérieur",
+    "es": "Carpeta para cada usuario, dentro"
+  },
+  "Where new users' files go": {
+    "nl": "Waar de bestanden van nieuwe gebruikers komen",
+    "de": "Wohin die Dateien neuer Benutzer kommen",
+    "fr": "Où vont les fichiers des nouveaux utilisateurs",
+    "es": "Dónde van los archivos de los usuarios nuevos"
+  },
+  "Limit how much each user's files may hold": {
+    "nl": "Beperken hoeveel de bestanden van elke gebruiker mogen bevatten",
+    "de": "Begrenzen, wie viel die Dateien jedes Benutzers enthalten dürfen",
+    "fr": "Limiter ce que les fichiers de chaque utilisateur peuvent contenir",
+    "es": "Limitar cuánto pueden contener los archivos de cada usuario"
+  },
+  "Storage quota for everyone's files": {
+    "nl": "Opslagquotum voor ieders bestanden",
+    "de": "Speicherkontingent für die Dateien aller",
+    "fr": "Quota de stockage pour les fichiers de tous",
+    "es": "Cuota de almacenamiento para los archivos de todos"
+  },
+  "Accounts from the directory": {
+    "nl": "Accounts uit de directory",
+    "de": "Konten aus dem Verzeichnis",
+    "fr": "Comptes de l'annuaire",
+    "es": "Cuentas del directorio"
+  },
+  "Sync users now": {
+    "nl": "Gebruikers nu synchroniseren",
+    "de": "Benutzer jetzt synchronisieren",
+    "fr": "Synchroniser les utilisateurs maintenant",
+    "es": "Sincronizar usuarios ahora"
+  },
+  "Role": {
+    "nl": "Rol",
+    "de": "Rolle",
+    "fr": "Rôle",
+    "es": "Rol"
+  },
+  "Added": {
+    "nl": "Toegevoegd",
+    "de": "Hinzugefügt",
+    "fr": "Ajouté",
+    "es": "Añadido"
+  },
+  "Last sign-in": {
+    "nl": "Laatst ingelogd",
+    "de": "Zuletzt angemeldet",
+    "fr": "Dernière connexion",
+    "es": "Último acceso"
+  },
+  "Expires": {
+    "nl": "Verloopt",
+    "de": "Läuft ab",
+    "fr": "Expire",
+    "es": "Caduca"
+  },
+  "never": {
+    "nl": "nooit",
+    "de": "nie",
+    "fr": "jamais",
+    "es": "nunca"
+  },
+  "OIDC and LDAP": {
+    "nl": "OIDC en LDAP",
+    "de": "OIDC und LDAP",
+    "fr": "OIDC et LDAP",
+    "es": "OIDC y LDAP"
+  },
+  "signs in through OIDC": {
+    "nl": "logt in via OIDC",
+    "de": "meldet sich über OIDC an",
+    "fr": "se connecte via OIDC",
+    "es": "accede mediante OIDC"
+  },
+  "signs in through LDAP": {
+    "nl": "logt in via LDAP",
+    "de": "meldet sich über LDAP an",
+    "fr": "se connecte via LDAP",
+    "es": "accede mediante LDAP"
+  },
+  "signs in with a password": {
+    "nl": "logt in met een wachtwoord",
+    "de": "meldet sich mit einem Passwort an",
+    "fr": "se connecte avec un mot de passe",
+    "es": "accede con una contraseña"
+  },
+  "no password yet": {
+    "nl": "nog geen wachtwoord",
+    "de": "noch kein Passwort",
+    "fr": "pas encore de mot de passe",
+    "es": "aún sin contraseña"
+  },
+  "Through OIDC": {
+    "nl": "Via OIDC",
+    "de": "Über OIDC",
+    "fr": "Via OIDC",
+    "es": "Mediante OIDC"
+  },
+  "Through LDAP": {
+    "nl": "Via LDAP",
+    "de": "Über LDAP",
+    "fr": "Via LDAP",
+    "es": "Mediante LDAP"
+  },
+  "With a password": {
+    "nl": "Met een wachtwoord",
+    "de": "Mit einem Passwort",
+    "fr": "Avec un mot de passe",
+    "es": "Con una contraseña"
+  },
+  "No password yet": {
+    "nl": "Nog geen wachtwoord",
+    "de": "Noch kein Passwort",
+    "fr": "Pas encore de mot de passe",
+    "es": "Aún sin contraseña"
+  },
+  "1 user": {
+    "nl": "1 gebruiker",
+    "de": "1 Benutzer",
+    "fr": "1 utilisateur",
+    "es": "1 usuario"
+  },
+  "{n} users": {
+    "nl": "{n} gebruikers",
+    "de": "{n} Benutzer",
+    "fr": "{n} utilisateurs",
+    "es": "{n} usuarios"
+  },
+  "No users yet.": {
+    "nl": "Nog geen gebruikers.",
+    "de": "Noch keine Benutzer.",
+    "fr": "Pas encore d'utilisateurs.",
+    "es": "Aún no hay usuarios."
+  },
+  "Nobody matches that.": {
+    "nl": "Niemand komt daarmee overeen.",
+    "de": "Dazu passt niemand.",
+    "fr": "Personne ne correspond.",
+    "es": "Nadie coincide."
+  },
+  "{name} (you)": {
+    "nl": "{name} (jij)",
+    "de": "{name} (Sie)",
+    "fr": "{name} (vous)",
+    "es": "{name} (usted)"
+  },
+  "disabled": {
+    "nl": "uitgeschakeld",
+    "de": "deaktiviert",
+    "fr": "désactivé",
+    "es": "desactivado"
+  },
+  "expired": {
+    "nl": "verlopen",
+    "de": "abgelaufen",
+    "fr": "expiré",
+    "es": "caducado"
+  },
+  "Admin": {
+    "nl": "Beheerder",
+    "de": "Administrator",
+    "fr": "Administrateur",
+    "es": "Administrador"
+  },
+  "not known": {
+    "nl": "onbekend",
+    "de": "unbekannt",
+    "fr": "inconnu",
+    "es": "desconocido"
+  },
+  "An account that signs in with a password. People of OIDC or LDAP get theirs at their first sign-in.": {
+    "nl": "Een account dat inlogt met een wachtwoord. Mensen van OIDC of LDAP krijgen het hunne bij hun eerste keer inloggen.",
+    "de": "Ein Konto, das sich mit einem Passwort anmeldet. Personen aus OIDC oder LDAP erhalten ihres bei der ersten Anmeldung.",
+    "fr": "Un compte qui se connecte avec un mot de passe. Les gens d'OIDC ou de LDAP reçoivent le leur à leur première connexion.",
+    "es": "Una cuenta que accede con una contraseña. Las personas de OIDC o LDAP reciben la suya en su primer acceso."
+  },
+  "Full name (optional)": {
+    "nl": "Volledige naam (optioneel)",
+    "de": "Vollständiger Name (optional)",
+    "fr": "Nom complet (facultatif)",
+    "es": "Nombre completo (opcional)"
+  },
+  "Add user": {
+    "nl": "Gebruiker toevoegen",
+    "de": "Benutzer hinzufügen",
+    "fr": "Ajouter l'utilisateur",
+    "es": "Añadir usuario"
+  },
+  "{name} added": {
+    "nl": "{name} toegevoegd",
+    "de": "{name} hinzugefügt",
+    "fr": "{name} ajouté",
+    "es": "{name} añadido"
+  },
+  "you": {
+    "nl": "jij",
+    "de": "Sie",
+    "fr": "vous",
+    "es": "usted"
+  },
+  "Username {name} · {how} · added {added} · last sign-in {last}": {
+    "nl": "Gebruikersnaam {name} · {how} · toegevoegd {added} · laatst ingelogd {last}",
+    "de": "Benutzername {name} · {how} · hinzugefügt {added} · zuletzt angemeldet {last}",
+    "fr": "Nom d'utilisateur {name} · {how} · ajouté le {added} · dernière connexion {last}",
+    "es": "Nombre de usuario {name} · {how} · añadido {added} · último acceso {last}"
+  },
+  "Expired on {date}: they can't sign in. Choose a later date, or Never, to let them in again.": {
+    "nl": "Verlopen op {date}: ze kunnen niet inloggen. Kies een latere datum, of Nooit, om ze weer binnen te laten.",
+    "de": "Abgelaufen am {date}: Sie können sich nicht anmelden. Wählen Sie ein späteres Datum oder Nie, um sie wieder hineinzulassen.",
+    "fr": "Expiré le {date} : ils ne peuvent pas se connecter. Choisissez une date ultérieure, ou Jamais, pour les laisser entrer de nouveau.",
+    "es": "Caducó el {date}: no pueden acceder. Elija una fecha posterior, o Nunca, para dejarlos entrar de nuevo."
+  },
+  "Details": {
+    "nl": "Gegevens",
+    "de": "Angaben",
+    "fr": "Détails",
+    "es": "Datos"
+  },
+  "Never": {
+    "nl": "Nooit",
+    "de": "Nie",
+    "fr": "Jamais",
+    "es": "Nunca"
+  },
+  "After this date they can't sign in, and pages they have open stop working. Only admins see the e-mail address.": {
+    "nl": "Na deze datum kunnen ze niet meer inloggen en werken pagina's die ze open hebben niet meer. Alleen beheerders zien het e-mailadres.",
+    "de": "Nach diesem Datum können sie sich nicht mehr anmelden, und geöffnete Seiten funktionieren nicht mehr. Nur Administratoren sehen die E-Mail-Adresse.",
+    "fr": "Après cette date, ils ne peuvent plus se connecter et les pages qu'ils ont ouvertes cessent de fonctionner. Seuls les administrateurs voient l'adresse e-mail.",
+    "es": "Después de esta fecha no pueden acceder y las páginas que tengan abiertas dejan de funcionar. Solo los administradores ven la dirección de correo."
+  },
+  "Account": {
+    "nl": "Account",
+    "de": "Konto",
+    "fr": "Compte",
+    "es": "Cuenta"
+  },
+  "Make member": {
+    "nl": "Lid maken",
+    "de": "Zum Mitglied machen",
+    "fr": "Nommer membre",
+    "es": "Hacer miembro"
+  },
+  "Not linked": {
+    "nl": "Niet gekoppeld",
+    "de": "Nicht verknüpft",
+    "fr": "Non lié",
+    "es": "No vinculado"
+  },
+  "Link…": {
+    "nl": "Koppelen…",
+    "de": "Verknüpfen …",
+    "fr": "Lier…",
+    "es": "Vincular…"
+  },
+  "Can sign in": {
+    "nl": "Kan inloggen",
+    "de": "Kann sich anmelden",
+    "fr": "Peut se connecter",
+    "es": "Puede acceder"
+  },
+  "Disabled": {
+    "nl": "Uitgeschakeld",
+    "de": "Deaktiviert",
+    "fr": "Désactivé",
+    "es": "Desactivado"
+  },
+  "Expired": {
+    "nl": "Verlopen",
+    "de": "Abgelaufen",
+    "fr": "Expiré",
+    "es": "Caducado"
+  },
+  "Access": {
+    "nl": "Toegang",
+    "de": "Zugang",
+    "fr": "Accès",
+    "es": "Acceso"
+  },
+  "Enable": {
+    "nl": "Inschakelen",
+    "de": "Aktivieren",
+    "fr": "Activer",
+    "es": "Activar"
+  },
+  "New password": {
+    "nl": "Nieuw wachtwoord",
+    "de": "Neues Passwort",
+    "fr": "Nouveau mot de passe",
+    "es": "Contraseña nueva"
+  },
+  "Signs in through LDAP.": {
+    "nl": "Logt in via LDAP.",
+    "de": "Meldet sich über LDAP an.",
+    "fr": "Se connecte via LDAP.",
+    "es": "Accede mediante LDAP."
+  },
+  "Unlink LDAP": {
+    "nl": "LDAP ontkoppelen",
+    "de": "LDAP-Verknüpfung lösen",
+    "fr": "Délier LDAP",
+    "es": "Desvincular LDAP"
+  },
+  "LDAP username": {
+    "nl": "LDAP-gebruikersnaam",
+    "de": "LDAP-Benutzername",
+    "fr": "Nom d'utilisateur LDAP",
+    "es": "Nombre de usuario LDAP"
+  },
+  "Link": {
+    "nl": "Koppelen",
+    "de": "Verknüpfen",
+    "fr": "Lier",
+    "es": "Vincular"
+  },
+  "Unlink OIDC": {
+    "nl": "OIDC ontkoppelen",
+    "de": "OIDC-Verknüpfung lösen",
+    "fr": "Délier OIDC",
+    "es": "Desvincular OIDC"
+  },
+  "Without a password, unlinking leaves this person no way in.": {
+    "nl": "Zonder wachtwoord heeft deze persoon na het ontkoppelen geen manier meer om in te loggen.",
+    "de": "Ohne Passwort hat diese Person nach dem Lösen der Verknüpfung keinen Weg mehr hinein.",
+    "fr": "Sans mot de passe, délier ne laisse à cette personne aucun moyen de se connecter.",
+    "es": "Sin contraseña, al desvincular esta persona se queda sin forma de acceder."
+  },
+  "Nothing is moved or deleted. Their files stay where they are now, and are there again if you switch back.": {
+    "nl": "Er wordt niets verplaatst of verwijderd. Hun bestanden blijven waar ze nu zijn, en staan er weer als je terugschakelt.",
+    "de": "Es wird nichts verschoben oder gelöscht. Ihre Dateien bleiben, wo sie jetzt sind, und sind wieder da, wenn Sie zurückschalten.",
+    "fr": "Rien n'est déplacé ni supprimé. Leurs fichiers restent où ils sont maintenant, et y sont de nouveau si vous revenez en arrière.",
+    "es": "No se mueve ni se elimina nada. Sus archivos se quedan donde están ahora y vuelven a estar ahí si vuelve atrás."
+  },
+  "Fileflop keeps a hidden folder \".fileflop\" (notes, stars, trash) inside the chosen folder: other programs that read this share will see it. Folders they shared with other people stop being shared; their sharing links stay with the old place.": {
+    "nl": "Fileflop bewaart een verborgen map \".fileflop\" (notities, sterren, prullenbak) in de gekozen map: andere programma's die deze share lezen, zien die. Mappen die ze met anderen deelden, worden niet meer gedeeld; hun deellinks blijven bij de oude plek.",
+    "de": "Fileflop legt einen versteckten Ordner „.fileflop“ (Notizen, Markierungen, Papierkorb) im gewählten Ordner an: Andere Programme, die diese Freigabe lesen, sehen ihn. Ordner, die sie mit anderen geteilt haben, werden nicht mehr geteilt; ihre Freigabelinks bleiben beim alten Ort.",
+    "fr": "Fileflop garde un dossier caché « .fileflop » (notes, favoris, corbeille) dans le dossier choisi : les autres programmes qui lisent ce partage le verront. Les dossiers qu'ils ont partagés avec d'autres ne sont plus partagés ; leurs liens de partage restent à l'ancien emplacement.",
+    "es": "Fileflop guarda una carpeta oculta «.fileflop» (notas, destacados, papelera) dentro de la carpeta elegida: otros programas que lean este recurso la verán. Las carpetas que compartieron con otras personas dejan de compartirse; sus enlaces compartidos se quedan en el lugar antiguo."
+  },
+  "For users with no quota of their own or of a group (those come first). Admins have none.": {
+    "nl": "Voor gebruikers zonder eigen quotum of quotum van een groep (die gaan voor). Beheerders hebben er geen.",
+    "de": "Für Benutzer ohne eigenes Kontingent oder das einer Gruppe (diese gehen vor). Administratoren haben keines.",
+    "fr": "Pour les utilisateurs sans quota propre ni de groupe (ceux-ci passent d'abord). Les administrateurs n'en ont pas.",
+    "es": "Para los usuarios sin cuota propia ni de un grupo (estas van primero). Los administradores no tienen."
+  },
+  "Uploads, copies, unzips and saves past it are refused. The trash counts too.": {
+    "nl": "Uploads, kopieën, uitpakken en opslaan daarboven worden geweigerd. De prullenbak telt ook mee.",
+    "de": "Uploads, Kopien, Entpacken und Speichern darüber hinaus werden abgelehnt. Der Papierkorb zählt mit.",
+    "fr": "Les importations, copies, extractions et enregistrements au-delà sont refusés. La corbeille compte aussi.",
+    "es": "Las subidas, copias, extracciones y guardados que lo superen se rechazan. La papelera también cuenta."
+  },
+  "Makes the account of everyone the directory's groups let in, as their first sign-in would, so you can prepare their folders and groups. Nobody is removed or switched off.": {
+    "nl": "Maakt het account van iedereen die de groepen van de directory binnenlaten, zoals hun eerste login dat zou doen, zodat je hun mappen en groepen kunt voorbereiden. Niemand wordt verwijderd of uitgeschakeld.",
+    "de": "Erstellt das Konto jeder Person, die die Gruppen des Verzeichnisses hineinlassen, so wie es ihre erste Anmeldung täte, damit Sie ihre Ordner und Gruppen vorbereiten können. Niemand wird entfernt oder deaktiviert.",
+    "fr": "Crée le compte de toutes les personnes que laissent entrer les groupes de l'annuaire, comme le ferait leur première connexion, pour que vous puissiez préparer leurs dossiers et leurs groupes. Personne n'est retiré ni désactivé.",
+    "es": "Crea la cuenta de todas las personas que dejan entrar los grupos del directorio, como lo haría su primer acceso, para que pueda preparar sus carpetas y grupos. No se quita ni se desactiva a nadie."
+  },
+  "Also done by itself every hour (FILEFLOP_LDAP_SYNC_HOURS).": {
+    "nl": "Gebeurt ook vanzelf elk uur (FILEFLOP_LDAP_SYNC_HOURS).",
+    "de": "Geschieht auch von selbst jede Stunde (FILEFLOP_LDAP_SYNC_HOURS).",
+    "fr": "Se fait aussi tout seul chaque heure (FILEFLOP_LDAP_SYNC_HOURS).",
+    "es": "También se hace solo cada hora (FILEFLOP_LDAP_SYNC_HOURS)."
+  },
+  "Also done by itself every {n} hours (FILEFLOP_LDAP_SYNC_HOURS).": {
+    "nl": "Gebeurt ook vanzelf elke {n} uur (FILEFLOP_LDAP_SYNC_HOURS).",
+    "de": "Geschieht auch von selbst alle {n} Stunden (FILEFLOP_LDAP_SYNC_HOURS).",
+    "fr": "Se fait aussi tout seul toutes les {n} heures (FILEFLOP_LDAP_SYNC_HOURS).",
+    "es": "También se hace solo cada {n} horas (FILEFLOP_LDAP_SYNC_HOURS)."
+  },
+  "Asking the directory…": {
+    "nl": "De directory wordt gevraagd…",
+    "de": "Das Verzeichnis wird gefragt …",
+    "fr": "Interrogation de l'annuaire…",
+    "es": "Consultando el directorio…"
+  },
+  "Last sync: {time}, by itself": {
+    "nl": "Laatste synchronisatie: {time}, vanzelf",
+    "de": "Letzte Synchronisierung: {time}, von selbst",
+    "fr": "Dernière synchronisation : {time}, automatique",
+    "es": "Última sincronización: {time}, automática"
+  },
+  "Last sync: {time}, by {name}": {
+    "nl": "Laatste synchronisatie: {time}, door {name}",
+    "de": "Letzte Synchronisierung: {time}, durch {name}",
+    "fr": "Dernière synchronisation : {time}, par {name}",
+    "es": "Última sincronización: {time}, por {name}"
+  },
+  "1 entry of the groups can't sign in (not found by the sign-in filter, or a group inside a group), so got no account.": {
+    "nl": "1 item van de groepen kan niet inloggen (niet gevonden met het inlogfilter, of een groep in een groep) en kreeg dus geen account.",
+    "de": "1 Eintrag der Gruppen kann sich nicht anmelden (vom Anmeldefilter nicht gefunden, oder eine Gruppe in einer Gruppe) und erhielt daher kein Konto.",
+    "fr": "1 entrée des groupes ne peut pas se connecter (introuvable par le filtre de connexion, ou un groupe dans un groupe) et n'a donc pas reçu de compte.",
+    "es": "1 entrada de los grupos no puede acceder (no la encuentra el filtro de acceso, o es un grupo dentro de un grupo) y por eso no recibió cuenta."
+  },
+  "{n} entries of the groups can't sign in (not found by the sign-in filter, or a group inside a group), so got no account.": {
+    "nl": "{n} items van de groepen kunnen niet inloggen (niet gevonden met het inlogfilter, of een groep in een groep) en kregen dus geen account.",
+    "de": "{n} Einträge der Gruppen können sich nicht anmelden (vom Anmeldefilter nicht gefunden, oder eine Gruppe in einer Gruppe) und erhielten daher kein Konto.",
+    "fr": "{n} entrées des groupes ne peuvent pas se connecter (introuvables par le filtre de connexion, ou un groupe dans un groupe) et n'ont donc pas reçu de compte.",
+    "es": "{n} entradas de los grupos no pueden acceder (no las encuentra el filtro de acceso, o son grupos dentro de un grupo) y por eso no recibieron cuenta."
+  },
+  "Their accounts still work while they have a password or the directory lets them in. To stop one, open it and choose Disable or Delete account.": {
+    "nl": "Hun accounts werken nog zolang ze een wachtwoord hebben of de directory ze binnenlaat. Open het account en kies Uitschakelen of Account verwijderen om iemand te stoppen.",
+    "de": "Ihre Konten funktionieren weiter, solange sie ein Passwort haben oder das Verzeichnis sie hineinlässt. Um eines zu stoppen, öffnen Sie es und wählen Sie Deaktivieren oder Konto löschen.",
+    "fr": "Leurs comptes fonctionnent encore tant qu'ils ont un mot de passe ou que l'annuaire les laisse entrer. Pour en arrêter un, ouvrez-le et choisissez Désactiver ou Supprimer le compte.",
+    "es": "Sus cuentas siguen funcionando mientras tengan una contraseña o el directorio las deje entrar. Para detener una, ábrala y elija Desactivar o Eliminar la cuenta."
+  },
+  "For accounts made from now on: by a sync, a first sign-in or New user. A place set on a user's own page always wins.": {
+    "nl": "Voor accounts die vanaf nu worden gemaakt: door een synchronisatie, een eerste login of Nieuwe gebruiker. Een plek die op de eigen pagina van een gebruiker is ingesteld, gaat altijd voor.",
+    "de": "Für Konten, die ab jetzt erstellt werden: durch eine Synchronisierung, eine erste Anmeldung oder Neuer Benutzer. Ein Ort, der auf der eigenen Seite eines Benutzers festgelegt ist, hat immer Vorrang.",
+    "fr": "Pour les comptes créés à partir de maintenant : par une synchronisation, une première connexion ou Nouvel utilisateur. Un emplacement défini sur la page propre d'un utilisateur l'emporte toujours.",
+    "es": "Para las cuentas creadas a partir de ahora: por una sincronización, un primer acceso o Nuevo usuario. Una ubicación fijada en la página propia de un usuario siempre prevalece."
+  },
+  "Members see the whole of \"{name}\", so everyone's folders in it. On External storage, give it to admins only.": {
+    "nl": "Leden zien het geheel van \"{name}\", dus de mappen van iedereen erin. Geef het bij Externe opslag alleen aan beheerders.",
+    "de": "Mitglieder sehen „{name}“ ganz, also die Ordner aller darin. Geben Sie es unter Externer Speicher nur Administratoren.",
+    "fr": "Les membres voient l'ensemble de « {name} », donc les dossiers de tout le monde qu'il contient. Dans Stockage externe, réservez-le aux administrateurs.",
+    "es": "Los miembros ven todo «{name}», es decir, las carpetas de todos dentro. En Almacenamiento externo, déselo solo a los administradores."
+  },
+  "To keep people's files on other storage, first add it on External storage as a folder of the server or a network folder.": {
+    "nl": "Om de bestanden van mensen op andere opslag te bewaren, voeg die eerst toe bij Externe opslag als een map van de server of een netwerkmap.",
+    "de": "Um die Dateien von Personen auf anderem Speicher zu halten, fügen Sie diesen zuerst unter Externer Speicher als Ordner des Servers oder Netzwerkordner hinzu.",
+    "fr": "Pour garder les fichiers des gens sur un autre stockage, ajoutez-le d'abord dans Stockage externe comme dossier du serveur ou dossier réseau.",
+    "es": "Para guardar los archivos de las personas en otro almacenamiento, añádalo primero en Almacenamiento externo como carpeta del servidor o carpeta de red."
+  },
+  "{name} is the sign-in name before the @ (alice@example.com gives alice); {login} is all of it. The folder above it must be there; each user's own folder is made with their account, or taken when it is there already (whatever its capitals).": {
+    "nl": "{name} is de inlognaam vóór de @ (alice@example.com geeft alice); {login} is de hele naam. De map erboven moet er zijn; de eigen map van elke gebruiker wordt met zijn account gemaakt, of overgenomen als hij er al is (ongeacht hoofdletters).",
+    "de": "{name} ist der Anmeldename vor dem @ (alice@example.com ergibt alice); {login} ist der ganze Name. Der Ordner darüber muss vorhanden sein; der eigene Ordner jedes Benutzers wird mit seinem Konto angelegt oder übernommen, wenn er schon da ist (gleich welche Groß-/Kleinschreibung).",
+    "fr": "{name} est le nom de connexion avant le @ (alice@example.com donne alice) ; {login} est le nom entier. Le dossier au-dessus doit exister ; le dossier propre de chaque utilisateur est créé avec son compte, ou repris s'il existe déjà (quelles que soient les majuscules).",
+    "es": "{name} es el nombre de acceso antes de la @ (alice@example.com da alice); {login} es el nombre entero. La carpeta de encima debe existir; la carpeta propia de cada usuario se crea con su cuenta, o se toma si ya existe (sean cuales sean las mayúsculas)."
+  },
+  "For {user} that is {source} / {folder}": {
+    "nl": "Voor {user} is dat {source} / {folder}",
+    "de": "Für {user} ist das {source} / {folder}",
+    "fr": "Pour {user}, cela donne {source} / {folder}",
+    "es": "Para {user} sería {source} / {folder}"
+  },
+  "1 user still has their files elsewhere": {
+    "nl": "1 gebruiker heeft zijn bestanden nog elders",
+    "de": "1 Benutzer hat seine Dateien noch woanders",
+    "fr": "1 utilisateur a encore ses fichiers ailleurs",
+    "es": "1 usuario aún tiene sus archivos en otro sitio"
+  },
+  "{n} users still have their files elsewhere": {
+    "nl": "{n} gebruikers hebben hun bestanden nog elders",
+    "de": "{n} Benutzer haben ihre Dateien noch woanders",
+    "fr": "{n} utilisateurs ont encore leurs fichiers ailleurs",
+    "es": "{n} usuarios aún tienen sus archivos en otro sitio"
+  },
+  "Show them": {
+    "nl": "Toon ze",
+    "de": "Anzeigen",
+    "fr": "Les afficher",
+    "es": "Mostrarlos"
+  },
+  "They were made before this default. It isn't given to them by itself, as their files would not come along.": {
+    "nl": "Ze zijn gemaakt vóór deze standaard. Die wordt niet vanzelf aan hen gegeven, omdat hun bestanden dan niet meekomen.",
+    "de": "Sie wurden vor diesem Standard erstellt. Er wird ihnen nicht von selbst zugewiesen, da ihre Dateien sonst nicht mitkämen.",
+    "fr": "Ils ont été créés avant ce réglage par défaut. Il ne leur est pas appliqué automatiquement, car leurs fichiers ne suivraient pas.",
+    "es": "Se crearon antes de este valor predeterminado. No se les aplica solo, porque sus archivos no se irían con ellos."
+  },
+  "stays: {why}": {
+    "nl": "blijft: {why}",
+    "de": "bleibt: {why}",
+    "fr": "reste : {why}",
+    "es": "se queda: {why}"
+  },
+  "Give 1 user the default": {
+    "nl": "1 gebruiker de standaard geven",
+    "de": "1 Benutzer den Standard geben",
+    "fr": "Appliquer le réglage par défaut à 1 utilisateur",
+    "es": "Dar lo predeterminado a 1 usuario"
+  },
+  "Give {n} users the default": {
+    "nl": "{n} gebruikers de standaard geven",
+    "de": "{n} Benutzern den Standard geben",
+    "fr": "Appliquer le réglage par défaut à {n} utilisateurs",
+    "es": "Dar lo predeterminado a {n} usuarios"
+  },
+  "1 user has the default now": {
+    "nl": "1 gebruiker heeft nu de standaard",
+    "de": "1 Benutzer hat jetzt den Standard",
+    "fr": "1 utilisateur a maintenant le réglage par défaut",
+    "es": "1 usuario tiene ahora lo predeterminado"
+  },
+  "{n} users have the default now": {
+    "nl": "{n} gebruikers hebben nu de standaard",
+    "de": "{n} Benutzer haben jetzt den Standard",
+    "fr": "{n} utilisateurs ont maintenant le réglage par défaut",
+    "es": "{n} usuarios tienen ahora lo predeterminado"
+  },
+  "Their files": {
+    "nl": "Hun bestanden",
+    "de": "Ihre Dateien",
+    "fr": "Leurs fichiers",
+    "es": "Sus archivos"
+  },
+  "Set by hand": {
+    "nl": "Met de hand ingesteld",
+    "de": "Von Hand festgelegt",
+    "fr": "Défini à la main",
+    "es": "Fijado a mano"
+  },
+  "They can't be reached now: the storage isn't there. Nothing is made anywhere else meanwhile.": {
+    "nl": "Ze zijn nu niet bereikbaar: de opslag is er niet. Intussen wordt er nergens anders iets gemaakt.",
+    "de": "Sie sind jetzt nicht erreichbar: Der Speicher ist nicht da. Währenddessen wird nirgendwo anders etwas angelegt.",
+    "fr": "Ils sont injoignables pour l'instant : le stockage n'est pas là. Rien n'est créé ailleurs en attendant.",
+    "es": "No se pueden alcanzar ahora: el almacenamiento no está. Mientras tanto no se crea nada en otro sitio."
+  },
+  "My files is off for members (Features), so this place is only used once it is on again.": {
+    "nl": "Mijn bestanden is uit voor leden (Functies), dus deze plek wordt pas gebruikt als het weer aan staat.",
+    "de": "Meine Dateien ist für Mitglieder ausgeschaltet (Funktionen), dieser Ort wird also erst verwendet, wenn es wieder eingeschaltet ist.",
+    "fr": "Mes fichiers est désactivé pour les membres (Fonctions), donc cet emplacement n'est utilisé que lorsqu'il sera de nouveau activé.",
+    "es": "Mis archivos está desactivado para los miembros (Funciones), así que esta ubicación solo se usará cuando vuelva a activarse."
+  },
+  "The default for new users would put them in {place}.": {
+    "nl": "De standaard voor nieuwe gebruikers zou ze in {place} zetten.",
+    "de": "Der Standard für neue Benutzer würde sie in {place} legen.",
+    "fr": "Le réglage par défaut pour les nouveaux utilisateurs les placerait dans {place}.",
+    "es": "Lo predeterminado para los usuarios nuevos los pondría en {place}."
+  },
+  "Their files are in Fileflop's own storage": {
+    "nl": "Hun bestanden staan in de eigen opslag van Fileflop",
+    "de": "Ihre Dateien liegen im eigenen Speicher von Fileflop",
+    "fr": "Leurs fichiers sont dans le stockage propre de Fileflop",
+    "es": "Sus archivos están en el almacenamiento propio de Fileflop"
+  },
+  "There is no mounted source that can hold someone's files. Add one on External storage: a folder of the server or a network folder. FTP, S3 and SMB storage can't: they aren't folders on this server.": {
+    "nl": "Er is geen gekoppelde bron die iemands bestanden kan bevatten. Voeg er een toe bij Externe opslag: een map van de server of een netwerkmap. FTP-, S3- en SMB-opslag kan het niet: dat zijn geen mappen op deze server.",
+    "de": "Es gibt keine eingebundene Quelle, die Dateien von Personen aufnehmen kann. Fügen Sie unter Externer Speicher eine hinzu: einen Ordner des Servers oder einen Netzwerkordner. FTP-, S3- und SMB-Speicher können das nicht: Sie sind keine Ordner auf diesem Server.",
+    "fr": "Aucune source montée ne peut contenir les fichiers de quelqu'un. Ajoutez-en une dans Stockage externe : un dossier du serveur ou un dossier réseau. Les stockages FTP, S3 et SMB ne le peuvent pas : ce ne sont pas des dossiers de ce serveur.",
+    "es": "No hay ninguna fuente montada que pueda contener los archivos de alguien. Añada una en Almacenamiento externo: una carpeta del servidor o una carpeta de red. El almacenamiento FTP, S3 y SMB no puede: no son carpetas de este servidor."
+  },
+  "Mounted source": {
+    "nl": "Gekoppelde bron",
+    "de": "Eingebundene Quelle",
+    "fr": "Source montée",
+    "es": "Fuente montada"
+  },
+  "Up one folder": {
+    "nl": "Een map omhoog",
+    "de": "Einen Ordner nach oben",
+    "fr": "Dossier parent",
+    "es": "Subir una carpeta"
+  },
+  "No folders here.": {
+    "nl": "Hier zijn geen mappen.",
+    "de": "Hier gibt es keine Ordner.",
+    "fr": "Aucun dossier ici.",
+    "es": "No hay carpetas aquí."
+  },
+  "Fileflop can't write here (it runs as user 10001 in its image). Give that user the right to write, or choose another folder.": {
+    "nl": "Fileflop kan hier niet schrijven (het draait als gebruiker 10001 in zijn image). Geef die gebruiker schrijfrechten, of kies een andere map.",
+    "de": "Fileflop kann hier nicht schreiben (es läuft als Benutzer 10001 in seinem Image). Geben Sie diesem Benutzer Schreibrechte, oder wählen Sie einen anderen Ordner.",
+    "fr": "Fileflop ne peut pas écrire ici (il s'exécute comme utilisateur 10001 dans son image). Donnez à cet utilisateur le droit d'écrire, ou choisissez un autre dossier.",
+    "es": "Fileflop no puede escribir aquí (se ejecuta como usuario 10001 en su imagen). Dé a ese usuario permiso de escritura, o elija otra carpeta."
+  },
+  "Name of the new folder": {
+    "nl": "Naam van de nieuwe map",
+    "de": "Name des neuen Ordners",
+    "fr": "Nom du nouveau dossier",
+    "es": "Nombre de la carpeta nueva"
+  },
+  "Make": {
+    "nl": "Maken",
+    "de": "Erstellen",
+    "fr": "Créer",
+    "es": "Crear"
+  },
+  "{old} Now: {place}.": {
+    "nl": "{old} Nu: {place}.",
+    "de": "{old} Jetzt: {place}.",
+    "fr": "{old} Actuellement : {place}.",
+    "es": "{old} Ahora: {place}."
+  },
+  "Use this folder": {
+    "nl": "Deze map gebruiken",
+    "de": "Diesen Ordner verwenden",
+    "fr": "Utiliser ce dossier",
+    "es": "Usar esta carpeta"
+  },
+  "Open the folder that should hold their files: not the whole mounted source.": {
+    "nl": "Open de map die hun bestanden moet bevatten: niet de hele gekoppelde bron.",
+    "de": "Öffnen Sie den Ordner, der ihre Dateien enthalten soll: nicht die ganze eingebundene Quelle.",
+    "fr": "Ouvrez le dossier qui doit contenir leurs fichiers : pas toute la source montée.",
+    "es": "Abra la carpeta que debe contener sus archivos: no toda la fuente montada."
+  },
+  "Their files are in the chosen folder now": {
+    "nl": "Hun bestanden staan nu in de gekozen map",
+    "de": "Ihre Dateien liegen jetzt im gewählten Ordner",
+    "fr": "Leurs fichiers sont maintenant dans le dossier choisi",
+    "es": "Sus archivos están ahora en la carpeta elegida"
+  },
+  "My files for members": {
+    "nl": "Mijn bestanden voor leden",
+    "de": "Meine Dateien für Mitglieder",
+    "fr": "Mes fichiers pour les membres",
+    "es": "Mis archivos para los miembros"
+  },
+  "Each person's own space for their files. Admins always keep theirs. Switching it off deletes and moves nothing: switched on again, everything is back.": {
+    "nl": "De eigen ruimte van elke persoon voor zijn bestanden. Beheerders houden altijd de hunne. Uitschakelen verwijdert en verplaatst niets: weer aangezet is alles terug.",
+    "de": "Der eigene Bereich jeder Person für ihre Dateien. Administratoren behalten immer ihren. Das Ausschalten löscht und verschiebt nichts: Wieder eingeschaltet, ist alles zurück.",
+    "fr": "L'espace propre de chaque personne pour ses fichiers. Les administrateurs gardent toujours le leur. Le désactiver ne supprime ni ne déplace rien : une fois réactivé, tout est de retour.",
+    "es": "El espacio propio de cada persona para sus archivos. Los administradores siempre conservan el suyo. Desactivarlo no elimina ni mueve nada: al volver a activarlo, todo vuelve."
+  },
+  "Off: members work only in the shared sections and external storage they were given. Their own files stay where they are, but their sharing links and the folders they shared stop working until it is on again.": {
+    "nl": "Uit: leden werken alleen in de gedeelde ruimtes en externe opslag die ze hebben gekregen. Hun eigen bestanden blijven waar ze zijn, maar hun deellinks en de mappen die ze deelden werken niet meer tot het weer aan staat.",
+    "de": "Aus: Mitglieder arbeiten nur in den gemeinsamen Bereichen und dem externen Speicher, die ihnen gegeben wurden. Ihre eigenen Dateien bleiben, wo sie sind, aber ihre Freigabelinks und die von ihnen geteilten Ordner funktionieren nicht, bis es wieder eingeschaltet ist.",
+    "fr": "Désactivé : les membres ne travaillent que dans les espaces partagés et le stockage externe qui leur ont été donnés. Leurs propres fichiers restent où ils sont, mais leurs liens de partage et les dossiers qu'ils ont partagés ne fonctionnent plus tant que ce n'est pas réactivé.",
+    "es": "Desactivado: los miembros trabajan solo en los espacios compartidos y el almacenamiento externo que se les dio. Sus propios archivos se quedan donde están, pero sus enlaces compartidos y las carpetas que compartieron dejan de funcionar hasta que se vuelva a activar."
+  },
+  "Members may add external storage": {
+    "nl": "Leden mogen externe opslag toevoegen",
+    "de": "Mitglieder dürfen externen Speicher hinzufügen",
+    "fr": "Les membres peuvent ajouter du stockage externe",
+    "es": "Los miembros pueden añadir almacenamiento externo"
+  },
+  "Lets members connect an FTP server, an S3 bucket or an SMB share of their own, in My settings. Admins always can.": {
+    "nl": "Laat leden in Instellingen een eigen FTP-server, S3-bucket of SMB-share koppelen. Beheerders kunnen dat altijd.",
+    "de": "Lässt Mitglieder in den Einstellungen einen eigenen FTP-Server, S3-Bucket oder eine eigene SMB-Freigabe verbinden. Administratoren können das immer.",
+    "fr": "Permet aux membres de connecter, dans Paramètres, un serveur FTP, un bucket S3 ou un partage SMB à eux. Les administrateurs le peuvent toujours.",
+    "es": "Permite a los miembros conectar, en Ajustes, un servidor FTP, un bucket S3 o un recurso SMB propios. Los administradores siempre pueden."
+  },
+  "On: the server connects to any address a member types, also to computers inside your own network. Allow it only if you trust your members with that.": {
+    "nl": "Aan: de server verbindt met elk adres dat een lid intypt, ook met computers in je eigen netwerk. Sta het alleen toe als je je leden daarin vertrouwt.",
+    "de": "An: Der Server verbindet sich mit jeder Adresse, die ein Mitglied eingibt, auch mit Computern in Ihrem eigenen Netzwerk. Erlauben Sie es nur, wenn Sie Ihren Mitgliedern dabei vertrauen.",
+    "fr": "Activé : le serveur se connecte à toute adresse saisie par un membre, y compris à des ordinateurs de votre propre réseau. Ne l'autorisez que si vous faites confiance à vos membres pour cela.",
+    "es": "Activado: el servidor se conecta a cualquier dirección que escriba un miembro, también a equipos de su propia red. Permítalo solo si confía en sus miembros para ello."
+  },
+  "Off: only admins add external storage. What a member added before still works for them, so the server still connects there; they can remove it in My settings, an admin on External storage.": {
+    "nl": "Uit: alleen beheerders voegen externe opslag toe. Wat een lid eerder heeft toegevoegd, werkt nog voor hem, dus de server verbindt daar nog; hij kan het verwijderen in Instellingen, een beheerder bij Externe opslag.",
+    "de": "Aus: Nur Administratoren fügen externen Speicher hinzu. Was ein Mitglied früher hinzugefügt hat, funktioniert weiter für es, der Server verbindet sich also weiterhin dorthin; es kann es in den Einstellungen entfernen, ein Administrator unter Externer Speicher.",
+    "fr": "Désactivé : seuls les administrateurs ajoutent du stockage externe. Ce qu'un membre a ajouté avant fonctionne encore pour lui, donc le serveur s'y connecte toujours ; il peut le retirer dans Paramètres, un administrateur dans Stockage externe.",
+    "es": "Desactivado: solo los administradores añaden almacenamiento externo. Lo que un miembro añadió antes sigue funcionando para él, así que el servidor sigue conectándose allí; puede quitarlo en Ajustes, un administrador en Almacenamiento externo."
+  },
+  "For members": {
+    "nl": "Voor leden",
+    "de": "Für Mitglieder",
+    "fr": "Pour les membres",
+    "es": "Para los miembros"
+  },
+  "What people who are not admins have and may do.": {
+    "nl": "Wat mensen die geen beheerder zijn hebben en mogen doen.",
+    "de": "Was Personen, die keine Administratoren sind, haben und tun dürfen.",
+    "fr": "Ce que les personnes qui ne sont pas administrateurs ont et peuvent faire.",
+    "es": "Lo que tienen y pueden hacer las personas que no son administradoras."
+  },
+  "Members have My files again": {
+    "nl": "Leden hebben Mijn bestanden weer",
+    "de": "Mitglieder haben wieder Meine Dateien",
+    "fr": "Les membres ont de nouveau Mes fichiers",
+    "es": "Los miembros tienen de nuevo Mis archivos"
+  },
+  "My files is off for members": {
+    "nl": "Mijn bestanden is uit voor leden",
+    "de": "Meine Dateien ist für Mitglieder ausgeschaltet",
+    "fr": "Mes fichiers est désactivé pour les membres",
+    "es": "Mis archivos está desactivado para los miembros"
+  },
+  "Only admins add external storage now": {
+    "nl": "Nu voegen alleen beheerders externe opslag toe",
+    "de": "Jetzt fügen nur Administratoren externen Speicher hinzu",
+    "fr": "Désormais, seuls les administrateurs ajoutent du stockage externe",
+    "es": "Ahora solo los administradores añaden almacenamiento externo"
+  },
+  "Login screen": {
+    "nl": "Inlogscherm",
+    "de": "Anmeldebildschirm",
+    "fr": "Écran de connexion",
+    "es": "Pantalla de acceso"
+  },
+  "Who may sign in": {
+    "nl": "Wie mag inloggen",
+    "de": "Wer sich anmelden darf",
+    "fr": "Qui peut se connecter",
+    "es": "Quién puede acceder"
+  },
+  "What people see when they come to sign in.": {
+    "nl": "Wat mensen zien als ze komen inloggen.",
+    "de": "Was Personen sehen, wenn sie sich anmelden wollen.",
+    "fr": "Ce que les gens voient quand ils viennent se connecter.",
+    "es": "Lo que ven las personas cuando vienen a acceder."
+  },
+  "Both": {
+    "nl": "Beide",
+    "de": "Beide",
+    "fr": "Les deux",
+    "es": "Ambos"
+  },
+  "Password first": {
+    "nl": "Wachtwoord eerst",
+    "de": "Passwort zuerst",
+    "fr": "Mot de passe d'abord",
+    "es": "Contraseña primero"
+  },
+  "SSO first": {
+    "nl": "SSO eerst",
+    "de": "SSO zuerst",
+    "fr": "SSO d'abord",
+    "es": "SSO primero"
+  },
+  "SSO and the name and password are side by side.": {
+    "nl": "SSO en de naam met wachtwoord staan naast elkaar.",
+    "de": "SSO und Name mit Passwort stehen nebeneinander.",
+    "fr": "SSO et le nom avec mot de passe sont côte à côte.",
+    "es": "SSO y el nombre con contraseña están uno al lado del otro."
+  },
+  "SSO is in the middle. A small button in the top right corner opens the name and password, for LDAP and Fileflop passwords.": {
+    "nl": "SSO staat in het midden. Een kleine knop rechtsboven opent de naam en het wachtwoord, voor LDAP en Fileflop-wachtwoorden.",
+    "de": "SSO steht in der Mitte. Eine kleine Schaltfläche oben rechts öffnet Name und Passwort, für LDAP und Fileflop-Passwörter.",
+    "fr": "SSO est au milieu. Un petit bouton en haut à droite ouvre le nom et le mot de passe, pour LDAP et les mots de passe Fileflop.",
+    "es": "SSO está en el centro. Un botón pequeño en la esquina superior derecha abre el nombre y la contraseña, para LDAP y las contraseñas de Fileflop."
+  },
+  "The name and password are in the middle, for LDAP and Fileflop passwords. A small button in the top right corner goes to SSO.": {
+    "nl": "De naam en het wachtwoord staan in het midden, voor LDAP en Fileflop-wachtwoorden. Een kleine knop rechtsboven gaat naar SSO.",
+    "de": "Name und Passwort stehen in der Mitte, für LDAP und Fileflop-Passwörter. Eine kleine Schaltfläche oben rechts führt zu SSO.",
+    "fr": "Le nom et le mot de passe sont au milieu, pour LDAP et les mots de passe Fileflop. Un petit bouton en haut à droite mène à SSO.",
+    "es": "El nombre y la contraseña están en el centro, para LDAP y las contraseñas de Fileflop. Un botón pequeño en la esquina superior derecha lleva a SSO."
+  },
+  "OIDC is off now, so only the name and password are shown.": {
+    "nl": "OIDC staat nu uit, dus alleen de naam en het wachtwoord worden getoond.",
+    "de": "OIDC ist jetzt aus, daher werden nur Name und Passwort angezeigt.",
+    "fr": "OIDC est désactivé pour l'instant, donc seuls le nom et le mot de passe sont affichés.",
+    "es": "OIDC está desactivado ahora, así que solo se muestran el nombre y la contraseña."
+  },
+  "Both keep working; this only changes the screen.": {
+    "nl": "Beide blijven werken; dit verandert alleen het scherm.",
+    "de": "Beide funktionieren weiter; dies ändert nur den Bildschirm.",
+    "fr": "Les deux continuent de fonctionner ; cela ne change que l'écran.",
+    "es": "Ambos siguen funcionando; esto solo cambia la pantalla."
+  },
+  "Login screen saved": {
+    "nl": "Inlogscherm opgeslagen",
+    "de": "Anmeldebildschirm gespeichert",
+    "fr": "Écran de connexion enregistré",
+    "es": "Pantalla de acceso guardada"
+  },
+  "To manage the groups here, take {name} out of the configuration and restart Fileflop. The groups stay as they are now.": {
+    "nl": "Haal {name} uit de configuratie en start Fileflop opnieuw om de groepen hier te beheren. De groepen blijven zoals ze nu zijn.",
+    "de": "Nehmen Sie {name} aus der Konfiguration und starten Sie Fileflop neu, um die Gruppen hier zu verwalten. Die Gruppen bleiben, wie sie jetzt sind.",
+    "fr": "Pour gérer les groupes ici, retirez {name} de la configuration et redémarrez Fileflop. Les groupes restent comme ils sont maintenant.",
+    "es": "Para gestionar los grupos aquí, quite {name} de la configuración y reinicie Fileflop. Los grupos se quedan como están ahora."
+  },
+  "To manage the groups here, take {first} and {second} out of the configuration and restart Fileflop. The groups stay as they are now.": {
+    "nl": "Haal {first} en {second} uit de configuratie en start Fileflop opnieuw om de groepen hier te beheren. De groepen blijven zoals ze nu zijn.",
+    "de": "Nehmen Sie {first} und {second} aus der Konfiguration und starten Sie Fileflop neu, um die Gruppen hier zu verwalten. Die Gruppen bleiben, wie sie jetzt sind.",
+    "fr": "Pour gérer les groupes ici, retirez {first} et {second} de la configuration et redémarrez Fileflop. Les groupes restent comme ils sont maintenant.",
+    "es": "Para gestionar los grupos aquí, quite {first} y {second} de la configuración y reinicie Fileflop. Los grupos se quedan como están ahora."
+  },
+  "Through SSO (OIDC) and LDAP: members of these groups, and the people named below. Fileflop passwords aren't affected.": {
+    "nl": "Via SSO (OIDC) en LDAP: leden van deze groepen en de hieronder genoemde mensen. Fileflop-wachtwoorden worden niet geraakt.",
+    "de": "Über SSO (OIDC) und LDAP: Mitglieder dieser Gruppen und die unten genannten Personen. Fileflop-Passwörter sind nicht betroffen.",
+    "fr": "Par SSO (OIDC) et LDAP : les membres de ces groupes et les personnes nommées ci-dessous. Les mots de passe Fileflop ne sont pas concernés.",
+    "es": "Mediante SSO (OIDC) y LDAP: los miembros de estos grupos y las personas nombradas abajo. Las contraseñas de Fileflop no se ven afectadas."
+  },
+  "No group or person is named for {name}, so everyone there may sign in.": {
+    "nl": "Voor {name} is geen groep of persoon genoemd, dus iedereen daar mag inloggen.",
+    "de": "Für {name} ist keine Gruppe oder Person genannt, daher darf sich dort jeder anmelden.",
+    "fr": "Aucun groupe ni aucune personne n'est nommé pour {name}, donc tout le monde peut s'y connecter.",
+    "es": "No se nombra ningún grupo ni persona para {name}, así que todos allí pueden acceder."
+  },
+  "No group or person is named for OIDC and LDAP, so everyone there may sign in.": {
+    "nl": "Voor OIDC en LDAP is geen groep of persoon genoemd, dus iedereen daar mag inloggen.",
+    "de": "Für OIDC und LDAP ist keine Gruppe oder Person genannt, daher darf sich dort jeder anmelden.",
+    "fr": "Aucun groupe ni aucune personne n'est nommé pour OIDC et LDAP, donc tout le monde peut s'y connecter.",
+    "es": "No se nombra ningún grupo ni persona para OIDC y LDAP, así que todos allí pueden acceder."
+  },
+  "OIDC groups": {
+    "nl": "OIDC-groepen",
+    "de": "OIDC-Gruppen",
+    "fr": "Groupes OIDC",
+    "es": "Grupos OIDC"
+  },
+  "LDAP groups": {
+    "nl": "LDAP-groepen",
+    "de": "LDAP-Gruppen",
+    "fr": "Groupes LDAP",
+    "es": "Grupos LDAP"
+  },
+  "staff, design or cn=…;cn=…": {
+    "nl": "staff, design of cn=…;cn=…",
+    "de": "staff, design oder cn=…;cn=…",
+    "fr": "staff, design ou cn=…;cn=…",
+    "es": "staff, design o cn=…;cn=…"
+  },
+  "Take off the list": {
+    "nl": "Van de lijst halen",
+    "de": "Von der Liste nehmen",
+    "fr": "Retirer de la liste",
+    "es": "Quitar de la lista"
+  },
+  "Add": {
+    "nl": "Toevoegen",
+    "de": "Hinzufügen",
+    "fr": "Ajouter",
+    "es": "Añadir"
+  },
+  "alice or alice@example.com": {
+    "nl": "alice of alice@example.com",
+    "de": "alice oder alice@example.com",
+    "fr": "alice ou alice@example.com",
+    "es": "alice o alice@example.com"
+  },
+  "Usernames are compared with the OIDC claim \"{claim}\" and the LDAP attribute \"{attribute}\".": {
+    "nl": "Gebruikersnamen worden vergeleken met de OIDC-claim \"{claim}\" en het LDAP-attribuut \"{attribute}\".",
+    "de": "Benutzernamen werden mit dem OIDC-Claim „{claim}“ und dem LDAP-Attribut „{attribute}“ verglichen.",
+    "fr": "Les noms d'utilisateur sont comparés à la claim OIDC « {claim} » et à l'attribut LDAP « {attribute} ».",
+    "es": "Los nombres de usuario se comparan con el claim OIDC «{claim}» y el atributo LDAP «{attribute}»."
+  },
+  "Usernames are compared with the OIDC claim \"{claim}\".": {
+    "nl": "Gebruikersnamen worden vergeleken met de OIDC-claim \"{claim}\".",
+    "de": "Benutzernamen werden mit dem OIDC-Claim „{claim}“ verglichen.",
+    "fr": "Les noms d'utilisateur sont comparés à la claim OIDC « {claim} ».",
+    "es": "Los nombres de usuario se comparan con el claim OIDC «{claim}»."
+  },
+  "Usernames are compared with the LDAP attribute \"{attribute}\".": {
+    "nl": "Gebruikersnamen worden vergeleken met het LDAP-attribuut \"{attribute}\".",
+    "de": "Benutzernamen werden mit dem LDAP-Attribut „{attribute}“ verglichen.",
+    "fr": "Les noms d'utilisateur sont comparés à l'attribut LDAP « {attribute} ».",
+    "es": "Los nombres de usuario se comparan con el atributo LDAP «{attribute}»."
+  },
+  "\"alice\" is alice at any domain; \"alice@example.com\" is only that one. Capitals don't matter. Someone named here needs no group.": {
+    "nl": "\"alice\" is alice bij elk domein; \"alice@example.com\" is alleen die ene. Hoofdletters doen er niet toe. Wie hier genoemd is, heeft geen groep nodig.",
+    "de": "„alice“ ist alice bei jeder Domäne; „alice@example.com“ ist nur diese eine. Groß- und Kleinschreibung spielt keine Rolle. Wer hier genannt ist, braucht keine Gruppe.",
+    "fr": "« alice » est alice sur n'importe quel domaine ; « alice@example.com » n'est que celle-là. Les majuscules n'ont pas d'importance. Une personne nommée ici n'a pas besoin de groupe.",
+    "es": "«alice» es alice en cualquier dominio; «alice@example.com» es solo esa. Las mayúsculas no importan. Quien se nombra aquí no necesita grupo."
+  },
+  "Another claim or attribute is set in the server's configuration: {oidc} and {ldap}.": {
+    "nl": "Een andere claim of een ander attribuut stel je in de configuratie van de server in: {oidc} en {ldap}.",
+    "de": "Einen anderen Claim oder ein anderes Attribut legen Sie in der Konfiguration des Servers fest: {oidc} und {ldap}.",
+    "fr": "Une autre claim ou un autre attribut se règle dans la configuration du serveur : {oidc} et {ldap}.",
+    "es": "Otro claim u otro atributo se fija en la configuración del servidor: {oidc} y {ldap}."
+  },
+  "It is checked at every sign-in. Someone you take off who is signed in now stays so until they sign out; to stop them at once, switch their account off on the Users page.": {
+    "nl": "Het wordt bij elke login gecontroleerd. Iemand die je van de lijst haalt en nu is ingelogd, blijft dat tot hij uitlogt; schakel zijn account uit op de pagina Gebruikers om hem meteen te stoppen.",
+    "de": "Es wird bei jeder Anmeldung geprüft. Wer von der Liste genommen wird und jetzt angemeldet ist, bleibt es bis zur Abmeldung; um ihn sofort zu stoppen, deaktivieren Sie sein Konto auf der Seite Benutzer.",
+    "fr": "Cela est vérifié à chaque connexion. Une personne que vous retirez et qui est connectée maintenant le reste jusqu'à sa déconnexion ; pour l'arrêter tout de suite, désactivez son compte sur la page Utilisateurs.",
+    "es": "Se comprueba en cada acceso. Quien quite de la lista y esté conectado ahora sigue así hasta que cierre sesión; para detenerlo de inmediato, desactive su cuenta en la página Usuarios."
+  },
+  "Save": {
+    "nl": "Opslaan",
+    "de": "Speichern",
+    "fr": "Enregistrer",
+    "es": "Guardar"
+  },
+  "Saved": {
+    "nl": "Opgeslagen",
+    "de": "Gespeichert",
+    "fr": "Enregistré",
+    "es": "Guardado"
+  },
+  "Create sharing links": {
+    "nl": "Deellinks maken",
+    "de": "Freigabelinks erstellen",
+    "fr": "Créer des liens de partage",
+    "es": "Crear enlaces compartidos"
+  },
+  "Delete group": {
+    "nl": "Groep verwijderen",
+    "de": "Gruppe löschen",
+    "fr": "Supprimer le groupe",
+    "es": "Eliminar el grupo"
+  },
+  "Delete permanently and empty the trash": {
+    "nl": "Definitief verwijderen en de prullenbak legen",
+    "de": "Endgültig löschen und den Papierkorb leeren",
+    "fr": "Supprimer définitivement et vider la corbeille",
+    "es": "Eliminar definitivamente y vaciar la papelera"
+  },
+  "Download files and folders": {
+    "nl": "Bestanden en mappen downloaden",
+    "de": "Dateien und Ordner herunterladen",
+    "fr": "Télécharger des fichiers et des dossiers",
+    "es": "Descargar archivos y carpetas"
+  },
+  "Limits": {
+    "nl": "Limieten",
+    "de": "Grenzen",
+    "fr": "Limites",
+    "es": "Límites"
+  },
+  "New group": {
+    "nl": "Nieuwe groep",
+    "de": "Neue Gruppe",
+    "fr": "Nouveau groupe",
+    "es": "Nuevo grupo"
+  },
+  "Permissions": {
+    "nl": "Rechten",
+    "de": "Berechtigungen",
+    "fr": "Autorisations",
+    "es": "Permisos"
+  },
+  "Rename": {
+    "nl": "Naam wijzigen",
+    "de": "Umbenennen",
+    "fr": "Renommer",
+    "es": "Cambiar nombre"
+  },
+  "Share folders with people and groups": {
+    "nl": "Mappen delen met mensen en groepen",
+    "de": "Ordner mit Personen und Gruppen teilen",
+    "fr": "Partager des dossiers avec des personnes et des groupes",
+    "es": "Compartir carpetas con personas y grupos"
+  },
+  "Storage quota": {
+    "nl": "Opslagquotum",
+    "de": "Speicherkontingent",
+    "fr": "Quota de stockage",
+    "es": "Cuota de almacenamiento"
+  },
+  "Synced at sign-in": {
+    "nl": "Bij het inloggen gesynchroniseerd",
+    "de": "Bei der Anmeldung synchronisiert",
+    "fr": "Synchronisé à la connexion",
+    "es": "Sincronizado al acceder"
+  },
+  "Upload files, make new folders": {
+    "nl": "Bestanden uploaden, nieuwe mappen maken",
+    "de": "Dateien hochladen, neue Ordner erstellen",
+    "fr": "Importer des fichiers, créer des dossiers",
+    "es": "Subir archivos, crear carpetas nuevas"
+  },
+  "Use the Scratchpad": {
+    "nl": "Het Kladblok gebruiken",
+    "de": "Den Notizblock verwenden",
+    "fr": "Utiliser le Bloc-notes",
+    "es": "Usar el Bloc de notas"
+  },
+  "Who is in it": {
+    "nl": "Wie erin zit",
+    "de": "Wer dazugehört",
+    "fr": "Qui en fait partie",
+    "es": "Quién pertenece"
+  },
+  "The strictest setting wins: a permission switched off for the person or for any of their groups is off. The smallest storage quota of the person and their groups counts; with none, the quota for everyone's files on the Users page. Admins have every permission and no quota.": {
+    "nl": "De strengste instelling wint: een recht dat is uitgezet voor de persoon of voor een van hun groepen, staat uit. Het kleinste opslagquotum van de persoon en hun groepen telt; zonder quotum geldt het quotum voor ieders bestanden op de pagina Gebruikers. Beheerders hebben alle rechten en geen quotum.",
+    "de": "Die strengste Einstellung gilt: Eine Berechtigung, die für die Person oder eine ihrer Gruppen ausgeschaltet ist, ist aus. Das kleinste Speicherkontingent der Person und ihrer Gruppen zählt; ohne eines gilt das Kontingent für die Dateien aller auf der Seite Benutzer. Administratoren haben alle Berechtigungen und kein Kontingent.",
+    "fr": "Le réglage le plus strict l'emporte : une autorisation désactivée pour la personne ou pour l'un de ses groupes est désactivée. Le plus petit quota de stockage de la personne et de ses groupes compte ; sans quota, c'est celui pour les fichiers de tous, sur la page Utilisateurs. Les administrateurs ont toutes les autorisations et aucun quota.",
+    "es": "Gana el ajuste más estricto: un permiso desactivado para la persona o para cualquiera de sus grupos está desactivado. Cuenta la cuota de almacenamiento más pequeña de la persona y sus grupos; sin ninguna, la cuota para los archivos de todos en la página Usuarios. Los administradores tienen todos los permisos y ninguna cuota."
+  },
+  "Enter a number of GB (like 20 or 1.5), or leave it empty.": {
+    "nl": "Vul een aantal GB in (zoals 20 of 1,5), of laat het leeg.",
+    "de": "Geben Sie eine Anzahl GB ein (etwa 20 oder 1,5), oder lassen Sie es leer.",
+    "fr": "Saisissez un nombre de Go (comme 20 ou 1,5), ou laissez vide.",
+    "es": "Introduzca un número de GB (como 20 o 1,5), o déjelo vacío."
+  },
+  "Enter a whole number of MB, or leave it empty.": {
+    "nl": "Vul een geheel aantal MB in, of laat het leeg.",
+    "de": "Geben Sie eine ganze Zahl MB ein, oder lassen Sie es leer.",
+    "fr": "Saisissez un nombre entier de Mo, ou laissez vide.",
+    "es": "Introduzca un número entero de MB, o déjelo vacío."
+  },
+  "Upload files, make new folders, save pads as files": {
+    "nl": "Bestanden uploaden, nieuwe mappen maken, notities als bestand opslaan",
+    "de": "Dateien hochladen, neue Ordner erstellen, Notizen als Dateien speichern",
+    "fr": "Importer des fichiers, créer des dossiers, enregistrer des notes comme fichiers",
+    "es": "Subir archivos, crear carpetas nuevas, guardar notas como archivos"
+  },
+  "Download files and folders (viewing them still works)": {
+    "nl": "Bestanden en mappen downloaden (bekijken blijft werken)",
+    "de": "Dateien und Ordner herunterladen (Ansehen funktioniert weiterhin)",
+    "fr": "Télécharger des fichiers et des dossiers (les voir fonctionne toujours)",
+    "es": "Descargar archivos y carpetas (verlos sigue funcionando)"
+  },
+  "Create sharing links (needs Download)": {
+    "nl": "Deellinks maken (vereist Downloaden)",
+    "de": "Freigabelinks erstellen (benötigt Herunterladen)",
+    "fr": "Créer des liens de partage (nécessite Télécharger)",
+    "es": "Crear enlaces compartidos (requiere Descargar)"
+  },
+  "no Scratchpad": {
+    "nl": "geen Kladblok",
+    "de": "kein Notizblock",
+    "fr": "pas de Bloc-notes",
+    "es": "sin Bloc de notas"
+  },
+  "no download": {
+    "nl": "geen downloads",
+    "de": "kein Herunterladen",
+    "fr": "pas de téléchargement",
+    "es": "sin descargas"
+  },
+  "no emptying the trash": {
+    "nl": "de prullenbak niet legen",
+    "de": "kein Leeren des Papierkorbs",
+    "fr": "pas de vidage de la corbeille",
+    "es": "sin vaciar la papelera"
+  },
+  "no links": {
+    "nl": "geen links",
+    "de": "keine Links",
+    "fr": "pas de liens",
+    "es": "sin enlaces"
+  },
+  "no sharing": {
+    "nl": "niet delen",
+    "de": "kein Teilen",
+    "fr": "pas de partage",
+    "es": "sin compartir"
+  },
+  "no upload": {
+    "nl": "geen uploads",
+    "de": "kein Hochladen",
+    "fr": "pas d'importation",
+    "es": "sin subidas"
+  },
+  "at most {size}": {
+    "nl": "hooguit {size}",
+    "de": "höchstens {size}",
+    "fr": "au plus {size}",
+    "es": "como máximo {size}"
+  },
+  "everyone can edit": {
+    "nl": "iedereen kan bewerken",
+    "de": "alle können bearbeiten",
+    "fr": "tout le monde peut modifier",
+    "es": "todos pueden editar"
+  },
+  "everyone can view": {
+    "nl": "iedereen kan bekijken",
+    "de": "alle können ansehen",
+    "fr": "tout le monde peut voir",
+    "es": "todos pueden ver"
+  },
+  "admins only": {
+    "nl": "alleen beheerders",
+    "de": "nur Administratoren",
+    "fr": "administrateurs seulement",
+    "es": "solo administradores"
+  },
+  "{group} can edit": {
+    "nl": "{group} kan bewerken",
+    "de": "{group} kann bearbeiten",
+    "fr": "{group} peut modifier",
+    "es": "{group} puede editar"
+  },
+  "{group} can view": {
+    "nl": "{group} kan bekijken",
+    "de": "{group} kann ansehen",
+    "fr": "{group} peut voir",
+    "es": "{group} puede ver"
+  },
+  "Give a group shared sections and storage, or switch permissions off for all its people.": {
+    "nl": "Geef een groep gedeelde ruimtes en opslag, of schakel rechten uit voor al zijn mensen.",
+    "de": "Geben Sie einer Gruppe gemeinsame Bereiche und Speicher, oder schalten Sie Berechtigungen für alle ihre Personen aus.",
+    "fr": "Donnez à un groupe des espaces partagés et du stockage, ou désactivez des autorisations pour toutes ses personnes.",
+    "es": "Dé a un grupo espacios compartidos y almacenamiento, o desactive permisos para todas sus personas."
+  },
+  "No groups yet": {
+    "nl": "Nog geen groepen",
+    "de": "Noch keine Gruppen",
+    "fr": "Pas encore de groupes",
+    "es": "Aún no hay grupos"
+  },
+  "1 group": {
+    "nl": "1 groep",
+    "de": "1 Gruppe",
+    "fr": "1 groupe",
+    "es": "1 grupo"
+  },
+  "{n} groups": {
+    "nl": "{n} groepen",
+    "de": "{n} Gruppen",
+    "fr": "{n} groupes",
+    "es": "{n} grupos"
+  },
+  "1 person": {
+    "nl": "1 persoon",
+    "de": "1 Person",
+    "fr": "1 personne",
+    "es": "1 persona"
+  },
+  "{n} people": {
+    "nl": "{n} mensen",
+    "de": "{n} Personen",
+    "fr": "{n} personnes",
+    "es": "{n} personas"
+  },
+  "Chosen here": {
+    "nl": "Hier gekozen",
+    "de": "Hier gewählt",
+    "fr": "Choisis ici",
+    "es": "Elegidas aquí"
+  },
+  "synced at sign-in": {
+    "nl": "bij het inloggen gesynchroniseerd",
+    "de": "bei der Anmeldung synchronisiert",
+    "fr": "synchronisé à la connexion",
+    "es": "sincronizado al acceder"
+  },
+  "People together, to give them sections and storage, or to limit what they may do.": {
+    "nl": "Mensen samen, om ze ruimtes en opslag te geven of te beperken wat ze mogen doen.",
+    "de": "Personen zusammen, um ihnen Bereiche und Speicher zu geben oder zu begrenzen, was sie tun dürfen.",
+    "fr": "Des personnes réunies, pour leur donner des espaces et du stockage, ou limiter ce qu'elles peuvent faire.",
+    "es": "Personas juntas, para darles espacios y almacenamiento, o limitar lo que pueden hacer."
+  },
+  "Designers": {
+    "nl": "Ontwerpers",
+    "de": "Designer",
+    "fr": "Designers",
+    "es": "Diseñadores"
+  },
+  "To sync it from LDAP or OIDC, give it the same name as the group there.": {
+    "nl": "Om het uit LDAP of OIDC te synchroniseren, geef je het dezelfde naam als de groep daar.",
+    "de": "Um sie aus LDAP oder OIDC zu synchronisieren, geben Sie ihr denselben Namen wie der Gruppe dort.",
+    "fr": "Pour la synchroniser depuis LDAP ou OIDC, donnez-lui le même nom que le groupe de là-bas.",
+    "es": "Para sincronizarla desde LDAP u OIDC, dele el mismo nombre que tiene el grupo allí."
+  },
+  "Create group": {
+    "nl": "Groep maken",
+    "de": "Gruppe erstellen",
+    "fr": "Créer le groupe",
+    "es": "Crear grupo"
+  },
+  "chosen here": {
+    "nl": "hier gekozen",
+    "de": "hier gewählt",
+    "fr": "choisis ici",
+    "es": "elegidas aquí"
+  },
+  "People in this group": {
+    "nl": "Mensen in deze groep",
+    "de": "Personen in dieser Gruppe",
+    "fr": "Personnes de ce groupe",
+    "es": "Personas de este grupo"
+  },
+  "Membership follows the group of the same name there. Changes made here last until the person's next sign-in.": {
+    "nl": "Het lidmaatschap volgt de groep met dezelfde naam daar. Wijzigingen die hier worden gemaakt, gelden tot de volgende login van de persoon.",
+    "de": "Die Mitgliedschaft folgt der gleichnamigen Gruppe dort. Hier vorgenommene Änderungen gelten bis zur nächsten Anmeldung der Person.",
+    "fr": "L'appartenance suit le groupe du même nom là-bas. Les changements faits ici durent jusqu'à la prochaine connexion de la personne.",
+    "es": "La pertenencia sigue al grupo del mismo nombre allí. Los cambios hechos aquí duran hasta el siguiente acceso de la persona."
+  },
+  "Only the people ticked here are in it.": {
+    "nl": "Alleen de mensen die hier zijn aangevinkt, zitten erin.",
+    "de": "Nur die hier angekreuzten Personen gehören dazu.",
+    "fr": "Seules les personnes cochées ici en font partie.",
+    "es": "Solo las personas marcadas aquí forman parte."
+  },
+  "no limit": {
+    "nl": "geen limiet",
+    "de": "keine Grenze",
+    "fr": "sans limite",
+    "es": "sin límite"
+  },
+  "Empty means no limit. Uploads, copies and unzips past it are refused. The trash counts too.": {
+    "nl": "Leeg betekent geen limiet. Uploads, kopieën en uitpakken daarboven worden geweigerd. De prullenbak telt ook mee.",
+    "de": "Leer bedeutet keine Grenze. Uploads, Kopien und Entpacken darüber hinaus werden abgelehnt. Der Papierkorb zählt mit.",
+    "fr": "Vide signifie sans limite. Les importations, copies et extractions au-delà sont refusées. La corbeille compte aussi.",
+    "es": "Vacío significa sin límite. Las subidas, copias y extracciones que lo superen se rechazan. La papelera también cuenta."
+  },
+  "Chosen groups": {
+    "nl": "Gekozen groepen",
+    "de": "Ausgewählte Gruppen",
+    "fr": "Groupes choisis",
+    "es": "Grupos elegidos"
+  },
+  "Everyone": {
+    "nl": "Iedereen",
+    "de": "Alle",
+    "fr": "Tout le monde",
+    "es": "Todos"
+  },
+  "No groups yet: create them under Groups. Until then only admins see it.": {
+    "nl": "Nog geen groepen: maak ze aan onder Groepen. Tot dan zien alleen beheerders het.",
+    "de": "Noch keine Gruppen: Erstellen Sie sie unter Gruppen. Bis dahin sehen es nur Administratoren.",
+    "fr": "Pas encore de groupes : créez-les dans Groupes. D'ici là, seuls les administrateurs le voient.",
+    "es": "Aún no hay grupos: créelos en Grupos. Hasta entonces solo los administradores lo ven."
+  },
+  "Can edit": {
+    "nl": "Kan bewerken",
+    "de": "Kann bearbeiten",
+    "fr": "Peut modifier",
+    "es": "Puede editar"
+  },
+  "Can view": {
+    "nl": "Kan bekijken",
+    "de": "Kann ansehen",
+    "fr": "Peut voir",
+    "es": "Puede ver"
+  },
+  "No access": {
+    "nl": "Geen toegang",
+    "de": "Kein Zugriff",
+    "fr": "Aucun accès",
+    "es": "Sin acceso"
+  },
+  "Only these groups see it. Admins always do.": {
+    "nl": "Alleen deze groepen zien het. Beheerders altijd.",
+    "de": "Nur diese Gruppen sehen es. Administratoren immer.",
+    "fr": "Seuls ces groupes le voient. Les administrateurs, toujours.",
+    "es": "Solo estos grupos lo ven. Los administradores siempre."
+  },
+  "Admins have every permission; storage quotas don't apply to them.": {
+    "nl": "Beheerders hebben alle rechten; opslagquota gelden niet voor hen.",
+    "de": "Administratoren haben alle Berechtigungen; Speicherkontingente gelten für sie nicht.",
+    "fr": "Les administrateurs ont toutes les autorisations ; les quotas de stockage ne s'appliquent pas à eux.",
+    "es": "Los administradores tienen todos los permisos; las cuotas de almacenamiento no se les aplican."
+  },
+  "In no group.": {
+    "nl": "In geen enkele groep.",
+    "de": "In keiner Gruppe.",
+    "fr": "Dans aucun groupe.",
+    "es": "En ningún grupo."
+  },
+  "In: {groups}.": {
+    "nl": "In: {groups}.",
+    "de": "In: {groups}.",
+    "fr": "Dans : {groups}.",
+    "es": "En: {groups}."
+  },
+  "Enter how many GB it may hold, like 50 or 1.5.": {
+    "nl": "Vul in hoeveel GB erin mag, zoals 50 of 1,5.",
+    "de": "Geben Sie ein, wie viele GB hineinpassen, etwa 50 oder 1,5.",
+    "fr": "Saisissez combien de Go il peut contenir, comme 50 ou 1,5.",
+    "es": "Introduzca cuántos GB puede contener, como 50 o 1,5."
+  },
+  "Enter how many MB it may hold, as a whole number.": {
+    "nl": "Vul in hoeveel MB erin mag, als geheel getal.",
+    "de": "Geben Sie ein, wie viele MB hineinpassen, als ganze Zahl.",
+    "fr": "Saisissez combien de Mo il peut contenir, en nombre entier.",
+    "es": "Introduzca cuántos MB puede contener, como número entero."
+  },
+  "At most {size}": {
+    "nl": "Hooguit {size}",
+    "de": "Höchstens {size}",
+    "fr": "Au plus {size}",
+    "es": "Como máximo {size}"
+  },
+  "No quota": {
+    "nl": "Geen quotum",
+    "de": "Kein Kontingent",
+    "fr": "Aucun quota",
+    "es": "Sin cuota"
+  },
+  "Set by the environment: {variable}": {
+    "nl": "Ingesteld door de omgeving: {variable}",
+    "de": "Durch die Umgebung festgelegt: {variable}",
+    "fr": "Défini par l'environnement : {variable}",
+    "es": "Definido por el entorno: {variable}"
+  },
+  "At most": {
+    "nl": "Hooguit",
+    "de": "Höchstens",
+    "fr": "Au plus",
+    "es": "Como máximo"
+  }
 }
