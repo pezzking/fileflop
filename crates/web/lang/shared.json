@@ -20,8 +20,8 @@
   "Account expires soon": {
     "nl": "Account verloopt binnenkort",
     "de": "Konto läuft bald ab",
-    "fr": "Le compte expire bientôt",
-    "es": "La cuenta caduca pronto"
+    "fr": "Compte bientôt expiré",
+    "es": "Cuenta caduca pronto"
   },
   "Test mail": {
     "nl": "Testmail",
@@ -38,7 +38,7 @@
   "File changes": {
     "nl": "Bestandswijzigingen",
     "de": "Dateiänderungen",
-    "fr": "Modifications de fichiers",
+    "fr": "Fichiers modifiés",
     "es": "Cambios en archivos"
   },
   "Downloads": {
@@ -54,10 +54,10 @@
     "es": "Uso compartido"
   },
   "Admin changes": {
-    "nl": "Wijzigingen door beheerders",
-    "de": "Änderungen durch Administratoren",
-    "fr": "Modifications d'administration",
-    "es": "Cambios de administración"
+    "nl": "Beheerwijzigingen",
+    "de": "Admin-Änderungen",
+    "fr": "Administration",
+    "es": "Administración"
   },
   "Signed in": {
     "nl": "Ingelogd",
@@ -398,14 +398,14 @@
   "spreadsheet": {
     "nl": "spreadsheet",
     "de": "Tabelle",
-    "fr": "feuille de calcul",
+    "fr": "tableur",
     "es": "hoja de cálculo"
   },
   "{ending} spreadsheet": {
     "nl": "{ending}-spreadsheet",
     "de": "{ending}-Tabelle",
-    "fr": "Feuille de calcul {ending}",
-    "es": "Hoja de cálculo {ending}"
+    "fr": "Tableur {ending}",
+    "es": "Hoja {ending}"
   },
   "slides": {
     "nl": "presentatie",
