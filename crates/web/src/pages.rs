@@ -1761,7 +1761,7 @@ impl FileflopApp {
             return;
         }
         let pal = self.pal;
-        egui::Area::new(egui::Id::unique("toasts")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -22.0)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("toasts")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -crate::uploads::above_uploads(ctx, 22.0))).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
                 for t in &self.toasts {
                     let fade = ((TOAST_SECONDS - t.at.elapsed().as_secs_f32()) / 0.4).clamp(0.0, 1.0);
@@ -1791,7 +1791,7 @@ impl FileflopApp {
         let pal = self.pal;
         let text = u.text.clone();
         let mut undo = false;
-        egui::Area::new(egui::Id::unique("undo")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("undo")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -crate::uploads::above_uploads(ctx, 24.0))).order(egui::Order::Foreground).show(ctx, |ui| {
             Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(11)).inner_margin(Margin::symmetric(14, 7)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&text).font(font(13.5)).color(pal.text));

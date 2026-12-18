@@ -978,11 +978,13 @@ impl FileflopApp {
         }
     }
 
-    /// The card at the bottom right, one part per batch.
+    /// The card at the foot of the page, in the middle, one part per batch. Toasts and "Undo" go above it
+    /// (`above_uploads`).
     pub fn uploads_ui(&mut self, ctx: &egui::Context) {
         self.upload_looks();
         let shown: Vec<u64> = self.uploads.batches.iter().filter(|b| b.over() || b.reading || b.started.elapsed().as_secs_f64() >= SHOW_AFTER).map(|b| b.id).collect();
         if shown.is_empty() {
+            ctx.data_mut(|d| d.insert_temp(card_height_id(), 0.0f32));
             return;
         }
         if self.uploads.running() {
@@ -990,10 +992,10 @@ impl FileflopApp {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
         let pal = self.pal;
-        let width = 340.0f32.min(ctx.content_rect().width() - 32.0).max(200.0);
+        let width = 480.0f32.min(ctx.content_rect().width() - 32.0).max(200.0);
         let mut stop = None;
         let mut dismiss = None;
-        egui::Area::new(egui::Id::unique("uploads")).anchor(Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -16.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        let card = egui::Area::new(egui::Id::unique("uploads")).anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -16.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(14)).inner_margin(Margin::same(14)).show(ui, |ui| {
                 ui.set_width(width - 28.0);
                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -1013,12 +1015,28 @@ impl FileflopApp {
                 }
             });
         });
+        ctx.data_mut(|d| d.insert_temp(card_height_id(), card.response.rect.height()));
         if let Some(id) = stop {
             self.stop_upload(id);
         }
         if let Some(id) = dismiss {
             self.uploads.batches.retain(|b| b.id != id);
         }
+    }
+}
+
+fn card_height_id() -> egui::Id {
+    egui::Id::unique("uploads-card-height")
+}
+
+/// How far up from the foot of the page a toast or "Undo" goes so the uploads card doesn't cover it: `own`
+/// (its own distance) without the card, above the card with it.
+pub fn above_uploads(ctx: &egui::Context, own: f32) -> f32 {
+    let card = ctx.data(|d| d.get_temp::<f32>(card_height_id())).unwrap_or(0.0);
+    if card > 0.0 {
+        16.0 + card + 10.0
+    } else {
+        own
     }
 }
 
