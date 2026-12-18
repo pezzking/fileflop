@@ -92,6 +92,13 @@ impl FileflopApp {
             }
             later(Box::new(move |app: &mut FileflopApp| {
                 if app.as_pdf.as_ref().is_some_and(|(p, _)| *p == path) {
+                    // (Where the browser shows PDFs in the page, all the pages take the picture's place.)
+                    if made == Made::Ready && crate::media::shows_pdfs() {
+                        let url = app.as_pdf_url(&path, false);
+                        if let Some(v) = app.viewer.as_mut().filter(|v| v.entry.path == path) {
+                            v.content = crate::media::show_pdf(&url);
+                        }
+                    }
                     app.as_pdf = Some((path, made));
                 }
             }));
@@ -109,7 +116,7 @@ impl FileflopApp {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(band.shrink2(egui::vec2(4.0, 6.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
         let mut open = false;
         match &made {
-            Made::Ready => open = primary_button(&mut child, t("Open all pages"), Some(Icon::Open), None).on_hover_text(t("Opens the PDF in a new tab")).clicked(),
+            Made::Ready => open = primary_button(&mut child, if crate::media::shows_pdfs() { t("Open in a new tab") } else { t("Open all pages") }, Some(Icon::Open), None).on_hover_text(t("Opens the PDF in a new tab")).clicked(),
             Made::Asking | Made::Failed(_) => {}
         }
         child.add_space(10.0);

@@ -184,6 +184,8 @@ fn all_pages_as_a_pdf_only_for_who_may_look() {
     assert_eq!((status, body.as_slice()), (200, b"MADE:KEYNOTE".as_slice()), "{head}");
     let lower = head.to_ascii_lowercase();
     assert!(lower.contains("content-type: application/pdf") && lower.contains("x-content-type-options: nosniff") && lower.contains("talk.pdf"), "{head}");
+    // (Only the page itself may show it in a frame.)
+    assert!(lower.contains("x-frame-options: sameorigin") && lower.contains("frame-ancestors 'self'") && !lower.contains("x-frame-options: deny"), "{head}");
     let line = std::fs::read_to_string(&asked).unwrap();
     assert!(line.contains("--headless --norestore --convert-to pdf --outdir") && line.contains("-env:UserInstallation=file://"), "{line}");
     // Kept in Fileflop's own cache, never beside the file.

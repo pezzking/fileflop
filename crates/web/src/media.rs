@@ -79,12 +79,16 @@ impl Player {
 /// button opens it in a tab of its own where that can't be). Only one of Fileflop's own routes (`/api/…`) is
 /// shown, and the server must send it as `application/pdf` (it is framed by nothing else). For a PDF made of
 /// another file (plan 054): `viewer.content = media::show_pdf(&url)`.
-#[allow(dead_code)] // (Called by plan 054's slides and Apple files shown as PDF.)
 pub fn show_pdf(url: &str) -> ViewContent {
     if !own_address(url) {
         return ViewContent::Nothing(t("This file couldn't be shown.").into());
     }
     ViewContent::Media(Box::new(Player::new(Shows::Pdf, url.to_string())))
+}
+
+/// Whether a PDF can be shown inside the viewer here (the overlay is there and the browser shows PDFs in a page).
+pub fn shows_pdfs() -> bool {
+    browser::can(Shows::Pdf)
 }
 
 /// An address of this server's own routes: `/api/…`, nothing that names another site.

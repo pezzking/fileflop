@@ -851,7 +851,9 @@ fn as_pdf(req: Request, app: &App, user: &User) {
             Ok((f, len)) => {
                 let shown = format!("{}.pdf", name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(&name));
                 let disposition = format!("inline; filename*=UTF-8''{}", url_encode(&shown).replace('/', "%2F"));
-                let headers = vec![header("Content-Type", "application/pdf"), header("Content-Disposition", &disposition), header("X-Content-Type-Options", "nosniff"), header("Cache-Control", "private, no-cache")];
+                let headers = vec![header("Content-Type", "application/pdf"), header("Content-Disposition", &disposition), header("X-Content-Type-Options", "nosniff"), header("Cache-Control", "private, no-cache"),
+                    // (The page itself may show it in its viewer, as it shows a PDF of the person's; nothing else may frame it.)
+                    header("X-Frame-Options", "SAMEORIGIN"), header("Content-Security-Policy", "frame-ancestors 'self'")];
                 crate::parts::send(req, f, len, None, headers)
             }
             Err(_) => respond(req, problem(422, "The PDF made of this file can't be read. Download the original instead.")),
