@@ -1,4 +1,4 @@
-//! Tar files (plain, gzip, bzip2, xz) and single files packed with gzip, bzip2 or xz (plan 056): listed for the
+//! Tar files (plain, gzip, bzip2) and single files packed with gzip or bzip2 (plan 056): listed for the
 //! viewer and unpacked next to themselves with the same care as zips (`ops::unzip_protected`). The tar headers
 //! are read here, by hand, so every size is bounded: a long name is at most `MOST_NAME`, extended headers at
 //! most `MOST_EXTENDED`, and all that is read passes `Capped` (bytes and time). Names are untrusted: an entry
@@ -8,7 +8,7 @@
 use crate::ops;
 use fileflop_shared::archive::{packed_of, stem, Packed};
 use fileflop_shared::model;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -53,72 +53,12 @@ impl<R: Read> Read for Capped<R> {
     }
 }
 
-/// The bytes a thread unpacks (xz), handed over in pieces.
-struct Chan {
-    rx: std::sync::mpsc::Receiver<Vec<u8>>,
-    piece: Vec<u8>,
-    at: usize,
-    failed: std::sync::Arc<std::sync::Mutex<Option<String>>>,
-}
-
-impl Read for Chan {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        while self.at >= self.piece.len() {
-            match self.rx.recv() {
-                Ok(p) => {
-                    self.piece = p;
-                    self.at = 0;
-                }
-                Err(_) => {
-                    return match self.failed.lock().unwrap().take() {
-                        Some(e) => Err(io::Error::new(io::ErrorKind::InvalidData, e)),
-                        None => Ok(0),
-                    };
-                }
-            }
-        }
-        let n = buf.len().min(self.piece.len() - self.at);
-        buf[..n].copy_from_slice(&self.piece[self.at..self.at + n]);
-        self.at += n;
-        Ok(n)
-    }
-}
-
-struct ChanWriter(std::sync::mpsc::SyncSender<Vec<u8>>);
-
-impl Write for ChanWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.send(buf.to_vec()).map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "stopped"))?;
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 /// What a packed file holds, unpacked as it is read. (`file`: the file's bytes, a sealed one opened.)
 fn unpacked(file: impl Read + Send + 'static, packed: Packed) -> Box<dyn Read> {
     match packed {
         Packed::Tar | Packed::Zip => Box::new(file),
         Packed::TarGz | Packed::Gz => Box::new(flate2::read::MultiGzDecoder::new(BufReader::new(file))),
         Packed::TarBz2 | Packed::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(BufReader::new(file))),
-        Packed::TarXz | Packed::Xz => {
-            // (The xz reader writes what it unpacks: a thread of its own, its output read here as it comes.)
-            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(8);
-            let failed = std::sync::Arc::new(std::sync::Mutex::new(None));
-            let said = failed.clone();
-            std::thread::spawn(move || {
-                let mut input = BufReader::new(file);
-                let mut out = io::BufWriter::with_capacity(256 * 1024, ChanWriter(tx));
-                let r = lzma_rs::xz_decompress(&mut input, &mut out).map_err(|e| e.to_string()).and_then(|_| out.flush().map_err(|e| e.to_string()));
-                if let Err(e) = r {
-                    if !e.contains("stopped") {
-                        *said.lock().unwrap() = Some(e);
-                    }
-                }
-            });
-            Box::new(Chan { rx, piece: Vec::new(), at: 0, failed })
-        }
     }
 }
 
@@ -201,7 +141,7 @@ impl<R: Read> Tar<R> {
         let mut pax_size: Option<u64> = None;
         loop {
             // What is left of the one before.
-            let rest = self.left + self.pad;
+            let rest = self.left.saturating_add(self.pad);
             self.skip(rest)?;
             self.left = 0;
             self.pad = 0;
@@ -308,7 +248,7 @@ fn safe_parts(name: &str) -> Option<Vec<String>> {
 /// are only shown.
 pub fn list(path: &Path, cap: usize) -> Result<Vec<(String, u64, bool)>, String> {
     let (reader, _, packed) = open(path, LIST_BYTES, LIST_TIME, "too big")?;
-    if matches!(packed, Packed::Gz | Packed::Bz2 | Packed::Xz) {
+    if matches!(packed, Packed::Gz | Packed::Bz2) {
         let mut r = reader;
         // (Its size is what comes out, counted while there is time.)
         let n = io::copy(&mut r, &mut io::sink());
@@ -369,7 +309,7 @@ fn unpack_into(path: &Path, most: Option<u64>, made: &mut Option<PathBuf>) -> Re
         let s = e.to_string();
         if s == past_it || s == TOO_SLOW { s } else if e.kind() == io::ErrorKind::InvalidData || e.kind() == io::ErrorKind::UnexpectedEof { NOT_TAR.to_string() } else { s }
     };
-    if matches!(packed, Packed::Gz | Packed::Bz2 | Packed::Xz) {
+    if matches!(packed, Packed::Gz | Packed::Bz2) {
         // One file: beside the packed one, under a free name.
         let name = if ops::valid_name(&shown).is_ok() { shown } else { "Unpacked".to_string() };
         let dest = crate::sealed::target(&ops::free_path(&parent, &name))?;
@@ -440,6 +380,7 @@ fn unpack_into(path: &Path, most: Option<u64>, made: &mut Option<PathBuf>) -> Re
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::io::Write;
 
     /// A tar header and data, made here (no tar program needed).
     fn entry(name: &str, kind: u8, data: &[u8]) -> Vec<u8> {
@@ -512,7 +453,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn single_packed_files_and_bzip2_and_xz() {
+    fn single_packed_files_and_bzip2() {
         let d = scratch();
         std::fs::write(d.join("notes.txt.gz"), gz(b"hello")).unwrap();
         assert_eq!(list(&d.join("notes.txt.gz"), 10).unwrap(), [("notes.txt".to_string(), 5, false)]);
@@ -523,11 +464,7 @@ pub(crate) mod tests {
         bz.write_all(&t).unwrap();
         std::fs::write(d.join("b.tar.bz2"), bz.finish().unwrap()).unwrap();
         assert_eq!(list(&d.join("b.tar.bz2"), 10).unwrap(), [("x.txt".to_string(), 2, false)]);
-        let mut xz = Vec::new();
-        lzma_rs::xz_compress(&mut io::Cursor::new(&t), &mut xz).unwrap();
-        std::fs::write(d.join("c.tar.xz"), &xz).unwrap();
-        assert_eq!(list(&d.join("c.tar.xz"), 10).unwrap(), [("x.txt".to_string(), 2, false)]);
-        assert_eq!(std::fs::read(unpack(&d.join("c.tar.xz"), None).unwrap().join("x.txt")).unwrap(), b"xx");
+        assert_eq!(std::fs::read(unpack(&d.join("b.tar.bz2"), None).unwrap().join("x.txt")).unwrap(), b"xx");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -548,8 +485,10 @@ pub(crate) mod tests {
             ("cut.tar", tar_of(&[entry("a.txt", b'0', &[1u8; 2000])])[..1000].to_vec()),
             ("huge-name.tar", { let mut h = entry("././@LongLink", b'L', b""); h[124..135].copy_from_slice(b"77777777777"); let sum: u32 = { h[148..156].copy_from_slice(b"        "); h[..512].iter().map(|&b| b as u32).sum() }; h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes()); h }),
             ("bad.tar.gz", b"\x1f\x8b\x08\x00garbage".to_vec()),
-            ("bad.tar.xz", b"\xfd7zXZ\x00garbage".to_vec()),
+            ("bad.tar.bz2", b"BZh9garbage".to_vec()),
             ("empty.tar", Vec::new()),
+            // A size of u64::MAX, in base 256.
+            ("huge-size.tar", { let mut h = entry("big", b'0', b""); h[124..136].copy_from_slice(&[0x80, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]); h[148..156].copy_from_slice(b"        "); let sum: u32 = h[..512].iter().map(|&b| b as u32).sum(); h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes()); tar_of(&[h, entry("after", b'0', b"x")]) }),
         ] {
             std::fs::write(d.join(name), &bytes).unwrap();
             assert!(unpack(&d.join(name), None).is_err(), "{name}");

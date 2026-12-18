@@ -68,7 +68,7 @@ mod tests {
     fn programs_installers_and_disk_images_are_downloaded() {
         for name in [
             "setup.exe", "Setup.EXE", "tool.msi", "lib.dll", "old.com", "saver.scr", "app.apk", "pkg.deb", "pkg.rpm", "Installer.pkg", "Disk.dmg", "linux.iso", "card.img", "Tool.AppImage", "firmware.bin", "app.jar",
-            "a.msix", "a.appx", "c.7z", "d.rar",
+            "a.msix", "a.appx", "c.7z", "d.rar", "f.xz", "g.tar.xz",
         ] {
             assert_eq!(opening(name, false, false), Opening::Download, "{name}");
             assert_eq!(opening(name, false, true), Opening::Download, "{name}, with an editor");
@@ -79,7 +79,7 @@ mod tests {
     /// Zips, tar files and single packed files are looked at: their list, and a button to unpack them.
     #[test]
     fn archives_fileflop_reads_are_looked_at() {
-        for name in ["a.zip", "backup.tar", "backup.tar.gz", "b.tgz", "e.bz2", "f.xz", "notes.txt.gz"] {
+        for name in ["a.zip", "backup.tar", "backup.tar.gz", "b.tgz", "e.bz2", "notes.txt.gz"] {
             assert_eq!(opening(name, false, false), Opening::Look, "{name}");
         }
     }

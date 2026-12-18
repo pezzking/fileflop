@@ -45,7 +45,6 @@ suppaftp = "6"
 # S3 answers (XML): a small reader, no dependencies of its own.
 roxmltree = "0.21"
 bzip2 = "0.6"
-lzma-rs = "0.3"
 # SMB 2 and 3 shares: a client in Rust, blocking (no async runtime on Linux), NTLM, signing and encryption.
 smb = { version = "0.13", default-features = false, features = ["multi_threaded", "sign", "encrypt"] }
 # Files encrypted by Fileflop itself (sealed.rs). The same crate and version `smb` already brings.

@@ -1,5 +1,6 @@
-//! The archives Fileflop lists and unpacks itself (plan 056): zips, tar files (plain, gzip, bzip2, xz) and a
-//! single file packed with gzip, bzip2 or xz. Known by the whole name, since `a.tar.gz` ends in `gz`.
+//! The archives Fileflop lists and unpacks itself (plan 056): zips, tar files (plain, gzip, bzip2) and a single
+//! file packed with gzip or bzip2. Known by the whole name, since `a.tar.gz` ends in `gz`. (Not xz: the one reader
+//! there is in Rust holds a whole block in memory before it hands out a byte, so its size can't be bounded.)
 
 /// How an archive is packed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,11 +9,9 @@ pub enum Packed {
     Tar,
     TarGz,
     TarBz2,
-    TarXz,
-    /// One file packed with gzip, bzip2 or xz.
+    /// One file packed with gzip or bzip2.
     Gz,
     Bz2,
-    Xz,
 }
 
 /// How a file of this name is packed, when Fileflop can read it.
@@ -27,14 +26,10 @@ pub fn packed_of(name: &str) -> Option<Packed> {
         Packed::TarGz
     } else if ends(".tar.bz2") {
         Packed::TarBz2
-    } else if ends(".tar.xz") {
-        Packed::TarXz
     } else if ends(".gz") {
         Packed::Gz
     } else if ends(".bz2") {
         Packed::Bz2
-    } else if ends(".xz") {
-        Packed::Xz
     } else {
         return None;
     })
@@ -49,7 +44,7 @@ pub fn listed(name: &str) -> bool {
 /// (`Photos.tar.gz` gives `Photos`, `notes.txt.gz` gives `notes.txt`).
 pub fn stem(name: &str) -> String {
     let n = name.to_lowercase();
-    let cut = [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tar", ".zip", ".gz", ".bz2", ".xz"].iter().find(|e| n.len() > e.len() && n.ends_with(*e)).map(|e| e.len()).unwrap_or(0);
+    let cut = [".tar.gz", ".tar.bz2", ".tgz", ".tar", ".zip", ".gz", ".bz2"].iter().find(|e| n.len() > e.len() && n.ends_with(*e)).map(|e| e.len()).unwrap_or(0);
     // (The ending is ASCII, so the cut is on a letter's edge.)
     let keep = name.len().saturating_sub(cut);
     let s = name.get(..keep).unwrap_or(name).trim();
@@ -70,7 +65,7 @@ mod tests {
         assert_eq!(packed_of("Photos.tar.gz"), Some(Packed::TarGz));
         assert_eq!(packed_of("x.tgz"), Some(Packed::TarGz));
         assert_eq!(packed_of("x.tar.bz2"), Some(Packed::TarBz2));
-        assert_eq!(packed_of("x.tar.xz"), Some(Packed::TarXz));
+        assert_eq!(packed_of("x.tar.xz"), None);
         assert_eq!(packed_of("notes.txt.gz"), Some(Packed::Gz));
         assert_eq!(packed_of("a.bz2"), Some(Packed::Bz2));
         assert_eq!(packed_of("a.7z"), None);
