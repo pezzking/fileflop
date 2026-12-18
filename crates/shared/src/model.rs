@@ -175,32 +175,40 @@ pub fn kind_of(name: &str, is_dir: bool) -> Kind {
 }
 
 impl Kind {
-    /// Short words for the "Type" column.
+    /// Short words for the "Type" column, in the page's language (`words`; the server's stay English).
+    /// Each kind is one whole sentence with the ending as a hole, so a language can put it where it goes.
     pub fn label(self, name: &str) -> String {
-        let ext = ext_of(name).to_uppercase();
-        let with = |word: &str| if ext.is_empty() { word.to_string() } else { format!("{ext} {word}") };
+        use crate::words::{t, tf};
+        let ending = ext_of(name).to_uppercase();
+        let plain = ending.is_empty();
+        let e: &[(&str, &dyn std::fmt::Display)] = &[("ending", &ending)];
         match self {
-            Kind::Folder => "Folder".into(),
-            Kind::Image | Kind::ImageExtra => with("picture"),
-            Kind::Video => with("video"),
-            Kind::Audio => with("sound"),
-            Kind::Pdf => "PDF document".into(),
-            Kind::Doc => with("document"),
-            Kind::Sheet => with("spreadsheet"),
-            Kind::Slides => with("slides"),
-            Kind::Text => with("text"),
-            Kind::Code => with("code"),
-            Kind::Archive if crate::opening::DISK_IMAGES.contains(&ext_of(name).as_str()) => with("disk image"),
-            Kind::Archive => with("archive"),
-            Kind::Model3d => "3D model".into(),
-            Kind::Program => with("program"),
-            Kind::Other => {
-                if ext.is_empty() {
-                    "File".into()
-                } else {
-                    format!("{ext} file")
-                }
-            }
+            Kind::Folder => t("Folder").into(),
+            Kind::Image | Kind::ImageExtra if plain => t("picture").into(),
+            Kind::Image | Kind::ImageExtra => tf("{ending} picture", e),
+            Kind::Video if plain => t("video").into(),
+            Kind::Video => tf("{ending} video", e),
+            Kind::Audio if plain => t("sound").into(),
+            Kind::Audio => tf("{ending} sound", e),
+            Kind::Pdf => t("PDF document").into(),
+            Kind::Doc if plain => t("document").into(),
+            Kind::Doc => tf("{ending} document", e),
+            Kind::Sheet if plain => t("spreadsheet").into(),
+            Kind::Sheet => tf("{ending} spreadsheet", e),
+            Kind::Slides if plain => t("slides").into(),
+            Kind::Slides => tf("{ending} slides", e),
+            Kind::Text if plain => t("text").into(),
+            Kind::Text => tf("{ending} text", e),
+            Kind::Code if plain => t("code").into(),
+            Kind::Code => tf("{ending} code", e),
+            Kind::Archive if crate::opening::DISK_IMAGES.contains(&ext_of(name).as_str()) => tf("{ending} disk image", e),
+            Kind::Archive if plain => t("archive").into(),
+            Kind::Archive => tf("{ending} archive", e),
+            Kind::Model3d => t("3D model").into(),
+            Kind::Program if plain => t("program").into(),
+            Kind::Program => tf("{ending} program", e),
+            Kind::Other if plain => t("File").into(),
+            Kind::Other => tf("{ending} file", e),
         }
     }
 
@@ -496,9 +504,10 @@ fn put_in_order<T>(items: &mut [T], mut order: Vec<usize>) {
 }
 
 pub fn human_size(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
+    // (In the page's language: French writes "Ko", "Mo"; the server's stay English.)
+    const UNITS: [&str; 5] = [crate::words::tl("bytes"), crate::words::tl("KB"), crate::words::tl("MB"), crate::words::tl("GB"), crate::words::tl("TB")];
     if bytes < 1000 {
-        return format!("{bytes} bytes");
+        return crate::words::tn(bytes, "1 byte", "{n} bytes");
     }
     let mut v = bytes as f64;
     let mut u = 0;
@@ -507,9 +516,9 @@ pub fn human_size(bytes: u64) -> String {
         u += 1;
     }
     if v >= 100.0 {
-        format!("{v:.0} {}", UNITS[u])
+        format!("{v:.0} {}", crate::words::look(UNITS[u]))
     } else {
-        format!("{v:.1} {}", UNITS[u])
+        format!("{v:.1} {}", crate::words::look(UNITS[u]))
     }
 }
 

@@ -81,6 +81,8 @@ mod tests;
 mod unzip_password_tests;
 #[cfg(test)]
 mod room_tests;
+#[cfg(test)]
+mod words_tests;
 
 pub use fileflop_shared::{logo, model, stl};
 

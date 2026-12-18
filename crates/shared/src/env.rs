@@ -121,12 +121,12 @@ pub struct EnvView {
 }
 
 impl EnvView {
-    /// Why a field can't be changed on the page, for its hover text; None: it can.
+    /// Why a field can't be changed on the page, for its hover text (in the page's language); None: it can.
     pub fn lock(&self, name: &str) -> Option<String> {
         if self.set.iter().any(|s| s == name) {
-            Some(format!("Set by the environment: {name}"))
+            Some(crate::words::tf("Set by the environment: {name}", &[("name", &name)]))
         } else if self.held.iter().any(|s| s == name) {
-            Some("Kept as it is: the password beside it comes from the environment".into())
+            Some(crate::words::t("Kept as it is: the password beside it comes from the environment").into())
         } else {
             None
         }

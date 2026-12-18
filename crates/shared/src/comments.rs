@@ -49,10 +49,10 @@ pub struct CommentRequest {
 pub fn clean_text(text: &str) -> Result<String, String> {
     let t = text.trim();
     if t.is_empty() {
-        return Err("Write something first.".into());
+        return Err(crate::words::t("Write something first.").into());
     }
     if t.chars().count() > MOST_CHARS {
-        return Err(format!("A comment can have at most {MOST_CHARS} characters."));
+        return Err(crate::words::tf("A comment can have at most {n} characters.", &[("n", &MOST_CHARS)]));
     }
     Ok(t.to_string())
 }

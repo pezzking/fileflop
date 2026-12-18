@@ -131,26 +131,25 @@ pub struct SyncGone {
 
 impl SyncReport {
     /// The report in one or two sentences: "Added 12 users. 3 were already there. 2 are no longer in the
-    /// directory's groups: Alex, Riley."
+    /// directory's groups: Alex, Riley." (In the page's language; the server writes it to its output in
+    /// English.) The error is the server's, as it said it.
     pub fn words(&self) -> String {
         if !self.error.is_empty() {
             return self.error.clone();
         }
         let mut out = Vec::new();
+        use crate::words::{t, tn, tnf};
         out.push(match self.added.len() {
-            0 => "No new users.".to_string(),
-            1 => "Added 1 user.".to_string(),
-            n => format!("Added {n} users."),
+            0 => t("No new users.").to_string(),
+            n => tn(n, "Added 1 user.", "Added {n} users."),
         });
-        match self.already {
-            0 => {}
-            1 => out.push("1 was already there.".into()),
-            n => out.push(format!("{n} were already there.")),
+        if self.already > 0 {
+            out.push(tn(self.already, "1 was already there.", "{n} were already there."));
         }
         if !self.gone.is_empty() {
             let names: Vec<&str> = self.gone.iter().map(|g| g.shown.as_str()).collect();
-            let head = if self.gone.len() == 1 { "1 is no longer in the directory's groups".to_string() } else { format!("{} are no longer in the directory's groups", self.gone.len()) };
-            out.push(format!("{head}: {}.", names.join(", ")));
+            let names = names.join(", ");
+            out.push(tnf(self.gone.len(), "1 is no longer in the directory's groups: {names}.", "{n} are no longer in the directory's groups: {names}.", &[("names", &names)]));
         }
         out.join(" ")
     }

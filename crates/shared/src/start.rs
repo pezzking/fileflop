@@ -4,6 +4,7 @@
 
 use crate::meta::Prefs;
 use crate::model::SortKey;
+use crate::words::tl;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -42,16 +43,17 @@ impl Default for Start {
 pub const GROUPS: [&str; 6] = ["details", "view", "sort", "columns", "hidden", "side"];
 
 /// The rows of the side list a person or an admin can hide: id and name. (Places are not among them.)
+/// The names are English as kept (the settings file names them so); translated only where shown, with `look`.
 pub const SIDE_ROWS: [(&str, &str); 9] = [
-    (crate::order::PHOTOS, "Photos"),
-    (crate::order::RECENT, "Recent"),
-    (crate::order::STARRED, "Starred"),
-    (crate::order::SHARED, "Shared by me"),
-    (crate::order::TRASH, "Trash"),
-    (crate::order::PART_SHARED, "Shared with me"),
-    (crate::order::PART_COLLECTIONS, "Collections"),
-    (crate::order::PART_FOLDERS, "Folders"),
-    (PADS, "Scratchpad"),
+    (crate::order::PHOTOS, tl("Photos")),
+    (crate::order::RECENT, tl("Recent")),
+    (crate::order::STARRED, tl("Starred")),
+    (crate::order::SHARED, tl("Shared by me")),
+    (crate::order::TRASH, tl("Trash")),
+    (crate::order::PART_SHARED, tl("Shared with me")),
+    (crate::order::PART_COLLECTIONS, tl("Collections")),
+    (crate::order::PART_FOLDERS, tl("Folders")),
+    (PADS, tl("Scratchpad")),
 ];
 
 /// The Scratchpad's button at the top of the side list.

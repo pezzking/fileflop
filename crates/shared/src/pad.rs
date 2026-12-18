@@ -15,14 +15,16 @@ pub const MOST_TEXT: usize = 1024 * 1024;
 pub const MOST_TITLE: usize = 120;
 
 /// What the server answers when a pad isn't there, and when the page is behind (the page knows them).
+/// These three are compared with the server's answer on the page: never translated, never `tl`.
 pub const GONE: &str = "That pad isn't there any more.";
 pub const BEHIND: &str = "The pad changed meanwhile.";
 /// What the server answers someone who may only read a pad and tries to change it.
 pub const READ_ONLY: &str = "You can only read this pad.";
-/// The folder of the person's own files that pictures pasted and files dropped into a pad go into.
+/// The folder of the person's own files that pictures pasted and files dropped into a pad go into (a
+/// folder's name on disk: never translated).
 pub const PAD_FOLDER: &str = "Scratchpad";
-/// What only the owner of a pad may do.
-pub const OWNERS_ONLY: &str = "Only the owner of this pad can do that.";
+/// What only the owner of a pad may do (the server's answer, in English; the page shows it with `look`).
+pub const OWNERS_ONLY: &str = crate::words::tl("Only the owner of this pad can do that.");
 
 /// A pad as it shows in the list.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -13,8 +13,9 @@ pub const MOST_THINGS: usize = 5000;
 pub const MOST_NAME_CHARS: usize = 80;
 /// One collection is shared with at most this many people and groups.
 pub const MOST_GRANTS: usize = 100;
-/// What a person is told when they try to change something through a collection shared with them.
-pub const LOOK_ONLY: &str = "This collection is shared with you to look at only. Nothing in it can be changed here.";
+/// What a person is told when they try to change something through a collection shared with them (the
+/// server's answer, in English; the page shows it with `look`).
+pub const LOOK_ONLY: &str = crate::words::tl("This collection is shared with you to look at only. Nothing in it can be changed here.");
 
 /// While a collection is shown, the page names its things to the server as the place `ROOT_MARK` and the
 /// collection's id, and the path `/` and the thing's id (and, inside a folder of it, the path below that
@@ -126,13 +127,13 @@ pub struct CollectionShown {
 pub fn clean_name(name: &str) -> Result<String, String> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("Give the collection a name.".into());
+        return Err(crate::words::t("Give the collection a name.").into());
     }
     if n.chars().count() > MOST_NAME_CHARS {
-        return Err(format!("A collection's name can have at most {MOST_NAME_CHARS} characters."));
+        return Err(crate::words::tf("A collection's name can have at most {n} characters.", &[("n", &MOST_NAME_CHARS)]));
     }
     if n.chars().any(char::is_control) {
-        return Err("A collection's name can't hold line breaks or tabs.".into());
+        return Err(crate::words::t("A collection's name can't hold line breaks or tabs.").into());
     }
     Ok(n.to_string())
 }

@@ -1,2 +1,590 @@
 {
+  "Mounted folder": {
+    "nl": "Gekoppelde map",
+    "de": "Eingebundener Ordner",
+    "fr": "Dossier monté",
+    "es": "Carpeta montada"
+  },
+  "A shared folder": {
+    "nl": "Een gedeelde map",
+    "de": "Ein geteilter Ordner",
+    "fr": "Un dossier partagé",
+    "es": "Una carpeta compartida"
+  },
+  "A comment": {
+    "nl": "Een opmerking",
+    "de": "Ein Kommentar",
+    "fr": "Un commentaire",
+    "es": "Un comentario"
+  },
+  "Account expires soon": {
+    "nl": "Account verloopt binnenkort",
+    "de": "Konto läuft bald ab",
+    "fr": "Compte bientôt expiré",
+    "es": "Cuenta caduca pronto"
+  },
+  "Test mail": {
+    "nl": "Testmail",
+    "de": "Testmail",
+    "fr": "E-mail de test",
+    "es": "Correo de prueba"
+  },
+  "Sign-ins": {
+    "nl": "Inlogs",
+    "de": "Anmeldungen",
+    "fr": "Connexions",
+    "es": "Inicios de sesión"
+  },
+  "File changes": {
+    "nl": "Bestandswijzigingen",
+    "de": "Dateiänderungen",
+    "fr": "Fichiers modifiés",
+    "es": "Cambios en archivos"
+  },
+  "Downloads": {
+    "nl": "Downloads",
+    "de": "Downloads",
+    "fr": "Téléchargements",
+    "es": "Descargas"
+  },
+  "Sharing": {
+    "nl": "Delen",
+    "de": "Freigabe",
+    "fr": "Partage",
+    "es": "Uso compartido"
+  },
+  "Admin changes": {
+    "nl": "Beheerwijzigingen",
+    "de": "Admin-Änderungen",
+    "fr": "Administration",
+    "es": "Administración"
+  },
+  "Signed in": {
+    "nl": "Ingelogd",
+    "de": "Angemeldet",
+    "fr": "Connecté",
+    "es": "Sesión iniciada"
+  },
+  "Sign-in refused": {
+    "nl": "Inloggen geweigerd",
+    "de": "Anmeldung abgelehnt",
+    "fr": "Connexion refusée",
+    "es": "Inicio de sesión rechazado"
+  },
+  "Too many refused sign-ins: this address waits a minute": {
+    "nl": "Te veel geweigerde inlogpogingen: dit adres wacht een minuut",
+    "de": "Zu viele abgelehnte Anmeldungen: diese Adresse wartet eine Minute",
+    "fr": "Trop de connexions refusées : cette adresse attend une minute",
+    "es": "Demasiados inicios de sesión rechazados: esta dirección espera un minuto"
+  },
+  "Signed out": {
+    "nl": "Uitgelogd",
+    "de": "Abgemeldet",
+    "fr": "Déconnecté",
+    "es": "Sesión cerrada"
+  },
+  "Uploaded": {
+    "nl": "Geüpload",
+    "de": "Hochgeladen",
+    "fr": "Importé",
+    "es": "Subido"
+  },
+  "Downloaded": {
+    "nl": "Gedownload",
+    "de": "Heruntergeladen",
+    "fr": "Téléchargé",
+    "es": "Descargado"
+  },
+  "Renamed": {
+    "nl": "Naam gewijzigd",
+    "de": "Umbenannt",
+    "fr": "Renommé",
+    "es": "Nombre cambiado"
+  },
+  "Moved": {
+    "nl": "Verplaatst",
+    "de": "Verschoben",
+    "fr": "Déplacé",
+    "es": "Movido"
+  },
+  "Copied": {
+    "nl": "Gekopieerd",
+    "de": "Kopiert",
+    "fr": "Copié",
+    "es": "Copiado"
+  },
+  "Moved to the trash": {
+    "nl": "Naar de prullenbak verplaatst",
+    "de": "In den Papierkorb verschoben",
+    "fr": "Mis à la corbeille",
+    "es": "Movido a la papelera"
+  },
+  "Put back from the trash": {
+    "nl": "Teruggezet uit de prullenbak",
+    "de": "Aus dem Papierkorb wiederhergestellt",
+    "fr": "Restauré depuis la corbeille",
+    "es": "Restaurado de la papelera"
+  },
+  "Deleted for good": {
+    "nl": "Definitief verwijderd",
+    "de": "Endgültig gelöscht",
+    "fr": "Supprimé définitivement",
+    "es": "Eliminado definitivamente"
+  },
+  "Made": {
+    "nl": "Gemaakt",
+    "de": "Erstellt",
+    "fr": "Créé",
+    "es": "Creado"
+  },
+  "Made a sharing link": {
+    "nl": "Deellink gemaakt",
+    "de": "Freigabelink erstellt",
+    "fr": "Lien de partage créé",
+    "es": "Enlace compartido creado"
+  },
+  "Revoked a sharing link": {
+    "nl": "Deellink ingetrokken",
+    "de": "Freigabelink widerrufen",
+    "fr": "Lien de partage révoqué",
+    "es": "Enlace compartido revocado"
+  },
+  "Downloaded through a sharing link": {
+    "nl": "Gedownload via een deellink",
+    "de": "Über einen Freigabelink heruntergeladen",
+    "fr": "Téléchargé via un lien de partage",
+    "es": "Descargado mediante un enlace compartido"
+  },
+  "Shared a folder": {
+    "nl": "Map gedeeld",
+    "de": "Ordner geteilt",
+    "fr": "Dossier partagé",
+    "es": "Carpeta compartida"
+  },
+  "Ended sharing a folder": {
+    "nl": "Delen van een map beëindigd",
+    "de": "Ordnerfreigabe beendet",
+    "fr": "Partage d'un dossier arrêté",
+    "es": "Se dejó de compartir una carpeta"
+  },
+  "Changed an account": {
+    "nl": "Account gewijzigd",
+    "de": "Konto geändert",
+    "fr": "Compte modifié",
+    "es": "Cuenta modificada"
+  },
+  "Changed the settings": {
+    "nl": "Instellingen gewijzigd",
+    "de": "Einstellungen geändert",
+    "fr": "Paramètres modifiés",
+    "es": "Ajustes modificados"
+  },
+  "A key was refused": {
+    "nl": "Een sleutel is geweigerd",
+    "de": "Ein Schlüssel wurde abgelehnt",
+    "fr": "Une clé a été refusée",
+    "es": "Se rechazó una clave"
+  },
+  "{paths} and 1 more": {
+    "nl": "{paths} en nog 1",
+    "de": "{paths} und 1 weitere",
+    "fr": "{paths} et 1 autre",
+    "es": "{paths} y 1 más"
+  },
+  "{paths} and {n} more": {
+    "nl": "{paths} en nog {n}",
+    "de": "{paths} und {n} weitere",
+    "fr": "{paths} et {n} autres",
+    "es": "{paths} y {n} más"
+  },
+  "to \"{name}\"": {
+    "nl": "naar \"{name}\"",
+    "de": "in „{name}“",
+    "fr": "en « {name} »",
+    "es": "a «{name}»"
+  },
+  "to {folder}": {
+    "nl": "naar {folder}",
+    "de": "nach {folder}",
+    "fr": "vers {folder}",
+    "es": "a {folder}"
+  },
+  "with {who}": {
+    "nl": "met {who}",
+    "de": "mit {who}",
+    "fr": "avec {who}",
+    "es": "con {who}"
+  },
+  "{group} (group)": {
+    "nl": "{group} (groep)",
+    "de": "{group} (Gruppe)",
+    "fr": "{group} (groupe)",
+    "es": "{group} (grupo)"
+  },
+  "This collection is shared with you to look at only. Nothing in it can be changed here.": {
+    "nl": "Deze collectie is alleen om te bekijken met je gedeeld. Hier kan er niets in worden gewijzigd.",
+    "de": "Diese Sammlung wurde nur zum Ansehen mit Ihnen geteilt. Hier kann darin nichts geändert werden.",
+    "fr": "Cette collection est partagée avec vous en lecture seule. Rien ne peut y être modifié ici.",
+    "es": "Esta colección se ha compartido con usted solo para verla. Aquí no se puede cambiar nada en ella."
+  },
+  "Give the collection a name.": {
+    "nl": "Geef de collectie een naam.",
+    "de": "Geben Sie der Sammlung einen Namen.",
+    "fr": "Donnez un nom à la collection.",
+    "es": "Ponga un nombre a la colección."
+  },
+  "A collection's name can have at most {n} characters.": {
+    "nl": "De naam van een collectie heeft hoogstens {n} tekens.",
+    "de": "Der Name einer Sammlung hat höchstens {n} Zeichen.",
+    "fr": "Le nom d'une collection compte au plus {n} caractères.",
+    "es": "El nombre de una colección tiene como máximo {n} caracteres."
+  },
+  "A collection's name can't hold line breaks or tabs.": {
+    "nl": "De naam van een collectie kan geen regeleinden of tabs bevatten.",
+    "de": "Der Name einer Sammlung kann keine Zeilenumbrüche oder Tabs enthalten.",
+    "fr": "Le nom d'une collection ne peut pas contenir de sauts de ligne ni de tabulations.",
+    "es": "El nombre de una colección no puede contener saltos de línea ni tabulaciones."
+  },
+  "Write something first.": {
+    "nl": "Schrijf eerst iets.",
+    "de": "Schreiben Sie zuerst etwas.",
+    "fr": "Écrivez d'abord quelque chose.",
+    "es": "Escriba algo primero."
+  },
+  "A comment can have at most {n} characters.": {
+    "nl": "Een opmerking heeft hoogstens {n} tekens.",
+    "de": "Ein Kommentar hat höchstens {n} Zeichen.",
+    "fr": "Un commentaire compte au plus {n} caractères.",
+    "es": "Un comentario tiene como máximo {n} caracteres."
+  },
+  "{list} and {last}": {
+    "nl": "{list} en {last}",
+    "de": "{list} und {last}",
+    "fr": "{list} et {last}",
+    "es": "{list} y {last}"
+  },
+  "Set by the environment: {name}": {
+    "nl": "Ingesteld door de omgeving: {name}",
+    "de": "Durch die Umgebung festgelegt: {name}",
+    "fr": "Défini par l'environnement : {name}",
+    "es": "Definido por el entorno: {name}"
+  },
+  "Kept as it is: the password beside it comes from the environment": {
+    "nl": "Blijft zoals het is: het wachtwoord ernaast komt uit de omgeving",
+    "de": "Bleibt unverändert: das Passwort daneben kommt aus der Umgebung",
+    "fr": "Conservé tel quel : le mot de passe à côté vient de l'environnement",
+    "es": "Se mantiene igual: la contraseña de al lado viene del entorno"
+  },
+  "Text": {
+    "nl": "Tekst",
+    "de": "Text",
+    "fr": "Texte",
+    "es": "Texto"
+  },
+  "Number": {
+    "nl": "Getal",
+    "de": "Zahl",
+    "fr": "Nombre",
+    "es": "Número"
+  },
+  "Date": {
+    "nl": "Datum",
+    "de": "Datum",
+    "fr": "Date",
+    "es": "Fecha"
+  },
+  "Yes or no": {
+    "nl": "Ja of nee",
+    "de": "Ja oder nein",
+    "fr": "Oui ou non",
+    "es": "Sí o no"
+  },
+  "One of a list": {
+    "nl": "Een uit een lijst",
+    "de": "Eins aus einer Liste",
+    "fr": "Un choix dans une liste",
+    "es": "Uno de una lista"
+  },
+  "Yes": {
+    "nl": "Ja",
+    "de": "Ja",
+    "fr": "Oui",
+    "es": "Sí"
+  },
+  "No": {
+    "nl": "Nee",
+    "de": "Nein",
+    "fr": "Non",
+    "es": "No"
+  },
+  "Give it a name, or choose \"Back to Fileflop's own\".": {
+    "nl": "Geef het een naam, of kies \"Terug naar die van Fileflop\".",
+    "de": "Geben Sie einen Namen ein oder wählen Sie „Zurück zu dem von Fileflop“.",
+    "fr": "Donnez-lui un nom, ou choisissez « Revenir à celui de Fileflop ».",
+    "es": "Póngale un nombre o elija «Volver al de Fileflop»."
+  },
+  "A name has at most {n} characters.": {
+    "nl": "Een naam heeft hoogstens {n} tekens.",
+    "de": "Ein Name hat höchstens {n} Zeichen.",
+    "fr": "Un nom compte au plus {n} caractères.",
+    "es": "Un nombre tiene como máximo {n} caracteres."
+  },
+  "A name is one line of plain text.": {
+    "nl": "Een naam is één regel platte tekst.",
+    "de": "Ein Name ist eine Zeile reiner Text.",
+    "fr": "Un nom tient sur une ligne de texte brut.",
+    "es": "Un nombre es una línea de texto sin formato."
+  },
+  "Folder": {
+    "nl": "Map",
+    "de": "Ordner",
+    "fr": "Dossier",
+    "es": "Carpeta"
+  },
+  "picture": {
+    "nl": "afbeelding",
+    "de": "Bild",
+    "fr": "image",
+    "es": "imagen"
+  },
+  "{ending} picture": {
+    "nl": "{ending}-afbeelding",
+    "de": "{ending}-Bild",
+    "fr": "Image {ending}",
+    "es": "Imagen {ending}"
+  },
+  "video": {
+    "nl": "video",
+    "de": "Video",
+    "fr": "vidéo",
+    "es": "vídeo"
+  },
+  "{ending} video": {
+    "nl": "{ending}-video",
+    "de": "{ending}-Video",
+    "fr": "Vidéo {ending}",
+    "es": "Vídeo {ending}"
+  },
+  "sound": {
+    "nl": "geluid",
+    "de": "Audio",
+    "fr": "son",
+    "es": "audio"
+  },
+  "{ending} sound": {
+    "nl": "{ending}-geluid",
+    "de": "{ending}-Audio",
+    "fr": "Son {ending}",
+    "es": "Audio {ending}"
+  },
+  "PDF document": {
+    "nl": "PDF-document",
+    "de": "PDF-Dokument",
+    "fr": "Document PDF",
+    "es": "Documento PDF"
+  },
+  "document": {
+    "nl": "document",
+    "de": "Dokument",
+    "fr": "document",
+    "es": "documento"
+  },
+  "{ending} document": {
+    "nl": "{ending}-document",
+    "de": "{ending}-Dokument",
+    "fr": "Document {ending}",
+    "es": "Documento {ending}"
+  },
+  "spreadsheet": {
+    "nl": "spreadsheet",
+    "de": "Tabelle",
+    "fr": "tableur",
+    "es": "hoja de cálculo"
+  },
+  "{ending} spreadsheet": {
+    "nl": "{ending}-spreadsheet",
+    "de": "{ending}-Tabelle",
+    "fr": "Tableur {ending}",
+    "es": "Hoja {ending}"
+  },
+  "slides": {
+    "nl": "presentatie",
+    "de": "Präsentation",
+    "fr": "présentation",
+    "es": "presentación"
+  },
+  "{ending} slides": {
+    "nl": "{ending}-presentatie",
+    "de": "{ending}-Präsentation",
+    "fr": "Présentation {ending}",
+    "es": "Presentación {ending}"
+  },
+  "text": {
+    "nl": "tekst",
+    "de": "Text",
+    "fr": "texte",
+    "es": "texto"
+  },
+  "{ending} text": {
+    "nl": "{ending}-tekst",
+    "de": "{ending}-Text",
+    "fr": "Texte {ending}",
+    "es": "Texto {ending}"
+  },
+  "code": {
+    "nl": "code",
+    "de": "Code",
+    "fr": "code",
+    "es": "código"
+  },
+  "{ending} code": {
+    "nl": "{ending}-code",
+    "de": "{ending}-Code",
+    "fr": "Code {ending}",
+    "es": "Código {ending}"
+  },
+  "{ending} disk image": {
+    "nl": "{ending}-schijfkopie",
+    "de": "{ending}-Abbild",
+    "fr": "Image disque {ending}",
+    "es": "Imagen de disco {ending}"
+  },
+  "archive": {
+    "nl": "archief",
+    "de": "Archiv",
+    "fr": "archive",
+    "es": "archivo comprimido"
+  },
+  "{ending} archive": {
+    "nl": "{ending}-archief",
+    "de": "{ending}-Archiv",
+    "fr": "Archive {ending}",
+    "es": "Comprimido {ending}"
+  },
+  "3D model": {
+    "nl": "3D-model",
+    "de": "3D-Modell",
+    "fr": "Modèle 3D",
+    "es": "Modelo 3D"
+  },
+  "program": {
+    "nl": "programma",
+    "de": "Programm",
+    "fr": "programme",
+    "es": "programa"
+  },
+  "{ending} program": {
+    "nl": "{ending}-programma",
+    "de": "{ending}-Programm",
+    "fr": "Programme {ending}",
+    "es": "Programa {ending}"
+  },
+  "File": {
+    "nl": "Bestand",
+    "de": "Datei",
+    "fr": "Fichier",
+    "es": "Archivo"
+  },
+  "{ending} file": {
+    "nl": "{ending}-bestand",
+    "de": "{ending}-Datei",
+    "fr": "Fichier {ending}",
+    "es": "Archivo {ending}"
+  },
+  "bytes": {
+    "nl": "bytes",
+    "de": "Bytes",
+    "fr": "octets",
+    "es": "bytes"
+  },
+  "KB": {
+    "nl": "KB",
+    "de": "KB",
+    "fr": "Ko",
+    "es": "KB"
+  },
+  "MB": {
+    "nl": "MB",
+    "de": "MB",
+    "fr": "Mo",
+    "es": "MB"
+  },
+  "GB": {
+    "nl": "GB",
+    "de": "GB",
+    "fr": "Go",
+    "es": "GB"
+  },
+  "TB": {
+    "nl": "TB",
+    "de": "TB",
+    "fr": "To",
+    "es": "TB"
+  },
+  "1 byte": {
+    "nl": "1 byte",
+    "de": "1 Byte",
+    "fr": "1 octet",
+    "es": "1 byte"
+  },
+  "{n} bytes": {
+    "nl": "{n} bytes",
+    "de": "{n} Bytes",
+    "fr": "{n} octets",
+    "es": "{n} bytes"
+  },
+  "Only the owner of this pad can do that.": {
+    "nl": "Alleen de eigenaar van deze notitie kan dat doen.",
+    "de": "Nur der Besitzer dieser Notiz kann das tun.",
+    "fr": "Seul le propriétaire de cette note peut faire cela.",
+    "es": "Solo el propietario de esta nota puede hacer eso."
+  },
+  "This doesn't look like a 3D model.": {
+    "nl": "Dit lijkt geen 3D-model.",
+    "de": "Das sieht nicht nach einem 3D-Modell aus.",
+    "fr": "Cela ne ressemble pas à un modèle 3D.",
+    "es": "Esto no parece un modelo 3D."
+  },
+  "No new users.": {
+    "nl": "Geen nieuwe gebruikers.",
+    "de": "Keine neuen Benutzer.",
+    "fr": "Aucun nouvel utilisateur.",
+    "es": "Ningún usuario nuevo."
+  },
+  "Added 1 user.": {
+    "nl": "1 gebruiker toegevoegd.",
+    "de": "1 Benutzer hinzugefügt.",
+    "fr": "1 utilisateur ajouté.",
+    "es": "Se añadió 1 usuario."
+  },
+  "Added {n} users.": {
+    "nl": "{n} gebruikers toegevoegd.",
+    "de": "{n} Benutzer hinzugefügt.",
+    "fr": "{n} utilisateurs ajoutés.",
+    "es": "Se añadieron {n} usuarios."
+  },
+  "1 was already there.": {
+    "nl": "1 was er al.",
+    "de": "1 war schon da.",
+    "fr": "1 était déjà là.",
+    "es": "1 ya estaba."
+  },
+  "{n} were already there.": {
+    "nl": "{n} waren er al.",
+    "de": "{n} waren schon da.",
+    "fr": "{n} étaient déjà là.",
+    "es": "{n} ya estaban."
+  },
+  "1 is no longer in the directory's groups: {names}.": {
+    "nl": "1 zit niet meer in de groepen van de directory: {names}.",
+    "de": "1 ist nicht mehr in den Gruppen des Verzeichnisses: {names}.",
+    "fr": "1 n'est plus dans les groupes de l'annuaire : {names}.",
+    "es": "1 ya no está en los grupos del directorio: {names}."
+  },
+  "{n} are no longer in the directory's groups: {names}.": {
+    "nl": "{n} zitten niet meer in de groepen van de directory: {names}.",
+    "de": "{n} sind nicht mehr in den Gruppen des Verzeichnisses: {names}.",
+    "fr": "{n} ne sont plus dans les groupes de l'annuaire : {names}.",
+    "es": "{n} ya no están en los grupos del directorio: {names}."
+  }
 }
