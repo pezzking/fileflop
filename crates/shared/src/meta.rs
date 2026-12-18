@@ -208,6 +208,13 @@ pub struct ServerSettings {
     pub link_days: u64,
     /// The browser-tab icon (plan 050): one of `TAB_ICONS`; empty: the first, the orange tile.
     pub tab_icon: String,
+    /// Every folder, file and screen has an address after `#` in the browser (plan 052); on when not kept.
+    #[serde(default = "addresses_on")]
+    pub addresses: bool,
+}
+
+fn addresses_on() -> bool {
+    true
 }
 
 /// The browser-tab icons an admin can choose, by the word kept and set in `FILEFLOP_TAB_ICON`: a white F on an
@@ -241,7 +248,7 @@ fn default_link_days() -> u64 {
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS, tab_icon: String::new() }
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS, tab_icon: String::new(), addresses: true }
     }
 }
 
@@ -530,6 +537,16 @@ mod tests {
         assert!(!s.sharing && !s.helper_allowed("ffmpeg"));
         assert!(s.pads && s.comments && s.folder_uploads && s.editing && s.updates, "a switch that wasn't kept is on");
         assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), (DEFAULT_NAME, "", 0));
+    }
+
+    #[test]
+    fn settings_kept_before_the_addresses_switch_still_load_with_it_on() {
+        let old = r#"{"sharing":true,"helpers":{},"pads":false,"comments":true,"folder_uploads":true,"editing":true,"updates":true,"name":"Team","theme":"","picture":0,"field_sets":[],"search":true,"link_days":30,"tab_icon":"white"}"#;
+        let s: ServerSettings = serde_json::from_str(old).unwrap();
+        assert!(s.addresses && !s.pads && s.tab_icon == "white");
+        assert!(ServerSettings::default().addresses);
+        let off: ServerSettings = serde_json::from_str(&serde_json::to_string(&ServerSettings { addresses: false, ..Default::default() }).unwrap()).unwrap();
+        assert!(!off.addresses, "off is kept");
     }
 
     #[test]

@@ -80,6 +80,10 @@ pub const LINK_DAYS: &str = "FILEFLOP_LINK_DAYS";
 /// The browser-tab icon: orange, dark, white, plain, folder or logo (`meta::TAB_ICONS`). Not set: the control panel's.
 pub const TAB_ICON: &str = "FILEFLOP_TAB_ICON";
 
+/// Every folder, file and screen has an address after `#` in the browser (plan 052): 1 (the default) or 0.
+/// Not set: the control panel's.
+pub const ADDRESSES: &str = "FILEFLOP_ADDRESSES";
+
 /// The languages people can choose, by code ("en,nl,de"), and the default one ("nl") (plan 043).
 pub const LANGUAGES: &str = "FILEFLOP_LANGUAGES";
 pub const LANGUAGE: &str = "FILEFLOP_LANGUAGE";

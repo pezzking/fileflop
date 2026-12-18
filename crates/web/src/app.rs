@@ -1109,7 +1109,7 @@ impl FileflopApp {
     /// Sends the browser to the organisation's sign-in; it comes back to Fileflop by itself.
     pub fn provider_sign_in(&mut self) {
         self.sign_in.waiting = true;
-        crate::address::keep_for_sign_in();
+        self.address_keep_for_sign_in();
         net::go_to("/oidc/start");
     }
 

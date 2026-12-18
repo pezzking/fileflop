@@ -285,6 +285,8 @@ pub struct AddressState {
     heard: bool,
     /// The tab's title as last set.
     title: String,
+    /// Addresses are switched off, and the browser was told to drop the one it showed.
+    dropped: bool,
 }
 
 struct Arrival {
@@ -331,7 +333,7 @@ impl FileflopApp {
     /// with the file selected. None where things aren't of the place shown (a collection, the trash, a mount
     /// of FTP, S3 or SMB, things starred elsewhere).
     pub fn address_of(&self, e: &crate::model::Entry) -> Option<String> {
-        if !matches!(self.place, Place::Files(_) | Place::Photos | Place::Recent | Place::Starred | Place::Search) || self.collection_item(&e.path).is_some() || self.elsewhere(&e.path).is_some() {
+        if !self.addresses_on() || !matches!(self.place, Place::Files(_) | Place::Photos | Place::Recent | Place::Starred | Place::Search) || self.collection_item(&e.path).is_some() || self.elsewhere(&e.path).is_some() {
             return None;
         }
         let root = self.roots.get(self.root)?.id.clone();
@@ -485,9 +487,25 @@ impl FileflopApp {
         why
     }
 
+    /// Addresses for files and folders are on (Features in the control panel, `FILEFLOP_ADDRESSES`). Until the
+    /// server said, they count as on: nothing is told the browser before then anyway.
+    pub fn addresses_on(&self) -> bool {
+        self.state.is_none() || self.features().addresses
+    }
+
+    /// Before leaving for the provider's sign-in: the address is kept in this tab (never sent), when they are on.
+    pub(crate) fn address_keep_for_sign_in(&self) {
+        if self.addresses_on() {
+            keep_for_sign_in();
+        }
+    }
+
     /// Signed in now: to the address the page was opened at, when it holds one.
     pub(crate) fn address_entered(&mut self) {
         self.address.told = None;
+        if !self.addresses_on() {
+            return;
+        }
         // (What the start asked for first, a mount opened, comes before: the address is the last word.)
         self.apply_actions();
         let f = net::fragment();
@@ -499,6 +517,11 @@ impl FileflopApp {
 
     /// The browser's back or forward (or an address typed into this tab).
     fn address_popped(&mut self, fragment: String) {
+        if !self.addresses_on() {
+            // (Typed into the tab while they are off: ignored, and the address is plain again.)
+            forget();
+            return;
+        }
         if self.user.is_none() {
             return;
         }
@@ -536,6 +559,17 @@ impl FileflopApp {
             set_title(&title);
             self.address.title = title;
         }
+        if !self.addresses_on() {
+            // Switched off: the browser drops the address it shows, once, and is told nothing more.
+            if !self.address.dropped {
+                self.address.dropped = true;
+                forget();
+            }
+            self.address.told = None;
+            self.address.arriving = None;
+            return;
+        }
+        self.address.dropped = false;
         if self.user.is_none() {
             self.address.told = None;
             self.address.arriving = None;
@@ -665,15 +699,26 @@ mod browser {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod browser {
-    pub fn tell(_address: &str, _push: bool) {}
-    pub fn forget() {}
+    #[cfg(test)]
+    thread_local! {
+        /// What the browser was told, for the tests.
+        pub static TOLD: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub fn tell(_address: &str, _push: bool) {
+        #[cfg(test)]
+        TOLD.with(|t| t.borrow_mut().push(format!("{} {_address}", if _push { "push" } else { "replace" })));
+    }
+    pub fn forget() {
+        #[cfg(test)]
+        TOLD.with(|t| t.borrow_mut().push("forget".into()));
+    }
     pub fn set_title(_title: &str) {}
     pub fn hear(_went: impl Fn(String) + 'static) {}
     pub fn keep_for_sign_in() {}
 }
 
-use browser::{forget, hear, set_title, tell};
-pub use browser::keep_for_sign_in;
+use browser::{forget, hear, keep_for_sign_in, set_title, tell};
 
 #[cfg(test)]
 mod tests {
@@ -840,6 +885,51 @@ mod tests {
         assert_eq!(app.place, Place::Files(PathBuf::from("/")));
         assert_eq!(said(&app), [NOT_THERE]);
         assert!(app.selection.is_empty());
+    }
+
+    /// The server's word on the switch, as `/api/state` hands it.
+    fn switched(app: &mut FileflopApp, on: bool) {
+        let state = format!(r#"{{"version":"0","first_run":false,"me":null,"roots":[],"remotes":[],"prefs":{{}},"server":{{"addresses":{on}}},"helpers":[],"thumb_kinds":[],"provider":false,"public_url":"http://192.0.2.5:8080","sign_in_error":null}}"#);
+        app.state = Some(serde_json::from_str(&state).unwrap());
+    }
+
+    fn told() -> Vec<String> {
+        browser::TOLD.with(|t| std::mem::take(&mut *t.borrow_mut()))
+    }
+
+    #[test]
+    fn addresses_are_on_by_default_and_off_tells_the_browser_nothing() {
+        let mut app = page();
+        assert!(app.addresses_on(), "before the server said, and by default");
+        switched(&mut app, true);
+        told();
+        app.address_frame();
+        assert_eq!(told(), ["replace /files/home-u1"]);
+        let notes = app.items.iter().find(|e| e.name == "notes.txt").cloned().unwrap();
+        assert!(app.address_of(&notes).is_some_and(|a| a == "http://192.0.2.5:8080/#/files/home-u1?select=notes.txt"));
+
+        // Switched off (without a reload): the address the browser shows is dropped once, then nothing.
+        switched(&mut app, false);
+        app.address_frame();
+        app.go(Place::Files(PathBuf::from("/Secret")));
+        app.address_frame();
+        app.address_frame();
+        assert_eq!(told(), ["forget"]);
+        assert!(app.address_of(&notes).is_none(), "no Copy address");
+        // An address opened, or come back to: ignored, no line, the top.
+        let mut app = page();
+        switched(&mut app, false);
+        app.address_frame();
+        told();
+        app.address_entered();
+        app.address_popped("#/files/home-u1/Secret".into());
+        assert_eq!(app.place, Place::Files(PathBuf::from("/")));
+        assert!(app.toasts.is_empty());
+        assert_eq!(told(), ["forget"], "an address typed into the tab is dropped again");
+        // On again: the place is told at once.
+        switched(&mut app, true);
+        app.address_frame();
+        assert_eq!(told(), ["replace /files/home-u1"]);
     }
 
     #[test]

@@ -140,7 +140,7 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
 }
 
 fn settings() -> ServerSettings {
-    let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, link_days: 14, tab_icon: "white".into(), ..Default::default() };
+    let mut s = ServerSettings { name: "Example files".into(), theme: "harbour".into(), picture: 1, sharing: false, link_days: 14, tab_icon: "white".into(), addresses: false, ..Default::default() };
     s.helpers.insert("ffmpeg".into(), false);
     s.start.grid = true;
     s.start.side_hidden = [fileflop_shared::order::TRASH.to_string(), fileflop_shared::start::PADS.to_string()].into();
@@ -286,6 +286,10 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert!(text.contains("FILEFLOP_TAB_ICON=white\n"), "{text}");
     assert_eq!(b.env.tab_icon.as_deref(), Some("white"));
     assert!(env_file(&b, &ServerSettings::default(), &Outside::default()).contains("FILEFLOP_TAB_ICON=white"));
+    // Addresses for files and folders (plan 052): off is written, read back, and stands over the control panel's.
+    assert!(text.contains("FILEFLOP_ADDRESSES=0\n"), "{text}");
+    assert_eq!(b.env.addresses, Some(false));
+    assert!(env_file(&b, &ServerSettings::default(), &Outside::default()).contains("FILEFLOP_ADDRESSES=0"));
     assert_eq!(b.languages_now(), (vec!["en".to_string(), "de".to_string()], "de".to_string()));
     assert!(text.contains("FILEFLOP_LANGUAGES=en,de\n") && text.contains("FILEFLOP_LANGUAGE=de\n"), "{text}");
 
@@ -340,6 +344,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["view_defaults"]["show_files_as"], "tiles");
     assert_eq!(v["view_defaults"]["side_list_hidden"], serde_json::json!(["Trash", "Scratchpad"]));
     assert_eq!(v["features"]["new_links_work_days"], 14);
+    assert_eq!(v["features"]["addresses_for_files_and_folders"], false);
     assert_eq!((&v["view_defaults"]["column_tags"], &v["view_defaults"]["column_created"], &v["view_defaults"]["sort_by"]), (&serde_json::json!(true), &serde_json::json!(false), &serde_json::json!("created")), "the newer columns too");
     for c in ["column_made_by", "column_changed_by", "column_ending"] {
         assert_eq!(v["view_defaults"][c], false, "{c}");

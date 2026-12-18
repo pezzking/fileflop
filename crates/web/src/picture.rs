@@ -569,7 +569,7 @@ fn sample_control_panel() -> Result<(), String> {
         ask("/api/admin", &AdminOp::SetTabIcon { icon })?;
     }
     if std::env::var("FILEFLOP_SHOT_FEATURES").as_deref() == Ok("off") {
-        ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false, updates: false }))?;
+        ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false, updates: false, addresses: false }))?;
     }
     Ok(())
 }

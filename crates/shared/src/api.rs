@@ -1636,6 +1636,9 @@ pub struct Features {
     /// Looking for a newer version once a day; on when a request doesn't name it.
     #[serde(default = "on")]
     pub updates: bool,
+    /// Addresses for files and folders (plan 052); on when a request doesn't name it.
+    #[serde(default = "on")]
+    pub addresses: bool,
 }
 
 fn on() -> bool {
@@ -1644,7 +1647,7 @@ fn on() -> bool {
 
 impl Features {
     pub fn of(s: &ServerSettings) -> Features {
-        Features { sharing: s.sharing, pads: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing: s.editing, updates: s.updates }
+        Features { sharing: s.sharing, pads: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing: s.editing, updates: s.updates, addresses: s.addresses }
     }
 }
 

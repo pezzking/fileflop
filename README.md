@@ -36,6 +36,8 @@ starts with that too.
 browser's back and forward work inside Fileflop, a reload stays where it was, and an address opened while signed out
 leads there after signing in. "Copy address" (in a file's or folder's menu, and in the details panel) copies it to
 send to a colleague. It is not a sharing link: it only works for someone who is signed in and may see that place.
+An admin can switch addresses off (control panel, Features, or `FILEFLOP_ADDRESSES=0`): the page's address then stays
+`/`, an address opened leads to the start, and "Copy address" is gone.
 
 **Who made it, who changed it.** The details panel says when a file was made and changed, and by whom. Fileflop notes
 this from version 0.5.0 on, for what goes through it; for older files, and for changes made outside Fileflop (on a network
@@ -502,6 +504,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
 | `FILEFLOP_LANGUAGES` | The languages people can choose, with commas: `en`, `nl`, `de`, `fr`, `es` (not set: all five). Locked on the Languages page while set |
 | `FILEFLOP_LANGUAGE` | The language people start with, and the sign-in screen's: one of those above (not set: `en`). Everyone can still choose their own |
+| `FILEFLOP_ADDRESSES` | `1` (also when not set): every folder, file and screen has an address in the browser (back and forward, reload, "Copy address"); `0`: off. Locked on the Features page while set |
 | `FILEFLOP_TAB_ICON` | The browser tab's icon: `orange` (a white F on an orange tile; also when not set), `dark`, `white` (an orange F on a dark or a white tile), `plain` (an orange F alone), `folder` (the earlier icon) or `logo` (the uploaded logo; while there is none, `orange`). Locked on the Branding page while set |
 | `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also lies behind the files: clear at the foot of the window, fading when a list reaches down there). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |

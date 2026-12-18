@@ -73,7 +73,14 @@ pub fn comments_on(app: &App) -> Result<(), Answer> {
 pub fn settings_shown(app: &App) -> ServerSettings {
     let mut s = app.settings.lock().unwrap().clone();
     s.link_days = link_days(app, &s);
+    s.addresses = addresses_on(app);
     s
+}
+
+/// Whether every place has an address in the browser (plan 052): `FILEFLOP_ADDRESSES`, else the control panel's.
+pub fn addresses_on(app: &App) -> bool {
+    let from_env = app.accounts.lock().unwrap().env.addresses;
+    from_env.unwrap_or_else(|| app.settings.lock().unwrap().addresses)
 }
 
 /// How many days new sharing links work now: `FILEFLOP_LINK_DAYS`, else the control panel's.
@@ -356,7 +363,15 @@ pub fn admin_op(app: &App, user: &User, op: &AdminOp) -> Option<Result<(), Answe
     let r = match op {
         AdminOp::SetFeatures(f) => only_admin().and_then(|_| {
             let f = f.clone();
+            // (Addresses set by the environment: the switch as it is is taken, another is refused.)
+            let locked = app.accounts.lock().unwrap().env.addresses;
+            if locked.is_some_and(|on| on != f.addresses) {
+                crate::env::not_set_by_it(&app.accounts.lock().unwrap(), fileflop_shared::env::ADDRESSES).map_err(|e| problem(400, &e))?;
+            }
             change_settings(app, |s| {
+                if locked.is_none() {
+                    s.addresses = f.addresses;
+                }
                 s.sharing = f.sharing;
                 s.pads = f.pads;
                 s.comments = f.comments;
@@ -434,15 +449,16 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
     e.who = user.name.clone();
     e.who_id = user.id.clone();
     match op {
-        AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing, updates }) => {
+        AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing, updates, addresses }) => {
             e.detail = format!(
-                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder upload {}, editing in the browser {}, update check {}",
+                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder upload {}, editing in the browser {}, update check {}, addresses {}",
                 on_off(*sharing),
                 on_off(*pads),
                 on_off(*comments),
                 on_off(*folder_uploads),
                 on_off(*editing),
-                on_off(*updates)
+                on_off(*updates),
+                on_off(*addresses)
             );
         }
         AdminOp::SetStart { everyone, .. } => e.detail = if *everyone { "Set the view defaults, for everyone at once" } else { "Set the view defaults" }.into(),
