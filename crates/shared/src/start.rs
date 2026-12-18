@@ -43,7 +43,7 @@ impl Default for Start {
 pub const GROUPS: [&str; 6] = ["details", "view", "sort", "columns", "hidden", "side"];
 
 /// The rows of the side list a person or an admin can hide: id and name. (Places are not among them.)
-/// The names are English as kept (the settings file names them so); the page shows them with `look`.
+/// The names are English as kept (the settings file names them so); translated only where shown, with `look`.
 pub const SIDE_ROWS: [(&str, &str); 9] = [
     (crate::order::PHOTOS, tl("Photos")),
     (crate::order::RECENT, tl("Recent")),
