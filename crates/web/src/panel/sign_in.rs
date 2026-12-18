@@ -31,6 +31,9 @@ pub const PAGE: super::Page = super::Page {
     } }),
 };
 
+/// From this much room on, the page has two columns (less than other pages: its cards are narrow enough).
+const SIGN_IN_TWO: f32 = 900.0;
+
 /// The captions of the two cards ("Find a setting" shows the fields of the one that holds what was found).
 pub const OIDC_CAPTION: &str = "OpenID Connect (OIDC)";
 pub const LDAP_CAPTION: &str = "LDAP / Active Directory";
@@ -185,26 +188,33 @@ impl FileflopApp {
     }
 
     fn sign_in_page(&mut self, ui: &mut Ui) {
-        // With room, two columns that each fill up on their own; else who may sign in comes before the ways in.
-        if ui.available_width() >= super::PANEL_TWO {
-            super::panel_cards(
+        // With room, the ways in at the left and what the sign-in screen shows and who may use it at the right;
+        // else one column, the screen and who may sign in first.
+        if ui.available_width() >= SIGN_IN_TWO {
+            two_columns(
                 ui,
                 self,
                 |app, ui| {
-                    app.login_screen_card(ui);
-                    ui.add_space(10.0);
                     app.provider_card(ui);
-                },
-                |app, ui| {
-                    app.who_may_sign_in_card(ui);
                     ui.add_space(10.0);
                     app.directory_card(ui);
                 },
+                |app, ui| {
+                    app.login_screen_card(ui);
+                    ui.add_space(10.0);
+                    app.who_may_sign_in_card(ui);
+                },
             );
         } else {
-            super::panel_cards(ui, self, |app, ui| app.login_screen_card(ui), |app, ui| app.who_may_sign_in_card(ui));
-            ui.add_space(10.0);
-            super::panel_cards(ui, self, |app, ui| app.provider_card(ui), |app, ui| app.directory_card(ui));
+            super::one_card(ui, |ui| {
+                self.login_screen_card(ui);
+                ui.add_space(10.0);
+                self.who_may_sign_in_card(ui);
+                ui.add_space(10.0);
+                self.provider_card(ui);
+                ui.add_space(10.0);
+                self.directory_card(ui);
+            });
         }
     }
 
@@ -333,11 +343,9 @@ impl FileflopApp {
                 );
                 env_field(ui, &env, LDAP_CA_CERT, t("CA certificate, a file in the data folder (empty: system CAs)"), &mut f.settings.ca_file, false, "ldap-ca.pem", &pal);
                 sub_caption(ui, t("Finding people"), &pal);
-                field_pair(
-                    ui,
-                    |ui| env_field(ui, &env, LDAP_BASE, t("User base DN"), &mut f.settings.base, false, "ou=people,dc=example,dc=com", &pal),
-                    |ui| env_field(ui, &env, LDAP_FILTER, t("User filter ({name} is the typed username)"), &mut f.settings.filter, false, "(uid={name})", &pal),
-                );
+                // (One under the other: a DN is long, and so is the filter's label.)
+                env_field(ui, &env, LDAP_BASE, t("User base DN"), &mut f.settings.base, false, "ou=people,dc=example,dc=com", &pal);
+                env_field(ui, &env, LDAP_FILTER, t("User filter ({name} is the typed username)"), &mut f.settings.filter, false, "(uid={name})", &pal);
                 small(ui, t("Active Directory: the filter (sAMAccountName={name}) and the id objectGUID."), &pal);
                 field_pair(
                     ui,

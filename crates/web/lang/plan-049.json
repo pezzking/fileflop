@@ -1,0 +1,74 @@
+{
+  "Remove all": {
+    "nl": "Alles verwijderen",
+    "de": "Alle entfernen",
+    "fr": "Tout retirer",
+    "es": "Quitar todo"
+  },
+  "Take the 1 entry off the list?": {
+    "nl": "Het ene item van de lijst halen?",
+    "de": "Den einen Eintrag von der Liste nehmen?",
+    "fr": "Retirer l'unique entrée de la liste ?",
+    "es": "¿Quitar la única entrada de la lista?"
+  },
+  "Take all {n} entries off the list?": {
+    "nl": "Alle {n} items van de lijst halen?",
+    "de": "Alle {n} Einträge von der Liste nehmen?",
+    "fr": "Retirer les {n} entrées de la liste ?",
+    "es": "¿Quitar las {n} entradas de la lista?"
+  },
+  "Filter": {
+    "nl": "Filteren",
+    "de": "Filtern",
+    "fr": "Filtrer",
+    "es": "Filtrar"
+  },
+  "Nothing matches the filter.": {
+    "nl": "Niets past bij het filter.",
+    "de": "Nichts passt zum Filter.",
+    "fr": "Rien ne correspond au filtre.",
+    "es": "Nada coincide con el filtro."
+  },
+  "1 added.": {
+    "nl": "1 toegevoegd.",
+    "de": "1 hinzugefügt.",
+    "fr": "1 ajouté.",
+    "es": "1 añadido."
+  },
+  "{n} added.": {
+    "nl": "{n} toegevoegd.",
+    "de": "{n} hinzugefügt.",
+    "fr": "{n} ajoutés.",
+    "es": "{n} añadidos."
+  },
+  "1 was there already.": {
+    "nl": "1 stond er al.",
+    "de": "1 war schon da.",
+    "fr": "1 y était déjà.",
+    "es": "1 ya estaba."
+  },
+  "{n} were there already.": {
+    "nl": "{n} stonden er al.",
+    "de": "{n} waren schon da.",
+    "fr": "{n} y étaient déjà.",
+    "es": "{n} ya estaban."
+  },
+  "Add one at a time, or paste a list with one on each line.": {
+    "nl": "Voeg ze een voor een toe, of plak een lijst met één per regel.",
+    "de": "Einzeln hinzufügen oder eine Liste einfügen, einer pro Zeile.",
+    "fr": "Ajoutez-les un par un, ou collez une liste avec un par ligne.",
+    "es": "Añádalos uno a uno, o pegue una lista con uno por línea."
+  },
+  "Group name": {
+    "nl": "Groepsnaam",
+    "de": "Gruppenname",
+    "fr": "Nom du groupe",
+    "es": "Nombre del grupo"
+  },
+  "Group DN or name": {
+    "nl": "DN of naam van de groep",
+    "de": "DN oder Name der Gruppe",
+    "fr": "DN ou nom du groupe",
+    "es": "DN o nombre del grupo"
+  }
+}

@@ -5,34 +5,47 @@ use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
 use crate::lang::{look, t, tf, tl};
+use crate::list_rows::{self, list_rows, Kind, ListLook, RowsInput};
 use crate::theme::{font, Pal};
 use crate::widgets::*;
-use eframe::egui::{self, CornerRadius, Pos2, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 use fileflop_shared::api::{AccessView, AdminOp, SignInFirst};
 use fileflop_shared::env::*;
 
 pub const SCREEN_CAPTION: &str = tl("Login screen");
 pub const WHO_CAPTION: &str = tl("Who may sign in");
 
-/// Who may sign in, as typed or as saved.
+/// Who may sign in, as typed or as saved: the groups as rows (stored as one text each, see `list_rows`).
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct AccessSnap {
     pub users: Vec<String>,
-    pub provider_groups: String,
-    pub directory_groups: String,
+    pub provider_groups: Vec<String>,
+    pub directory_groups: Vec<String>,
 }
 
 impl AccessSnap {
     pub fn of(v: &AccessView) -> AccessSnap {
-        AccessSnap { users: v.users.clone(), provider_groups: v.provider_groups.clone(), directory_groups: v.directory_groups.clone() }
+        AccessSnap { users: v.users.clone(), provider_groups: list_rows::from_stored(&v.provider_groups, Kind::Groups), directory_groups: list_rows::from_stored(&v.directory_groups, Kind::Dns) }
+    }
+
+    /// What is sent to save them: the groups as the server stores them (`stored`: as it holds them now, sent
+    /// back unchanged while the rows are what it holds).
+    pub fn to_send(&self, stored: &AccessView) -> AdminOp {
+        AdminOp::SaveAccess {
+            users: self.users.clone(),
+            provider_groups: list_rows::stored_or_joined(&self.provider_groups, &stored.provider_groups, Kind::Groups),
+            directory_groups: list_rows::stored_or_joined(&self.directory_groups, &stored.directory_groups, Kind::Dns),
+        }
     }
 }
 
 #[derive(Default)]
 pub struct AccessForm {
     pub now: AccessSnap,
-    /// A username typed and not added to the list yet (Save adds it too).
-    pub add: String,
+    /// What is typed into each list and not added yet (Save adds it too): people, OIDC groups, LDAP groups.
+    pub people: RowsInput,
+    pub oidc: RowsInput,
+    pub ldap: RowsInput,
     pub saved: Option<AccessSnap>,
     pub note: Option<(String, bool)>,
 }
@@ -52,13 +65,15 @@ impl Draft for AccessForm {
         self.saved = Some(s);
     }
     fn dirty(&self) -> bool {
-        self.saved.as_ref().is_some_and(|s| *s != self.now) || !self.add.trim().is_empty()
+        self.saved.as_ref().is_some_and(|s| *s != self.now) || [&self.people, &self.oidc, &self.ldap].iter().any(|i| !i.typed.trim().is_empty())
     }
     fn discard(&mut self) {
         if let Some(s) = self.saved.clone() {
             self.now = s;
         }
-        self.add.clear();
+        for i in [&mut self.people, &mut self.oidc, &mut self.ldap] {
+            i.clear();
+        }
         self.note = None;
     }
 }
@@ -69,13 +84,11 @@ impl AccessForm {
         self.dirty() && self.note.as_ref().is_some_and(|n| n.1)
     }
 
-    /// What is typed goes on the list: one name, or several with commas, semicolons or lines between them.
+    /// What is typed goes on the lists: one entry, or several with lines (and for names commas) between them.
     fn take_typed(&mut self) {
-        for n in std::mem::take(&mut self.add).split([',', ';', '\n']).map(str::trim).filter(|n| !n.is_empty()) {
-            if !self.now.users.iter().any(|u| u.to_lowercase() == n.to_lowercase()) {
-                self.now.users.push(n.to_string());
-            }
-        }
+        self.people.take_typed(&mut self.now.users, Kind::Names);
+        self.oidc.take_typed(&mut self.now.provider_groups, Kind::Groups);
+        self.ldap.take_typed(&mut self.now.directory_groups, Kind::Dns);
     }
 }
 
@@ -189,7 +202,7 @@ impl FileflopApp {
             small(ui, t("Through SSO (OIDC) and LDAP: members of these groups, and the people named below. Fileflop passwords aren't affected."), &pal);
             // (What is open to everyone now, as saved.)
             let saved = f.saved.clone().unwrap_or_default();
-            let open: Vec<&str> = [(oidc, &saved.provider_groups, "OIDC"), (ldap, &saved.directory_groups, "LDAP")].into_iter().filter(|(on, groups, _)| *on && groups.trim().is_empty() && saved.users.is_empty()).map(|x| x.2).collect();
+            let open: Vec<&str> = [(oidc, &saved.provider_groups, "OIDC"), (ldap, &saved.directory_groups, "LDAP")].into_iter().filter(|(on, groups, _)| *on && groups.is_empty() && saved.users.is_empty()).map(|x| x.2).collect();
             if !open.is_empty() {
                 ui.add_space(2.0);
                 let words = match open.as_slice() {
@@ -198,54 +211,21 @@ impl FileflopApp {
                 };
                 note(ui, &words, true, &pal);
             }
-            ui.add_space(4.0);
+            small(ui, t("Add one at a time, or paste a list with one on each line."), &pal);
+            ui.add_space(6.0);
             // (The groups of a way in that is off, only when there are some; with both off, both.)
-            let shown = |on: bool, groups: &str| on || !groups.trim().is_empty() || (!oidc && !ldap);
-            let (provider, directory) = (shown(oidc, &f.now.provider_groups) || env.locked(OIDC_GROUPS), shown(ldap, &f.now.directory_groups) || env.locked(LDAP_MEMBER_GROUP));
-            let AccessSnap { provider_groups, directory_groups, .. } = &mut f.now;
-            let mut left = |ui: &mut Ui| env_field(ui, &env, OIDC_GROUPS, t("OIDC groups"), provider_groups, false, "staff, design", &pal);
-            let mut right = |ui: &mut Ui| env_field(ui, &env, LDAP_MEMBER_GROUP, t("LDAP groups"), directory_groups, false, t("staff, design or cn=…;cn=…"), &pal);
-            match (provider, directory) {
-                (true, true) => field_pair(ui, left, right),
-                (true, false) => left(ui),
-                _ => right(ui),
+            let shown = |on: bool, groups: &[String]| on || !groups.is_empty() || (!oidc && !ldap);
+            let lock = |name: &'static str| env.lock(name).map(|tip| (set_var(&env, name), tip));
+            if shown(oidc, &f.now.provider_groups) || env.locked(OIDC_GROUPS) {
+                list_rows(ui, &mut f.now.provider_groups, &mut f.oidc, &ListLook { id: "oidc groups", label: t("OIDC groups"), hint: t("Group name"), kind: Kind::Groups, lock: lock(OIDC_GROUPS) }, &pal);
+                ui.add_space(10.0);
             }
+            if shown(ldap, &f.now.directory_groups) || env.locked(LDAP_MEMBER_GROUP) {
+                list_rows(ui, &mut f.now.directory_groups, &mut f.ldap, &ListLook { id: "ldap groups", label: t("LDAP groups"), hint: t("Group DN or name"), kind: Kind::Dns, lock: lock(LDAP_MEMBER_GROUP) }, &pal);
+                ui.add_space(10.0);
+            }
+            list_rows(ui, &mut f.now.users, &mut f.people, &ListLook { id: "people", label: t("People"), hint: t("alice or alice@example.com"), kind: Kind::Names, lock: None }, &pal);
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(t("People")).font(font(12.5)).color(pal.subtle));
-            let mut gone = None;
-            if !f.now.users.is_empty() {
-                ScrollArea::vertical().id_salt("people who may sign in").max_height(210.0).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for (i, u) in f.now.users.iter().enumerate() {
-                        let (row, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::hover());
-                        ui.painter().rect_filled(row, CornerRadius::same(7), if resp.contains_pointer() { pal.hover } else { pal.raised });
-                        let g = elided(ui.painter(), u, font(13.5), pal.text, row.width() - 50.0);
-                        ui.painter().galley(Pos2::new(row.min.x + 10.0, row.center().y - g.size().y / 2.0), g, pal.text);
-                        let x = Rect::from_center_size(Pos2::new(row.max.x - 17.0, row.center().y), egui::vec2(26.0, 26.0));
-                        let cross = ui.interact(x, ui.scope_id().with(("take off", u)), Sense::click());
-                        icons::draw(ui.painter(), x.shrink(8.0), Icon::Close, if cross.hovered() { pal.danger } else { pal.subtle });
-                        if cross.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Take off the list")).clicked() {
-                            gone = Some(i);
-                        }
-                    }
-                });
-                ui.add_space(2.0);
-            }
-            if let Some(i) = gone {
-                f.now.users.remove(i);
-            }
-            let row = egui::vec2(ui.available_width(), 34.0);
-            ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let pressed = ui.add_enabled_ui(!f.add.trim().is_empty(), |ui| soft_button(ui, t("Add"), Some(Icon::Plus), &pal, false)).inner.clicked();
-                let typed = field(ui, "", &mut f.add, false, t("alice or alice@example.com"), &pal);
-                let entered = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if pressed || entered {
-                    f.take_typed();
-                    // (Ready for the next one.)
-                    typed.request_focus();
-                }
-            });
             let with = match (oidc || !ldap, ldap || !oidc) {
                 (true, true) => tf("Usernames are compared with the OIDC claim \"{claim}\" and the LDAP attribute \"{attribute}\".", &[("claim", &view.provider_claim), ("attribute", &view.directory_attribute)]),
                 (true, false) => tf("Usernames are compared with the OIDC claim \"{claim}\".", &[("claim", &view.provider_claim)]),
@@ -272,7 +252,7 @@ impl FileflopApp {
         let f = &mut self.forms.access;
         f.take_typed();
         let sent = f.now.clone();
-        let op = AdminOp::SaveAccess { users: sent.users.clone(), provider_groups: sent.provider_groups.clone(), directory_groups: sent.directory_groups.clone() };
+        let op = sent.to_send(&self.admin.access);
         self.admin_op(op, move |app, r| match r {
             Ok(()) => {
                 // (The groups as the server wrote them: each once, the spaces gone.)
@@ -282,6 +262,9 @@ impl FileflopApp {
                     f.now = server.clone();
                 }
                 f.set_saved(server);
+                for i in [&mut f.people, &mut f.oidc, &mut f.ldap] {
+                    i.said = None;
+                }
                 f.note = Some((t("Saved").into(), false));
             }
             Err(e) => app.forms.access.note = Some((e, true)),
@@ -298,12 +281,33 @@ mod tests {
         let mut f = AccessForm::default();
         f.load(AccessSnap { users: vec!["alice".into()], ..Default::default() });
         assert!(!f.dirty());
-        f.add = "Alice, bob@example.com ;casey".into();
+        f.people.typed = "Alice, bob@example.com ;casey".into();
         assert!(f.dirty(), "typed and not added yet: something to save");
         f.take_typed();
         assert_eq!(f.now.users, ["alice", "bob@example.com", "casey"], "each once, whatever the capitals");
-        f.add = "drew".into();
+        f.people.typed = "drew".into();
         f.discard();
         assert!(!f.dirty() && f.now.users == ["alice"]);
+    }
+
+    #[test]
+    fn typed_groups_count_and_unchanged_ones_go_back_as_stored() {
+        let stored = AccessView { users: vec![], provider_groups: "staff, design".into(), directory_groups: "cn=a,dc=example,dc=com;cn=b,dc=example,dc=com".into(), ..Default::default() };
+        let mut f = AccessForm::default();
+        f.load(AccessSnap::of(&stored));
+        assert_eq!(f.now.directory_groups, ["cn=a,dc=example,dc=com", "cn=b,dc=example,dc=com"]);
+        let same = |op: AdminOp| match op {
+            AdminOp::SaveAccess { provider_groups, directory_groups, .. } => (provider_groups, directory_groups),
+            _ => unreachable!(),
+        };
+        // (Nothing changed in the groups: sent as the server holds them, even written another way.)
+        assert_eq!(same(f.now.to_send(&stored)), ("staff, design".to_string(), "cn=a,dc=example,dc=com;cn=b,dc=example,dc=com".to_string()));
+        f.ldap.typed = "cn=c,ou=groups,dc=example,dc=com".into();
+        assert!(f.dirty(), "a group typed and not added yet: something to save");
+        f.take_typed();
+        assert_eq!(same(f.now.to_send(&stored)).1, "cn=a,dc=example,dc=com; cn=b,dc=example,dc=com; cn=c,ou=groups,dc=example,dc=com");
+        f.oidc.typed = "ops".into();
+        f.discard();
+        assert!(!f.dirty() && f.oidc.typed.is_empty() && f.now == AccessSnap::of(&stored));
     }
 }

@@ -39,6 +39,8 @@
 //! FILEFLOP_SHOT_PLACE=search: the search for FILEFLOP_SHOT_SEARCH (default "shelves", a word inside a sample file).
 //! FILEFLOP_SHOT_FIRST=sso or password: that way in alone on the sign-in screen, the other behind the small button.
 //! FILEFLOP_SHOT_ALLOWED=alice,bob@example.com: people named who may sign in, with panel:sign-in.
+//! FILEFLOP_SHOT_SIGN_IN_ROWS=3 (or 150): that many made-up OIDC groups, LDAP groups (one DN long) and people who
+//! may sign in; with FILEFLOP_SHOT_ENV=1 the groups are the environment's (the LDAP ones too), locked.
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
 //! FILEFLOP_SHOT_FIND_SETTING=<words>: typed in the control panel's "Find a setting" field (with a panel place).
 //! FILEFLOP_SHOT_EDITORS=1: the stand-in editor is set up (the server puts it in place), so text files have
@@ -62,7 +64,7 @@
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
 //! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;cmd+S;Enter;Escape;type:XX" (the
-//! last types "XX"; "alt+ArrowDown" holds Alt), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
+//! last types "XX"; "paste:a\nb" pastes two lines; "alt+ArrowDown" holds Alt), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
 //! FILEFLOP_SHOT_HOMES=off: "My files" is switched off for members (with FILEFLOP_SHOT_AS=member: riley starts
 //! in a section; with FILEFLOP_SHOT_ENV=1 the environment switches it off, locked on panel:features);
 //! =nowhere: also every place for everyone becomes one for groups, and riley is in no group, so riley has
@@ -185,6 +187,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
         // (The groups are the environment's, when it gives them.)
         let given = std::env::var("FILEFLOP_SHOT_ENV").is_ok();
         ask("/api/admin", &fileflop_shared::api::AdminOp::SaveAccess { users: names.split(',').map(str::to_string).collect(), provider_groups: if given { "staff, design" } else { "staff" }.into(), directory_groups: String::new() })?;
+    }
+    if let Some(n) = std::env::var("FILEFLOP_SHOT_SIGN_IN_ROWS").ok().and_then(|n| n.parse::<usize>().ok()) {
+        ask("/api/admin", &made_up_sign_in_rows(n, std::env::var("FILEFLOP_SHOT_ENV").is_ok()))?;
     }
     if (homes == "off" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || homes == "nowhere" {
         ask("/api/admin", &fileflop_shared::api::AdminOp::SetMemberHomes { on: false })?;
@@ -505,6 +510,24 @@ fn sample_keys(picture: &Picture) -> Result<(), String> {
         ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
     }
     Ok(())
+}
+
+/// FILEFLOP_SHOT_SIGN_IN_ROWS: `n` made-up groups of each kind and people who may sign in (the groups the
+/// environment's, `given`, as the server's picture.rs sets them then).
+fn made_up_sign_in_rows(n: usize, given: bool) -> fileflop_shared::api::AdminOp {
+    let first = ["alice", "bob@example.com", "casey", "drew", "emery", "finley"];
+    let users = (0..n).map(|i| first.get(i).map(|s| s.to_string()).unwrap_or_else(|| format!("person{:03}", i + 1))).collect();
+    let (provider_groups, directory_groups) = if given {
+        ("staff, design".to_string(), "cn=staff,ou=groups,dc=example,dc=com;cn=design,ou=groups,dc=example,dc=com".to_string())
+    } else {
+        let names = ["staff", "design", "ops"];
+        let name = |i: usize| names.get(i).map(|s| s.to_string()).unwrap_or_else(|| format!("team-{:03}", i + 1));
+        let oidc: Vec<String> = (0..n).map(name).collect();
+        // (The second DN long, to see it cut in its middle.)
+        let dn = |i: usize| if i == 1 { "cn=design-and-marketing-review-board,ou=committees,ou=northern-region,ou=groups,dc=example,dc=com".to_string() } else { format!("cn={},ou=groups,dc=example,dc=com", name(i)) };
+        (oidc.join(", "), (0..n).map(dn).collect::<Vec<_>>().join(";"))
+    };
+    fileflop_shared::api::AdminOp::SaveAccess { users, provider_groups, directory_groups }
 }
 
 /// Plan 022's made-up things: sharing links, a name and a picture, features switched off.
@@ -1077,6 +1100,13 @@ impl eframe::App for Taker {
         for (n, press) in presses.split(';').filter(|p| !p.trim().is_empty()).enumerate() {
             let down = at + 10 + 6 * n as u32;
             if self.frames != down && self.frames != down + 1 {
+                continue;
+            }
+            // ("paste:a\nb": that pasted, "\n" a line end.)
+            if let Some(text) = press.trim().strip_prefix("paste:") {
+                if self.frames == down {
+                    raw.events.push(egui::Event::Paste(text.replace("\\n", "\n")));
+                }
                 continue;
             }
             // ("type:words": those words typed.)

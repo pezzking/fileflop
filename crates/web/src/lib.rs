@@ -16,6 +16,7 @@ mod fields;
 mod find;
 mod icons;
 mod inside;
+mod list_rows;
 mod listcols;
 // The page in five languages (plan 043).
 pub mod lang;
