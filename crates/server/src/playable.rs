@@ -350,6 +350,46 @@ pub(crate) mod tests {
         assert_ne!(copy_of(&d.join("clip.avi")).unwrap().1, first);
     }
 
+    /// On a server with a key: an encrypted original is refused, and a copy is kept encrypted and read back
+    /// whole and from any place (seeking).
+    #[test]
+    fn copies_are_kept_encrypted_and_encrypted_files_are_refused() {
+        use crate::sealed::{self, Key, Keys};
+        use std::io::{Read, Seek, SeekFrom};
+        let d = scratch("playable-sealed");
+        let d = d.canonicalize().unwrap();
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.clone()));
+        let owner = sealed::owner();
+        sealed::set_keys(Keys::of(Key::from_bytes([9u8; 32])));
+        std::fs::create_dir_all(d.join("enc")).unwrap();
+        model::set_sealed_roots(owner, vec![(d.join("enc"), true)]);
+        std::fs::write(d.join("enc/clip.avi.ffenc"), b"sealed or not, refused by its name").unwrap();
+        assert!(copy_of(&d.join("enc/clip.avi.ffenc")).unwrap_err().contains("encrypted"));
+
+        let content: Vec<u8> = (0..300_000u32).map(|i| (i % 253) as u8).collect();
+        let (from, to) = (d.join("made.part.mp4"), d.join("kept.mp4"));
+        std::fs::write(&from, &content).unwrap();
+        sealed::own_keep_file(&from, &to).unwrap();
+        assert!(!from.exists() && sealed::starts_sealed(&to), "kept encrypted, nothing readable left");
+        assert!(!std::fs::read(&to).unwrap().windows(64).any(|w| w == &content[1000..1064]));
+        let (mut f, len) = sealed::own_open(&to).unwrap();
+        assert_eq!(len, content.len() as u64);
+        let mut all = Vec::new();
+        f.read_to_end(&mut all).unwrap();
+        assert_eq!(all, content);
+        f.seek(SeekFrom::Start(200_001)).unwrap();
+        let mut part = [0u8; 10];
+        f.read_exact(&mut part).unwrap();
+        assert_eq!(part, content[200_001..200_011]);
+        // Without a key it is only moved.
+        sealed::set_keys(Keys::none());
+        std::fs::write(&from, b"plain").unwrap();
+        sealed::own_keep_file(&from, &d.join("plain.mp4")).unwrap();
+        assert_eq!(std::fs::read(d.join("plain.mp4")).unwrap(), b"plain");
+        model::set_sealed_roots(owner, Vec::new());
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
     /// Through the whole server (from `the_server_lets_in_only_who_signed_in`): the headers of what the viewer
     /// shows, and playable copies: who may ask, what is refused, and (when this computer has ffmpeg) one made.
     pub(crate) fn media_answers_hold(port: u16, root: &Path, home: &str, session: &str, member: &str) {
@@ -465,6 +505,18 @@ pub(crate) mod tests {
         assert!(status == 206 && head.contains(&format!("Content-Range: bytes 10-19/{}", body.len())), "{head}");
         assert_eq!(part, body[10..20]);
         assert_eq!(ask(port, "GET", &format!("/api/playable/file?root={home}&path=/Media055/film.avi"), &riley, b"").0, 404, "not for riley");
+        // Sound browsers don't play: an AAC copy.
+        let sound = dir.join("tune.wma");
+        let made = Command::new(&ffmpeg).args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", "-c:a", "wmav2", "-f", "asf"]).arg(&sound).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        if made {
+            assert_eq!(start(&admin, "tune.wma").0, 200);
+            let s = wait("tune.wma");
+            assert_eq!(s.state, Making::Ready, "{s:?}");
+            let (status, head, body) = ask(port, "GET", &format!("/api/playable/file?root={home}&path=/Media055/tune.wma"), &admin, b"");
+            assert!(status == 200 && head.contains("Content-Type: audio/mp4") && &body[4..8] == b"ftyp", "{head}");
+        } else {
+            eprintln!("(this ffmpeg can't make a WMA: a sound copy not tried)");
+        }
         // The original changed: the copy is another one, not made yet.
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&film, [original.as_slice(), b"more"].concat()).unwrap();

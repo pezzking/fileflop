@@ -337,7 +337,8 @@ impl FileflopApp {
         let Some(p) = self.player_of(at) else { return };
         let state = match r {
             Ok(s) => s,
-            Err(e) => Playable { can: false, state: Making::Failed, done: None, said: e },
+            // (Refused for now, as when another copy is being made: it may be asked again.)
+            Err(e) => Playable { can: p.copy.as_ref().is_some_and(|c| c.can), state: Making::Failed, done: None, said: e },
         };
         p.ask_at = (state.state == Making::Making).then(|| web_time::Instant::now() + web_time::Duration::from_millis(1000));
         if state.state == Making::Ready && !p.playing_copy {

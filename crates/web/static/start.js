@@ -431,6 +431,15 @@ window.fileflopDecode = async (bytes, type) => {
     }
   };
 
+  // Files dragged in from the computer pass through the player to the page beneath, which takes the drop.
+  const through = (on) => { if (shown) shown.wrap.style.pointerEvents = on ? "none" : ""; };
+  window.addEventListener("dragenter", (e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) through(true);
+  }, true);
+  window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) through(false); }, true);
+  window.addEventListener("drop", () => through(false), true);
+  window.addEventListener("dragend", () => through(false), true);
+
   window.fileflopMediaNews = () => {
     if (!news.length) return null;
     const said = JSON.stringify(news);
