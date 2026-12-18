@@ -101,6 +101,18 @@
     "fr": "Effacer la sélection (Échap)",
     "es": "Borrar la selección (Esc)"
   },
+  "1 selected": {
+    "nl": "1 geselecteerd",
+    "de": "1 ausgewählt",
+    "fr": "1 sélectionné",
+    "es": "1 seleccionado"
+  },
+  "{n} selected": {
+    "nl": "{n} geselecteerd",
+    "de": "{n} ausgewählt",
+    "fr": "{n} sélectionnés",
+    "es": "{n} seleccionados"
+  },
   "Look at it (Space)": {
     "nl": "Bekijken (spatie)",
     "de": "Ansehen (Leertaste)",

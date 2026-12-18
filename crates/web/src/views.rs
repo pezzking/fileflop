@@ -1032,7 +1032,7 @@ impl FileflopApp {
                 if action_button(ui, Icon::Close, t("Clear the selection (Esc)"), &pal).clicked() {
                     self.selection.clear();
                 }
-                ui.label(RichText::new(format!("{} selected", selected.len())).font(font(14.0)).color(pal.text));
+                ui.label(RichText::new(tn(selected.len(), "1 selected", "{n} selected")).font(font(14.0)).color(pal.text));
                 ui.add_space(10.0);
                 let single = self.single().cloned();
                 if self.shown_collection().is_some() {
