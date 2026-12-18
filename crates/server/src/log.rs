@@ -430,6 +430,8 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::Unlink { id, directory } => (LogKind::People, name(id), if *directory { "Unlinked from LDAP".into() } else { "Unlinked from OIDC".into() }),
         AdminOp::AddSection { name, .. } => (LogKind::Settings, name.trim().to_string(), "Added a shared section".into()),
         AdminOp::AddMount(n) => (LogKind::Settings, n.name.trim().to_string(), "Added external storage".into()),
+        // (The name only: never an address's login or a secret.)
+        AdminOp::EditMount { mount, .. } => (LogKind::Settings, mount.name.trim().to_string(), "Changed external storage".into()),
         AdminOp::RemovePlace { id, section } => (LogKind::Settings, place(id), if *section { "Removed a shared section".into() } else { "Removed external storage".into() }),
         AdminOp::RenamePlace { name, section, .. } => (LogKind::Settings, name.trim().to_string(), if *section { "Renamed a shared section".into() } else { "Renamed external storage".into() }),
         AdminOp::Disconnect { id } => (LogKind::Settings, place(id), "Disconnected an NFS share".into()),

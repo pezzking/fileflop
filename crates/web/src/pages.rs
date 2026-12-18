@@ -1687,7 +1687,11 @@ impl FileflopApp {
                             if *section {
                                 self.forms.section_folder = Some(l.path.clone());
                             } else {
-                                self.forms.mount_folder = Some(l.path.clone());
+                                // (The storage being changed, else the new one.)
+                                match self.forms.mount_edit.as_mut() {
+                                    Some(e) => e.fields.folder = Some(l.path.clone()),
+                                    None => self.forms.new_mount.folder = Some(l.path.clone()),
+                                }
                             }
                             keep = false;
                         }

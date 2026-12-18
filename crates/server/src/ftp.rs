@@ -636,7 +636,7 @@ fn seconds_since_1970(time: SystemTime) -> Option<u64> {
 // ---------------------------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::path::PathBuf;
@@ -647,6 +647,29 @@ mod tests {
 
     const USER: &str = "tester";
     const PASSWORD: &str = "s3cret-pass";
+
+    /// The stand-in FTP server, for tests of the whole server (tests.rs): it takes `USER` with `PASSWORD`.
+    pub(crate) struct StandIn(Server);
+
+    impl StandIn {
+        pub(crate) const USER: &'static str = USER;
+        pub(crate) const PASSWORD: &'static str = PASSWORD;
+
+        pub(crate) fn start() -> StandIn {
+            StandIn(Server::start(Setup::new(Feat::Mlsd)))
+        }
+        pub(crate) fn port(&self) -> u16 {
+            self.0.port
+        }
+        /// The folder it serves.
+        pub(crate) fn dir(&self) -> &Path {
+            self.0.dir()
+        }
+        /// Every command a client sent it.
+        pub(crate) fn commands(&self) -> Vec<String> {
+            self.0.commands.lock().unwrap().clone()
+        }
+    }
 
     // --- a folder in the temp dir that removes itself -------------------------------------
 

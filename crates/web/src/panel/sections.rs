@@ -9,7 +9,7 @@ use crate::icons::Icon;
 use crate::theme::{font, mono, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align, Layout, RichText, Sense, Ui};
-use fileflop_shared::api::{AdminOp, MountKind, MountView, NewMount, S3Form, SectionGroup, SectionView};
+use fileflop_shared::api::{AdminOp, MountKind, MountView, SectionGroup, SectionView};
 
 pub const PAGE: super::Page = super::Page {
     id: "sections", title: tl("Shared sections"), line: tl("Folders in the sidebar of everyone, or of chosen groups."), icon: Icon::Folder, draw: FileflopApp::shared_sections,
@@ -64,7 +64,7 @@ pub fn kind_name(k: MountKind) -> &'static str {
 }
 
 /// One line under the choice of a kind: what it is, and what to know first.
-fn kind_line(k: MountKind) -> &'static str {
+pub(super) fn kind_line(k: MountKind) -> &'static str {
     match k {
         MountKind::Folder => t("A folder already mounted into the container, such as a volume of the pod, under /mnt."),
         MountKind::Nfs => t("Fileflop asks the system to connect it. A container usually may not: then mount it as a volume and choose Mounted folder."),
@@ -175,6 +175,7 @@ impl FileflopApp {
     fn leave_place(&mut self) {
         self.forms.place_open = None;
         self.forms.renaming = None;
+        self.stop_mount_edit();
     }
 
     /// The page of shared sections: folders an admin puts in everyone's (or some groups') sidebar. A section's
@@ -507,6 +508,7 @@ impl FileflopApp {
         let away_of = |id: &str| away.as_ref().map(|a| a.iter().any(|x| x == id));
         if let Some(id) = self.forms.place_open.clone() {
             match self.admin.mounts.iter().find(|m| m.id == id).cloned() {
+                Some(m) if self.forms.mount_edit.as_ref().is_some_and(|e| e.id == m.id) => return self.edit_mount_view(ui, &m),
                 Some(m) => return self.mount_view(ui, &m, away_of(&m.id)),
                 None if self.admin.sections.iter().any(|s| s.id == id) => {}
                 None => self.leave_place(),
@@ -633,6 +635,7 @@ impl FileflopApp {
         let (dot, state) = mount_state(m, away, &pal);
         let mut disconnect = false;
         let mut go_encryption = false;
+        let mut edit = false;
         super::panel_cards(
             ui,
             self,
@@ -680,13 +683,20 @@ impl FileflopApp {
                         let enc = if m.encrypt { t("On") } else if m.opens_encrypted { t("Off; what was encrypted still opens") } else { t("Off") };
                         go_encryption = fact_row(ui, t("Encryption"), enc, Some(t("Encryption page")), &pal);
                     }
-                    if !from_env {
+                    if m.form.is_some() {
+                        ui.add_space(6.0);
+                        edit = soft_button(ui, t("Edit"), None, &pal, false).clicked();
+                    } else if admin && !from_env && !shared && !mine {
                         ui.add_space(4.0);
-                        small(ui, t("To change where it is or its password, add it again and remove this one."), &pal);
+                        small(ui, t("Only the person who added it can change where it is."), &pal);
                     }
                 });
             },
         );
+        if edit {
+            self.start_mount_edit(m);
+            return;
+        }
         if disconnect {
             let name = m.name.clone();
             self.admin_op(AdminOp::Disconnect { id: m.id.clone() }, move |app, r| match r {
@@ -721,184 +731,6 @@ impl FileflopApp {
     /// Whether this person may add external storage: admins always; members while an admin allows it.
     pub fn may_add_storage(&self) -> bool {
         self.is_admin() || self.admin.members_add_storage
-    }
-
-    /// The form to add external storage, open after "New external storage".
-    fn add_mount_card(&mut self, ui: &mut Ui) {
-        let pal = self.pal;
-        let admin = self.is_admin();
-        card(ui, &pal, |ui| {
-            ui.set_min_width(ui.available_width());
-            // (Folders of the server are for admins to give out; a member may add storage of their own when allowed.)
-            if !admin && !self.forms.mount_kind.is_remote() {
-                self.forms.mount_kind = MountKind::Ftp;
-            }
-            let kind = match self.forms.mount_kind {
-                MountKind::Folder => "folder",
-                MountKind::Nfs => "nfs",
-                MountKind::Ftp => "ftp",
-                MountKind::S3 => "s3",
-                MountKind::Smb => "smb",
-            };
-            let all = [("folder", t("Mounted folder")), ("nfs", t("NFS share")), ("ftp", t("FTP server")), ("s3", t("S3 bucket")), ("smb", t("SMB share"))];
-            let kinds = if admin { &all[..] } else { &all[2..] };
-            caption(ui, t("Kind"), &pal);
-            ui.add_space(2.0);
-            // A bar of the kinds while it fits, else one under the other.
-            let bar: f32 = kinds.iter().map(|(_, l)| text_width(ui.painter(), l, font(13.5)) + 26.0).sum();
-            let picked = if ui.available_width() >= bar.max(520.0) {
-                segmented(ui, kinds, kind, &pal)
-            } else {
-                let mut p = None;
-                ui.spacing_mut().item_spacing.y = 2.0;
-                for (k, l) in kinds {
-                    if choice_row(ui, l, *k == kind, &pal) {
-                        p = Some(k.to_string());
-                    }
-                }
-                ui.spacing_mut().item_spacing.y = 6.0;
-                p
-            };
-            if let Some(pick) = picked {
-                self.forms.mount_kind = match pick.as_str() {
-                    "nfs" => MountKind::Nfs,
-                    "folder" => MountKind::Folder,
-                    "s3" => MountKind::S3,
-                    "smb" => MountKind::Smb,
-                    _ => MountKind::Ftp,
-                };
-                self.forms.place_error = None;
-            }
-            small(ui, kind_line(self.forms.mount_kind), &pal);
-            ui.add_space(6.0);
-            field(ui, t("Name"), &mut self.forms.mount_name, false, t("Archive"), &pal);
-            match self.forms.mount_kind {
-                MountKind::Folder => {
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if soft_button(ui, t("Choose folder…"), Some(Icon::Folder), &pal, false).clicked() {
-                            self.open_folder_chooser(false);
-                        }
-                        folder_line(ui, &self.forms.mount_folder, &pal);
-                    });
-                }
-                MountKind::Nfs => {
-                    field(ui, t("NFS export, as server:/path"), &mut self.forms.nfs_source, false, "nas.example.org:/volume1/files", &pal);
-                    small(ui, t("Or choose the folder it is already mounted at:"), &pal);
-                    ui.horizontal_wrapped(|ui| {
-                        if soft_button(ui, t("Choose mounted folder…"), Some(Icon::Folder), &pal, false).clicked() {
-                            self.open_folder_chooser(false);
-                        }
-                        folder_line(ui, &self.forms.mount_folder, &pal);
-                    });
-                }
-                MountKind::Ftp => {
-                    field_pair(ui, |ui| _ = field(ui, t("Server"), &mut self.forms.ftp_host, false, "files.example.org", &pal), |ui| _ = field(ui, t("Port"), &mut self.forms.ftp_port, false, "21", &pal));
-                    field_pair(ui, |ui| _ = field(ui, t("Username"), &mut self.forms.ftp_user, false, t("empty: anonymous"), &pal), |ui| _ = field(ui, t("Password"), &mut self.forms.ftp_password, true, "", &pal));
-                    field(ui, t("Folder on the server (optional)"), &mut self.forms.ftp_dir, false, "/office", &pal);
-                    note(ui, t("FTP sends the username and password unencrypted. Use it only on a network you trust."), true, &pal);
-                }
-                MountKind::S3 => {
-                    let f = &mut self.forms.s3;
-                    field_pair(ui, |ui| _ = field(ui, t("Address of the store"), &mut f.endpoint, false, t("empty: AWS"), &pal), |ui| _ = field(ui, t("Region"), &mut f.region, false, "us-east-1", &pal));
-                    field_pair(ui, |ui| _ = field(ui, t("Bucket"), &mut f.bucket, false, "team-files", &pal), |ui| _ = field(ui, t("Folder in it (optional)"), &mut f.prefix, false, "office", &pal));
-                    field_pair(ui, |ui| _ = field(ui, t("Access key"), &mut f.access_key, false, "", &pal), |ui| _ = field(ui, t("Secret key"), &mut f.secret_key, true, "", &pal));
-                    if !f.endpoint.trim().is_empty() {
-                        ui.checkbox(&mut f.path_style, t("Bucket name in the path (most stores other than AWS)"));
-                    }
-                    small(ui, t("For AWS leave the address empty; for another store write it as https://s3.example.org. Renaming or moving a folder copies every file in it, which can be slow for big folders."), &pal);
-                }
-                MountKind::Smb => {
-                    let f = &mut self.forms.smb;
-                    field_pair(ui, |ui| _ = field(ui, t("Server"), &mut f.server, false, "files.example.org", &pal), |ui| _ = field(ui, t("Port"), &mut f.port, false, "445", &pal));
-                    field_pair(ui, |ui| _ = field(ui, t("Share"), &mut f.share, false, "team", &pal), |ui| _ = field(ui, t("Folder in it (optional)"), &mut f.dir, false, "office", &pal));
-                    field_pair(ui, |ui| _ = field(ui, t("Username"), &mut f.user, false, "alice", &pal), |ui| _ = field(ui, t("Password"), &mut f.password, true, "", &pal));
-                    field(ui, t("Domain or workgroup (optional)"), &mut f.domain, false, "EXAMPLE", &pal);
-                }
-            }
-            sub_caption(ui, t("Who sees it"), &pal);
-            if admin {
-                if let Some(pick) = segmented(ui, &[("everyone", t("Everyone")), ("groups", t("Chosen groups")), ("me", t("Only me"))], self.forms.mount_who, &pal) {
-                    self.forms.mount_who = match pick.as_str() {
-                        "groups" => "groups",
-                        "me" => "me",
-                        _ => "everyone",
-                    };
-                }
-                if self.forms.mount_who == "groups" {
-                    let all = self.admin.groups.clone();
-                    Self::group_rows(ui, &pal, &all, &mut self.forms.groups.new_mount_groups);
-                    small(ui, t("Set view or edit per group above."), &pal);
-                }
-            }
-            if !admin || self.forms.mount_who != "groups" {
-                ui.checkbox(&mut self.forms.mount_writable, t("Allow editing"));
-            }
-            if admin {
-                ui.checkbox(&mut self.forms.mount_encrypt, t("Encrypt what Fileflop puts there"));
-                if self.forms.mount_encrypt {
-                    small(ui, t("Files are encrypted with this server's key before they are stored there. Other programs see unreadable files ending in .ffenc; names and folders stay readable. Files already there stay as they are. If the key is lost, so are these files."), &pal);
-                }
-            }
-            if let Some(e) = &self.forms.place_error {
-                note(ui, e, true, &pal);
-            }
-            ui.add_space(6.0);
-            let (ok, cancel) = form_buttons(ui, t("Add external storage"), &pal);
-            if cancel {
-                self.forms.adding = None;
-                self.forms.place_error = None;
-            }
-            if ok {
-                let f = &self.forms;
-                let n = NewMount {
-                    name: f.mount_name.clone(),
-                    kind: f.mount_kind,
-                    folder: f.mount_folder.clone().unwrap_or_default(),
-                    nfs_source: f.nfs_source.clone(),
-                    ftp_host: f.ftp_host.clone(),
-                    ftp_port: f.ftp_port.clone(),
-                    ftp_user: f.ftp_user.clone(),
-                    ftp_password: f.ftp_password.clone(),
-                    ftp_dir: f.ftp_dir.clone(),
-                    // (Path style only means something for a store that isn't AWS.)
-                    s3: S3Form { path_style: f.s3.path_style && !f.s3.endpoint.trim().is_empty(), ..f.s3.clone() },
-                    smb: f.smb.clone(),
-                    encrypt: admin && f.mount_encrypt,
-                    // (For groups, each group says; the mount itself stays view only, should it be for everyone later.)
-                    writable: f.mount_writable && !(admin && f.mount_who == "groups"),
-                    everyone: admin && f.mount_who == "everyone",
-                    for_groups: admin && f.mount_who == "groups",
-                    groups: if admin && f.mount_who == "groups" { f.groups.new_mount_groups.clone() } else { Vec::new() },
-                };
-                if n.kind == MountKind::Folder && n.folder.is_empty() {
-                    self.forms.place_error = Some(t("Choose a folder.").into());
-                } else {
-                    let added = tf("{name} added", &[("name", &n.name.trim())]);
-                    self.admin_op(AdminOp::AddMount(n), move |app, r| match r {
-                        Ok(()) => {
-                            app.toast(added);
-                            let f = &mut app.forms;
-                            f.mount_name.clear();
-                            f.mount_folder = None;
-                            f.nfs_source.clear();
-                            f.ftp_host.clear();
-                            f.ftp_user.clear();
-                            f.ftp_password.clear();
-                            f.ftp_dir.clear();
-                            f.s3 = S3Form { path_style: true, ..Default::default() };
-                            f.smb = Default::default();
-                            f.place_error = None;
-                            f.mount_who = "everyone";
-                            f.mount_encrypt = false;
-                            f.groups.new_mount_groups.clear();
-                            f.adding = None;
-                        }
-                        Err(e) => app.forms.place_error = Some(e),
-                    });
-                }
-            }
-        });
     }
 
     fn open_folder_chooser(&mut self, section: bool) {

@@ -12,6 +12,7 @@ mod keys;
 mod log;
 mod mail;
 mod meaning;
+mod mount_form;
 mod people;
 // The Users page beyond its table: syncing with the directory, where people's files are.
 mod users;
@@ -44,6 +45,7 @@ pub use groups::GroupsForm;
 pub use quota::QuotaForms;
 pub use mail::MailForm;
 pub use meaning::MeaningForm;
+pub use mount_form::{MountEdit, MountFields};
 pub use field_sets::FieldSetsForm;
 
 use crate::app::{FileflopApp, Place};

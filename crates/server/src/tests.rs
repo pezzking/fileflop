@@ -2188,6 +2188,8 @@ fn the_server_lets_in_only_who_signed_in() {
 
     members_add_storage_is_a_switch(port, &session, &member);
 
+    external_storage_is_changed_in_place(port, &session, &member);
+
     homes_in_mounted_sources(port, &root, &session, &member);
 
     // The order of a person's side list: kept with their choices, tidied, and given back.
@@ -2769,6 +2771,154 @@ fn members_add_storage_is_a_switch(port: u16, session: &str, member: &str) {
     assert!(id_of("Riley's FTP").is_none());
     assert_eq!(remove(&admin, &second), 200, "an admin removes anyone's");
     assert_eq!(remotes_of(member), before);
+}
+
+/// External storage changed with its form (plan 048), against the tests' own FTP stand-in: the id, who sees it
+/// and the kept password stay; an empty password field keeps it, a typed one replaces it; the kind and the
+/// encryption aren't changed here; "Try it" lists the top folder, changes nothing and never says a secret.
+/// A member changes only their own, and it still connects only outside this network; never an admin's, and
+/// never with an admin's kept password.
+fn external_storage_is_changed_in_place(port: u16, session: &str, member: &str) {
+    use crate::ftp::tests::StandIn;
+    use fileflop_shared::api::{AdminOp, AdminView, MountKind, MountTried, MountTry, NewMount, State};
+    let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
+    let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
+    let get_as = |cookie: &str, path: &str| ask(port, "GET", path, &[("Cookie", cookie)], b"");
+    let text = |b: &[u8]| String::from_utf8_lossy(b).to_string();
+    let view_of = |cookie: &str| serde_json::from_slice::<AdminView>(&get_as(cookie, "/api/admin").2).unwrap();
+    let op = |who: &[(&str, &str)], op: &AdminOp| {
+        let (status, _, body) = ask(port, "POST", "/api/admin", who, serde_json::to_string(op).unwrap().as_bytes());
+        (status, text(&body))
+    };
+    let try_it = |who: &[(&str, &str)], id: &str, mount: &NewMount| {
+        let (status, _, body) = ask(port, "POST", "/api/mount-try", who, serde_json::to_string(&MountTry { id: id.into(), mount: mount.clone() }).unwrap().as_bytes());
+        (status, text(&body))
+    };
+    let tried = |answer: &(u16, String)| serde_json::from_str::<MountTried>(&answer.1).unwrap_or_else(|_| panic!("{answer:?}"));
+    let ftp = StandIn::start();
+    std::fs::write(ftp.dir().join("a.txt"), b"A").unwrap();
+    std::fs::create_dir(ftp.dir().join("b")).unwrap();
+    let typed = NewMount {
+        name: "Old server".into(),
+        kind: MountKind::Ftp,
+        folder: String::new(),
+        nfs_source: String::new(),
+        ftp_host: "127.0.0.1".into(),
+        ftp_port: ftp.port().to_string(),
+        ftp_user: StandIn::USER.into(),
+        ftp_password: StandIn::PASSWORD.into(),
+        ftp_dir: String::new(),
+        s3: Default::default(),
+        smb: Default::default(),
+        encrypt: false,
+        writable: true,
+        everyone: true,
+        for_groups: false,
+        groups: Vec::new(),
+    };
+    let (status, said) = op(&admin, &AdminOp::AddMount(typed.clone()));
+    assert_eq!(status, 200, "{said}");
+    // Given to a group, to see that who sees it stays.
+    assert_eq!(op(&admin, &AdminOp::AddGroup { name: "Storage testers".into() }).0, 200);
+    let gid = view_of(session).groups.into_iter().find(|g| g.name == "Storage testers").unwrap().id;
+    let id = view_of(session).mounts.into_iter().find(|m| m.name == "Old server").unwrap().id;
+    let groups = vec![fileflop_shared::api::SectionGroup { id: gid.clone(), writable: true }];
+    assert_eq!(op(&admin, &AdminOp::SetMountAccess { id: id.clone(), everyone: false, groups: groups.clone() }).0, 200);
+    let listed = |cookie: &str| get_as(cookie, &format!("/api/remote/list?mount={id}&path=/"));
+
+    // The admin's page gets what is kept to fill the form with, never the password; a member gets no form.
+    let (_, _, body) = get_as(session, "/api/admin");
+    assert!(!text(&body).contains(StandIn::PASSWORD));
+    let m = view_of(session).mounts.into_iter().find(|m| m.id == id).unwrap();
+    let form = m.form.clone().expect("the admin may change it");
+    assert!(m.has_secret && form.ftp_password.is_empty() && form.ftp_host == "127.0.0.1" && form.ftp_user == StandIn::USER);
+    assert!(view_of(member).mounts.iter().all(|m| m.form.is_none()), "riley may change none of what riley sees");
+
+    // Changed with the password field empty: the same id and groups, the new name, and the kept password
+    // still signs in (the listing works).
+    let changed = NewMount { name: "Old server (moved)".into(), ftp_dir: "/".into(), ..form.clone() };
+    let (status, said) = op(&admin, &AdminOp::EditMount { id: id.clone(), mount: changed.clone() });
+    assert_eq!(status, 200, "{said}");
+    let m = view_of(session).mounts.into_iter().find(|m| m.id == id).expect("the same id");
+    assert_eq!((m.name.as_str(), m.for_groups, m.everyone, m.groups.clone()), ("Old server (moved)", true, false, groups.clone()));
+    let (status, _, body) = listed(session);
+    assert_eq!(status, 200, "{}", text(&body));
+    assert!(text(&body).contains("a.txt"));
+    // The log says it, with the name only.
+    let (_, _, body) = get_as(session, "/api/log");
+    assert!(text(&body).contains("Changed external storage") && text(&body).contains("Old server (moved)") && !text(&body).contains(StandIn::PASSWORD));
+
+    // "Try it": with the kept password, then with a wrong one typed; nothing is written there, nothing is
+    // kept, and no answer holds a password.
+    let before = get_as(session, "/api/admin").2;
+    let answer = try_it(&admin, &id, &changed);
+    assert_eq!(tried(&answer), MountTried { works: true, things: 2, problem: String::new() });
+    let wrong = NewMount { ftp_password: "a-wrong-typed-one".into(), ..changed.clone() };
+    let answer = try_it(&admin, &id, &wrong);
+    let t = tried(&answer);
+    assert!(!t.works && !t.problem.is_empty() && !answer.1.contains("a-wrong-typed-one") && !answer.1.contains(StandIn::PASSWORD), "{answer:?}");
+    let new = try_it(&admin, "", &typed);
+    assert!(tried(&new).works && tried(&new).things == 2 && !new.1.contains(StandIn::PASSWORD));
+    assert_eq!(get_as(session, "/api/admin").2, before, "nothing changed");
+    let writes = ["STOR", "DELE", "MKD", "RMD", "RNFR", "RNTO", "APPE"];
+    assert!(ftp.commands().iter().all(|c| !writes.contains(&c.as_str())), "{:?}", ftp.commands());
+    assert!(ftp.dir().join("a.txt").is_file() && ftp.dir().join("b").is_dir());
+
+    // A typed password replaces the kept one (and then the listing fails); typed right, it works again.
+    assert_eq!(op(&admin, &AdminOp::EditMount { id: id.clone(), mount: wrong.clone() }).0, 200);
+    assert_eq!(listed(session).0, 502);
+    assert_eq!(op(&admin, &AdminOp::EditMount { id: id.clone(), mount: NewMount { ftp_password: StandIn::PASSWORD.into(), ..changed.clone() } }).0, 200);
+    assert_eq!(listed(session).0, 200);
+
+    // Not the kind, not the encryption.
+    let (status, said) = op(&admin, &AdminOp::EditMount { id: id.clone(), mount: NewMount { kind: MountKind::Smb, ..changed.clone() } });
+    assert!(status == 400 && said.contains("The kind can't be changed"), "{status} {said}");
+    let (status, said) = op(&admin, &AdminOp::EditMount { id: id.clone(), mount: NewMount { encrypt: true, ..changed.clone() } });
+    assert!(status == 400 && said.contains("Encryption isn't switched here"), "{status} {said}");
+    // The same checks as adding, with the same sentences.
+    let (status, said) = op(&admin, &AdminOp::EditMount { id: id.clone(), mount: NewMount { ftp_host: "ftp://files.example.com".into(), ..changed.clone() } });
+    assert!(status == 400 && said.contains("without ftp:// in front"), "{status} {said}");
+    assert_eq!(view_of(session).mounts.into_iter().find(|m| m.id == id).unwrap().name, "Old server (moved)", "a refused change changes nothing");
+
+    // Riley: not the admin's, and never its kept password sent to an address riley chooses.
+    let seen = ftp.commands().len();
+    assert_eq!(op(&riley, &AdminOp::EditMount { id: id.clone(), mount: changed.clone() }).0, 403);
+    assert_eq!(op(&admin, &AdminOp::SetMembersAddStorage { on: true }).0, 200);
+    assert_eq!(op(&riley, &AdminOp::EditMount { id: id.clone(), mount: changed.clone() }).0, 403);
+    assert_eq!(try_it(&riley, &id, &changed).0, 403);
+    assert_eq!(ftp.commands().len(), seen, "nothing reached the stand-in");
+    // Riley's own: changed by riley, and still only outside this network (127.0.0.1 is inside).
+    let own = NewMount { name: "Riley's FTP".into(), ftp_port: "1".into(), ftp_password: "riley-made-up".into(), everyone: false, ..typed.clone() };
+    assert_eq!(op(&riley, &AdminOp::AddMount(own.clone())).0, 200);
+    let rid = view_of(member).mounts.into_iter().find(|m| m.name == "Riley's FTP").unwrap().id;
+    let mine = view_of(member).mounts.into_iter().find(|m| m.id == rid).unwrap();
+    assert!(mine.form.is_some() && mine.has_secret, "riley may change their own");
+    let moved = NewMount { name: "Riley's FTP, moved".into(), ftp_port: ftp.port().to_string(), ftp_password: String::new(), writable: false, ..own.clone() };
+    let (status, said) = op(&riley, &AdminOp::EditMount { id: rid.clone(), mount: moved.clone() });
+    assert_eq!(status, 200, "{said}");
+    let mine = view_of(member).mounts.into_iter().find(|m| m.id == rid).unwrap();
+    assert!(mine.name == "Riley's FTP, moved" && !mine.writable && !mine.everyone && mine.owner.is_empty() == false);
+    let answer = try_it(&riley, &rid, &moved);
+    assert_eq!(tried(&answer).problem, crate::remote::INSIDE_ONLY, "{answer:?}");
+    assert!(!answer.1.contains("riley-made-up"));
+    assert_eq!(try_it(&riley, "", &NewMount { everyone: false, ..typed.clone() }).0, 200);
+    assert_eq!(get_as(member, &format!("/api/remote/list?mount={rid}&path=/")).0, 502);
+    assert_eq!(ftp.commands().len(), seen, "riley's storage never reached the stand-in");
+    // Riley may not try a folder of the server; the admin may not change riley's own (riley's login).
+    assert_eq!(try_it(&riley, "", &NewMount { kind: MountKind::Folder, folder: "/tmp".into(), ..typed.clone() }).0, 403);
+    assert!(view_of(session).mounts.into_iter().find(|m| m.id == rid).unwrap().form.is_none());
+    assert_eq!(op(&admin, &AdminOp::EditMount { id: rid.clone(), mount: moved.clone() }).0, 403);
+    // Members may no longer add storage: no more changes, no more trying.
+    assert_eq!(op(&admin, &AdminOp::SetMembersAddStorage { on: false }).0, 200);
+    assert_eq!(op(&riley, &AdminOp::EditMount { id: rid.clone(), mount: moved.clone() }).0, 403);
+    assert_eq!(try_it(&riley, "", &typed).0, 403);
+    assert!(view_of(member).mounts.into_iter().find(|m| m.id == rid).unwrap().form.is_none());
+
+    for gone in [&id, &rid] {
+        assert_eq!(op(&admin, &AdminOp::RemovePlace { id: gone.clone(), section: false }).0, 200);
+    }
+    assert_eq!(op(&admin, &AdminOp::RemoveGroup { id: gid }).0, 200);
+    assert!(serde_json::from_slice::<State>(&get_as(member, "/api/state").2).unwrap().remotes.iter().all(|r| r.id != rid && r.id != id));
 }
 
 /// Mail settings from the environment (`the_server_lets_in_only_who_signed_in`): the admin's page is told
