@@ -3260,7 +3260,7 @@ impl FileflopApp {
                 });
                 ViewContent::Loading
             }
-            Kind::Archive if model::ext_of(&e.name) == "zip" => {
+            Kind::Archive if fileflop_shared::archive::listed(&e.name) => {
                 self.get(net::url("/api/zip", &[("root", &root), ("path", &p)]), move |app, r: Result<ZipList, String>| {
                     let c = match r {
                         Ok(list) => ViewContent::Zip(list),

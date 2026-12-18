@@ -1609,7 +1609,7 @@ impl FileflopApp {
         if menu_row(ui, Icon::Zip, t("Zip…"), &pal, false) {
             self.actions.push(Action::AskZip(paths.clone()));
         }
-        if one && model::ext_of(&e.name) == "zip" && menu_row(ui, Icon::Folder, t("Unzip here"), &pal, false) {
+        if one && fileflop_shared::archive::listed(&e.name) && menu_row(ui, Icon::Folder, if model::ext_of(&e.name) == "zip" { t("Unzip here") } else { t("Unpack here") }, &pal, false) {
             self.actions.push(Action::Unzip(e.path.clone()));
         }
         menu_line(ui, &pal);

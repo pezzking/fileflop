@@ -44,7 +44,6 @@ base64 = "0.22"
 suppaftp = "6"
 # S3 answers (XML): a small reader, no dependencies of its own.
 roxmltree = "0.21"
-tar = { version = "0.4", default-features = false }
 bzip2 = "0.6"
 lzma-rs = "0.3"
 # SMB 2 and 3 shares: a client in Rust, blocking (no async runtime on Linux), NTLM, signing and encryption.

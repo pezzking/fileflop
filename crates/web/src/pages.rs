@@ -940,7 +940,9 @@ impl FileflopApp {
                     let total: u64 = list.iter().map(|x| x.1).sum();
                     ui.label(RichText::new(tnf(files, "1 file inside  ·  {size} unpacked", "{n} files inside  ·  {size} unpacked", &[("size", &model::human_size(total))])).font(font(14.0)).color(pal.text));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if model::ext_of(&e.name) == "zip" && primary_button(ui, t("Unzip here"), Some(Icon::Folder), None).clicked() {
+                        // (A tar file, or one file packed with gzip, bzip2 or xz: "Unpack here", plan 056.)
+                        let label = if model::ext_of(&e.name) == "zip" { t("Unzip here") } else { t("Unpack here") };
+                        if fileflop_shared::archive::listed(&e.name) && primary_button(ui, label, Some(Icon::Folder), None).clicked() {
                             self.actions.push(Action::Unzip(e.path.clone()));
                             close = true;
                         }

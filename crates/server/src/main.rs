@@ -67,6 +67,8 @@ mod starred;
 mod stop;
 mod store;
 mod sync;
+// Tar files and single packed files, listed and unpacked (plan 056).
+mod tarball;
 mod tab_icon;
 mod thumbs;
 mod usage;

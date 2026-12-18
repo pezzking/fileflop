@@ -726,6 +726,10 @@ fn zip_list(req: Request, app: &App, user: &User) {
         if p.lent() {
             crate::collection_share::noted(user, &p, &path, true);
         }
+        // (Tar files and single packed files too: tarball.rs.)
+        if crate::tarball::is_tar_kind(&model::shown_name(&path)) {
+            return crate::tarball::list(&path, ZIP_CAP).map_err(bad);
+        }
         ops::zip_list(&path, ZIP_CAP).map_err(|e| bad(format!("This zip file couldn't be read: {e}")))
     })();
     reply(req, r);
@@ -1046,7 +1050,13 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let room = room_left(app, &p)?;
             // (The password is used here and nowhere else: not in the log, not in an answer.)
             let password = password.map(|s| s.0).filter(|s| !s.is_empty());
-            let dir = ops::unzip_protected(&path, room.map(|(left, _)| left), password.as_deref()).map_err(|e| match room {
+            // (A tar file, or a single packed file, unpacks with the same limits: tarball.rs.)
+            let unpacked = if crate::tarball::is_tar_kind(&model::shown_name(&path)) {
+                crate::tarball::unpack(&path, room.map(|(left, _)| left))
+            } else {
+                ops::unzip_protected(&path, room.map(|(left, _)| left), password.as_deref())
+            };
+            let dir = unpacked.map_err(|e| match room {
                 Some((left, limit)) if e == ops::TOO_BIG => no_room(&p, left, limit),
                 _ if e == ops::NEEDS_PASSWORD || e == ops::WRONG_PASSWORD => problem(422, &e),
                 _ => bad(e),
@@ -1054,7 +1064,11 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             crate::room::changed(&p.base);
             crate::authors::made(&p.base, user, &dir);
             select.push(p.virt(&dir));
-            format!("Unzipped into \"{}\"", file_name(&dir))
+            if crate::tarball::is_tar_kind(&model::shown_name(&path)) {
+                format!("Unpacked into \"{}\"", file_name(&dir))
+            } else {
+                format!("Unzipped into \"{}\"", file_name(&dir))
+            }
         }
         Op::NewFolder { dir, name } => {
             p.writable()?;
