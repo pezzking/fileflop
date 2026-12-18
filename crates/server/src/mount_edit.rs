@@ -6,8 +6,9 @@
 //! - A change keeps the mount's id, who sees it and whether it is encrypted; the kind can't change.
 //! - A kept password or secret key never goes to the page (`form_of`); an empty field keeps it (`keep_secrets`),
 //!   also when the server's address changes. It is only used for someone who may change that storage.
-//! - The environment's storage isn't changed here; an admin changes storage an admin made (or that is of no one
-//!   person), a member their own while members may add storage. Storage a member added stays theirs.
+//! - The environment's storage isn't changed here; an admin changes storage for everyone or for groups, and
+//!   their own; a member their own while members may add storage. Someone's own storage (with their login)
+//!   is only theirs to change.
 
 use std::path::PathBuf;
 
@@ -18,7 +19,7 @@ use crate::http::{problem, Answer, App};
 use crate::{ftp, nfs, remote, s3, smb, store};
 
 pub(crate) const KIND_FIXED: &str = "The kind can't be changed. Add new storage of the other kind and remove this one.";
-pub(crate) const ENCRYPTION_FIXED: &str = "Encryption isn't switched here: the Encryption page does it, and takes care of the files already there.";
+pub(crate) const ENCRYPTION_FIXED: &str = "Encryption isn't switched here: files already there are stored one way. The Encryption page switches it.";
 const SOMEONES_OWN: &str = "This storage is someone's own: only they can change it.";
 const NFS_NOT_TRIED: &str = "An NFS share is tried once it is added: Fileflop connects it then.";
 const NO_NAME: &str = "Give the mount a name.";
@@ -44,17 +45,17 @@ fn stored_kind(k: MountKind) -> AMount {
     }
 }
 
-/// Added by a member for themselves (by the owner's role now, as `Accounts::remote_mounts_for` has it).
-fn members_own(a: &Accounts, m: &Mount) -> bool {
-    !m.owner.is_empty() && !a.user(&m.owner).is_some_and(|u| u.is_admin())
+/// Someone's own storage, seen only by them (as `SetMountAccess` has it): not for everyone, not for groups.
+fn someones_own(m: &Mount) -> bool {
+    !m.everyone && !m.owner.is_empty()
 }
 
 /// Whether this person may change this storage (and try it with what is kept for it).
 pub(crate) fn may_edit(a: &Accounts, m: &Mount, user: &User) -> Result<(), Answer> {
     crate::env::not_a_place_of_it(a, &m.id).map_err(bad)?;
     if user.is_admin() {
-        // (A member's own storage holds their own login: it is theirs to change, or anyone's to remove.)
-        if members_own(a, m) && m.owner != user.id {
+        // (Someone's own storage holds their own login: it is theirs to change, or an admin's to remove.)
+        if someones_own(m) && m.owner != user.id {
             return Err(problem(403, SOMEONES_OWN));
         }
         return Ok(());
@@ -134,14 +135,15 @@ pub(crate) fn connection(a: &Accounts, m: &mut Mount, n: &NewMount, admin: bool)
             if !admin {
                 return Err(refused());
             }
-            m.folder = crate::api::free_folder(a, &n.folder).map_err(bad)?;
+            // (Homes put in this very storage may be inside it: they follow its folder, homes.rs.)
+            m.folder = crate::api::free_folder_for(a, &n.folder, &m.id).map_err(bad)?;
         }
         MountKind::Nfs => {
             if !admin {
                 return Err(refused());
             }
             if !n.folder.trim().is_empty() {
-                m.folder = crate::api::free_folder(a, &n.folder).map_err(bad)?;
+                m.folder = crate::api::free_folder_for(a, &n.folder, &m.id).map_err(bad)?;
             } else {
                 nfs::valid_source(n.nfs_source.trim()).map_err(bad)?;
                 m.nfs_source = n.nfs_source.trim().to_string();
@@ -183,16 +185,20 @@ pub(crate) fn edit(a: &mut Accounts, user: &User, id: &str, n: NewMount) -> Resu
     let mut m = old.clone();
     connection(&others, &mut m, &n, user.is_admin())?;
     m.name = name;
-    // Someone's own storage: whether they may change what's in it. (Who sees shared storage, and whether they
-    // may change it, is said on its page: `SetMountAccess`.)
-    if !old.everyone && !old.owner.is_empty() {
+    // Whether what's in it may be changed, for everyone or for its owner. (For groups, each group says, on its
+    // page: `SetMountAccess`.)
+    if !old.for_groups() {
         m.writable = n.writable;
     }
     let was_connected = old.kind == AMount::Nfs && !old.nfs_source.is_empty();
     if was_connected && (m.nfs_source != old.nfs_source || m.folder != old.folder) {
         let _ = nfs::disconnect(&old.folder);
     }
+    let moved = m.folder != old.folder;
     a.mounts[i] = m;
+    if moved {
+        crate::homes::settle(a);
+    }
     Ok(())
 }
 
@@ -277,6 +283,32 @@ mod tests {
         let kept = a.mounts.iter().find(|x| x.id == m.id).unwrap();
         assert!(kept.name == "Old server" && kept.ftp.host == "files.example.com" && kept.ftp.password == "made-up-env");
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn who_may_change_which_storage() {
+        let d = crate::tests::scratch("edit-who");
+        let homes = d.join("homes");
+        let mut a = Accounts::default();
+        let role = |admin: bool| if admin { crate::accounts::Role::Admin } else { crate::accounts::Role::Member };
+        let boss = a.add_user("boss", "", Some("a long password"), role(true), None, &homes).unwrap();
+        let other = a.add_user("other", "", Some("a long password"), role(true), None, &homes).unwrap();
+        let riley = a.add_user("riley", "", Some("a long password"), role(false), None, &homes).unwrap();
+        let mount = |id: &str, owner: &str, everyone: bool| Mount { id: id.into(), name: id.into(), kind: AMount::Ftp, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: true, everyone, owner: owner.into(), groups: Vec::new() };
+        // (An everyone-storage an admin added keeps that admin as its owner until its access is set.)
+        let (everyones, bosses, rileys, groups) = (mount("everyone", &boss.id, true), mount("boss's", &boss.id, false), mount("riley's", &riley.id, false), mount("groups", "", false));
+        let may = |a: &Accounts, m: &Mount, u: &User| may_edit(a, m, u).map_err(|e| e.status_code().0);
+        assert_eq!(may(&a, &everyones, &other), Ok(()), "any admin, whoever added it");
+        assert_eq!(may(&a, &groups, &other), Ok(()));
+        assert_eq!((may(&a, &bosses, &boss), may(&a, &bosses, &other)), (Ok(()), Err(403)), "an admin's own login is theirs");
+        assert_eq!(may(&a, &rileys, &boss), Err(403), "a member's own login is theirs");
+        assert_eq!((may(&a, &everyones, &riley), may(&a, &groups, &riley)), (Err(403), Err(403)));
+        assert_eq!(may(&a, &rileys, &riley), Err(403), "not while members may not add storage");
+        a.members_add_storage = true;
+        assert_eq!(may(&a, &rileys, &riley), Ok(()));
+        // The admin who added everyone's storage gone: still any admin's to change.
+        a.remove_user(&boss.id).unwrap();
+        assert_eq!(may(&a, &everyones, &other), Ok(()));
     }
 
     #[test]

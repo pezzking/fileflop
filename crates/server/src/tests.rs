@@ -2188,7 +2188,7 @@ fn the_server_lets_in_only_who_signed_in() {
 
     members_add_storage_is_a_switch(port, &session, &member);
 
-    external_storage_is_changed_in_place(port, &session, &member);
+    external_storage_is_changed_in_place(port, &root, &session, &member);
 
     homes_in_mounted_sources(port, &root, &session, &member);
 
@@ -2778,7 +2778,7 @@ fn members_add_storage_is_a_switch(port: u16, session: &str, member: &str) {
 /// encryption aren't changed here; "Try it" lists the top folder, changes nothing and never says a secret.
 /// A member changes only their own, and it still connects only outside this network; never an admin's, and
 /// never with an admin's kept password.
-fn external_storage_is_changed_in_place(port: u16, session: &str, member: &str) {
+fn external_storage_is_changed_in_place(port: u16, root: &std::path::Path, session: &str, member: &str) {
     use crate::ftp::tests::StandIn;
     use fileflop_shared::api::{AdminOp, AdminView, MountKind, MountTried, MountTry, NewMount, State};
     let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
@@ -2916,7 +2916,31 @@ fn external_storage_is_changed_in_place(port: u16, session: &str, member: &str) 
     assert_eq!(try_it(&riley, "", &typed).0, 403);
     assert!(view_of(member).mounts.into_iter().find(|m| m.id == rid).unwrap().form.is_none());
 
-    for gone in [&id, &rid] {
+    // A folder of the server: renamed in the same folder (it doesn't clash with itself), its editing switched
+    // off (storage for everyone says so in its form), and not moved onto a folder another storage has.
+    let (plans, other_folder) = (root.join("edit-plans"), root.join("edit-other"));
+    for f in [&plans, &other_folder] {
+        std::fs::create_dir_all(f).unwrap();
+    }
+    std::fs::write(plans.join("plan.txt"), b"PLAN").unwrap();
+    let folder = |name: &str, f: &std::path::Path| NewMount { name: name.into(), kind: MountKind::Folder, folder: f.display().to_string(), ftp_host: String::new(), ftp_port: String::new(), ftp_user: String::new(), ftp_password: String::new(), ..typed.clone() };
+    assert_eq!(op(&admin, &AdminOp::AddMount(folder("Plans", &plans))).0, 200);
+    assert_eq!(op(&admin, &AdminOp::AddMount(folder("Other", &other_folder))).0, 200);
+    let pid = view_of(session).mounts.into_iter().find(|m| m.name == "Plans").unwrap().id;
+    let oid = view_of(session).mounts.into_iter().find(|m| m.name == "Other").unwrap().id;
+    let renamed = NewMount { writable: false, ..folder("Plans of 2026", &plans) };
+    let (status, said) = op(&admin, &AdminOp::EditMount { id: pid.clone(), mount: renamed.clone() });
+    assert_eq!(status, 200, "{said}");
+    let m = view_of(session).mounts.into_iter().find(|m| m.id == pid).unwrap();
+    assert!(m.name == "Plans of 2026" && !m.writable && m.everyone);
+    assert_eq!(tried(&try_it(&admin, &pid, &renamed)), MountTried { works: true, things: 1, problem: String::new() });
+    let (status, said) = op(&admin, &AdminOp::EditMount { id: pid.clone(), mount: folder("Plans of 2026", &other_folder) });
+    assert!(status == 400 && said.contains("already shared or mounted"), "{status} {said}");
+    // Without the header of the page, "Try it" is refused like every change.
+    let bare = [("Cookie", session), ("Content-Type", "application/json")];
+    assert_ne!(try_it(&bare, &pid, &renamed).0, 200);
+
+    for gone in [&id, &rid, &pid, &oid] {
         assert_eq!(op(&admin, &AdminOp::RemovePlace { id: gone.clone(), section: false }).0, 200);
     }
     assert_eq!(op(&admin, &AdminOp::RemoveGroup { id: gid }).0, 200);

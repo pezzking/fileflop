@@ -106,8 +106,11 @@ impl MountFields {
 pub struct MountEdit {
     pub id: String,
     pub fields: MountFields,
-    /// Someone's own storage: whether they may change what's in it is in this form (else on its page).
+    /// Someone's own storage (only they see it).
     pub own: bool,
+    /// Whether what's in it may be changed is said in this form: storage for everyone, or someone's own (for
+    /// groups, each group says, on its page).
+    pub says_writable: bool,
     pub writable: bool,
     pub encrypt: bool,
     pub has_secret: bool,
@@ -118,7 +121,7 @@ impl MountEdit {
     /// The form of a storage, filled with what is kept; None when this person may not change it.
     pub fn of(m: &MountView) -> Option<MountEdit> {
         let f = m.form.as_ref()?;
-        Some(MountEdit { id: m.id.clone(), fields: MountFields::of(f), own: !m.everyone && !m.for_groups, writable: f.writable, encrypt: f.encrypt, has_secret: m.has_secret, error: None })
+        Some(MountEdit { id: m.id.clone(), fields: MountFields::of(f), own: !m.everyone && !m.for_groups, says_writable: !m.for_groups, writable: f.writable, encrypt: f.encrypt, has_secret: m.has_secret, error: None })
     }
 }
 
@@ -393,14 +396,14 @@ impl FileflopApp {
                 ui.set_min_width(ui.available_width());
                 let Some(e) = self.forms.mount_edit.as_mut() else { return };
                 choose = draw_fields(ui, &mut e.fields, admin, Some(e.has_secret), &pal);
-                if e.own {
+                if e.says_writable {
                     sub_caption(ui, t("Who sees it"), &pal);
                     ui.checkbox(&mut e.writable, t("Allow editing"));
                 }
                 if admin && e.fields.kind.is_remote() {
                     let mut on = e.encrypt;
                     ui.add_enabled(false, egui::Checkbox::new(&mut on, t("Encrypt what Fileflop puts there")));
-                    small(ui, t("Switched on or off on the Encryption page, which also takes care of the files already there."), &pal);
+                    small(ui, t("Not changed here: files already there are stored one way. The Encryption page switches it."), &pal);
                 }
                 if let Some(err) = &e.error {
                     note(ui, err, true, &pal);

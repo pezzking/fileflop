@@ -329,7 +329,8 @@ Remove (asked first). A pencil beside the name renames it. One set in the enviro
 press to be sure. "New user", "New group", "New shared section" and "New external storage" open a form of their own;
 once added, a new user's or group's page opens. External storage made in the control panel has **Edit** on its page:
 the same form, filled in (the kind stays; passwords and secret keys are never shown, and an empty field keeps the one
-saved). An admin edits what admins added, a member their own (while members may add storage). **Try it**, in the
+saved). An admin edits storage for everyone or for groups, and their own; storage someone added for themselves only
+they edit (a member while members may add storage). Encryption is switched on the Encryption page, not here. **Try it**, in the
 new and the edit form, connects with what is typed and counts what is in the top folder, changing nothing.
 
 **Who may sign in, and the login screen** (Sign-in page). "Login screen" chooses what people see first when a provider

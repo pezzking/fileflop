@@ -1175,6 +1175,10 @@ impl FileflopApp {
                     }
                     Ok(News::Places) => {
                         self.refresh_roots();
+                        // (External storage shown may have been changed: listed again, where it is now.)
+                        if self.place == Place::Remote {
+                            self.remote_list();
+                        }
                         // (A collection may have been shared with the person, or stopped being.)
                         self.collections_load();
                         if let Place::Collection(key) = self.place.clone() {
