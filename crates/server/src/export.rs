@@ -116,6 +116,11 @@ pub(crate) fn tab_icon(a: &Accounts, s: &ServerSettings) -> &'static str {
     fileflop_shared::meta::tab_icon_now(a.env.tab_icon.as_deref(), &s.tab_icon, s.picture > 0)
 }
 
+/// Addresses for files and folders (plan 052): the environment's, else the control panel's switch.
+fn addresses(a: &Accounts, s: &ServerSettings) -> bool {
+    a.env.addresses.unwrap_or(s.addresses)
+}
+
 fn link_days(a: &Accounts, s: &ServerSettings) -> u64 {
     a.env.link_days.unwrap_or(s.link_days).min(fileflop_shared::meta::MOST_LINK_DAYS)
 }
@@ -487,6 +492,11 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
     g.var(LINK_DAYS, link_days(a, s).to_string(), env(LINK_DAYS));
     groups.push(g);
 
+    // Addresses for files and folders.
+    let mut g = Group::new("Addresses for files and folders");
+    g.var(fileflop_shared::env::ADDRESSES, flag(addresses(a, s)), env(fileflop_shared::env::ADDRESSES));
+    groups.push(g);
+
     // Encryption.
     let mut g = Group::new("Encryption");
     match encrypt_word(a.encrypt_own, a.sealed_own) {
@@ -677,6 +687,7 @@ struct FeaturesOut {
     folder_uploads: bool,
     editing_in_the_browser: bool,
     look_for_updates: bool,
+    addresses_for_files_and_folders: bool,
 }
 
 #[derive(Serialize)]
@@ -937,7 +948,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
             let (available, default) = a.languages_now();
             LanguagesOut { available, default }
         },
-        features: FeaturesOut { sharing_links: s.sharing, new_links_work_days: link_days(a, s), scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates },
+        features: FeaturesOut { sharing_links: s.sharing, new_links_work_days: link_days(a, s), scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates, addresses_for_files_and_folders: addresses(a, s) },
         previews: s.helpers.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         view_defaults: ViewOut {
             details_panel: if !st.details { "hidden" } else if st.details_auto { "when something is selected" } else { "always" },

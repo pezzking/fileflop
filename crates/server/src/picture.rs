@@ -88,6 +88,7 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
         ("FILEFLOP_MEMBERS_ADD_STORAGE", storage),
         ("FILEFLOP_LINK_DAYS", "14"),
         ("FILEFLOP_TAB_ICON", "dark"),
+        ("FILEFLOP_ADDRESSES", "1"),
         ("FILEFLOP_OIDC_ENABLED", "1"),
         ("FILEFLOP_OIDC_ISSUER", "https://login.example.com/realms/office"),
         ("FILEFLOP_OIDC_CLIENT_ID", "fileflop"),

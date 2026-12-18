@@ -369,7 +369,7 @@ impl FileflopApp {
         let state = self.state.as_ref();
         let today = chrono::Local::now().date_naive();
         let s = state.map(|s| &s.server);
-        let features = super::features::SWITCH_NAMES.iter().zip([s.is_some_and(|s| s.sharing), s.is_some_and(|s| s.pads), s.is_some_and(|s| s.comments), s.is_some_and(|s| s.folder_uploads), s.is_some_and(|s| s.editing), s.is_some_and(|s| s.updates)]).map(|(n, on)| (*n, on)).collect();
+        let features = super::features::SWITCH_NAMES.iter().zip([s.is_some_and(|s| s.sharing), s.is_some_and(|s| s.pads), s.is_some_and(|s| s.comments), s.is_some_and(|s| s.folder_uploads), s.is_some_and(|s| s.editing), s.is_some_and(|s| s.updates), s.is_some_and(|s| s.addresses)]).map(|(n, on)| (*n, on)).collect();
         let facts = Facts {
             version: state.map(|s| s.version.as_str()).unwrap_or(""),
             newest: state.and_then(|s| s.newest.as_deref()),

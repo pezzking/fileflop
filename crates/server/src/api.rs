@@ -444,8 +444,9 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         roots,
         remotes,
         prefs: user.map(|u| store::prefs_for(&u.id, &app.settings.lock().unwrap().start)).unwrap_or_default(),
-        // (Before signing in: none of the settings; the name and looks are in `looks`.)
-        server: if user.is_some() { crate::control::settings_shown(app) } else { ServerSettings::default() },
+        // (Before signing in: none of the settings, but whether addresses are on (plan 052: the page keeps one
+        // through a provider's sign-in only then); the name and looks are in `looks`.)
+        server: if user.is_some() { crate::control::settings_shown(app) } else { ServerSettings { addresses: crate::control::addresses_on(app), ..ServerSettings::default() } },
         helpers: app.found.list().into_iter().map(|(key, name, what, found)| HelperInfo { key: key.into(), name: name.into(), what: what.into(), found: found.is_some() }).collect(),
         thumb_kinds: all.into_iter().filter(|k| thumbs::can_thumbnail(*k, &allowed)).collect(),
         provider,

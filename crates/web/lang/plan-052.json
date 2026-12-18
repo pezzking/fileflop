@@ -16,5 +16,35 @@
     "de": "Diesen Ort gibt es nicht, oder Sie dürfen ihn nicht sehen.",
     "fr": "Cet emplacement n'existe pas, ou vous n'avez pas le droit de le voir.",
     "es": "Esa ubicación no existe, o no tiene permiso para verla."
+  },
+  "Addresses for files and folders": {
+    "nl": "Adressen voor bestanden en mappen",
+    "de": "Adressen für Dateien und Ordner",
+    "fr": "Adresses des fichiers et dossiers",
+    "es": "Direcciones de archivos y carpetas"
+  },
+  "Each folder, file and screen has its own address in the browser: back and forward work, and an address can be sent to someone who may see it.": {
+    "nl": "Elke map, elk bestand en elk scherm heeft een eigen adres in de browser: terug en vooruit werken, en een adres kan naar iemand gestuurd worden die het mag zien.",
+    "de": "Jeder Ordner, jede Datei und jede Ansicht hat eine eigene Adresse im Browser: Zurück und Vorwärts funktionieren, und eine Adresse kann an jemanden gesendet werden, der sie sehen darf.",
+    "fr": "Chaque dossier, fichier et écran a sa propre adresse dans le navigateur : précédent et suivant fonctionnent, et une adresse peut être envoyée à une personne autorisée à la voir.",
+    "es": "Cada carpeta, archivo y pantalla tiene su propia dirección en el navegador: atrás y adelante funcionan, y una dirección se puede enviar a quien pueda verla."
+  },
+  "Off: the address stays the same everywhere, and addresses opened lead to the start.": {
+    "nl": "Uit: het adres blijft overal hetzelfde, en geopende adressen leiden naar het begin.",
+    "de": "Aus: Die Adresse bleibt überall gleich, und geöffnete Adressen führen zum Anfang.",
+    "fr": "Désactivé : l'adresse reste la même partout, et les adresses ouvertes mènent au début.",
+    "es": "Desactivado: la dirección es la misma en todas partes, y las direcciones abiertas llevan al inicio."
+  },
+  "Addresses for files and folders are on": {
+    "nl": "Adressen voor bestanden en mappen staan aan",
+    "de": "Adressen für Dateien und Ordner sind an",
+    "fr": "Les adresses des fichiers et dossiers sont activées",
+    "es": "Las direcciones de archivos y carpetas están activadas"
+  },
+  "Addresses for files and folders are off": {
+    "nl": "Adressen voor bestanden en mappen staan uit",
+    "de": "Adressen für Dateien und Ordner sind aus",
+    "fr": "Les adresses des fichiers et dossiers sont désactivées",
+    "es": "Las direcciones de archivos y carpetas están desactivadas"
   }
 }

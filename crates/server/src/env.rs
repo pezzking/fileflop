@@ -167,6 +167,9 @@ pub struct State {
     /// The browser-tab icon (`FILEFLOP_TAB_ICON`, one of `meta::TAB_ICONS`): it stands over the control panel's,
     /// which is kept in the server's settings as it was.
     pub tab_icon: Option<String>,
+    /// Addresses for files and folders (`FILEFLOP_ADDRESSES`): it stands over the control panel's switch, which is
+    /// kept in the server's settings as it was.
+    pub addresses: Option<bool>,
     /// The languages and the default one as the accounts file has them (the same).
     file_languages: Vec<String>,
     file_language: String,
@@ -503,6 +506,16 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             }
             None => out.push(format!("{TAB_ICON} is one of {}; the control panel's is used.", TAB_ICONS.join(", "))),
         },
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
+    // Addresses for files and folders: on or off.
+    match env.value(ADDRESSES).and_then(|v| v.map(|v| flag(&v).map_err(|e| format!("{ADDRESSES} {e} The control panel's is used."))).transpose()) {
+        Ok(Some(on)) => {
+            state.addresses = Some(on);
+            state.set.push(ADDRESSES.to_string());
+            used.push("addresses for files and folders");
+        }
         Ok(None) => {}
         Err(e) => out.push(e),
     }
@@ -1156,6 +1169,20 @@ mod tests {
         let r = apply(&mut a, &Env::of(&[]));
         assert!(a.env.link_days.is_none() && !joined(&r).contains("LINK_DAYS"));
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn addresses_are_a_locked_switch() {
+        let (_d, mut a) = start("env-addresses");
+        let r = apply(&mut a, &Env::of(&[(ADDRESSES, "0")]));
+        assert_eq!(a.env.addresses, Some(false), "{}", joined(&r));
+        assert!(a.env.view().locked(ADDRESSES) && joined(&r).contains("addresses for files and folders"));
+        assert!(not_set_by_it(&a, ADDRESSES).unwrap_err().contains(ADDRESSES));
+        let r = apply(&mut a, &Env::of(&[(ADDRESSES, "maybe")]));
+        assert_eq!(a.env.addresses, None);
+        assert!(joined(&r).contains("FILEFLOP_ADDRESSES is 1 or 0") && !a.env.view().locked(ADDRESSES), "{}", joined(&r));
+        let r = apply(&mut a, &Env::of(&[]));
+        assert!(a.env.addresses.is_none() && !joined(&r).contains("ADDRESSES"));
     }
 
     #[test]
