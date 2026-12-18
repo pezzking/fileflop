@@ -73,7 +73,7 @@ impl FileflopApp {
             return self.oops(t("You may not share with people. Ask an admin."));
         }
         if !info.from.is_empty() {
-            return self.oops(fileflop_shared::pad::OWNERS_ONLY);
+            return self.oops(crate::lang::look(fileflop_shared::pad::OWNERS_ONLY));
         }
         if self.people.is_none() || self.share_groups.is_none() {
             self.load_people();

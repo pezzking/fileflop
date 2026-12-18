@@ -861,7 +861,7 @@ pub fn table_head(ui: &mut Ui, fit: &TableFit, name: &str, cols: &[TableCol], pa
     p.text(Pos2::new(r.min.x + fit.lead, r.center().y), Align2::LEFT_CENTER, name, font(12.0), pal.faint);
     for (c, at) in cols.iter().zip(&fit.cols) {
         if let Some((x, _)) = at {
-            p.text(Pos2::new(r.min.x + x, r.center().y), Align2::LEFT_CENTER, c.label, font(12.0), pal.faint);
+            p.text(Pos2::new(r.min.x + x, r.center().y), Align2::LEFT_CENTER, crate::lang::look(c.label), font(12.0), pal.faint);
         }
     }
     p.hline(r.x_range(), r.max.y, Stroke::new(1.0, pal.border));

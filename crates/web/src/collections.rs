@@ -234,7 +234,7 @@ impl FileflopApp {
                     true
                 }
                 Action::TakeOut(_) | Action::AskCollect(_) | Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Star(_) | Action::AskShare(_) | Action::AskShareWith(_) | Action::SendTo(..) => {
-                    self.oops(LOOK_ONLY);
+                    self.oops(crate::lang::look(LOOK_ONLY));
                     true
                 }
                 _ => false,
