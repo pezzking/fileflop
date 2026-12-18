@@ -40,8 +40,8 @@ pub fn opening(name: &str, is_dir: bool, editor: bool) -> Opening {
     }
     match kind_of(name, false) {
         Kind::Program => Opening::Download,
-        // (A zip file's list is shown, with "Unzip here"; the others the page can't read.)
-        Kind::Archive if ext != "zip" => Opening::Download,
+        // (A zip or tar file's list is shown, with "Unzip here" or "Unpack here"; the others the page can't read.)
+        Kind::Archive if !crate::archive::listed(name) => Opening::Download,
         // (Also endings of no kind of their own that an editor takes: xlsm, xlsb, potx, ppsx, pot, pps.)
         Kind::Doc | Kind::Sheet | Kind::Slides | Kind::Other if editor => Opening::Edit,
         _ => Opening::Look,
@@ -68,11 +68,19 @@ mod tests {
     fn programs_installers_and_disk_images_are_downloaded() {
         for name in [
             "setup.exe", "Setup.EXE", "tool.msi", "lib.dll", "old.com", "saver.scr", "app.apk", "pkg.deb", "pkg.rpm", "Installer.pkg", "Disk.dmg", "linux.iso", "card.img", "Tool.AppImage", "firmware.bin", "app.jar",
-            "a.msix", "a.appx", "backup.tar", "backup.tar.gz", "b.tgz", "c.7z", "d.rar", "e.bz2", "f.xz",
+            "a.msix", "a.appx", "c.7z", "d.rar", "f.xz", "g.tar.xz",
         ] {
             assert_eq!(opening(name, false, false), Opening::Download, "{name}");
             assert_eq!(opening(name, false, true), Opening::Download, "{name}, with an editor");
             assert!(!in_tab(name, false), "{name}: no new tab");
+        }
+    }
+
+    /// Zips, tar files and single packed files are looked at: their list, and a button to unpack them.
+    #[test]
+    fn archives_fileflop_reads_are_looked_at() {
+        for name in ["a.zip", "backup.tar", "backup.tar.gz", "b.tgz", "e.bz2", "notes.txt.gz"] {
+            assert_eq!(opening(name, false, false), Opening::Look, "{name}");
         }
     }
 

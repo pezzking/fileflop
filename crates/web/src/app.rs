@@ -219,6 +219,8 @@ pub struct Viewer {
     pub pan: egui::Vec2,
     /// Finding words in a text file (`find.rs`).
     pub find: crate::find::Find,
+    /// A table, a tree or a mail shown instead of the text (`shaped.rs`).
+    pub shaped: crate::shaped::Slot,
 }
 
 /// What is being dragged inside the page.
@@ -3270,7 +3272,7 @@ impl FileflopApp {
                 });
                 ViewContent::Loading
             }
-            Kind::Archive if model::ext_of(&e.name) == "zip" => {
+            Kind::Archive if fileflop_shared::archive::listed(&e.name) => {
                 self.get(net::url("/api/zip", &[("root", &root), ("path", &p)]), move |app, r: Result<ZipList, String>| {
                     let c = match r {
                         Ok(list) => ViewContent::Zip(list),
@@ -3309,7 +3311,7 @@ impl FileflopApp {
             Kind::Program => ViewContent::Nothing(t("A program or installer: download it to use it.").into()),
             _ => ViewContent::Nothing(t("Fileflop can't show this kind of file itself.").into()),
         };
-        self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default() });
+        self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default(), shaped: Default::default() });
     }
 
     /// A picture a Markdown file in `dir` shows, by the address written in it: only one beside it in the
@@ -3359,7 +3361,7 @@ impl FileflopApp {
     /// (The picture program waits for this.)
     #[cfg(not(target_arch = "wasm32"))]
     pub fn settled(&self) -> bool {
-        let looking = self.viewer.as_ref().map(|v| matches!(v.content, ViewContent::Loading)).unwrap_or(false)
+        let looking = self.viewer.as_ref().map(|v| matches!(v.content, ViewContent::Loading) || v.shaped.waiting()).unwrap_or(false)
             || self.text_editor.as_ref().map(|t| t.loading || t.saving).unwrap_or(false)
             || self.md_pictures.values().any(|p| matches!(p, MdPicture::Asked));
         (self.state.is_some() || self.load_error.is_some())

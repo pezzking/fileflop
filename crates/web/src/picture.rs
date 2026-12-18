@@ -722,6 +722,8 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
         ("feed.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- made-up news -->\n<feed lang=\"en\"><title>Garden news</title><entry id=\"1\"><title>Beans are up</title><link href=\"https://example.com/beans\"/><summary>The <b>north</b> bed is green &amp; growing.</summary></entry><entry id=\"2\"><title>Rain on Friday</title></entry></feed>\n"),
     ];
     let mut files: Vec<(&str, String)> = files.iter().map(|(n, t)| (*n, t.to_string())).collect();
+    // (Plan 056: a table of values and a tree.)
+    files.extend(more_samples());
     if std::env::var("FILEFLOP_SHOT_BIG").is_ok() {
         let big_md: String = (0..2500).map(|i| format!("## Part {i}\n\nSome **words** and `code` in part {i}, with [a link](https://example.com/{i}).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| {i} | x |\n\n")).collect();
         let big_json = format!("[{}]", (0..16000).map(|i| format!("{{\"id\":{i},\"name\":\"Item number {i}\",\"ok\":true,\"size\":{}.5}}", i * 3)).collect::<Vec<_>>().join(","));
@@ -742,6 +744,49 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
         status => return Err(format!("The server refused the Keynote file ({status})")),
     }
     Ok(())
+}
+
+/// Made-up files for the table, the tree and the mail of the viewer (plan 056).
+fn more_samples() -> Vec<(&'static str, String)> {
+    let plants = ["Beans", "Tomatoes", "Lettuce", "Spinach", "Carrots", "Onions", "Peas", "Kale", "Leeks", "Radishes"];
+    let beds = ["North", "South", "East", "West"];
+    let mut csv = String::from("Bed,Plant,Rows,Kilos,Sown,Note\n");
+    for i in 0..40usize {
+        let note = match i % 7 {
+            0 => "\"Water early, never at noon\"",
+            3 => "\"Netting, against birds\"",
+            5 => "Mulch",
+            _ => "",
+        };
+        csv.push_str(&format!("{},{},{},{}.{},2026-03-{:02},{}\n", beds[i % 4], plants[(i * 3) % 10], 2 + i % 9, 3 + (i * 7) % 40, i % 10, 1 + i % 28, note));
+    }
+    let yaml = "# made-up settings\nname: Garden\nseason: 2026\nbeds:\n  - name: North\n    rows: 4\n    sun: half\n  - name: South\n    rows: 6\n    sun: full\nwater:\n  early: true\n  litres: 12.5\n  days: [mon, wed, fri]\nnotes: null\n".to_string();
+    let eml = "From: =?utf-8?Q?Alice_M=C3=BCller?= <alice@example.com>\r\nTo: Bob <bob@example.com>\r\nCc: carol@example.com\r\nDate: Thu, 17 Dec 2026 09:12:00 +0100\r\nSubject: =?utf-8?B?UGxhbnMgZsO8ciBkZW4gR2FydGVu?=\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Bob,\r\n\r\nthe beds are ready. The plan for the spring is attached, with the list of=\r\n seeds to order.\r\n\r\nWater early in the morning, never at noon.\r\n\r\nAlice\r\n--b1\r\nContent-Type: application/pdf; name=\"Spring plan.pdf\"\r\nContent-Disposition: attachment; filename=\"Spring plan.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQKJSBtYWRlLXVwCg==\r\n--b1\r\nContent-Type: text/csv; name=\"Seeds.csv\"\r\nContent-Disposition: attachment; filename=\"Seeds.csv\"\r\n\r\nPlant,Packets\r\nBeans,4\r\nPeas,2\r\n--b1--\r\n".to_string();
+    // A tar file of text files: headers and text are all ASCII, so it goes up as text.
+    let tar_entry = |name: &str, kind: u8, data: &str| -> Vec<u8> {
+        let mut h = [0u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[100..107].copy_from_slice(b"0000644");
+        h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        h[136..147].copy_from_slice(b"15100000000");
+        h[156] = kind;
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        h[148..156].copy_from_slice(b"        ");
+        let sum: u32 = h.iter().map(|&b| b as u32).sum();
+        h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        let mut out = h.to_vec();
+        out.extend_from_slice(data.as_bytes());
+        out.resize(out.len() + (512 - data.len() % 512) % 512, 0);
+        out
+    };
+    let mut tar = Vec::new();
+    for (name, kind, data) in [("Garden/", b'5', ""), ("Garden/Beds/", b'5', ""), ("Garden/Beds/North.txt", b'0', "Beans, four rows.\n"), ("Garden/Beds/South.txt", b'0', "Tomatoes, six rows.\n"), ("Garden/Seeds.csv", b'0', "Plant,Packets\nBeans,4\nPeas,2\n"), ("Garden/README.md", b'0', "# Garden\n\nPlans for the spring.\n")] {
+        tar.extend(tar_entry(name, kind, data));
+    }
+    tar.extend_from_slice(&[0u8; 1024]);
+    let tar = String::from_utf8(tar).unwrap_or_default();
+    vec![("Harvest.csv", csv), ("garden.yaml", yaml), ("Garden plans.eml", eml), ("Garden.tar", tar)]
 }
 
 /// FILEFLOP_SHOT_PROGRAMS: made-up programs, an installer, a disk image and files of no known kind, in
@@ -1363,6 +1408,9 @@ impl eframe::App for Taker {
                     self.app.md_as_text = std::env::var("FILEFLOP_SHOT_MD").as_deref() == Ok("text");
                     if p.starts_with("look:") {
                         self.app.open_viewer(e);
+                        if let Some(v) = self.app.viewer.as_mut() {
+                            v.shaped.as_text = self.app.md_as_text;
+                        }
                     } else {
                         self.app.open_text_editor(&e);
                     }

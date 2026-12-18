@@ -205,7 +205,7 @@ pub(crate) fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>
     }
 }
 
-fn q(req: &Request, name: &str) -> String {
+pub(crate) fn q(req: &Request, name: &str) -> String {
     http::query(req, name).unwrap_or_default()
 }
 
@@ -372,15 +372,15 @@ pub(crate) fn place_and_path(app: &App, user: &User, root: &str, path: &str) -> 
     Ok((p, real))
 }
 
-fn item_of(req: &Request, app: &App, user: &User) -> Result<(Place, PathBuf), Answer> {
+pub(crate) fn item_of(req: &Request, app: &App, user: &User) -> Result<(Place, PathBuf), Answer> {
     place_and_path(app, user, &q(req, "root"), &q(req, "path"))
 }
 
 /// A scratch folder of its own under `work`, removed when dropped.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Result<Scratch, Answer> {
+    pub(crate) fn new() -> Result<Scratch, Answer> {
         let dir = store::work_dir().join(accounts::new_id("w"));
         std::fs::create_dir_all(&dir).map_err(|_| problem(500, "The server has no room to work."))?;
         Ok(Scratch(dir))
@@ -692,7 +692,10 @@ fn text(req: Request, app: &App, user: &User) {
         if binary && model::kind_of(&model::shown_name(&path), false) == Kind::Other {
             return Ok(Text { text: String::new(), cut: false, binary });
         }
-        Ok(Text { text: String::from_utf8_lossy(&bytes).replace('\t', "    "), cut, binary })
+        // (`tabs=1`: kept, for a table of values read in the page.)
+        let text = String::from_utf8_lossy(&bytes);
+        let text = if q(&req, "tabs") == "1" { text.into_owned() } else { text.replace('\t', "    ") };
+        Ok(Text { text, cut, binary })
     })();
     reply(req, r);
 }
@@ -722,6 +725,10 @@ fn zip_list(req: Request, app: &App, user: &User) {
         let (p, path) = item_of(&req, app, user)?;
         if p.lent() {
             crate::collection_share::noted(user, &p, &path, true);
+        }
+        // (Tar files and single packed files too: tarball.rs.)
+        if crate::tarball::is_tar_kind(&model::shown_name(&path)) {
+            return crate::tarball::list(&path, ZIP_CAP).map_err(bad);
         }
         ops::zip_list(&path, ZIP_CAP).map_err(|e| bad(format!("This zip file couldn't be read: {e}")))
     })();
@@ -879,7 +886,7 @@ fn file_name(p: &Path) -> String {
 }
 
 /// Why a file couldn't be read, as an answer.
-fn unread(e: sealed::NotOpened) -> Answer {
+pub(crate) fn unread(e: sealed::NotOpened) -> Answer {
     match e {
         sealed::NotOpened::Unreadable | sealed::NotOpened::Plain => gone(),
         e => problem(409, e.sentence()),
@@ -1108,7 +1115,13 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             let room = room_left(app, &p)?;
             // (The password is used here and nowhere else: not in the log, not in an answer.)
             let password = password.map(|s| s.0).filter(|s| !s.is_empty());
-            let dir = ops::unzip_protected(&path, room.map(|(left, _)| left), password.as_deref()).map_err(|e| match room {
+            // (A tar file, or a single packed file, unpacks with the same limits: tarball.rs.)
+            let unpacked = if crate::tarball::is_tar_kind(&model::shown_name(&path)) {
+                crate::tarball::unpack(&path, room.map(|(left, _)| left))
+            } else {
+                ops::unzip_protected(&path, room.map(|(left, _)| left), password.as_deref())
+            };
+            let dir = unpacked.map_err(|e| match room {
                 Some((left, limit)) if e == ops::TOO_BIG => no_room(&p, left, limit),
                 _ if e == ops::NEEDS_PASSWORD || e == ops::WRONG_PASSWORD => problem(422, &e),
                 _ => bad(e),
@@ -1116,7 +1129,11 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
             crate::room::changed(&p.base);
             crate::authors::made(&p.base, user, &dir);
             select.push(p.virt(&dir));
-            format!("Unzipped into \"{}\"", file_name(&dir))
+            if crate::tarball::is_tar_kind(&model::shown_name(&path)) {
+                format!("Unpacked into \"{}\"", file_name(&dir))
+            } else {
+                format!("Unzipped into \"{}\"", file_name(&dir))
+            }
         }
         Op::NewFolder { dir, name } => {
             p.writable()?;
@@ -2449,6 +2466,10 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("text/open", false) => crate::editors::open_text(req, app, &user),
         ("text/save", true) => crate::editors::save_text(req, app, &user),
         ("zip", false) => zip_list(req, app, &user),
+        // A mail file looked at, and its attachments (mail_file.rs, plan 056).
+        ("mail-file", false) => crate::mail_file::show(req, app, &user),
+        ("mail-file/part", false) => crate::mail_file::part(req, app, &user),
+        ("mail-file/save", true) => crate::mail_file::save(req, app, &user),
         ("file", false) => file(req, app, &user),
         // All the pages of an Apple file, as a PDF LibreOffice makes (converted.rs, plan 054).
         ("as-pdf", false) => as_pdf(req, app, &user),

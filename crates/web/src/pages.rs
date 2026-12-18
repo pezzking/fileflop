@@ -613,12 +613,17 @@ impl FileflopApp {
         let (mut close, mut step, mut edit) = (false, 0, false);
         let is_md = matches!(&v.content, ViewContent::Text { md: Some(_), .. });
         let is_text = matches!(&v.content, ViewContent::Text { .. });
+        // A table or a tree beside the text (plan 056, `shaped.rs`): asked for once, then a switch as Markdown's.
+        if is_text {
+            self.shape_ask(&e, &mut v.shaped);
+        }
+        let has_switch = is_md || v.shaped.ready();
         let may_edit = self.may_edit_text(&e);
         // A narrow window has the switch on a line of its own, under the bar.
         let bar = ui.available_width();
-        let switch_below = is_md && bar < 780.0;
+        let switch_below = has_switch && bar < 780.0;
         // (The switch in the bar takes this much of it.)
-        let switch = if is_md && !switch_below { 200.0 } else { 0.0 };
+        let switch = if has_switch && !switch_below { 200.0 } else { 0.0 };
         // In a narrow window the size and date, then "3 of 9", give way to the name; the size and date also to
         // words being found.
         let finding = is_text && v.find.open;
@@ -640,7 +645,7 @@ impl FileflopApp {
             ui.add_space(4.0);
             // Finding words has a field in this line. In a narrow window the other buttons make room for it while
             // words are being found; in a very narrow one it is a button until it is asked for.
-            let (tiny, narrow) = (bar < 480.0, bar < if is_md { 900.0 } else { 700.0 });
+            let (tiny, narrow) = (bar < 480.0, bar < if has_switch { 900.0 } else { 700.0 });
             let find_tight = bar < 1000.0 + switch;
             let squeezed = is_text && ((narrow && v.find.open) || (tiny && v.find.wanted(ui.ctx(), "look")));
             let find_room = if !is_text {
@@ -653,7 +658,7 @@ impl FileflopApp {
             let right = if squeezed {
                 24.0 + find_room + if tiny || position.is_none() { 0.0 } else { 84.0 }
             } else {
-220.0 + if is_text && !narrow { 250.0 } else { 0.0 } + if may_edit { 36.0 } else { 0.0 } + find_room + if is_text && !narrow { 40.0 } else { 0.0 } - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if is_md && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
+220.0 + if is_text && !narrow { 250.0 } else { 0.0 } + if may_edit { 36.0 } else { 0.0 } + find_room + if is_text && !narrow { 40.0 } else { 0.0 } - if is_text && narrow { 40.0 } else { 0.0 } + if show_count { 120.0 } else { 72.0 } + if has_switch && !switch_below { 190.0 } else { 0.0 } + if show_meta { 150.0 } else { 0.0 }
             };
             let room = (ui.available_width() - right).max(60.0);
             let g = elided(ui.painter(), &e.name, font(16.0), pal.text, room);
@@ -693,11 +698,12 @@ impl FileflopApp {
                 // How the text is shown: the whole width or a column, long lines wrapped or not.
                 if is_text && !narrow && !squeezed {
                     let wide = self.settings.text_wide;
-                    if soft_button(ui, if wide { t("Narrow") } else { t("Wide") }, None, &pal, false).on_hover_text(if wide { t("A column in the middle, easier to read") } else { t("The whole width of the window") }).clicked() {
+                    // (A table or a tree takes the whole width: no Wide or Narrow for it.)
+                    if !v.shaped.shown(v.find.open) && soft_button(ui, if wide { t("Narrow") } else { t("Wide") }, None, &pal, false).on_hover_text(if wide { t("A column in the middle, easier to read") } else { t("The whole width of the window") }).clicked() {
                         self.settings.text_wide = !wide;
                         self.save_settings();
                     }
-                    if !(is_md && !(self.md_as_text || v.find.open)) {
+                    if !(is_md && !(self.md_as_text || v.find.open)) && !v.shaped.shown(v.find.open) {
                         let wraps = text_wraps(self.settings.text_wrap, &e, is_md);
                         if soft_button(ui, if wraps { t("No wrap") } else { t("Wrap") }, None, &pal, false).on_hover_text(if wraps { t("Long lines stay on one row and scroll sideways") } else { t("Long lines go on over several rows") }).clicked() {
                             self.settings.text_wrap = if wraps { 2 } else { 1 };
@@ -750,9 +756,13 @@ impl FileflopApp {
                         step = -1;
                     }
                 }
-                if is_md && !switch_below {
+                if has_switch && !switch_below {
                     ui.add_space(10.0);
-                    self.md_switch(ui, &mut v.find);
+                    if is_md {
+                        self.md_switch(ui, &mut v.find);
+                    } else {
+                        self.shape_switch(ui, &mut v.shaped, &mut v.find);
+                    }
                 }
             });
         });
@@ -761,7 +771,11 @@ impl FileflopApp {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
-                self.md_switch(ui, &mut v.find);
+                if is_md {
+                    self.md_switch(ui, &mut v.find);
+                } else {
+                    self.shape_switch(ui, &mut v.shaped, &mut v.find);
+                }
             });
         }
 
@@ -771,6 +785,8 @@ impl FileflopApp {
         let stage = if pal.dark { Color32::from_rgb(11, 13, 18) } else { Color32::from_rgb(236, 239, 246) };
         // (Markdown is shown as its text while finding: the formatted view has no one place for each find.)
         let as_text = self.md_as_text || v.find.open;
+        // (A file that doesn't read as its table or tree: where, in one line above its text.)
+        let area = crate::shaped::note_above(ui, area, &v.shaped, &pal, self.settings.text_wide);
         match &mut v.content {
             ViewContent::Loading => {
                 ui.painter().rect_filled(area, CornerRadius::same(14), stage);
@@ -804,6 +820,7 @@ impl FileflopApp {
                     p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  {}", v.zoom * 100.0, t("double-click to fit")), font(12.0), pal.subtle);
                 }
             }
+            ViewContent::Text { .. } if v.shaped.shown(v.find.open) => self.shape_show(ui, area, &mut v.shaped, &e),
             ViewContent::Text { text, cut, md: Some(blocks) } if !as_text => {
                 let wide = self.settings.text_wide;
                 let width = if wide { area.width() } else { area.width().min(940.0) };
@@ -925,7 +942,9 @@ impl FileflopApp {
                     let total: u64 = list.iter().map(|x| x.1).sum();
                     ui.label(RichText::new(tnf(files, "1 file inside  ·  {size} unpacked", "{n} files inside  ·  {size} unpacked", &[("size", &model::human_size(total))])).font(font(14.0)).color(pal.text));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if model::ext_of(&e.name) == "zip" && primary_button(ui, t("Unzip here"), Some(Icon::Folder), None).clicked() {
+                        // (A tar file, or one file packed with gzip, bzip2 or xz: "Unpack here", plan 056.)
+                        let label = if model::ext_of(&e.name) == "zip" { t("Unzip here") } else { t("Unpack here") };
+                        if fileflop_shared::archive::listed(&e.name) && primary_button(ui, label, Some(Icon::Folder), None).clicked() {
                             self.actions.push(Action::Unzip(e.path.clone()));
                             close = true;
                         }

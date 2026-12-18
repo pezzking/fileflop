@@ -845,7 +845,7 @@ pub const MOST_ENTRIES: usize = 100_000;
 /// How many times its own size a zip may unpack to.
 pub const MOST_TIMES: u64 = 200;
 /// Folders inside folders, at most.
-const MOST_DEPTH: usize = 64;
+pub(crate) const MOST_DEPTH: usize = 64;
 pub const TOO_MANY_ENTRIES: &str = "It holds more than 100,000 files and folders. Nothing was unpacked.";
 pub const TOO_DEEP: &str = "It holds folders more than 64 deep. Nothing was unpacked.";
 pub const UNPACKS_TOO_MUCH: &str = "It unpacks to more than 200 times its own size, which a normal zip file doesn't. Nothing was unpacked.";
@@ -854,7 +854,7 @@ pub const NO_DISK_LEFT: &str = "What it holds doesn't fit on the disk with room 
 /// The most a zip of `zip_len` bytes may unpack to in `folder`, and what to say past it: `most` (the room in a
 /// home), the zip's own size times `MOST_TIMES` (at least 64 MB), and the free space of that disk but a
 /// reserve (a twentieth of it, at most 1 GB), whichever is least.
-fn unpack_limit(zip_len: u64, folder: &Path, most: Option<u64>) -> (u64, &'static str) {
+pub(crate) fn unpack_limit(zip_len: u64, folder: &Path, most: Option<u64>) -> (u64, &'static str) {
     let mut limit = (zip_len.saturating_mul(MOST_TIMES).max(64_000_000), UNPACKS_TOO_MUCH);
     if let Some(d) = crate::store::disk_of(folder) {
         let keep = (d.total / 20).min(1 << 30);

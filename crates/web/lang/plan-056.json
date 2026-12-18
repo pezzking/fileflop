@@ -1,0 +1,266 @@
+{
+  "The first row": {
+    "nl": "De eerste rij",
+    "de": "Die erste Zeile",
+    "fr": "La première ligne",
+    "es": "La primera fila"
+  },
+  "The first {n} rows": {
+    "nl": "De eerste {n} rijen",
+    "de": "Die ersten {n} Zeilen",
+    "fr": "Les {n} premières lignes",
+    "es": "Las primeras {n} filas"
+  },
+  "1 row": {
+    "nl": "1 rij",
+    "de": "1 Zeile",
+    "fr": "1 ligne",
+    "es": "1 fila"
+  },
+  "{n} rows": {
+    "nl": "{n} rijen",
+    "de": "{n} Zeilen",
+    "fr": "{n} lignes",
+    "es": "{n} filas"
+  },
+  "{shown} of 1 row": {
+    "nl": "{shown} van 1 rij",
+    "de": "{shown} von 1 Zeile",
+    "fr": "{shown} sur 1 ligne",
+    "es": "{shown} de 1 fila"
+  },
+  "{shown} of {n} rows": {
+    "nl": "{shown} van {n} rijen",
+    "de": "{shown} von {n} Zeilen",
+    "fr": "{shown} sur {n} lignes",
+    "es": "{shown} de {n} filas"
+  },
+  "Filter rows": {
+    "nl": "Rijen filteren",
+    "de": "Zeilen filtern",
+    "fr": "Filtrer les lignes",
+    "es": "Filtrar filas"
+  },
+  "Only the first {n} columns are shown.": {
+    "nl": "Alleen de eerste {n} kolommen worden getoond.",
+    "de": "Nur die ersten {n} Spalten werden gezeigt.",
+    "fr": "Seules les {n} premières colonnes sont affichées.",
+    "es": "Solo se muestran las primeras {n} columnas."
+  },
+  "The file is longer: only its first rows are shown.": {
+    "nl": "Het bestand is langer: alleen de eerste rijen worden getoond.",
+    "de": "Die Datei ist länger: nur die ersten Zeilen werden gezeigt.",
+    "fr": "Le fichier est plus long : seules les premières lignes sont affichées.",
+    "es": "El archivo es más largo: solo se muestran las primeras filas."
+  },
+  "Column {n}": {
+    "nl": "Kolom {n}",
+    "de": "Spalte {n}",
+    "fr": "Colonne {n}",
+    "es": "Columna {n}"
+  },
+  "Only a head row, no values.": {
+    "nl": "Alleen een kopregel, geen waarden.",
+    "de": "Nur eine Kopfzeile, keine Werte.",
+    "fr": "Seulement une ligne d'en-tête, aucune valeur.",
+    "es": "Solo una fila de encabezado, sin valores."
+  },
+  "No row holds that.": {
+    "nl": "Geen rij bevat dat.",
+    "de": "Keine Zeile enthält das.",
+    "fr": "Aucune ligne ne contient cela.",
+    "es": "Ninguna fila contiene eso."
+  },
+  "it is nested more than {n} levels deep": {
+    "nl": "het is meer dan {n} niveaus diep genest",
+    "de": "es ist mehr als {n} Ebenen tief verschachtelt",
+    "fr": "il est imbriqué sur plus de {n} niveaux",
+    "es": "está anidado más de {n} niveles"
+  },
+  "Filter": {
+    "nl": "Filteren",
+    "de": "Filtern",
+    "fr": "Filtrer",
+    "es": "Filtrar"
+  },
+  "Collapse all": {
+    "nl": "Alles inklappen",
+    "de": "Alle zuklappen",
+    "fr": "Tout replier",
+    "es": "Contraer todo"
+  },
+  "Expand all": {
+    "nl": "Alles uitklappen",
+    "de": "Alle aufklappen",
+    "fr": "Tout déplier",
+    "es": "Expandir todo"
+  },
+  "1 item": {
+    "nl": "1 item",
+    "de": "1 Element",
+    "fr": "1 élément",
+    "es": "1 elemento"
+  },
+  "{n} items": {
+    "nl": "{n} items",
+    "de": "{n} Elemente",
+    "fr": "{n} éléments",
+    "es": "{n} elementos"
+  },
+  "Parts deeper than {depth} levels, or past {n} items, are left out.": {
+    "nl": "Delen dieper dan {depth} niveaus, of na {n} items, zijn weggelaten.",
+    "de": "Teile tiefer als {depth} Ebenen oder nach {n} Elementen sind ausgelassen.",
+    "fr": "Les parties à plus de {depth} niveaux, ou au-delà de {n} éléments, sont omises.",
+    "es": "Se omiten las partes de más de {depth} niveles o tras {n} elementos."
+  },
+  "1 key": {
+    "nl": "1 sleutel",
+    "de": "1 Schlüssel",
+    "fr": "1 clé",
+    "es": "1 clave"
+  },
+  "{n} keys": {
+    "nl": "{n} sleutels",
+    "de": "{n} Schlüssel",
+    "fr": "{n} clés",
+    "es": "{n} claves"
+  },
+  "1 inside": {
+    "nl": "1 erin",
+    "de": "1 darin",
+    "fr": "1 dedans",
+    "es": "1 dentro"
+  },
+  "{n} inside": {
+    "nl": "{n} erin",
+    "de": "{n} darin",
+    "fr": "{n} dedans",
+    "es": "{n} dentro"
+  },
+  "Click the name to copy its path, elsewhere to fold or open it": {
+    "nl": "Klik op de naam om het pad te kopiëren, ergens anders om in of uit te klappen",
+    "de": "Klick auf den Namen kopiert den Pfad, anderswo klappt es auf oder zu",
+    "fr": "Cliquez sur le nom pour copier le chemin, ailleurs pour plier ou déplier",
+    "es": "Haga clic en el nombre para copiar la ruta, en otro sitio para plegar o desplegar"
+  },
+  "Click the name to copy its path, the value to copy the value": {
+    "nl": "Klik op de naam om het pad te kopiëren, op de waarde om de waarde te kopiëren",
+    "de": "Klick auf den Namen kopiert den Pfad, auf den Wert den Wert",
+    "fr": "Cliquez sur le nom pour copier le chemin, sur la valeur pour copier la valeur",
+    "es": "Haga clic en el nombre para copiar la ruta, en el valor para copiar el valor"
+  },
+  "Nothing matches.": {
+    "nl": "Niets komt overeen.",
+    "de": "Nichts passt.",
+    "fr": "Rien ne correspond.",
+    "es": "Nada coincide."
+  },
+  "It holds nothing.": {
+    "nl": "Het bevat niets.",
+    "de": "Es enthält nichts.",
+    "fr": "Il ne contient rien.",
+    "es": "No contiene nada."
+  },
+  "Too long to show as a tree: only its start was read.": {
+    "nl": "Te lang om als boom te tonen: alleen het begin is gelezen.",
+    "de": "Zu lang für die Baumansicht: nur der Anfang wurde gelesen.",
+    "fr": "Trop long pour l'arborescence : seul le début a été lu.",
+    "es": "Demasiado largo para el árbol: solo se leyó el principio."
+  },
+  "It doesn't read as a tree: line {line}, column {column}: {words}": {
+    "nl": "Het is niet als boom te lezen: regel {line}, kolom {column}: {words}",
+    "de": "Als Baum nicht lesbar: Zeile {line}, Spalte {column}: {words}",
+    "fr": "Illisible en arborescence : ligne {line}, colonne {column} : {words}",
+    "es": "No se puede leer como árbol: línea {line}, columna {column}: {words}"
+  },
+  "Table": {
+    "nl": "Tabel",
+    "de": "Tabelle",
+    "fr": "Tableau",
+    "es": "Tabla"
+  },
+  "Tree": {
+    "nl": "Boom",
+    "de": "Baum",
+    "fr": "Arbre",
+    "es": "Árbol"
+  },
+  "Copied \"{text}\"": {
+    "nl": "\"{text}\" gekopieerd",
+    "de": "„{text}“ kopiert",
+    "fr": "« {text} » copié",
+    "es": "«{text}» copiado"
+  },
+  "Mail": {
+    "nl": "Mail",
+    "de": "Mail",
+    "fr": "Courriel",
+    "es": "Correo"
+  },
+  "(no subject)": {
+    "nl": "(geen onderwerp)",
+    "de": "(kein Betreff)",
+    "fr": "(sans objet)",
+    "es": "(sin asunto)"
+  },
+  "Cc": {
+    "nl": "Cc",
+    "de": "Cc",
+    "fr": "Cc",
+    "es": "CC"
+  },
+  "From": {
+    "nl": "Van",
+    "de": "Von",
+    "fr": "De",
+    "es": "De"
+  },
+  "1 attachment": {
+    "nl": "1 bijlage",
+    "de": "1 Anhang",
+    "fr": "1 pièce jointe",
+    "es": "1 adjunto"
+  },
+  "{n} attachments": {
+    "nl": "{n} bijlagen",
+    "de": "{n} Anhänge",
+    "fr": "{n} pièces jointes",
+    "es": "{n} adjuntos"
+  },
+  "Save here": {
+    "nl": "Hier opslaan",
+    "de": "Hier speichern",
+    "fr": "Enregistrer ici",
+    "es": "Guardar aquí"
+  },
+  "Save in this folder": {
+    "nl": "Opslaan in deze map",
+    "de": "In diesem Ordner speichern",
+    "fr": "Enregistrer dans ce dossier",
+    "es": "Guardar en esta carpeta"
+  },
+  "This mail is HTML. It is shown as text: nothing in it is loaded.": {
+    "nl": "Deze mail is HTML. Hij wordt als tekst getoond: er wordt niets uit geladen.",
+    "de": "Diese Mail ist HTML. Sie wird als Text gezeigt: nichts darin wird geladen.",
+    "fr": "Ce courriel est en HTML. Il est affiché comme texte : rien n'y est chargé.",
+    "es": "Este correo es HTML. Se muestra como texto: no se carga nada de él."
+  },
+  "This mail has no text.": {
+    "nl": "Deze mail heeft geen tekst.",
+    "de": "Diese Mail hat keinen Text.",
+    "fr": "Ce courriel n'a pas de texte.",
+    "es": "Este correo no tiene texto."
+  },
+  "… this is only the beginning of a long mail.": {
+    "nl": "… dit is alleen het begin van een lange mail.",
+    "de": "… dies ist nur der Anfang einer langen Mail.",
+    "fr": "… ce n'est que le début d'un long courriel.",
+    "es": "… esto es solo el principio de un correo largo."
+  },
+  "Unpack here": {
+    "nl": "Hier uitpakken",
+    "de": "Hier entpacken",
+    "fr": "Extraire ici",
+    "es": "Extraer aquí"
+  }
+}

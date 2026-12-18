@@ -2,6 +2,7 @@
 //! 3D models, and the messages between the two.
 
 pub mod api;
+pub mod archive;
 pub mod collections;
 pub mod columns;
 pub mod comments;
@@ -10,6 +11,7 @@ pub mod endings;
 pub mod env;
 pub mod fields;
 pub mod logo;
+pub mod mailfile;
 pub mod meta;
 pub mod model;
 pub mod opening;
