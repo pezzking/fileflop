@@ -880,7 +880,7 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             ui.label(RichText::new(t("Your new key")).font(font(14.0)).color(pal.text));
             ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new(key).font(mono(13.0)).color(pal.accent)).wrap());
+            ui.add(egui::Label::new(RichText::new(key).font(mono(13.0)).color(pal.accent)).wrap().selectable(true));
             ui.add_space(6.0);
             small(ui, t("Copy it now: it won't be shown again. Keep it as you would a password."), &pal);
             ui.add_space(6.0);

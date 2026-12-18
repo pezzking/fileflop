@@ -3,6 +3,7 @@
 //! new tab, and only http, https and mailto addresses are links at all.
 
 use crate::lang::t;
+use crate::select;
 use crate::syntax::{self, Lang};
 use crate::theme::{display, font, mix, mono, Pal, BODY_WEIGHT};
 use eframe::egui::{self, text::LayoutJob, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, TextFormat, Ui};
@@ -425,43 +426,71 @@ fn runs_job(runs: &[Run], size: f32, heading: bool, color: Color32, pal: &Pal, w
     (job, spans)
 }
 
-/// Draws a laid-out text at `rect`, with its links: a hand over them, their address on hover, a click opens it.
-fn text_with_links(ui: &mut Ui, galley: std::sync::Arc<egui::Galley>, spans: &[(usize, usize, Option<String>)], rect: Rect, resp: egui::Response, color: Color32) {
-    let has_links = spans.iter().any(|s| s.2.is_some());
+/// The pieces of text being drawn (plan 053): the selection across them, and the number of the next one. The
+/// pieces are numbered in the order `bits` gives their words.
+struct Draw {
+    sheet: select::Sheet,
+    next: usize,
+}
+
+impl Draw {
+    fn next(&mut self) -> usize {
+        self.next += 1;
+        self.next - 1
+    }
+}
+
+/// Follows a link clicked in the text.
+fn follow(url: &str) {
+    #[cfg(test)]
+    FOLLOWED.with(|f| f.borrow_mut().push(url.to_string()));
+    crate::net::open_tab(url);
+}
+
+#[cfg(test)]
+thread_local! {
+    static FOLLOWED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The links of a text drawn at `at` (`resp` the answer of its piece): a hand over them, their address on hover,
+/// a click (not a drag, which selects) opens it.
+fn links(ui: &mut Ui, galley: &egui::Galley, spans: &[(usize, usize, Option<String>)], at: Pos2, resp: egui::Response) {
+    if !spans.iter().any(|s| s.2.is_some()) {
+        return;
+    }
     let mut over: Option<String> = None;
-    if has_links {
-        if let Some(pos) = resp.hover_pos() {
-            let local = pos - rect.min;
-            let c = galley.cursor_from_pos(local).index.0;
-            // The character under the pointer: the one before or after the nearest edge.
-            for idx in [c.saturating_sub(1), c] {
-                let a = galley.pos_from_cursor(egui::text::CCursor::new(idx));
-                let b = galley.pos_from_cursor(egui::text::CCursor::new(idx + 1));
-                if (a.min.y - b.min.y).abs() < 1.0 && local.x >= a.min.x && local.x <= b.min.x && local.y >= a.min.y && local.y <= a.max.y {
-                    over = spans.iter().find(|s| idx >= s.0 && idx < s.1).and_then(|s| s.2.clone());
-                    break;
-                }
+    if let Some(pos) = resp.hover_pos() {
+        let local = pos - at;
+        let c = galley.cursor_from_pos(local).index.0;
+        // The character under the pointer: the one before or after the nearest edge.
+        for idx in [c.saturating_sub(1), c] {
+            let a = galley.pos_from_cursor(egui::text::CCursor::new(idx));
+            let b = galley.pos_from_cursor(egui::text::CCursor::new(idx + 1));
+            if (a.min.y - b.min.y).abs() < 1.0 && local.x >= a.min.x && local.x <= b.min.x && local.y >= a.min.y && local.y <= a.max.y {
+                over = spans.iter().find(|s| idx >= s.0 && idx < s.1).and_then(|s| s.2.clone());
+                break;
             }
         }
     }
-    ui.painter().galley(rect.min, galley, color);
     if let Some(url) = over {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         if resp.clicked() {
-            crate::net::open_tab(&url);
+            follow(&url);
         }
         resp.on_hover_text(url);
     }
 }
 
 /// One block of words, wrapped to the width there is.
-fn words(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, color: Color32, pal: &Pal) {
+fn words(ui: &mut Ui, runs: &[Run], size: f32, heading: bool, color: Color32, pal: &Pal, d: &mut Draw) {
     let width = ui.available_width().max(40.0);
     let (job, spans) = runs_job(runs, size, heading, color, pal, width);
     let galley = ui.painter().layout_job(job);
-    let sense = if spans.iter().any(|s| s.2.is_some()) { Sense::click() } else { Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, galley.size().y), sense);
-    text_with_links(ui, galley, &spans, rect, resp, color);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, galley.size().y), Sense::hover());
+    let k = d.next();
+    if let Some(resp) = d.sheet.piece(ui, k, rect.min, galley.clone(), color) {
+        links(ui, &galley, &spans, rect.min, resp);
+    }
 }
 
 /// A task's box, ticked or not, in `r` (about 14 points square); `hot` while the pointer is on a box that
@@ -487,6 +516,8 @@ pub fn show(ui: &mut Ui, blocks: &[Block], look: &mut Look) {
 pub fn show_marked(ui: &mut Ui, blocks: &[Block], look: &mut Look, tops: &mut Vec<f32>) {
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
     tops.clear();
+    // The words can be selected across the blocks and copied as plain text (`bits`).
+    let mut d = Draw { sheet: select::Sheet::begin(ui, ui.make_persistent_id("markdown-selection"), look.pal), next: 0 };
     for (n, b) in blocks.iter().enumerate() {
         if n > 0 {
             ui.add_space(match b {
@@ -496,11 +527,79 @@ pub fn show_marked(ui: &mut Ui, blocks: &[Block], look: &mut Look, tops: &mut Ve
             });
         }
         tops.push(ui.cursor().min.y);
-        block(ui, b, look, n, 0);
+        block(ui, b, look, n, 0, &mut d);
     }
+    let last = d.next.checked_sub(1);
+    d.sheet.end(ui, last, |a, b| {
+        let bits = bits(blocks);
+        select::copy_text(a, b, |k| bits.get(k).map(|x| select::Bit { sep: x.sep, lead: &x.lead, text: &x.text }))
+    });
 }
 
-fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
+/// A piece of a Markdown text as it is copied (plan 053).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MdBit {
+    /// Between it and the piece before: a blank line between blocks, a line break between the items of a list
+    /// and the rows of a table, a tab between cells.
+    pub sep: &'static str,
+    /// In front of it when it is taken from its start: "- ", "3. ", "- [x] " (indented when nested).
+    pub lead: String,
+    pub text: String,
+}
+
+/// The pieces of a Markdown text in the order they are drawn (`block` numbers them the same way).
+pub fn bits(blocks: &[Block]) -> Vec<MdBit> {
+    fn runs_text(runs: &[Run]) -> String {
+        runs.iter().map(|r| r.text.as_str()).collect()
+    }
+    fn one(out: &mut Vec<MdBit>, sep: &'static str, lead: &mut Option<String>, text: String) {
+        out.push(MdBit { sep, lead: lead.take().unwrap_or_default(), text });
+    }
+    // `sep`: what goes before the first piece of this block; `lead`: the item's mark, for its first piece.
+    fn walk(out: &mut Vec<MdBit>, b: &Block, sep: &'static str, lead: &mut Option<String>, depth: usize) {
+        match b {
+            Block::Heading(_, runs) | Block::Paragraph(runs) => one(out, sep, lead, runs_text(runs)),
+            Block::Code { text, .. } | Block::Html(text) => one(out, sep, lead, text.clone()),
+            Block::Rule => {}
+            Block::Image { alt, .. } => one(out, sep, lead, format!("[{}]", if alt.trim().is_empty() { t("Picture") } else { alt.as_str() })),
+            Block::Quote(inner) => {
+                for (k, b) in inner.iter().enumerate() {
+                    walk(out, b, if k == 0 { sep } else { "\n\n" }, lead, depth);
+                }
+            }
+            Block::List { start, items } => {
+                for (k, item) in items.iter().enumerate() {
+                    let mark = match (item.task, start) {
+                        (Some(true), _) => "- [x] ".to_string(),
+                        (Some(false), _) => "- [ ] ".to_string(),
+                        (None, Some(first)) => format!("{}. ", first + k as u64),
+                        (None, None) => "- ".to_string(),
+                    };
+                    let mut mark = Some(format!("{}{mark}", "  ".repeat(depth)));
+                    for (j, b) in item.blocks.iter().enumerate() {
+                        walk(out, b, if k == 0 && j == 0 { sep } else { "\n" }, &mut mark, depth + 1);
+                    }
+                }
+            }
+            Block::Table { head, rows, .. } => {
+                let cols = head.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
+                for (r, row) in std::iter::once(head).chain(rows.iter()).enumerate() {
+                    for c in 0..cols {
+                        let s = if c > 0 { "\t" } else if r == 0 { sep } else { "\n" };
+                        one(out, s, lead, row.get(c).map(|x| runs_text(x)).unwrap_or_default());
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for b in blocks {
+        walk(&mut out, b, "\n\n", &mut None, 0);
+    }
+    out
+}
+
+fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize, d: &mut Draw) {
     let pal = look.pal;
     match b {
         Block::Heading(level, runs) => {
@@ -511,16 +610,16 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                 4 => (15.5, pal.text),
                 _ => (14.5, pal.subtle),
             };
-            words(ui, runs, size, true, color, &pal);
+            words(ui, runs, size, true, color, &pal, d);
             if *level <= 2 {
                 ui.add_space(6.0);
                 let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
                 ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, pal.border));
             }
         }
-        Block::Paragraph(runs) => words(ui, runs, BODY, false, pal.text, &pal),
-        Block::Code { lang, text } => code_card(ui, Lang::of_fence(lang), text, &pal, ("code", n, depth)),
-        Block::Html(text) => code_card(ui, Lang::Plain, text, &pal, ("html", n, depth)),
+        Block::Paragraph(runs) => words(ui, runs, BODY, false, pal.text, &pal, d),
+        Block::Code { lang, text } => code_card(ui, Lang::of_fence(lang), text, &pal, ("code", n, depth), d),
+        Block::Html(text) => code_card(ui, Lang::Plain, text, &pal, ("html", n, depth), d),
         Block::Rule => {
             let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 14.0), Sense::hover());
             ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, pal.border));
@@ -537,7 +636,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                             if k > 0 {
                                 ui.add_space(10.0);
                             }
-                            block(ui, b, &mut quiet, k, depth + 1);
+                            block(ui, b, &mut quiet, k, depth + 1, d);
                         }
                     });
                 })
@@ -589,15 +688,17 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                             if j > 0 {
                                 ui.add_space(6.0);
                             }
-                            block(ui, b, &mut faded, j, depth + 1);
+                            block(ui, b, &mut faded, j, depth + 1, d);
                         }
                     });
                 });
             }
         }
-        Block::Table { align, head, rows } => table(ui, align, head, rows, &pal, (n, depth)),
+        Block::Table { align, head, rows } => table(ui, align, head, rows, &pal, (n, depth), d),
+        // (A picture is a piece too, its words in brackets, though only those of one that isn't shown are drawn.)
         Block::Image { alt, src, link } => match (look.pictures)(src) {
             Pic::Ready(tex) => {
+                d.next();
                 let [w, h] = tex.size();
                 let scale = (ui.available_width() / w as f32).min(1.0);
                 let size = egui::vec2(w as f32, h as f32) * scale;
@@ -613,6 +714,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                 }
             }
             Pic::Waiting => {
+                d.next();
                 let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(320.0), 120.0), Sense::hover());
                 ui.painter().rect(r, CornerRadius::same(10), code_fill(&pal), Stroke::new(1.0, pal.border), StrokeKind::Inside);
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, if alt.is_empty() { t("Picture…") } else { alt.as_str() }, font(13.0), pal.faint);
@@ -622,21 +724,22 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                 let words_of = if alt.trim().is_empty() { t("Picture").to_string() } else { alt.clone() };
                 let link = link.clone();
                 let run = Run { text: format!("[{words_of}]"), em: link.is_none(), dead_link: link.is_none(), link, ..Default::default() };
-                words(ui, &[run], BODY, false, pal.subtle, &pal);
+                words(ui, &[run], BODY, false, pal.subtle, &pal, d);
             }
         },
     }
 }
 
 /// Code on a card: monospace, coloured by its language, scrolled sideways when it is wider than the card.
-fn code_card(ui: &mut Ui, lang: Lang, text: &str, pal: &Pal, id: (&str, usize, usize)) {
+fn code_card(ui: &mut Ui, lang: Lang, text: &str, pal: &Pal, id: (&str, usize, usize), d: &mut Draw) {
     let card = egui::Frame::new().fill(code_fill(pal)).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::ScrollArea::horizontal().id_salt(id).auto_shrink([false, true]).show(ui, |ui| {
             let job = syntax::job(lang, text, mono(13.0), pal);
             let galley = ui.painter().layout_job(job);
             let (r, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
-            ui.painter().galley(r.min, galley, pal.text);
+            let k = d.next();
+            d.sheet.piece(ui, k, r.min, galley, pal.text);
         });
     });
     // A small button in the card's corner copies the code; it shows a tick for a moment when it did.
@@ -658,7 +761,7 @@ fn code_card(ui: &mut Ui, lang: Lang, text: &str, pal: &Pal, id: (&str, usize, u
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { t("Copied") } else { t("Copy this code") });
 }
 
-fn table(ui: &mut Ui, align: &[Align], head: &[Vec<Run>], rows: &[Vec<Vec<Run>>], pal: &Pal, id: (usize, usize)) {
+fn table(ui: &mut Ui, align: &[Align], head: &[Vec<Run>], rows: &[Vec<Vec<Run>>], pal: &Pal, id: (usize, usize), d: &mut Draw) {
     let cols = head.len().max(rows.iter().map(|r| r.len()).max().unwrap_or(0));
     if cols == 0 {
         return;
@@ -700,10 +803,11 @@ fn table(ui: &mut Ui, align: &[Align], head: &[Vec<Run>], rows: &[Vec<Vec<Run>>]
                     Align::Center => x + (cell_w - g.size().x) / 2.0,
                     Align::Right => x + cell_w - PAD - g.size().x,
                 };
-                let rect = Rect::from_min_size(Pos2::new(gx, y + 8.0), g.size());
-                let sense = if spans.iter().any(|s| s.2.is_some()) { Sense::click() } else { Sense::hover() };
-                let resp = ui.interact(rect, ui.scope_id().with(("cell", id, r, c)), sense);
-                text_with_links(ui, g.clone(), spans, rect, resp, pal.text);
+                let at = Pos2::new(gx, y + 8.0);
+                let k = d.next();
+                if let Some(resp) = d.sheet.piece(ui, k, at, g.clone(), pal.text) {
+                    links(ui, g, spans, at, resp);
+                }
                 x += cell_w;
             }
             y += h;
@@ -726,6 +830,131 @@ mod tests {
 
     fn text_of(runs: &[Run]) -> String {
         runs.iter().map(|r| r.text.as_str()).collect()
+    }
+
+    /// The plain text of a selection from `a` to `b` (plan 053).
+    fn copied(md: &str, a: select::Spot, b: select::Spot) -> String {
+        let bits = bits(&parse(md));
+        select::copy_text(a, b, |k| bits.get(k).map(|x| select::Bit { sep: x.sep, lead: &x.lead, text: &x.text }))
+    }
+
+    #[test]
+    fn a_selection_across_blocks_is_copied_as_plain_text() {
+        use select::{Spot, END};
+        let md = "# Beds\n\nIntro with **bold** words.\n\n- one\n- two\n  - inner\n- [x] done\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\nfn x() {}\nlet y = 2;\n```\n\n3. third\n";
+        // Pieces: the heading 0, the paragraph 1, the items 2 to 5, the cells 6 to 9, the code 10, the item 11.
+        assert_eq!(bits(&parse(md)).len(), 12);
+        // From "bold" in the paragraph, through the list and the table, into the code.
+        assert_eq!(copied(md, Spot::new(1, 11), Spot::new(10, 8)), "bold words.\n\n- one\n- two\n  - inner\n- [x] done\n\nA\tB\n1\t2\n\nfn x() {");
+        // Backwards gives the same.
+        assert_eq!(copied(md, Spot::new(10, 8), Spot::new(1, 11)), "bold words.\n\n- one\n- two\n  - inner\n- [x] done\n\nA\tB\n1\t2\n\nfn x() {");
+        // The code block whole, as it is; an ordered item with its number.
+        assert_eq!(copied(md, Spot::new(10, 0), Spot::new(11, END)), "fn x() {}\nlet y = 2;\n\n3. third");
+        // Inside one item: no mark in front.
+        assert_eq!(copied(md, Spot::new(3, 1), Spot::new(3, END)), "wo");
+        // Everything (Ctrl+A).
+        assert!(copied(md, Spot::new(0, 0), Spot::new(11, END)).starts_with("Beds\n\nIntro with bold words."));
+    }
+
+    /// A frame of a Markdown text drawn at the top left, with these events.
+    fn frame(ctx: &egui::Context, blocks: &[Block], events: Vec<egui::Event>) -> egui::FullOutput {
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0))), events, focused: true, ..Default::default() };
+        let mut out = ctx.run_ui(raw, |ui| show(ui, blocks, &mut Look { pal: Pal::dark(), pictures: &mut |_: &str| Pic::No, ticked: None }));
+        out.textures_delta.clear();
+        out
+    }
+
+    fn copies(out: &egui::FullOutput) -> Vec<String> {
+        out.platform_output.commands.iter().filter_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_click_on_a_link_follows_it_and_a_drag_over_it_selects() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let blocks = parse("Go to [the site](https://example.com/a) now.\n\nThe second paragraph.\n");
+        frame(&ctx, &blocks, vec![]);
+        // Where "site" is: laid out as it is drawn.
+        let Block::Paragraph(runs) = &blocks[0] else { panic!() };
+        let (job, _) = runs_job(runs, BODY, false, Color32::WHITE, &Pal::dark(), 600.0);
+        let g = ctx.fonts_mut(|f| f.layout_job(job));
+        // (The edge between "s" and "ite".)
+        let site = g.pos_from_cursor(egui::text::CCursor::new(11)).center();
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        FOLLOWED.with(|f| f.borrow_mut().clear());
+        // A click: followed, nothing selected.
+        frame(&ctx, &blocks, vec![egui::Event::PointerMoved(site)]);
+        frame(&ctx, &blocks, vec![button(site, true)]);
+        frame(&ctx, &blocks, vec![button(site, false)]);
+        frame(&ctx, &blocks, vec![]);
+        assert_eq!(FOLLOWED.with(|f| f.borrow().clone()), vec!["https://example.com/a".to_string()]);
+        assert!(copies(&frame(&ctx, &blocks, vec![egui::Event::Copy])).is_empty(), "a click selects nothing");
+        // A drag from the link into the second paragraph: not followed, and both are selected.
+        FOLLOWED.with(|f| f.borrow_mut().clear());
+        let below = Pos2::new(60.0, g.size().y + 12.0 + 11.0);
+        frame(&ctx, &blocks, vec![egui::Event::PointerMoved(site)]);
+        frame(&ctx, &blocks, vec![button(site, true)]);
+        for k in 1..=6 {
+            frame(&ctx, &blocks, vec![egui::Event::PointerMoved(site + (below - site) * (k as f32 / 6.0))]);
+        }
+        frame(&ctx, &blocks, vec![button(below, false)]);
+        frame(&ctx, &blocks, vec![]);
+        assert!(FOLLOWED.with(|f| f.borrow().is_empty()), "a drag doesn't follow the link");
+        let got = copies(&frame(&ctx, &blocks, vec![egui::Event::Copy]));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].starts_with("ite now.\n\nThe sec"), "{got:?}");
+    }
+
+    /// How long a frame of a 3,000-line Markdown text takes, with a selection over most of it (plan 053). By hand:
+    /// `cargo test --release --offline -p fileflop-web --features picture -- --ignored --nocapture markdown_frame`
+    #[test]
+    #[ignore]
+    fn markdown_frame_time() {
+        let mut md = String::new();
+        for i in 0..500 {
+            md.push_str(&format!("## Part {i}\n\nSome words about part {i}, with a [link](https://example.com/{i}).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| {i} | x |\n\n"));
+        }
+        let blocks = parse(&md);
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        frame(&ctx, &blocks, vec![]);
+        let started = web_time::Instant::now();
+        for _ in 0..20 {
+            frame(&ctx, &blocks, vec![]);
+        }
+        eprintln!("{} lines, nothing selected: {:?} a frame", md.lines().count(), started.elapsed() / 20);
+        let all = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+        frame(&ctx, &blocks, vec![egui::Event::PointerMoved(Pos2::new(50.0, 10.0))]);
+        frame(&ctx, &blocks, vec![all]);
+        let started = web_time::Instant::now();
+        for _ in 0..20 {
+            frame(&ctx, &blocks, vec![]);
+        }
+        eprintln!("everything selected: {:?} a frame", started.elapsed() / 20);
+        let started = web_time::Instant::now();
+        let got = copies(&frame(&ctx, &blocks, vec![egui::Event::Copy]));
+        eprintln!("copied {} characters in {:?}", got.first().map(|t| t.len()).unwrap_or(0), started.elapsed());
+    }
+
+    #[test]
+    fn a_double_click_takes_a_word_and_ctrl_a_everything() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let blocks = parse("Plant beans early.\n\n- water\n");
+        frame(&ctx, &blocks, vec![]);
+        let Block::Paragraph(runs) = &blocks[0] else { panic!() };
+        let (job, _) = runs_job(runs, BODY, false, Color32::WHITE, &Pal::dark(), 600.0);
+        let g = ctx.fonts_mut(|f| f.layout_job(job));
+        let beans = g.pos_from_cursor(egui::text::CCursor::new(8)).center();
+        let button = |pressed| egui::Event::PointerButton { pos: beans, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&ctx, &blocks, vec![egui::Event::PointerMoved(beans)]);
+        for p in [true, false, true, false] {
+            frame(&ctx, &blocks, vec![button(p)]);
+        }
+        assert_eq!(copies(&frame(&ctx, &blocks, vec![egui::Event::Copy])), vec!["beans".to_string()]);
+        let all = egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+        frame(&ctx, &blocks, vec![all]);
+        assert_eq!(copies(&frame(&ctx, &blocks, vec![egui::Event::Copy])), vec!["Plant beans early.\n\n- water".to_string()]);
     }
 
     #[test]

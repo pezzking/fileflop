@@ -263,7 +263,7 @@ impl FileflopApp {
             }
         }
         if !example.is_empty() {
-            ui.label(RichText::new(example).font(mono(12.0)).color(pal.text));
+            ui.add(egui::Label::new(RichText::new(example).font(mono(12.0)).color(pal.text)).selectable(true));
         }
         if let Some(e) = &self.forms.people.users.default_error {
             note(ui, e, true, &pal);
@@ -458,7 +458,7 @@ impl FileflopApp {
             Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 let shown = if l.path.is_empty() { l.mount_name.clone() } else { format!("{} / {}", l.mount_name, l.path) };
-                ui.add(egui::Label::new(RichText::new(shown).font(mono(12.5)).color(pal.text)).wrap());
+                ui.add(egui::Label::new(RichText::new(shown).font(mono(12.5)).color(pal.text)).wrap().selectable(true));
             });
             Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());

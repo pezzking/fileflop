@@ -40,6 +40,7 @@ mod room;
 mod row_acts;
 mod panel;
 mod scene;
+mod select;
 mod side_rows;
 mod starred;
 mod syntax;

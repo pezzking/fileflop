@@ -226,9 +226,10 @@ impl FileflopApp {
             if columns {
                 ui.spacing_mut().item_spacing.y = 0.0;
             }
+            let mut sheet = crate::select::Sheet::begin(ui, egui::Id::unique("log-selection"), pal);
             for (i, e) in events.iter().enumerate() {
                 if columns {
-                    event_line(ui, e, &pal);
+                    event_line(ui, e, i, &mut sheet, &pal);
                 } else {
                     if i > 0 {
                         menu_line(ui, &pal);
@@ -236,6 +237,7 @@ impl FileflopApp {
                     event_row(ui, e, &pal);
                 }
             }
+            sheet.end(ui, (events.len() * 5).checked_sub(1), |a, b| lines_copied(&events, a, b));
         });
         if more {
             ui.add_space(10.0);
@@ -307,40 +309,43 @@ fn login_of(e: &LogEvent) -> String {
 }
 
 /// One event on one line of columns: when, who, what (and to what, fainter), and where from at the right.
-/// What doesn't fit is cut, and shown whole when the pointer rests on the line.
-fn event_line(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
+/// What doesn't fit is cut, and shown whole when the pointer rests on the line. The words can be selected across
+/// the lines and copied (plan 053): piece `5 × i + column` of `sheet`, made whole by `line_bit`.
+fn event_line(ui: &mut Ui, e: &LogEvent, i: usize, sheet: &mut crate::select::Sheet, pal: &Pal) {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let p = ui.painter();
     if resp.hovered() {
-        p.rect_filled(rect.expand2(egui::vec2(6.0, 0.0)), egui::CornerRadius::same(6), pal.hover);
+        ui.painter().rect_filled(rect.expand2(egui::vec2(6.0, 0.0)), egui::CornerRadius::same(6), pal.hover);
     } else {
-        p.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, pal.border.gamma_multiply(0.5)));
+        ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, pal.border.gamma_multiply(0.5)));
     }
     let y = rect.center().y;
-    let at = |x: f32, g: std::sync::Arc<egui::Galley>, ink| p.galley(egui::Pos2::new(x, y - g.size().y / 2.0), g, ink);
-    let time = fileflop_shared::model::human_time(e.at);
-    at(rect.min.x, elided(p, &time, font(12.5), pal.subtle, 112.0), pal.subtle);
-    let who = who_of(e);
-    at(rect.min.x + 122.0, elided(p, &who, font(13.0), pal.text, 112.0), pal.text);
-    let from = if e.from.is_empty() { String::new() } else { tf("from {address}", &[("address", &e.from)]) };
-    let from_width = if from.is_empty() { 0.0 } else { text_width(p, &from, font(12.5)) + 14.0 };
+    let mut at = |ui: &mut Ui, column: usize, x: f32, g: std::sync::Arc<egui::Galley>, ink| {
+        sheet.piece(ui, 5 * i + column, egui::Pos2::new(x, y - g.size().y / 2.0), g, ink);
+    };
+    let [time, who, what, object, from] = line_texts(e);
+    let g = elided(ui.painter(), &time, font(12.5), pal.subtle, 112.0);
+    at(ui, 0, rect.min.x, g, pal.subtle);
+    let g = elided(ui.painter(), &who, font(13.0), pal.text, 112.0);
+    at(ui, 1, rect.min.x + 122.0, g, pal.text);
+    let from_width = if from.is_empty() { 0.0 } else { text_width(ui.painter(), &from, font(12.5)) + 14.0 };
     if !from.is_empty() {
-        p.text(egui::Pos2::new(rect.max.x, y), egui::Align2::RIGHT_CENTER, &from, font(12.5), pal.faint);
+        let g = ui.painter().layout_no_wrap(from.clone(), font(12.5), pal.faint);
+        at(ui, 4, rect.max.x - g.size().x, g, pal.faint);
     }
     let left = rect.min.x + 244.0;
     let room = (rect.max.x - from_width - left).max(40.0);
     let ink = if is_bad(e.kind) { pal.danger } else { pal.text };
-    let what = elided(p, &e.sentence(), font(13.0), ink, room);
-    let used = what.size().x;
-    at(left, what, ink);
-    let object = e.object();
+    let g = elided(ui.painter(), &what, font(13.0), ink, room);
+    let used = g.size().x;
+    at(ui, 2, left, g, ink);
     if !object.is_empty() && room - used > 60.0 {
-        at(left + used + 10.0, elided(p, &object, font(12.5), pal.subtle, room - used - 10.0), pal.subtle);
+        let g = elided(ui.painter(), &object, font(12.5), pal.subtle, room - used - 10.0);
+        at(ui, 3, left + used + 10.0, g, pal.subtle);
     }
-    let mut whole = format!("{time}  ·  {who}{}  ·  {}", login_of(e), e.sentence());
+    let mut whole = format!("{time}  ·  {who}{}  ·  {what}", login_of(e));
     for more in [object, from] {
         if !more.is_empty() {
             whole.push_str("\n");
@@ -348,6 +353,21 @@ fn event_line(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
         }
     }
     resp.on_hover_text(whole);
+}
+
+/// The columns of an event's line: when, who, what, to what, where from (empty when there is none).
+fn line_texts(e: &LogEvent) -> [String; 5] {
+    let from = if e.from.is_empty() { String::new() } else { tf("from {address}", &[("address", &e.from)]) };
+    [fileflop_shared::model::human_time(e.at), who_of(e), e.sentence(), e.object(), from]
+}
+
+/// The text of selected lines of the log: a line an event, its columns parted by tabs.
+fn lines_copied(events: &[LogEvent], a: crate::select::Spot, b: crate::select::Spot) -> String {
+    let texts: std::collections::HashMap<usize, [String; 5]> = (a.piece.min(b.piece) / 5..=a.piece.max(b.piece) / 5).filter_map(|i| events.get(i).map(|e| (i, line_texts(e)))).collect();
+    crate::select::copy_text(a, b, |k| {
+        let text = texts.get(&(k / 5))?[k % 5].as_str();
+        (!text.is_empty()).then_some(crate::select::Bit { sep: if k % 5 == 0 { "\n" } else { "\t" }, lead: "", text })
+    })
 }
 
 /// One event in two lines (a narrow page): who and what happened, with the time at the right; below, what it happened to
@@ -362,14 +382,14 @@ fn event_row(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
         ui.allocate_ui_with_layout(egui::vec2(room.max(60.0), 20.0), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let who = who_of(e);
-            ui.add(egui::Label::new(RichText::new(&who).font(font(13.5)).strong().color(pal.text)).truncate());
+            ui.add(egui::Label::new(RichText::new(&who).font(font(13.5)).strong().color(pal.text)).truncate().selectable(true));
             if !e.who_name.is_empty() {
-                ui.add(egui::Label::new(RichText::new(&e.who).font(font(12.0)).color(pal.subtle)).truncate());
+                ui.add(egui::Label::new(RichText::new(&e.who).font(font(12.0)).color(pal.subtle)).truncate().selectable(true));
             }
-            ui.add(egui::Label::new(RichText::new(e.sentence()).font(font(13.5)).color(if is_bad(e.kind) { pal.danger } else { pal.text })).truncate());
+            ui.add(egui::Label::new(RichText::new(e.sentence()).font(font(13.5)).color(if is_bad(e.kind) { pal.danger } else { pal.text })).truncate().selectable(true));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(time).font(font(12.5)).color(pal.subtle));
+            ui.add(egui::Label::new(RichText::new(time).font(font(12.5)).color(pal.subtle)).selectable(true));
         });
     });
     let mut below = e.object();
@@ -378,7 +398,7 @@ fn event_row(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
         below = if below.is_empty() { from } else { format!("{below}  ·  {from}") };
     }
     if !below.is_empty() {
-        ui.add(egui::Label::new(RichText::new(below).font(font(12.5)).color(pal.subtle)).wrap());
+        ui.add(egui::Label::new(RichText::new(below).font(font(12.5)).color(pal.subtle)).wrap().selectable(true));
     }
     ui.add_space(4.0);
 }

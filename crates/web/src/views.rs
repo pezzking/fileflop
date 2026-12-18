@@ -1885,7 +1885,7 @@ impl FileflopApp {
                 self.actions.push(Action::Open(e.clone()));
             }
             ui.add_space(8.0);
-            ui.add(egui::Label::new(RichText::new(&e.name).font(font(16.0)).color(pal.text)).wrap());
+            ui.add(egui::Label::new(RichText::new(&e.name).font(font(16.0)).color(pal.text)).wrap().selectable(true));
             ui.label(RichText::new(e.kind.label(&e.name)).font(font(12.5)).color(pal.subtle));
             ui.add_space(8.0);
 
@@ -1918,7 +1918,7 @@ impl FileflopApp {
                 }
                 let with: Vec<String> = self.shares_of(&rel).iter().map(|s| s.receiver()).collect();
                 if !with.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(tf("Shared with {names}", &[("names", &with.join(", "))])).font(font(12.5)).color(pal.subtle)).wrap());
+                    ui.add(egui::Label::new(RichText::new(tf("Shared with {names}", &[("names", &with.join(", "))])).font(font(12.5)).color(pal.subtle)).wrap().selectable(true));
                 }
             }
             ui.add_space(10.0);
@@ -1961,7 +1961,7 @@ impl FileflopApp {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let (cell, _) = ui.allocate_exact_size(egui::vec2(80.0, 18.0), Sense::hover());
                     ui.painter().text(cell.left_center(), Align2::LEFT_CENTER, label, font(12.5), pal.faint);
-                    ui.add(egui::Label::new(RichText::new(value).font(font(12.5)).color(pal.text)).wrap());
+                    ui.add(egui::Label::new(RichText::new(value).font(font(12.5)).color(pal.text)).wrap().selectable(true));
                 });
             }
             ui.add_space(12.0);
@@ -2052,7 +2052,7 @@ impl FileflopApp {
                 Some(Some(Ok(_))) => t("Not known: it took too long.").to_string(),
                 Some(Some(Err(_))) => t("Not known: the server didn't say.").to_string(),
             };
-            ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
+            ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap().selectable(true));
         });
     }
 

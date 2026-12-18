@@ -534,16 +534,17 @@ pub fn elided_left(p: &egui::Painter, text: &str, font: egui::FontId, color: Col
 
 /// The lock of a setting from the environment, and, with room for it, its variable before it, at the right end
 /// of `rect`, leaving `keep` for what is at the left. Where the drawing begins.
-fn lock_chip(p: &egui::Painter, rect: Rect, var: Option<&str>, keep: f32, pal: &Pal) -> f32 {
+fn lock_chip(ui: &mut Ui, rect: Rect, var: Option<&str>, keep: f32, pal: &Pal) -> f32 {
     let lock = Rect::from_center_size(Pos2::new(rect.max.x - 16.0, rect.center().y), egui::vec2(14.0, 14.0));
-    icons::draw(p, lock, Icon::Lock, pal.subtle);
+    icons::draw(ui.painter(), lock, Icon::Lock, pal.subtle);
     let mut left = lock.min.x;
     if let Some(v) = var.filter(|_| rect.width() >= 360.0) {
         let room = (lock.min.x - 8.0) - (rect.min.x + keep);
         if room > 40.0 {
-            let g = elided_left(p, v, mono(11.0), pal.faint, room);
+            let g = elided_left(ui.painter(), v, mono(11.0), pal.faint, room);
             left = lock.min.x - 8.0 - g.size().x;
-            p.galley(Pos2::new(left, rect.center().y - g.size().y / 2.0), g, pal.faint);
+            // (The variable can be selected and copied whole, to look it up in the configuration.)
+            crate::select::one(ui, ui.scope_id().with(("locked-var", v)), Pos2::new(left, rect.center().y - g.size().y / 2.0), g, pal.faint, v, *pal);
         }
     }
     left
@@ -558,15 +559,20 @@ pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, var: Op
     }
     let h = ui.painter().layout_no_wrap("Ag".into(), font(14.0), pal.text).size().y + 14.0;
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
-    let p = ui.painter();
-    p.rect(rect, CornerRadius::same(6), pal.raised, Stroke::NONE, StrokeKind::Inside);
+    ui.painter().rect(rect, CornerRadius::same(6), pal.raised, Stroke::NONE, StrokeKind::Inside);
     let (text, color) = if secret { (t("Set"), pal.subtle) } else if value.is_empty() { (t("Empty"), pal.faint) } else { (value, pal.text) };
     // (The value keeps at least half the field, and all of itself when it is short.)
-    let need = text_width(p, text, font(14.0)) + 20.0;
+    let need = text_width(ui.painter(), text, font(14.0)) + 20.0;
     let keep = need.min(rect.width() / 2.0).max(20.0);
-    let left = lock_chip(p, rect, var, keep, pal);
-    let g = elided(p, text, font(14.0), color, left - rect.min.x - 18.0);
-    p.galley(Pos2::new(rect.min.x + 10.0, rect.center().y - g.size().y / 2.0), g, color);
+    let left = lock_chip(ui, rect, var, keep, pal);
+    let g = elided(ui.painter(), text, font(14.0), color, left - rect.min.x - 18.0);
+    let at = Pos2::new(rect.min.x + 10.0, rect.center().y - g.size().y / 2.0);
+    if secret || value.is_empty() {
+        ui.painter().galley(at, g, color);
+    } else {
+        // (A value the environment gives can be selected and copied.)
+        crate::select::one(ui, ui.scope_id().with(("locked-value", label, var)), at, g, color, value, *pal);
+    }
     resp.on_hover_text(tip)
 }
 
@@ -598,7 +604,7 @@ pub fn lock_and_var(ui: &mut Ui, var: Option<&str>, pal: &Pal) {
     icons::draw(ui.painter(), lock, Icon::Lock, pal.subtle);
     if let Some(v) = var {
         let g = elided_left(ui.painter(), v, mono(11.0), pal.faint, (lock.min.x - 8.0 - r.min.x).max(8.0));
-        ui.painter().galley(Pos2::new(lock.min.x - 8.0 - g.size().x, r.center().y - g.size().y / 2.0), g, pal.faint);
+        crate::select::one(ui, ui.scope_id().with(("locked-var", v)), Pos2::new(lock.min.x - 8.0 - g.size().x, r.center().y - g.size().y / 2.0), g, pal.faint, v, *pal);
     }
 }
 
