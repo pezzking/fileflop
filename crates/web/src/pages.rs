@@ -766,6 +766,8 @@ impl FileflopApp {
         }
 
         let area = ui.available_rect_before_wrap().shrink2(egui::vec2(18.0, 14.0));
+        // (A file shown in full as a PDF: a line and a button at the foot, `as_pdf.rs`.)
+        let area = self.as_pdf_band(ui, &e, area);
         let stage = if pal.dark { Color32::from_rgb(11, 13, 18) } else { Color32::from_rgb(236, 239, 246) };
         // (Markdown is shown as its text while finding: the formatted view has no one place for each find.)
         let as_text = self.md_as_text || v.find.open;

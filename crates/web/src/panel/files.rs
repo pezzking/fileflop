@@ -16,7 +16,7 @@ pub const PAGE: super::Page = super::Page {
     kind: super::Kind::Cards,
     words: &[
         (tl("Previews"), &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", tl("Installed"), tl("Thumbnails"), tl("Office files")]),
-        (tl("Office editors"), &[tl("Editing in the browser"), tl("Edit in"), "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", tl("Check again"), tl("No editor here opens")]),
+        (tl("Office editors"), &[tl("Editing in the browser"), tl("Edit in"), "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", tl("Check again"), tl("Shown in full"), "PDF"]),
         (tl("Custom builds"), &[]),
     ],
     env: &[],

@@ -748,6 +748,8 @@ pub struct FileflopApp {
     pub narrow: bool,
     pub tiny: bool,
     pub viewer: Option<Viewer>,
+    /// The PDF of all the pages of the file looked at, when the table shows it so (`as_pdf.rs`).
+    pub as_pdf: crate::as_pdf::AsPdf,
     /// The page's own editor for a text or code file (`textedit.rs`), over everything else while open.
     pub text_editor: Option<crate::textedit::TextEditor>,
     /// Two text files being compared (the whole window).
@@ -871,6 +873,7 @@ impl FileflopApp {
             narrow: false,
             tiny: false,
             viewer: None,
+            as_pdf: None,
             text_editor: None,
             compare: None,
             md_as_text: false,
@@ -3218,6 +3221,10 @@ impl FileflopApp {
     /// Looks at a file. A name of no known kind is read as text; when it isn't text, the viewer says so, or
     /// (`download_binary`: a double-click) it is downloaded at once instead.
     pub fn look_at(&mut self, e: Entry, download_binary: bool) {
+        // (All the pages, as a PDF, asked for beside the picture of the first.)
+        if self.shows_as_pdf(&e) {
+            self.ask_as_pdf(&e);
+        }
         let path = e.path.clone();
         let (root, p) = self.read_at(&path);
         let shown = move |app: &mut FileflopApp, content: ViewContent| {

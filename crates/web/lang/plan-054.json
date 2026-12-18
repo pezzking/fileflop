@@ -1,0 +1,74 @@
+{
+  "Open all pages": {
+    "nl": "Alle pagina's openen",
+    "de": "Alle Seiten öffnen",
+    "fr": "Ouvrir toutes les pages",
+    "es": "Abrir todas las páginas"
+  },
+  "Opens the PDF in a new tab": {
+    "nl": "Opent de PDF in een nieuw tabblad",
+    "de": "Öffnet das PDF in einem neuen Tab",
+    "fr": "Ouvre le PDF dans un nouvel onglet",
+    "es": "Abre el PDF en una pestaña nueva"
+  },
+  "Shown as a PDF made from the original. To change it, download the original.": {
+    "nl": "Getoond als PDF, gemaakt van het origineel. Download het origineel om het te wijzigen.",
+    "de": "Als PDF gezeigt, aus dem Original erstellt. Laden Sie das Original herunter, um es zu ändern.",
+    "fr": "Affiché en PDF créé à partir de l'original. Pour le modifier, téléchargez l'original.",
+    "es": "Se muestra como un PDF creado a partir del original. Para cambiarlo, descargue el original."
+  },
+  "Making a PDF of all the pages…": {
+    "nl": "PDF van alle pagina's maken…",
+    "de": "PDF aller Seiten wird erstellt…",
+    "fr": "Création d'un PDF de toutes les pages…",
+    "es": "Creando un PDF de todas las páginas…"
+  },
+  "This file is too big to show all its pages. Download it to see them.": {
+    "nl": "Dit bestand is te groot om alle pagina's te tonen. Download het om ze te zien.",
+    "de": "Diese Datei ist zu groß, um alle Seiten zu zeigen. Laden Sie sie herunter, um sie zu sehen.",
+    "fr": "Ce fichier est trop volumineux pour afficher toutes ses pages. Téléchargez-le pour les voir.",
+    "es": "Este archivo es demasiado grande para mostrar todas sus páginas. Descárguelo para verlas."
+  },
+  "Making a PDF of it took too long. Download it to see all the pages.": {
+    "nl": "Het maken van een PDF duurde te lang. Download het om alle pagina's te zien.",
+    "de": "Das Erstellen eines PDFs hat zu lange gedauert. Laden Sie die Datei herunter, um alle Seiten zu sehen.",
+    "fr": "La création du PDF a pris trop de temps. Téléchargez-le pour voir toutes les pages.",
+    "es": "Crear el PDF tardó demasiado. Descárguelo para ver todas las páginas."
+  },
+  "All its pages can't be shown here. Download it to see them.": {
+    "nl": "Niet alle pagina's kunnen hier getoond worden. Download het om ze te zien.",
+    "de": "Hier können nicht alle Seiten gezeigt werden. Laden Sie die Datei herunter, um sie zu sehen.",
+    "fr": "Toutes ses pages ne peuvent pas être affichées ici. Téléchargez-le pour les voir.",
+    "es": "Aquí no se pueden mostrar todas sus páginas. Descárguelo para verlas."
+  },
+  "{editor} opens {kinds} files as a copy: saving writes a .{to} beside the original, which stays as it is.": {
+    "nl": "{editor} opent {kinds}-bestanden als kopie: opslaan schrijft een .{to} naast het origineel, dat blijft zoals het is.",
+    "de": "{editor} öffnet {kinds}-Dateien als Kopie: Beim Speichern entsteht eine .{to} neben dem Original, das unverändert bleibt.",
+    "fr": "{editor} ouvre les fichiers {kinds} en tant que copie : l'enregistrement crée un .{to} à côté de l'original, qui reste tel quel.",
+    "es": "{editor} abre los archivos {kinds} como una copia: al guardar se crea un .{to} junto al original, que queda como está."
+  },
+  "{kinds} files are shown in full, as a PDF that LibreOffice makes of them.": {
+    "nl": "{kinds}-bestanden worden volledig getoond, als PDF die LibreOffice ervan maakt.",
+    "de": "{kinds}-Dateien werden vollständig gezeigt, als PDF, das LibreOffice daraus erstellt.",
+    "fr": "Les fichiers {kinds} sont affichés en entier, sous forme de PDF créé par LibreOffice.",
+    "es": "Los archivos {kinds} se muestran completos, como un PDF que LibreOffice crea a partir de ellos."
+  },
+  "{kinds} files only show a picture of their first page when one can be made, and can be downloaded.": {
+    "nl": "{kinds}-bestanden tonen alleen een afbeelding van hun eerste pagina als die gemaakt kan worden, en kunnen gedownload worden.",
+    "de": "{kinds}-Dateien zeigen nur ein Bild ihrer ersten Seite, wenn eines erstellt werden kann, und lassen sich herunterladen.",
+    "fr": "Les fichiers {kinds} n'affichent qu'une image de leur première page quand elle peut être créée, et peuvent être téléchargés.",
+    "es": "Los archivos {kinds} solo muestran una imagen de su primera página cuando se puede crear, y se pueden descargar."
+  },
+  "With LibreOffice installed and on, more of them open in full.": {
+    "nl": "Met LibreOffice geïnstalleerd en aan worden er meer volledig geopend.",
+    "de": "Mit installiertem und eingeschaltetem LibreOffice öffnen sich mehr davon vollständig.",
+    "fr": "Avec LibreOffice installé et activé, davantage s'ouvrent en entier.",
+    "es": "Con LibreOffice instalado y activado, más de ellos se abren completos."
+  },
+  "Shown in full": {
+    "nl": "Volledig getoond",
+    "de": "Vollständig gezeigt",
+    "fr": "Affiché en entier",
+    "es": "Mostrado completo"
+  }
+}

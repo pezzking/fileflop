@@ -3,14 +3,15 @@
 //! its messages (`<prefix>:ready`, `<prefix>:open`, …) and the endings it opens. Taking an editor out of
 //! Fileflop is taking its line out here. The endings are the same as those the table of endings gives the
 //! editor (`fileflop_shared::endings`, plan 042), which a test below holds; they are what each editor's own
-//! list of files it opens says (read from the builds in the image).
+//! list of files it opens says (read from the builds in the image), and two DeckCraft is handed as a `.pptx`
+//! (plan 054): a `.pptm` under that name, an `.odp` made into one by LibreOffice first (`endings::Handed`).
 
 use crate::editors::Editor;
 
 pub const EDITORS: &[Editor] = &[
     Editor { folder: "wordcraft", name: "WordCraft", prefix: "wordcraft", endings: &["docx", "docm", "dotx", "dotm", "doc", "odt", "ott", "fodt", "rtf"] },
     Editor { folder: "gridcraft", name: "GridCraft", prefix: "gridcraft", endings: &["xlsx", "xlsm", "xlsb", "xls", "ods", "csv", "tsv"] },
-    Editor { folder: "deckcraft", name: "DeckCraft", prefix: "deckcraft", endings: &["pptx", "potx", "ppsx", "ppt", "pot", "pps", "deckcraft"] },
+    Editor { folder: "deckcraft", name: "DeckCraft", prefix: "deckcraft", endings: &["pptx", "potx", "ppsx", "ppt", "pot", "pps", "deckcraft", "pptm", "odp"] },
     Editor { folder: "pdfcraft", name: "PdfCraft", prefix: "pdfcraft", endings: &["pdf"] },
 ];
 

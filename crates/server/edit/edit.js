@@ -95,13 +95,23 @@
     viewing = false;
     $('edit').hidden = true;
     sayOpen(false);
-    if (info && !maySave) {
-      $('note').textContent = info.copies
-        ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
-        : 'You can look at this file, but changes can\'t be saved. ' + info.why;
-      $('note').hidden = false;
-    }
+    showNote();
     setState();
+  }
+
+  /** The line under the bar: what the place allows (when editing and saving over the file isn't), and what
+   *  the server says about a file handed to the editor under another name (macros that aren't kept). */
+  function showNote() {
+    if (!info) return;
+    const lines = [];
+    if (!viewing && !maySave) {
+      lines.push(info.copies
+        ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
+        : 'You can look at this file, but changes can\'t be saved. ' + info.why);
+    }
+    if (info.note && current && current.handed) lines.push(info.note);
+    $('note').textContent = lines.join(' ');
+    $('note').hidden = !lines.length;
   }
 
   // ───────── who else has it open ─────────
@@ -233,10 +243,21 @@
     return r.json();
   }
 
-  async function getBytes() {
-    const r = await fetch('/api/file?' + new URLSearchParams({ root: current.root, path: current.path, mode: 'raw' }), { credentials: 'same-origin', cache: 'no-store' });
-    if (!r.ok) throw new Error(await problemText(r));
-    return r.arrayBuffer();
+  /** The file's bytes; `made`: the copy LibreOffice makes for the editor (an .odp as a .pptx), asked for
+   *  again while the server says it is being made. */
+  async function getBytes(made) {
+    const q = new URLSearchParams({ root: current.root, path: current.path });
+    if (!made) q.set('mode', 'raw');
+    for (let tries = 0; ; tries++) {
+      const r = await fetch((made ? '/api/edit/made?' : '/api/file?') + q, { credentials: 'same-origin', cache: 'no-store' });
+      if (made && r.status === 503 && tries < 150) {
+        $('loading-text').textContent = 'Making a copy ' + info.editor_name + ' can open';
+        await new Promise((go) => setTimeout(go, 2000));
+        continue;
+      }
+      if (!r.ok) throw new Error(await problemText(r));
+      return r.arrayBuffer();
+    }
   }
 
   /** Sends a file to the server; the answer, or a conflict to ask about, or an error with plain words. */
@@ -278,8 +299,8 @@
 
   /** The file as it is now: its stamp, asked first (a change meanwhile makes the later save ask), and its bytes. */
   async function readFile() {
-    const stamp = (await getInfo(current.root, current.path)).stamp;
-    return { stamp, bytes: await getBytes() };
+    const now = await getInfo(current.root, current.path);
+    return { stamp: now.stamp, bytes: await getBytes(now.made) };
   }
 
   async function sendFile() {
@@ -289,7 +310,8 @@
       ahead = null;
       const { stamp, bytes } = (early && await early) || await readFile();
       current.stamp = stamp;
-      toEditor({ type: info.prefix + ':open', name: current.name, bytes }, [bytes]);
+      // (A file the editor reads under another name gets that name: its saves of it go beside the file.)
+      toEditor({ type: info.prefix + ':open', name: current.handed || current.name, bytes }, [bytes]);
       opened = true;
       $('loading').hidden = true;
       setState();
@@ -335,13 +357,14 @@
     // An old .doc, .xls or .ppt is never written over with a file of the newer kind under its old name (a
     // program opening it would go by the name): the save is that file under the newer kind's name, beside it,
     // and the editor's next saves of the old name go there.
-    const newer = newerKind(given, bytes);
+    // (So is a save of the name the editor was handed the file under, a .pptm's or an .odp's as a .pptx.)
+    const newer = newerKind(given, bytes) || (current.handed && given === current.handed ? given : null);
     const name = newer || given;
     // The opened file is replaced without asking only when the editor saves it under the name it was sent
     // (or last saved as, or the name it knows a copy by that was stored under another) and says it isn't an
     // export. Anything else is a file of its own beside it.
     const isDoc = (name === current.name || (!newer && name === current.alias)) && m.export !== true;
-    const own = (given === current.name || given === current.alias) && m.export !== true;
+    const own = (given === current.name || given === current.alias || given === current.handed) && m.export !== true;
     const becomesDoc = isDoc || (newer !== null && own) || m.saveAs === true || m.export === false;
     const target = isDoc ? current.name : name;
     let how;
@@ -495,18 +518,15 @@
       return;
     }
     current = { root: info.root, path: info.path, dir: info.dir, name: info.name, stamp: info.stamp, place: info.place };
+    if (info.handed && info.handed !== info.name) current.handed = info.handed;
     maySave = info.may_save;
     showFile();
     sayOpen(false);
     if (viewing) {
       $('edit').hidden = false;
       $('edit').addEventListener('click', stopViewing);
-    } else if (!maySave) {
-      $('note').textContent = info.copies
-        ? 'You can look here, but not change this file. Saving keeps a copy in ' + info.copies + '.'
-        : 'You can look at this file, but changes can\'t be saved. ' + info.why;
-      $('note').hidden = false;
     }
+    showNote();
     $('loading-text').textContent = 'Starting ' + info.editor_name;
     setState();
     window.addEventListener('message', onMessage);
@@ -520,7 +540,7 @@
     const asked = { host: 'parent', author: info.author, embedded: '1' };
     if (viewing) asked.mode = 'view';
     f.src = '/editors/' + encodeURIComponent(info.editor) + '/?' + new URLSearchParams(asked);
-    ahead = getBytes().then((bytes) => ({ stamp: info.stamp, bytes }), () => null);
+    ahead = getBytes(info.made).then((bytes) => ({ stamp: info.stamp, bytes }), () => null);
     // (An editor not in the browser's cache yet is up to 25 MB: on a slow line that takes minutes.)
     slowTimer = setTimeout(() => {
       $('loading-text').textContent = 'Downloading ' + info.editor_name + '. Only the first time takes this long';

@@ -56,7 +56,7 @@ const MOST_PLACES: usize = 50;
 const LOOK: &[&str] = &[
     "state", "list", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "zip", "file", "remote/list", "remote/file", "people", "groups", "shares", "comments", "events", "pads",
     "pads/removed", "pad", "pad/since", "pad/versions", "pad/version", "search", "starred",
-    "edit",
+    "edit", "as-pdf",
 ];
 /// Routes a key that may change things may send (POST).
 const CHANGE: &[&str] = &[

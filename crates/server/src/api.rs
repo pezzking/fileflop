@@ -457,7 +457,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         rights: user.map(|u| switched(app, rights(app, u))).unwrap_or_default(),
         mail: user.map(|u| crate::mail::info(app, u)).unwrap_or_default(),
         looks: crate::control::looks(app),
-        editors: if user.is_some() { crate::editors::infos() } else { Vec::new() },
+        editors: if user.is_some() { crate::editors::infos(app.helpers().soffice.is_some()) } else { Vec::new() },
     }
 }
 
@@ -795,6 +795,58 @@ fn file(req: Request, app: &App, user: &User) {
             Ok((f, len)) => crate::share::send_from(req, f, len, mark, &name),
             Err(e) => respond(req, unread(e)),
         },
+    }
+}
+
+/// `GET /api/as-pdf?root=&path=`: all the pages of a file the table shows as a PDF (an Apple Pages, Numbers
+/// or Keynote file), made by LibreOffice and kept (converted.rs). Checked as looking at a file in a tab of its
+/// own is (`file`, `mode=inline`): no download right needed. `&ask=1`: only where it is, as
+/// `{"state":"ready"|"making"|"failed","why":…}`, for the page to offer it once it is there. Without it the
+/// PDF, or 503 while it is being made (ask again), or 422 with a plain sentence.
+fn as_pdf(req: Request, app: &App, user: &User) {
+    use crate::converted::{State, Why};
+    let r = (|| {
+        let (p, path) = item_of(&req, app, user)?;
+        let name = model::shown_name(&path);
+        if path.is_dir() || !fileflop_shared::endings::of(&name).as_pdf {
+            return Err(bad("Only Pages, Numbers and Keynote files are shown as a PDF."));
+        }
+        let asking = q(&req, "ask") == "1";
+        let state = crate::converted::ask(&path, crate::converted::To::Pdf, app.helpers().soffice.as_deref(), crate::converted::ASK_WAIT);
+        if !asking && matches!(state, State::Ready(_)) && p.lent() {
+            crate::collection_share::noted(user, &p, &path, true);
+        }
+        Ok((state, name, asking))
+    })();
+    let (state, name, asking) = match r {
+        Ok(x) => x,
+        Err(a) => return respond(req, a),
+    };
+    #[derive(serde::Serialize)]
+    struct Said {
+        state: &'static str,
+        why: Option<Why>,
+    }
+    if asking {
+        let said = match state {
+            State::Ready(_) => Said { state: "ready", why: None },
+            State::Making => Said { state: "making", why: None },
+            State::Failed(why) => Said { state: "failed", why: Some(why) },
+        };
+        return respond(req, json(&said).with_header(header("Cache-Control", "no-store")));
+    }
+    match state {
+        State::Ready(kept) => match sealed::own_open(&kept) {
+            Ok((f, len)) => {
+                let shown = format!("{}.pdf", name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(&name));
+                let disposition = format!("inline; filename*=UTF-8''{}", url_encode(&shown).replace('/', "%2F"));
+                let headers = vec![header("Content-Type", "application/pdf"), header("Content-Disposition", &disposition), header("X-Content-Type-Options", "nosniff"), header("Cache-Control", "private, no-cache")];
+                crate::parts::send(req, f, len, None, headers)
+            }
+            Err(_) => respond(req, problem(422, "The PDF made of this file can't be read. Download the original instead.")),
+        },
+        State::Making => respond(req, problem(503, "The PDF is being made. Try again in a moment.").with_header(header("Retry-After", "2"))),
+        State::Failed(why) => respond(req, problem(422, crate::converted::why_text(why))),
     }
 }
 
@@ -2385,6 +2437,8 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("text/save", true) => crate::editors::save_text(req, app, &user),
         ("zip", false) => zip_list(req, app, &user),
         ("file", false) => file(req, app, &user),
+        // All the pages of an Apple file, as a PDF LibreOffice makes (converted.rs, plan 054).
+        ("as-pdf", false) => as_pdf(req, app, &user),
         ("op", true) => op(req, app, &user),
         ("upload", true) => upload(req, app, &user),
         // Big files in pieces that go on where they stopped (upload_pieces.rs).
@@ -2492,6 +2546,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         // "Edit in …" (editors.rs).
         ("edit", false) => crate::editors::info(req, app, &user),
         ("edit/save", true) => crate::editors::save(req, app, &user),
+        ("edit/made", false) => crate::editors::made(req, app, &user),
         _ => respond(req, problem(404, "Not here.")),
     }
 }

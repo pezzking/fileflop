@@ -71,7 +71,7 @@ impl Helpers {
             ("vips", "vips", "Pictures of HEIC, AVIF, SVG, JPEG 2000 and EXR files", self.vips.as_ref()),
             ("magick", "ImageMagick", "Pictures of PSD and camera raw files, and others vips can't read", self.magick.as_ref()),
             ("ffmpeg", "FFmpeg", "A still of each video", self.ffmpeg.as_ref()),
-            ("soffice", "LibreOffice", "Pictures of office files, and the words of old ones for search", self.soffice.as_ref()),
+            ("soffice", "LibreOffice", "Pictures of office files, all pages of Apple's, .odp slides for DeckCraft, and the words of old ones for search", self.soffice.as_ref()),
             ("gs", "Ghostscript", "Pictures of PDFs, and their words for search", self.gs.as_ref()),
         ];
         if cfg!(target_os = "macos") {
@@ -542,10 +542,15 @@ pub(crate) fn cache_file(cache: &Path, path: &Path, md: &std::fs::Metadata, edge
 }
 
 /// The pictures kept of a file, or of the files in a folder (links not followed, at most `FORGET_MOST`
-/// looked at), go away: called just before they are deleted for good.
+/// looked at), go away: called just before they are deleted for good. So does what LibreOffice made of them
+/// (`converted.rs`).
 pub fn forget(path: &Path, cache: Option<&Path>) {
     const FORGET_MOST: usize = 100_000;
-    let Some(cache) = cache.filter(|c| c.is_dir()) else { return };
+    let cache = cache.filter(|c| c.is_dir());
+    let made = crate::converted::dir().is_dir();
+    if cache.is_none() && !made {
+        return;
+    }
     let mut todo = vec![path.to_path_buf()];
     let mut seen = 0;
     while let Some(p) = todo.pop() {
@@ -559,8 +564,11 @@ pub fn forget(path: &Path, cache: Option<&Path>) {
                 todo.extend(rd.flatten().map(|e| e.path()));
             }
         } else if md.is_file() {
-            for edge in [THUMB_EDGE, PREVIEW_EDGE] {
-                let _ = std::fs::remove_file(cache_file(cache, &p, &md, edge));
+            for edge in [THUMB_EDGE, PREVIEW_EDGE].into_iter().filter(|_| cache.is_some()) {
+                let _ = std::fs::remove_file(cache_file(cache.unwrap_or(Path::new("")), &p, &md, edge));
+            }
+            if made {
+                crate::converted::forget(&p, &md);
             }
         }
     }

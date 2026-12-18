@@ -2460,7 +2460,7 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
         assert!(!text.contains("RILEYS-OWN") && !text.contains("mine.txt") && !text.contains("Inner"), "{what}: {text}");
     };
     for path in ["/", "/Aside", "/Aside/mine.txt"] {
-        for what in ["list", "list/about", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit"] {
+        for what in ["list", "list/about", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit", "edit/made", "as-pdf"] {
             let (status, _, body) = get_as(member, &format!("/api/{what}?root={home}&path={path}"));
             refused(&format!("{what} {path}"), status, &body);
         }
