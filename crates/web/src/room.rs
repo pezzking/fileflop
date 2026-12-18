@@ -10,7 +10,7 @@ use crate::theme::{font, Pal};
 use crate::widgets::elided;
 use eframe::egui::{self, Pos2, Rect, Sense, Shape, Stroke, Ui};
 use fileflop_shared::api::Room;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// Changes heard are gathered this long before asking, and it is asked at most this often.
 const GATHER: Duration = Duration::from_millis(1500);
@@ -218,6 +218,40 @@ fn made_up_or(r: Room) -> Room {
 mod tests {
     use super::*;
     use fileflop_shared::api::Disk;
+
+    /// A browser has no `std::time::Instant` (the page stops at the first use): the page's files take theirs from
+    /// `web_time`. The tools that never run in a browser are left out.
+    #[test]
+    fn the_page_never_asks_the_systems_own_clock() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    files(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut all = Vec::new();
+        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+        assert!(all.len() > 40);
+        let wrong = ["std::time::Instant", "std::time::{Duration, Instant", "std::time::{Instant", "std::time::SystemTime", "SystemTime::now"];
+        for p in all {
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if ["picture.rs", "measure.rs", "net.rs"].contains(&name.as_str()) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&p).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                // (This test's own list.)
+                if line.contains("let wrong = [") || line.trim_start().starts_with("//") {
+                    continue;
+                }
+                assert!(!wrong.iter().any(|w| line.contains(w)), "{}:{}: the system's clock; use web_time", p.display(), n + 1);
+            }
+        }
+    }
 
     #[test]
     fn the_line_says_the_quota_or_else_the_disk() {
