@@ -1901,11 +1901,15 @@ impl FileflopApp {
                 if self.may_tab(&e) && icon_button(ui, Icon::Open, t("Open in a new tab"), &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
-                if self.address_of(&e).is_some() && icon_button(ui, Icon::Copy, t("Copy address"), &pal, false, true).clicked() {
-                    self.copy_address(&e);
-                }
             });
             self.edit_button(ui, &e);
+            // Its address in Fileflop (plan 052), apart from the sharing link above.
+            if self.address_of(&e).is_some() {
+                ui.add_space(6.0);
+                if soft_button(ui, t("Copy address"), Some(Icon::Copy), &pal, false).clicked() {
+                    self.copy_address(&e);
+                }
+            }
             // A folder of the person's own files can be shared with people here.
             if e.is_dir && self.root_kind() == Some(RootKind::Home) {
                 ui.add_space(6.0);

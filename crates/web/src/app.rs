@@ -1130,9 +1130,9 @@ impl FileflopApp {
     }
 
     pub fn sign_out(&mut self) {
-        self.address_forget();
         self.post("/api/sign-out", &(), |app, _: Result<bool, String>| {
             app.signed_out();
+            app.address_forget();
             app.load_state();
         });
     }

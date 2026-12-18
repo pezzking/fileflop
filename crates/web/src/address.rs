@@ -443,8 +443,7 @@ impl FileflopApp {
                 let start = crate::panel::PanelState::default().page;
                 let found = if page == start { Some(start) } else { crate::panel::pages().map(|p| p.id).find(|p| p == page) };
                 let Some(found) = found.filter(|_| self.is_admin()) else { return self.not_there() };
-                self.panel.page = found;
-                self.panel.show_list = false;
+                self.panel_page(found, None);
                 self.go(Place::Panel);
             }
         }
@@ -476,9 +475,21 @@ impl FileflopApp {
         why
     }
 
+    /// A collection shown couldn't be read (the page goes back to the files): the one line, and the bad
+    /// address is replaced, so back doesn't lead to it again.
+    pub(crate) fn address_place_failed(&mut self, why: String) -> String {
+        if matches!(self.address.told, Some(Where::Collection { .. })) {
+            self.address.told = None;
+            return crate::lang::look(NOT_THERE).to_string();
+        }
+        why
+    }
+
     /// Signed in now: to the address the page was opened at, when it holds one.
     pub(crate) fn address_entered(&mut self) {
         self.address.told = None;
+        // (What the start asked for first, a mount opened, comes before: the address is the last word.)
+        self.apply_actions();
         let f = net::fragment();
         // (A link from a mail, "#open=…", was followed already.)
         if f.trim_start_matches('#').starts_with('/') {
@@ -502,6 +513,11 @@ impl FileflopApp {
             }
             self.text_editor = None;
         }
+        // (A question asked about things of the place left goes with it; so do two files compared.)
+        if !matches!(self.dialog, Some(crate::app::Dialog::Welcome { .. })) {
+            self.dialog = None;
+        }
+        self.compare = None;
         if from_address(&fragment).is_some_and(|w| Some(&w) == self.address.told.as_ref()) {
             return;
         }
@@ -760,6 +776,70 @@ mod tests {
         // (Odd but fine: a slash at the end, and capitals in the codes.)
         assert_eq!(from_address("/files/home-u1/a%2fb%41/"), None);
         assert_eq!(from_address("/files/home-u1/%41b/"), Some(files("home-u1", &["Ab"], None, None)));
+    }
+
+    /// A page signed in as alice, with her own files listed at the top.
+    fn page() -> FileflopApp {
+        use crate::model::{kind_of, Entry};
+        use fileflop_shared::api::{Me, RootInfo, RootKind};
+        let mut app = FileflopApp::new(&egui::Context::default());
+        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
+        app.roots = vec![RootInfo { id: "home-u1".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
+        app.root = 0;
+        let entry = |name: &str, is_dir: bool| Entry { path: PathBuf::from("/").join(name), kind: kind_of(name, is_dir), name: name.into(), is_dir, size: 1, modified: 0 };
+        let generation = app.generation;
+        app.list_came(generation, 1, PathBuf::from("/"), Ok(vec![entry("Secret", true), entry("notes.txt", false), entry("setup.exe", false)]));
+        app.toasts.clear();
+        app
+    }
+
+    fn said(app: &FileflopApp) -> Vec<String> {
+        app.toasts.iter().map(|t| t.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_place_one_may_not_see_leads_to_the_top_with_one_line() {
+        let mut app = page();
+        app.go_address("#/files/home-u2/Projects");
+        assert_eq!(app.place, Place::Files(PathBuf::from("/")));
+        assert_eq!(said(&app), [NOT_THERE]);
+        assert!(app.address.told.is_none(), "the address is put right, not pushed");
+        // A folder the server won't list: the same line, never the server's reason.
+        let mut app = page();
+        app.go_address("#/files/home-u1/Secret");
+        assert_eq!(app.place, Place::Files(PathBuf::from("/Secret")));
+        let generation = app.generation;
+        app.list_came(generation, 9, PathBuf::from("/Secret"), Err("You may not read this folder.".into()));
+        assert_eq!(said(&app), [NOT_THERE]);
+        assert_eq!(app.place, Place::Files(PathBuf::from("/")));
+        // The control panel for someone who isn't an admin, a mount that isn't theirs, a bad address.
+        for a in ["/admin/people", "/storage/m1", "/files/home-u1/../x"] {
+            let mut app = page();
+            app.go_address(a);
+            assert_eq!(said(&app), [NOT_THERE], "{a}");
+            assert_eq!(app.place, Place::Files(PathBuf::from("/")), "{a}");
+        }
+    }
+
+    #[test]
+    fn an_address_only_looks() {
+        // A file the page shows itself: in the preview, and selected.
+        let mut app = page();
+        app.go_address("#/files/home-u1?open=notes.txt");
+        assert_eq!(app.viewer.as_ref().map(|v| v.entry.name.as_str()), Some("notes.txt"));
+        assert!(app.selection.contains(&PathBuf::from("/notes.txt")));
+        // One that would be downloaded (or opened in an editor's tab): only selected.
+        let mut app = page();
+        app.go_address("#/files/home-u1?open=setup.exe");
+        assert!(app.viewer.is_none() && app.text_editor.is_none() && app.dialog.is_none());
+        assert!(app.selection.contains(&PathBuf::from("/setup.exe")));
+        assert!(app.toasts.is_empty());
+        // A file that isn't there: the folder stays, with the line.
+        let mut app = page();
+        app.go_address("#/files/home-u1?select=gone.txt");
+        assert_eq!(app.place, Place::Files(PathBuf::from("/")));
+        assert_eq!(said(&app), [NOT_THERE]);
+        assert!(app.selection.is_empty());
     }
 
     #[test]
