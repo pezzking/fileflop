@@ -5,6 +5,7 @@
 use super::draft::Draft;
 use super::groups::{quota_mb, quota_typed};
 use crate::app::FileflopApp;
+use crate::lang::{t, tf};
 use crate::theme::font;
 use crate::widgets::*;
 use eframe::egui::{self, RichText, Ui};
@@ -59,7 +60,7 @@ impl QuotaDraft {
         match quota_mb(&self.typed, self.gb) {
             Some(mb) if mb > 0 => Some(mb),
             _ => {
-                self.error = Some(if self.gb { "Enter how many GB it may hold, like 50 or 1.5." } else { "Enter how many MB it may hold, as a whole number." }.into());
+                self.error = Some(if self.gb { t("Enter how many GB it may hold, like 50 or 1.5.") } else { t("Enter how many MB it may hold, as a whole number.") }.into());
                 None
             }
         }
@@ -131,11 +132,11 @@ impl FileflopApp {
             }
             ui.add_space(6.0);
             if let Some(var) = locked {
-                env_band(ui, "This setting comes from the environment.", true, &pal);
-                let now = if mb == 0 { "No quota".to_string() } else { format!("At most {}", quota_words(mb)) };
+                env_band(ui, t("This setting comes from the environment."), true, &pal);
+                let now = if mb == 0 { t("No quota").to_string() } else { tf("At most {size}", &[("size", &quota_words(mb))]) };
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(now).font(font(14.0)).color(pal.text));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| env_tag(ui, &format!("Set by the environment: {var}"), &pal));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| env_tag(ui, &tf("Set by the environment: {variable}", &[("variable", &var)]), &pal));
                 });
                 return;
             }
@@ -146,7 +147,7 @@ impl FileflopApp {
             if d.on {
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("At most").font(font(13.0)).color(pal.text));
+                    ui.label(RichText::new(t("At most")).font(font(13.0)).color(pal.text));
                     ui.add(egui::TextEdit::singleline(&mut d.typed).hint_text("50").desired_width(90.0).font(font(13.5)).margin(egui::Margin::symmetric(8, 5)));
                     // (The number stays as typed when the unit changes.)
                     if let Some(unit) = segmented_line(ui, &[("mb", "MB"), ("gb", "GB")], if d.gb { "gb" } else { "mb" }, &pal) {
@@ -158,7 +159,7 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if ui.add_enabled_ui(d.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+            if ui.add_enabled_ui(d.dirty(), |ui| primary_button(ui, t("Save"), None, None)).inner.clicked() {
                 save = true;
             }
         });
@@ -180,9 +181,9 @@ impl FileflopApp {
                 (Ok(()), Some(d)) => {
                     d.sent(sent, "");
                     d.error = None;
-                    app.toast("Saved");
+                    app.toast(t("Saved"));
                 }
-                (Ok(()), None) => app.toast("Saved"),
+                (Ok(()), None) => app.toast(t("Saved")),
                 (Err(e), Some(d)) => d.error = Some(e),
                 (Err(e), None) => app.oops(e),
             }

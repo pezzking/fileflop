@@ -3,7 +3,7 @@
 //! adding a person. Syncing with the directory and the places of files: users.rs.
 
 use super::draft::Draft;
-use crate::lang::tl;
+use crate::lang::{t, tf, tl, tn};
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::Icon;
 use crate::theme::{font, Pal};
@@ -17,10 +17,10 @@ pub const PAGE: super::Page = super::Page {
     id: "people", title: tl("Users"), line: tl("Accounts that can sign in, their role, where their files are, and when they expire."), icon: Icon::Person, draw: FileflopApp::people_page,
     kind: super::Kind::List,
     words: &[
-        ("", &["Find a user", "New user", "Username", "Full name", "Admin: can open the control panel", "E-mail", "Company", "Account expires", "Note", "Set password", "Make admin", "Disable", "Linked sign-in", "Delete account", "Choose a folder…", "Back to the default"]),
-        ("Where new users' files go", &["Fileflop's own storage", "Folder for each user, inside it"]),
-        ("Storage quota for everyone's files", &["Limit how much each user's files may hold"]),
-        ("Accounts from the directory", &["Sync users now"]),
+        ("", &[tl("Find a user"), tl("New user"), tl("Username"), tl("Full name"), tl("Admin: can open the control panel"), tl("E-mail"), tl("Company"), tl("Account expires"), tl("Note"), tl("Set password"), tl("Make admin"), tl("Disable"), tl("Linked sign-in"), tl("Delete account"), tl("Choose a folder…"), tl("Back to the default")]),
+        (tl("Where new users' files go"), &[tl("Fileflop's own storage"), tl("Folder for each user, inside it")]),
+        (tl("Storage quota for everyone's files"), &[tl("Limit how much each user's files may hold")]),
+        (tl("Accounts from the directory"), &[tl("Sync users now")]),
     ],
     env: &[("Where new users' files go", &[HOME_TEMPLATE]), ("Storage quota for everyone's files", &[HOME_QUOTA_MB]), ("Accounts from the directory", &[LDAP_SYNC_HOURS])],
     tag: None,
@@ -43,13 +43,13 @@ pub enum Column {
 impl Column {
     fn label(self) -> &'static str {
         match self {
-            Column::Name => "Name",
-            Column::Email => "E-mail",
-            Column::Company => "Company",
-            Column::Role => "Role",
-            Column::Made => "Added",
-            Column::LastSignIn => "Last sign-in",
-            Column::EndsOn => "Expires",
+            Column::Name => t("Name"),
+            Column::Email => t("E-mail"),
+            Column::Company => t("Company"),
+            Column::Role => t("Role"),
+            Column::Made => t("Added"),
+            Column::LastSignIn => t("Last sign-in"),
+            Column::EndsOn => t("Expires"),
         }
     }
     /// Its width; the name takes what is left.
@@ -60,7 +60,7 @@ impl Column {
             Column::Company => 104.0,
             Column::Role => 66.0,
             Column::Made => 92.0,
-            Column::LastSignIn => 104.0,
+            Column::LastSignIn => 124.0,
             Column::EndsOn => 92.0,
         }
     }
@@ -161,7 +161,7 @@ fn last_day(ends_on: &str) -> String {
 
 fn last_sign_in(secs: u64) -> String {
     if secs == 0 {
-        "never".into()
+        t("never").into()
     } else {
         fileflop_shared::model::human_time(secs)
     }
@@ -169,11 +169,22 @@ fn last_sign_in(secs: u64) -> String {
 
 fn how_they_sign_in(u: &UserView) -> &'static str {
     match (u.has_password, u.linked, u.directory) {
-        (_, true, true) => "OIDC and LDAP",
-        (_, true, false) => "signs in through OIDC",
-        (_, false, true) => "signs in through LDAP",
-        (true, false, false) => "signs in with a password",
-        (false, false, false) => "no password yet",
+        (_, true, true) => t("OIDC and LDAP"),
+        (_, true, false) => t("signs in through OIDC"),
+        (_, false, true) => t("signs in through LDAP"),
+        (true, false, false) => t("signs in with a password"),
+        (false, false, false) => t("no password yet"),
+    }
+}
+
+/// The same for the "Sign-in" row of the account card (begins with a capital).
+fn how_they_sign_in_row(u: &UserView) -> &'static str {
+    match (u.has_password, u.linked, u.directory) {
+        (_, true, true) => t("OIDC and LDAP"),
+        (_, true, false) => t("Through OIDC"),
+        (_, false, true) => t("Through LDAP"),
+        (true, false, false) => t("With a password"),
+        (false, false, false) => t("No password yet"),
     }
 }
 
@@ -252,12 +263,12 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 let count = self.admin.users.len();
-                let words = if count == 1 { "1 user".to_string() } else { format!("{count} users") };
-                let button = text_width(ui.painter(), "New user", font(14.5)) + 62.0;
+                let words = tn(count, "1 user", "{n} users");
+                let button = text_width(ui.painter(), t("New user"), font(14.5)) + 62.0;
                 let words_w = text_width(ui.painter(), &words, font(12.5)) + 12.0;
-                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text("Find a user").desired_width((ui.available_width() - words_w - button - 8.0).clamp(110.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                ui.add(egui::TextEdit::singleline(&mut self.forms.people.search).hint_text(t("Find a user")).desired_width((ui.available_width() - words_w - button - 8.0).clamp(110.0, 320.0)).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if primary_button(ui, "New user", Some(Icon::Plus), None).clicked() {
+                    if primary_button(ui, t("New user"), Some(Icon::Plus), None).clicked() {
                         self.forms.adding = Some("people");
                         self.forms.user_error = None;
                     }
@@ -323,7 +334,7 @@ impl FileflopApp {
         let list = sorted(&self.admin.users, &self.forms.people.search, self.forms.people.sort, self.forms.people.down);
         if list.is_empty() {
             ui.add_space(6.0);
-            small(ui, if self.admin.users.is_empty() { "No users yet." } else { "Nobody matches that." }, &pal);
+            small(ui, if self.admin.users.is_empty() { t("No users yet.") } else { t("Nobody matches that.") }, &pal);
             return;
         }
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -341,30 +352,30 @@ impl FileflopApp {
             initial(ui, Pos2::new(rect.min.x + 24.0, rect.center().y), 13.0, &u, &pal);
             let name_x = rect.min.x + 46.0;
             let name_w = w_name - 56.0;
-            let you = if u.id == me { " (you)" } else { "" };
-            let g = elided(&p, &format!("{}{you}", u.shown_name()), font(14.0), if off { pal.faint } else { pal.text }, name_w);
+            let shown_name = if u.id == me { tf("{name} (you)", &[("name", &u.shown_name())]) } else { u.shown_name().to_string() };
+            let g = elided(&p, &shown_name, font(14.0), if off { pal.faint } else { pal.text }, name_w);
             p.galley(Pos2::new(name_x, rect.min.y + 6.0), g, pal.text);
-            let mut second = u.name.clone();
+            let mut second = vec![u.name.clone()];
             if u.disabled {
-                second.push_str(" · disabled");
+                second.push(t("disabled").to_string());
             } else if u.ended {
-                second.push_str(" · expired");
+                second.push(t("expired").to_string());
             }
             if role_in_name {
-                second.push_str(if u.admin { " · admin" } else { " · member" });
+                second.push(if u.admin { t("admin") } else { t("member") }.to_string());
             }
             if email_in_name && !u.email.is_empty() {
-                second = format!("{second} · {}", u.email);
+                second.push(u.email.clone());
             }
-            let g = elided(&p, &second, font(11.5), pal.faint, name_w);
+            let g = elided(&p, &second.join(" · "), font(11.5), pal.faint, name_w);
             p.galley(Pos2::new(name_x, rect.min.y + 25.0), g, pal.faint);
             let mut x = rect.min.x + w_name;
             for c in &shown {
                 let (text, ink) = match c {
                     Column::Email => (u.email.clone(), pal.subtle),
                     Column::Company => (u.company.clone(), pal.subtle),
-                    Column::Role => ((if u.admin { "Admin" } else { "Member" }).to_string(), pal.subtle),
-                    Column::Made => (day_of(u.made, "not known"), pal.subtle),
+                    Column::Role => ((if u.admin { t("Admin") } else { t("Member") }).to_string(), pal.subtle),
+                    Column::Made => (day_of(u.made, t("not known")), pal.subtle),
                     Column::LastSignIn => (last_sign_in(u.last_sign_in), pal.subtle),
                     Column::EndsOn => (if u.ends_on.is_empty() { "—".into() } else { last_day(&u.ends_on) }, if u.ended { pal.danger } else { pal.subtle }),
                     Column::Name => (String::new(), pal.subtle),
@@ -385,7 +396,7 @@ impl FileflopApp {
     fn new_person_view(&mut self, ui: &mut Ui) {
         let pal = self.pal;
         let esc = self.esc_goes_back();
-        if view_head(ui, "Users", "New user", &[], "An account that signs in with a password. People of OIDC or LDAP get theirs at their first sign-in.", None, esc, &pal) {
+        if view_head(ui, t("Users"), t("New user"), &[], t("An account that signs in with a password. People of OIDC or LDAP get theirs at their first sign-in."), None, esc, &pal) {
             self.forms.adding = None;
             self.forms.user_error = None;
             return;
@@ -398,15 +409,15 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             let f = &mut self.forms;
-            field_pair(ui, |ui| _ = field(ui, "Username", &mut f.user_name, false, "riley", &pal), |ui| _ = field(ui, "Full name (optional)", &mut f.user_display, false, "Riley Reader", &pal));
-            field(ui, "Password", &mut self.forms.user_password, true, "At least 8 characters", &pal);
+            field_pair(ui, |ui| _ = field(ui, t("Username"), &mut f.user_name, false, "riley", &pal), |ui| _ = field(ui, t("Full name (optional)"), &mut f.user_display, false, "Riley Reader", &pal));
+            field(ui, t("Password"), &mut self.forms.user_password, true, t("At least 8 characters"), &pal);
             ui.add_space(2.0);
-            ui.checkbox(&mut self.forms.user_admin, "Admin: can open the control panel");
+            ui.checkbox(&mut self.forms.user_admin, t("Admin: can open the control panel"));
             if let Some(e) = &self.forms.user_error {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            let (ok, cancel) = form_buttons(ui, "Add user", &pal);
+            let (ok, cancel) = form_buttons(ui, t("Add user"), &pal);
             if cancel {
                 self.forms.adding = None;
                 self.forms.user_error = None;
@@ -426,7 +437,7 @@ impl FileflopApp {
                         app.forms.user_admin = false;
                         app.forms.user_error = None;
                         app.forms.adding = None;
-                        app.toast(format!("{who} added"));
+                        app.toast(tf("{name} added", &[("name", &who)]));
                     }
                     Err(e) => app.forms.user_error = Some(e),
                 });
@@ -439,25 +450,25 @@ impl FileflopApp {
         let pal = self.pal;
         let me = self.user.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         let mut ops: Vec<AdminOp> = Vec::new();
-        let mut tags = vec![((if u.admin { "Admin" } else { "Member" }).to_string(), pal.subtle)];
+        let mut tags = vec![((if u.admin { t("Admin") } else { t("Member") }).to_string(), pal.subtle)];
         if u.id == me {
-            tags.push(("you".into(), pal.subtle));
+            tags.push((t("you").into(), pal.subtle));
         }
         if u.disabled {
-            tags.push(("disabled".into(), pal.subtle));
+            tags.push((t("disabled").into(), pal.subtle));
         }
         if u.ended {
-            tags.push(("expired".into(), pal.danger));
+            tags.push((t("expired").into(), pal.danger));
         }
-        let line = format!("Username {} · {} · added {} · last sign-in {}", u.name, how_they_sign_in(u), day_of(u.made, "not known"), last_sign_in(u.last_sign_in));
+        let line = tf("Username {name} · {how} · added {added} · last sign-in {last}", &[("name", &u.name), ("how", &how_they_sign_in(u)), ("added", &day_of(u.made, t("not known"))), ("last", &last_sign_in(u.last_sign_in))]);
         let esc = self.esc_goes_back();
-        if view_head(ui, "Users", u.shown_name(), &tags, &line, None, esc, &pal) {
+        if view_head(ui, t("Users"), u.shown_name(), &tags, &line, None, esc, &pal) {
             self.forms.people.leave();
             self.forms.people.users.chooser = None;
             return;
         }
         if u.ended {
-            note(ui, &format!("Expired on {}: they can't sign in. Choose a later date, or Never, to let them in again.", last_day(&u.ends_on)), true, &pal);
+            note(ui, &tf("Expired on {date}: they can't sign in. Choose a later date, or Never, to let them in again.", &[("date", &last_day(&u.ends_on))]), true, &pal);
             ui.add_space(10.0);
         }
         // Details and where their files are; beside them the account and what they may do.
@@ -477,7 +488,7 @@ impl FileflopApp {
         );
 
         // (Last, alone at the right under a line, so it isn't pressed in passing; what it means is asked.)
-        if u.id != me && view_end(ui, "Delete account", None, &pal) {
+        if u.id != me && view_end(ui, t("Delete account"), None, &pal) {
             self.dialog = Some(Dialog::RemoveUser { id: u.id.clone(), name: u.shown_name().to_string() });
         }
 
@@ -495,7 +506,7 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Details", &pal);
+            caption(ui, t("Details"), &pal);
             ui.add_space(4.0);
             let Some(f) = self.forms.people.open.as_mut() else { return };
             let two = ui.available_width() >= 460.0;
@@ -512,20 +523,20 @@ impl FileflopApp {
             };
             {
                 let (display, email) = (&mut f.display, &mut f.email);
-                pair(ui, &mut |ui| _ = field(ui, "Full name", display, false, "", &pal), &mut |ui| _ = field(ui, "E-mail", email, false, "", &pal));
+                pair(ui, &mut |ui| _ = field(ui, t("Full name"), display, false, "", &pal), &mut |ui| _ = field(ui, t("E-mail"), email, false, "", &pal));
             }
             {
                 let (company, ends_on) = (&mut f.company, &mut f.ends_on);
-                pair(ui, &mut |ui| _ = field(ui, "Company", company, false, "", &pal), &mut |ui| _ = date_field(ui, "Account expires", ends_on, "Never", &pal));
+                pair(ui, &mut |ui| _ = field(ui, t("Company"), company, false, "", &pal), &mut |ui| _ = date_field(ui, t("Account expires"), ends_on, t("Never"), &pal));
             }
-            ui.label(RichText::new("Note").font(font(12.5)).color(pal.subtle));
+            ui.label(RichText::new(t("Note")).font(font(12.5)).color(pal.subtle));
             ui.add(egui::TextEdit::multiline(&mut f.note).desired_rows(3).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
-            small(ui, "After this date they can't sign in, and pages they have open stop working. Only admins see the e-mail address.", &pal);
+            small(ui, t("After this date they can't sign in, and pages they have open stop working. Only admins see the e-mail address."), &pal);
             if let Some(e) = &f.error {
                 note(ui, e, true, &pal);
             }
             ui.add_space(6.0);
-            if ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+            if ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, t("Save"), None, None)).inner.clicked() {
                 let id = f.id.clone();
                 self.save_details(&id);
             }
@@ -547,9 +558,9 @@ impl FileflopApp {
                     f.error = None;
                     f.sent(sent, "");
                     app.forms.people.kept.retain(|f| f.dirty());
-                    app.toast("Saved");
+                    app.toast(t("Saved"));
                 }
-                (Ok(()), None) => app.toast("Saved"),
+                (Ok(()), None) => app.toast(t("Saved")),
                 (Err(e), Some(f)) => f.error = Some(e),
                 (Err(e), None) => app.oops(e),
             }
@@ -606,34 +617,32 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Account", &pal);
+            caption(ui, t("Account"), &pal);
             ui.add_space(4.0);
             // One fact a row, with what changes it at the right; each acts at once.
-            if fact_row(ui, "Role", if u.admin { "Admin" } else { "Member" }, Some(if u.admin { "Make member" } else { "Make admin" }), &pal) {
+            if fact_row(ui, t("Role"), if u.admin { t("Admin") } else { t("Member") }, Some(if u.admin { t("Make member") } else { t("Make admin") }), &pal) {
                 ops.push(AdminOp::SetRole { id: u.id.clone(), admin: !u.admin });
             }
             // (Someone who signs in through the organisation or the directory needs no Fileflop password;
             // one who has one already can still be given another.)
-            let how = how_they_sign_in(u);
-            let how = how.strip_prefix("signs in ").unwrap_or(how);
-            let how = format!("{}{}", how[..1].to_uppercase(), &how[1..]);
-            if fact_row(ui, "Sign-in", &how, (u.has_password || !u.linked).then_some("Set password"), &pal) {
+            let how = how_they_sign_in_row(u);
+            if fact_row(ui, t("Sign-in"), how, (u.has_password || !u.linked).then_some(t("Set password")), &pal) {
                 self.forms.reset = Some((u.id.clone(), String::new()));
             }
             if self.admin.directory.settings.enabled || u.directory || u.linked {
                 let linked = match (u.linked, u.directory) {
-                    (true, true) => "OIDC and LDAP",
+                    (true, true) => t("OIDC and LDAP"),
                     (true, false) => "OIDC",
                     (false, true) => "LDAP",
-                    (false, false) => "Not linked",
+                    (false, false) => t("Not linked"),
                 };
-                if fact_row(ui, "Linked sign-in", linked, Some("Link…"), &pal) {
+                if fact_row(ui, t("Linked sign-in"), linked, Some(t("Link…")), &pal) {
                     let open = self.forms.directory.ways.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false);
                     self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
                 }
             }
-            let access = if u.disabled { "Disabled" } else if u.ended { "Expired" } else { "Can sign in" };
-            if fact_row(ui, "Access", access, (u.id != me).then_some(if u.disabled { "Enable" } else { "Disable" }), &pal) {
+            let access = if u.disabled { t("Disabled") } else if u.ended { t("Expired") } else { t("Can sign in") };
+            if fact_row(ui, t("Access"), access, (u.id != me).then_some(if u.disabled { t("Enable") } else { t("Disable") }), &pal) {
                 ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
             }
             if self.forms.reset.as_ref().map(|(id, _)| *id == u.id).unwrap_or(false) {
@@ -641,14 +650,14 @@ impl FileflopApp {
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     if let Some((_, pw)) = &mut self.forms.reset {
-                        ui.add(egui::TextEdit::singleline(pw).password(true).hint_text("New password").desired_width(220.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                        ui.add(egui::TextEdit::singleline(pw).password(true).hint_text(t("New password")).desired_width(220.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                     }
-                    if soft_button(ui, "Save", None, &pal, false).clicked() {
+                    if soft_button(ui, t("Save"), None, &pal, false).clicked() {
                         let pw = self.forms.reset.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
                         ops.push(AdminOp::SetPassword { id: u.id.clone(), password: pw, current: String::new() });
                         done = true;
                     }
-                    if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                    if soft_button(ui, t("Cancel"), None, &pal, false).clicked() {
                         done = true;
                     }
                 });
@@ -669,26 +678,26 @@ impl FileflopApp {
         let enabled = self.admin.directory.settings.enabled;
         ui.horizontal_wrapped(|ui| {
             if u.directory {
-                small(ui, "Signs in through LDAP.", &pal);
-                if soft_button(ui, "Unlink LDAP", None, &pal, false).clicked() {
+                small(ui, t("Signs in through LDAP."), &pal);
+                if soft_button(ui, t("Unlink LDAP"), None, &pal, false).clicked() {
                     ops.push(AdminOp::Unlink { id: u.id.clone(), directory: true });
                 }
             } else if enabled {
                 if let Some((_, name)) = &mut self.forms.directory.ways {
-                    ui.add(egui::TextEdit::singleline(name).hint_text("LDAP username").desired_width(220.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
+                    ui.add(egui::TextEdit::singleline(name).hint_text(t("LDAP username")).desired_width(220.0).font(font(13.5)).margin(Margin::symmetric(10, 6)));
                 }
-                if soft_button(ui, "Link", None, &pal, false).clicked() {
+                if soft_button(ui, t("Link"), None, &pal, false).clicked() {
                     let name = self.forms.directory.ways.as_ref().map(|(_, n)| n.clone()).unwrap_or_default();
                     ops.push(AdminOp::LinkDirectory { id: u.id.clone(), name });
                 }
             }
-            if u.linked && soft_button(ui, "Unlink OIDC", None, &pal, false).clicked() {
+            if u.linked && soft_button(ui, t("Unlink OIDC"), None, &pal, false).clicked() {
                 ops.push(AdminOp::Unlink { id: u.id.clone(), directory: false });
             }
         });
         if !u.has_password && (u.directory as u8 + u.linked as u8) == 1 {
             // (Red: it locks someone out.)
-            note(ui, "Without a password, unlinking leaves this person no way in.", true, &pal);
+            note(ui, t("Without a password, unlinking leaves this person no way in."), true, &pal);
         }
     }
 }
