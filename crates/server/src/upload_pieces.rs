@@ -43,6 +43,7 @@ const SEALING_LEFT: Duration = Duration::from_secs(10 * 60);
 
 const TOO_MUCH: &str = "That is more than the size the upload started with.";
 const STILL_COMING: &str = "The last piece of that file is still arriving. Try again in a moment.";
+const STILL_FINISHING: &str = "That file is still being put in place. Try again in a moment.";
 const NO_DISK: &str = "The server's disk has no room for that.";
 
 /// The note kept beside the bytes of an unfinished upload.
@@ -148,6 +149,8 @@ struct Slot {
     /// Counts up whenever another takes over; one whose count is old writes nothing more.
     turn: u64,
     working: bool,
+    /// The one working puts the file in place: it is never taken over (asked again meanwhile, it waits).
+    finishing: bool,
     /// When the one working last moved on.
     moved: Option<Instant>,
 }
@@ -169,27 +172,28 @@ fn busy(key: &str) -> bool {
     let s = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned();
     s.is_some_and(|s| {
         let s = s.lock().unwrap_or_else(|e| e.into_inner());
-        s.working && s.moved.is_some_and(|m| m.elapsed() < STALLED)
+        s.working && (s.finishing || s.moved.is_some_and(|m| m.elapsed() < STALLED))
     })
 }
 
-/// A turn at working on the upload; given back when dropped. Refused while another works on it and moves on;
-/// one that stalled is taken over.
-struct Turn {
+/// A turn at working on the upload; given back when dropped. Refused while another works on it and moves on,
+/// or puts it in place; a piece that stalled is taken over.
+pub(crate) struct Turn {
     slot: Arc<Mutex<Slot>>,
     turn: u64,
 }
 
 impl Turn {
-    fn take(key: &str) -> Result<Turn, Answer> {
+    pub(crate) fn take(key: &str, finishing: bool) -> Result<Turn, Answer> {
         let slot = slot(key);
         let turn = {
             let mut s = slot.lock().unwrap_or_else(|e| e.into_inner());
-            if s.working && s.moved.is_some_and(|m| m.elapsed() < STALLED) {
-                return Err(problem(503, STILL_COMING).with_header(crate::share::header("Retry-After", "5")));
+            if s.working && (s.finishing || s.moved.is_some_and(|m| m.elapsed() < STALLED)) {
+                return Err(problem(503, if s.finishing { STILL_FINISHING } else { STILL_COMING }).with_header(crate::share::header("Retry-After", "5")));
             }
             s.turn += 1;
             s.working = true;
+            s.finishing = finishing;
             s.moved = Some(Instant::now());
             s.turn
         };
@@ -213,6 +217,7 @@ impl Drop for Turn {
         let mut s = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         if s.turn == self.turn {
             s.working = false;
+            s.finishing = false;
         }
     }
 }
@@ -332,7 +337,7 @@ pub(crate) fn add(app: &App, user: &User, id: &str, at: u64, said: Option<u64>, 
         return Err(gone());
     }
     let note = read_note(&dir, id).ok_or_else(gone)?;
-    let turn = Turn::take(&key(user, id))?;
+    let turn = Turn::take(&key(user, id), false)?;
     let have = have_of(&dir, id).ok_or_else(gone)?;
     if at != have {
         return Err(held_answer(409, &Held { id: id.into(), have }));
@@ -413,7 +418,7 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
         }
     }
     let note = read_note(&dir, id).ok_or_else(gone)?;
-    let turn = Turn::take(&k)?;
+    let turn = Turn::take(&k, true)?;
     let have = have_of(&dir, id).ok_or_else(gone)?;
     if have != note.size {
         // (The page goes on sending from there.)
@@ -437,15 +442,17 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
         }
         let sealing = dir.join(format!("{id}.sealing"));
         let sealed = seal(&part, &sealing, &like, &turn);
-        // The readable part goes right after, also when encrypting failed.
+        // The readable part goes right after, also when encrypting failed. (The note stays until the file is in
+        // place: a finish asked again meanwhile waits for this one, rather than finding nothing.)
         let _ = std::fs::remove_file(&part);
-        let _ = std::fs::remove_file(note_path(&dir, id));
         if let Err(e) = sealed {
-            let _ = std::fs::remove_file(&sealing);
+            remove(&dir, id);
             return Err(e);
         }
         let made = crate::ops::place_written(&sealing, &into, name);
-        let _ = std::fs::remove_file(&sealing);
+        if made.is_err() {
+            remove(&dir, id);
+        }
         made
     } else {
         crate::ops::place_written(&part, &into, name)

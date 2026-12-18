@@ -166,7 +166,7 @@ fn pump(line: &Rc<RefCell<Line>>, id: u64, later: &Later) {
         };
         if pieces::in_pieces(size, &url) {
             let start_url = pieces::start_url(&url, size, changed_of(&body));
-            let chain = Rc::new(RefCell::new(Chain { batch: id, i, file: body, start_url, plan: Pieces::new(size), now: None, stopped: false, done: Some(Box::new(done)), later: later.clone() }));
+            let chain = Rc::new(RefCell::new(Chain { batch: id, i, file: body, start_url, plan: Pieces::new(size), last_id: None, now: None, stopped: false, done: Some(Box::new(done)), later: later.clone() }));
             line.borrow_mut().chains.push((i, chain.clone()));
             step(&chain);
             continue;
@@ -199,6 +199,8 @@ struct Chain {
     file: Body,
     start_url: String,
     plan: Pieces,
+    /// The id the server last gave (kept while `start` is asked again after a failure, for Cancel).
+    last_id: Option<String>,
     /// The request on its way, to stop it.
     now: Option<net::Sending>,
     /// Cancelled: nothing more is sent.
@@ -230,7 +232,7 @@ impl Chain {
         if let Some(s) = &self.now {
             s.stop();
         }
-        if let Some(id) = self.plan.id.clone() {
+        if let Some(id) = self.plan.id.clone().or_else(|| self.last_id.clone()) {
             forget(&id);
         }
     }
@@ -243,10 +245,23 @@ impl Chain {
 
 /// Tells the server to forget an upload in pieces (Cancel).
 fn forget(id: &str) {
+    #[cfg(test)]
+    FORGOTTEN.with(|f| f.borrow_mut().push(id.to_string()));
     let url = net::url("/api/upload/drop", &[("id", id)]);
     net::spawn(async move {
         let _ = net::fetch("POST", &url, Body::Empty).await;
     });
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORGOTTEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How much of a file in pieces is shown as sent while a piece goes: never all of it before the server said so,
+/// so a last piece cut off leaves the file not yet sent (and Cancel stops it).
+fn piece_sent(at: u64, sent: f64, size: u64) -> u64 {
+    (at + sent.max(0.0) as u64).min(size.saturating_sub(1))
 }
 
 /// What a file chosen on the computer says of when it was last changed (milliseconds); 0 where not known.
@@ -273,7 +288,7 @@ fn slice(file: &Body, at: u64, to: u64) -> Option<Body> {
 
 /// Sends what the file needs next.
 fn step(c: &Rc<RefCell<Chain>>) {
-    let (url, body, asked, batch, i, later) = {
+    let (url, body, asked, batch, i, later, size) = {
         let ch = c.borrow();
         if ch.stopped {
             return;
@@ -284,7 +299,7 @@ fn step(c: &Rc<RefCell<Chain>>) {
             Next::Piece { at, to } => (net::url("/api/upload/piece", &[("id", &id), ("at", &at.to_string())]), slice(&ch.file, at, to), Asked::Piece(at)),
             Next::Finish => (net::url("/api/upload/finish", &[("id", &id)]), Some(Body::Empty), Asked::Finish),
         };
-        (url, body, asked, ch.batch, ch.i, ch.later.clone())
+        (url, body, asked, ch.batch, ch.i, ch.later.clone(), ch.plan.size)
     };
     let Some(body) = body else {
         return heard(c, asked, Err(t("That file can't be read.").into()));
@@ -292,7 +307,7 @@ fn step(c: &Rc<RefCell<Chain>>) {
     let on_progress = later.clone();
     let progress = move |sent: f64| {
         if let Asked::Piece(at) = asked {
-            let n = at + sent.max(0.0) as u64;
+            let n = piece_sent(at, sent, size);
             on_progress(Box::new(move |app: &mut FileflopApp| app.upload_progress(batch, i, n)));
         }
     };
@@ -349,7 +364,23 @@ fn heard(c: &Rc<RefCell<Chain>>, asked: Asked, answer: Result<(u16, Vec<u8>), St
         }
         return;
     };
+    // A piece that added nothing: the file is shorter now than when it was chosen (changed on the computer).
+    if let (Asked::Piece(at), Heard::Held(h)) = (asked, &what) {
+        if h.have <= at {
+            forget(&h.id);
+            let done = ch.done.take();
+            ch.now_is(None);
+            drop(ch);
+            if let Some(done) = done {
+                done(Ok((409, t("That file changed on your computer while it was uploaded. Upload it again.").as_bytes().to_vec())));
+            }
+            return;
+        }
+    }
     let was_waiting = ch.plan.failed > 0;
+    if let Heard::Held(h) = &what {
+        ch.last_id = Some(h.id.clone());
+    }
     ch.plan.heard(what);
     let (batch, i, later, wait) = (ch.batch, ch.i, ch.later.clone(), ch.plan.wait());
     if wait > 0.0 {
@@ -1448,6 +1479,37 @@ mod tests {
         app.stop_upload(0);
         assert!(chain.borrow().stopped);
         assert_eq!(app.uploads.batches[0].states[0], State::Stopped);
+    }
+
+    #[test]
+    fn cancel_forgets_a_file_in_pieces_also_while_it_waits_and_a_cut_last_piece_isnt_whole() {
+        let mut app = signed_in();
+        let big = "b".repeat(pieces::FROM as usize + 10);
+        let size = big.len() as u64;
+        let up = net::url("/api/upload", &[("root", "home"), ("dir", "/"), ("name", "big.bin")]);
+        app.start_upload(After::Folder, vec![("big.bin".into(), up.clone(), file(&big)), ("other.bin".into(), up, file(&big))]);
+        let chain = app.uploads.batches[0].line.borrow().chains[0].1.clone();
+        // The server had given an id, then the connection broke: `start` is asked again, the id is still known.
+        {
+            let mut c = chain.borrow_mut();
+            c.plan = Pieces::new(size);
+            c.plan.heard(Heard::Held(Held { id: "u7".into(), have: size - 5 }));
+            c.last_id = Some("u7".into());
+            c.plan.heard(Heard::Cut);
+            assert_eq!(c.plan.next(), Next::Start);
+        }
+        // The last piece was all sent by the browser, not yet confirmed: not whole.
+        assert_eq!(piece_sent(size - 5, 5.0, size), size - 1);
+        assert_eq!(piece_sent(0, 1000.0, size), 1000);
+        app.upload_started(0, 0);
+        app.upload_progress(0, 0, piece_sent(size - 5, 5.0, size));
+        assert!(!app.uploads.batches[0].finishing());
+        FORGOTTEN.with(|f| f.borrow_mut().clear());
+        app.stop_upload(0);
+        assert_eq!(FORGOTTEN.with(|f| f.borrow().clone()), ["u7"], "Cancel while waiting forgets it at the server");
+        assert!(chain.borrow().stopped);
+        assert!(app.uploads.batches[0].states.iter().all(|s| *s == State::Stopped), "{:?}", app.uploads.batches[0].states);
+        assert!(app.uploads.batches[0].over() && app.busy == 0, "the batch is over");
     }
 
     #[test]

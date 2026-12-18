@@ -58,6 +58,20 @@ send many files and don't read them.
 curl -s -H "Authorization: Bearer $KEY" -H "X-Fileflop: 1" --data-binary @report.txt "$FF/api/upload?root=$ROOT&dir=/&name=report.txt" | jq -r .text
 ```
 
+**A big file in pieces** that goes on where it stopped: `upload/start` (the same `root`, `dir`, `name`, `sub`, with
+`size` in bytes and any number as `changed`) answers `{"id":…,"have":…}`: the bytes the server has. Send the rest
+in pieces to `upload/piece?id=…&at=<have>` (each answers the new `have`; a piece at another offset gets 409 and
+`have`), then `upload/finish?id=…`. Asked again with the same name, size and `changed`, `start` gives the same
+upload, so a script that broke off goes on from `have`. `upload/drop?id=…` forgets it; unfinished ones go after
+three days.
+
+```sh
+H=(-H "Authorization: Bearer $KEY" -H "X-Fileflop: 1")
+ID=$(curl -s "${H[@]}" -X POST "$FF/api/upload/start?root=$ROOT&dir=/&name=film.mov&size=$(stat -c %s film.mov)&changed=1" | jq -r .id)
+curl -s "${H[@]}" --data-binary @film.mov "$FF/api/upload/piece?id=$ID&at=0"   # or one piece at a time
+curl -s "${H[@]}" -X POST "$FF/api/upload/finish?id=$ID" | jq -r .text
+```
+
 **Make a folder**, and **move** things into it:
 
 ```sh

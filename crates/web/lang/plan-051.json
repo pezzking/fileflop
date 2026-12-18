@@ -10,5 +10,11 @@
     "de": "Weiter bei {n} %",
     "fr": "Reprise à {n} %",
     "es": "Sigue en el {n} %"
+  },
+  "That file changed on your computer while it was uploaded. Upload it again.": {
+    "nl": "Dat bestand is op je computer veranderd tijdens het uploaden. Upload het opnieuw.",
+    "de": "Die Datei wurde während des Hochladens auf Ihrem Computer geändert. Laden Sie sie erneut hoch.",
+    "fr": "Ce fichier a changé sur votre ordinateur pendant l'import. Importez-le à nouveau.",
+    "es": "Ese archivo cambió en su ordenador mientras se subía. Súbalo de nuevo."
   }
 }

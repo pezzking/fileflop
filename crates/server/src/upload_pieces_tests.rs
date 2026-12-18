@@ -296,6 +296,21 @@ fn an_upload_in_pieces_into_an_encrypted_place_is_encrypted_when_whole_and_nothi
     assert_eq!(readable(&d), Vec::<std::path::PathBuf>::new(), "no readable copy anywhere");
     assert_eq!(std::fs::read_dir(&parts).map(|r| r.count()).unwrap_or(0), 0, "nothing left in the parts folder");
 
+    // A finish asked again while one is putting the file in place waits, also past the time a piece is
+    // taken over; then it gets the same answer, and the file is there once.
+    let held = begin(&app, &alice, ask("Twice.mov")).unwrap_or_else(|_| panic!("started"));
+    add(&app, &alice, &held.id, 0, None, &mut &film[..]).unwrap_or_else(|_| panic!("a piece"));
+    {
+        let busy = crate::upload_pieces::Turn::take(&format!("{}/{}", alice.id, held.id), true).unwrap_or_else(|_| panic!("a turn"));
+        std::thread::sleep(crate::upload_pieces::STALLED + Duration::from_millis(200));
+        assert_eq!(end(&app, &alice, &held.id, "page").map(|_| ()).map_err(|a| a.status_code().0), Err(503));
+        drop(busy);
+    }
+    let first = end(&app, &alice, &held.id, "page").unwrap_or_else(|_| panic!("finished"));
+    let again = end(&app, &alice, &held.id, "page").unwrap_or_else(|_| panic!("asked again"));
+    assert_eq!((first.text.as_str(), again.text.as_str()), ("Added \"Twice.mov\"", "Added \"Twice.mov\""));
+    assert!(home.join("Twice.mov.ffenc").is_file() && !home.join("Twice (2).mov.ffenc").exists());
+
     // Encrypting fails: the readable part goes all the same.
     let held = begin(&app, &alice, ask("Broken.mov")).unwrap_or_else(|_| panic!("started"));
     add(&app, &alice, &held.id, 0, None, &mut &film[..]).unwrap_or_else(|_| panic!("a piece"));
