@@ -40,6 +40,8 @@ mod room;
 mod row_acts;
 mod panel;
 mod scene;
+// Plan 056: tables, trees, mail and archives shown in the viewer.
+mod shaped;
 mod side_rows;
 mod starred;
 mod syntax;
@@ -50,6 +52,8 @@ mod theme;
 mod tracked;
 mod themes;
 mod uploads;
+mod view_table;
+mod view_tree;
 mod views;
 mod widgets;
 

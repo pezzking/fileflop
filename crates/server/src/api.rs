@@ -692,7 +692,10 @@ fn text(req: Request, app: &App, user: &User) {
         if binary && model::kind_of(&model::shown_name(&path), false) == Kind::Other {
             return Ok(Text { text: String::new(), cut: false, binary });
         }
-        Ok(Text { text: String::from_utf8_lossy(&bytes).replace('\t', "    "), cut, binary })
+        // (`tabs=1`: kept, for a table of values read in the page.)
+        let text = String::from_utf8_lossy(&bytes);
+        let text = if q(&req, "tabs") == "1" { text.into_owned() } else { text.replace('\t', "    ") };
+        Ok(Text { text, cut, binary })
     })();
     reply(req, r);
 }

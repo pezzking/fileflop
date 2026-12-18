@@ -20,6 +20,9 @@ eframe = { version = "0.37", default-features = false, features = ["glow", "defa
 # (Dropped files arrive as the browser's own file handles, sent on without being read into memory.)
 egui = { version = "0.37", features = ["web_file"] }
 web-time = "1"
+serde_yaml = "0.9"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std", "preserve_order"] }
+roxmltree = "0.21"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

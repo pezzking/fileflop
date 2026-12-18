@@ -29,7 +29,7 @@ pub enum Lang {
 impl Lang {
     pub fn of(ext: &str) -> Lang {
         match ext {
-            "json" => Lang::Json,
+            "json" | "jsonl" | "geojson" => Lang::Json,
             "xml" | "html" | "htm" => Lang::Markup,
             "md" | "markdown" => Lang::Markdown,
             "yaml" | "yml" => Lang::Yaml,

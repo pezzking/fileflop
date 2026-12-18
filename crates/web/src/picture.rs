@@ -612,6 +612,8 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
         ("feed.xml", "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- made-up news -->\n<feed lang=\"en\"><title>Garden news</title><entry id=\"1\"><title>Beans are up</title><link href=\"https://example.com/beans\"/><summary>The <b>north</b> bed is green &amp; growing.</summary></entry><entry id=\"2\"><title>Rain on Friday</title></entry></feed>\n"),
     ];
     let mut files: Vec<(&str, String)> = files.iter().map(|(n, t)| (*n, t.to_string())).collect();
+    // (Plan 056: a table of values and a tree.)
+    files.extend(more_samples());
     if std::env::var("FILEFLOP_SHOT_BIG").is_ok() {
         let big_md: String = (0..2500).map(|i| format!("## Part {i}\n\nSome **words** and `code` in part {i}, with [a link](https://example.com/{i}).\n\n- one\n- two\n\n| a | b |\n|---|---|\n| {i} | x |\n\n")).collect();
         let big_json = format!("[{}]", (0..16000).map(|i| format!("{{\"id\":{i},\"name\":\"Item number {i}\",\"ok\":true,\"size\":{}.5}}", i * 3)).collect::<Vec<_>>().join(","));
@@ -626,6 +628,24 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
         }
     }
     Ok(())
+}
+
+/// Made-up files for the table, the tree and the mail of the viewer (plan 056).
+fn more_samples() -> Vec<(&'static str, String)> {
+    let plants = ["Beans", "Tomatoes", "Lettuce", "Spinach", "Carrots", "Onions", "Peas", "Kale", "Leeks", "Radishes"];
+    let beds = ["North", "South", "East", "West"];
+    let mut csv = String::from("Bed,Plant,Rows,Kilos,Sown,Note\n");
+    for i in 0..40usize {
+        let note = match i % 7 {
+            0 => "\"Water early, never at noon\"",
+            3 => "\"Netting, against birds\"",
+            5 => "Mulch",
+            _ => "",
+        };
+        csv.push_str(&format!("{},{},{},{}.{},2026-03-{:02},{}\n", beds[i % 4], plants[(i * 3) % 10], 2 + i % 9, 3 + (i * 7) % 40, i % 10, 1 + i % 28, note));
+    }
+    let yaml = "# made-up settings\nname: Garden\nseason: 2026\nbeds:\n  - name: North\n    rows: 4\n    sun: half\n  - name: South\n    rows: 6\n    sun: full\nwater:\n  early: true\n  litres: 12.5\n  days: [mon, wed, fri]\nnotes: null\n".to_string();
+    vec![("Harvest.csv", csv), ("garden.yaml", yaml)]
 }
 
 /// FILEFLOP_SHOT_PROGRAMS: made-up programs, an installer, a disk image and files of no known kind, in
@@ -1216,6 +1236,9 @@ impl eframe::App for Taker {
                     self.app.md_as_text = std::env::var("FILEFLOP_SHOT_MD").as_deref() == Ok("text");
                     if p.starts_with("look:") {
                         self.app.open_viewer(e);
+                        if let Some(v) = self.app.viewer.as_mut() {
+                            v.shaped.as_text = self.app.md_as_text;
+                        }
                     } else {
                         self.app.open_text_editor(&e);
                     }
