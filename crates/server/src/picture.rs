@@ -75,6 +75,8 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
     let homes = if std::env::var("FILEFLOP_SHOT_HOMES").as_deref() == Ok("off") { "0" } else { "" };
     // (With FILEFLOP_SHOT_STORAGE=on, the environment lets members add external storage.)
     let storage = if std::env::var("FILEFLOP_SHOT_STORAGE").as_deref() == Ok("on") { "1" } else { "" };
+    // (With FILEFLOP_SHOT_SIGN_IN_ROWS, the environment gives the LDAP groups too.)
+    let ldap_groups = if std::env::var("FILEFLOP_SHOT_SIGN_IN_ROWS").is_ok() { "cn=staff,ou=groups,dc=example,dc=com;cn=design,ou=groups,dc=example,dc=com" } else { "" };
     // (Three languages people can choose, and FILEFLOP_SHOT_LANG's one, the default; or English.)
     let lang = std::env::var("FILEFLOP_SHOT_LANG").unwrap_or_default();
     let languages = if lang.is_empty() || ["en", "de", "fr"].contains(&lang.as_str()) { "en,de,fr".to_string() } else { format!("en,de,fr,{lang}") };
@@ -91,6 +93,7 @@ fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
         ("FILEFLOP_OIDC_CLIENT_SECRET", "made-up-secret"),
         ("FILEFLOP_OIDC_CREATE_ACCOUNTS", "1"),
         ("FILEFLOP_OIDC_GROUPS", "staff, design"),
+        ("FILEFLOP_LDAP_MEMBER_GROUP", ldap_groups),
         ("FILEFLOP_LDAP_ADDRESS", "ldaps://ldap.example.com"),
         ("FILEFLOP_LDAP_BIND_PASSWORD", "made-up-password"),
         ("FILEFLOP_LDAP_BASE", "ou=people,dc=example,dc=com"),

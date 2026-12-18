@@ -591,7 +591,7 @@ pub fn locked_check(ui: &mut Ui, on: bool, label: &str, var: Option<&str>, tip: 
 }
 
 /// The lock and, when given, the variable before it, as one piece in a row (cut from the left to fit).
-fn lock_and_var(ui: &mut Ui, var: Option<&str>, pal: &Pal) {
+pub fn lock_and_var(ui: &mut Ui, var: Option<&str>, pal: &Pal) {
     let want = var.map(|v| text_width(ui.painter(), v, mono(11.0)) + 8.0).unwrap_or(0.0) + 16.0;
     let (r, _) = ui.allocate_exact_size(egui::vec2(want.min(ui.available_width()).max(16.0), 20.0), Sense::hover());
     let lock = Rect::from_center_size(Pos2::new(r.max.x - 7.0, r.center().y), egui::vec2(14.0, 14.0));

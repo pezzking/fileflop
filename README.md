@@ -338,7 +338,10 @@ at any domain, `alice@example.com` only that one. The names are compared with th
 `preferred_username` and with the attribute in the directory's sign-in filter; `FILEFLOP_OIDC_USERNAME_CLAIM` and
 `FILEFLOP_LDAP_USERNAME_CLAIM` name others. Choose a claim people can't change themselves. It is checked at every
 sign-in; Fileflop passwords aren't affected. Groups given by the environment are locked on the page; take the variable
-out and restart, and they stay as they were and can be changed there.
+out and restart, and they stay as they were and can be changed there. Each list is a row per group or person: type one
+and press Enter, or paste a whole list with one on each line (LDAP DNs keep their commas); remove them one by one or
+all at once. A long list scrolls and gets a filter. The page shows the ways in (OIDC, LDAP) at the left and the login
+screen and who may sign in at the right; in a small window, one under the other.
 
 **Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups and the named people let
 in, before their first sign-in, so their folders, groups and sections can be prepared. Who is let in, and each new
