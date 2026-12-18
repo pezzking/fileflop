@@ -2,6 +2,7 @@
 //! coloured from the theme), and checking and tidying JSON and XML. Tidying never changes text that doesn't
 //! read: it says where the problem is instead.
 
+use crate::lang::{t, tf};
 use crate::theme::{mix, Pal};
 use eframe::egui::{self, text::LayoutJob, Color32, FontId, TextFormat};
 use std::ops::Range;
@@ -461,7 +462,7 @@ pub fn json_problem(text: &str) -> Option<(usize, String)> {
 /// it doesn't read.
 pub fn format_json(text: &str) -> Result<String, String> {
     if let Some((line, words)) = json_problem(text) {
-        return Err(format!("This isn't valid JSON (line {line}: {words}), so it was left as it is."));
+        return Err(tf("This isn't valid JSON (line {line}: {words}), so it was left as it is.", &[("line", &line), ("words", &words)]));
     }
     let mut out = String::with_capacity(text.len() + text.len() / 4);
     let mut depth = 0usize;
@@ -562,23 +563,23 @@ fn read_xml(text: &str) -> Result<Vec<XNode>, (usize, String)> {
     while i < b.len() {
         let rest = &text[i..];
         if rest.starts_with("<!--") {
-            let Some(n) = rest[4..].find("-->") else { return bad(i, "a comment isn't closed with -->") };
+            let Some(n) = rest[4..].find("-->") else { return bad(i, t("a comment isn't closed with -->")) };
             push(&mut stack, &mut top, XNode::Other(i..i + 4 + n + 3));
             i += 4 + n + 3;
         } else if rest.starts_with("<![CDATA[") {
-            let Some(n) = rest.find("]]>") else { return bad(i, "a CDATA section isn't closed with ]]>") };
+            let Some(n) = rest.find("]]>") else { return bad(i, t("a CDATA section isn't closed with ]]>")) };
             if stack.is_empty() {
-                return bad(i, "text outside the main element");
+                return bad(i, t("text outside the main element"));
             }
             push(&mut stack, &mut top, XNode::Cdata(i..i + n + 3));
             i += n + 3;
         } else if rest.starts_with("<?") {
-            let Some(n) = rest.find("?>") else { return bad(i, "a <? … ?> isn't closed") };
+            let Some(n) = rest.find("?>") else { return bad(i, t("a <? … ?> isn't closed")) };
             push(&mut stack, &mut top, XNode::Other(i..i + n + 2));
             i += n + 2;
         } else if rest.starts_with("<!") {
             if !stack.is_empty() || roots > 0 {
-                return bad(i, "a <!DOCTYPE …> belongs before the main element");
+                return bad(i, t("a <!DOCTYPE …> belongs before the main element"));
             }
             // (A doctype may hold declarations in [ … ].)
             let mut depth = 0i32;
@@ -594,31 +595,31 @@ fn read_xml(text: &str) -> Result<Vec<XNode>, (usize, String)> {
                     _ => {}
                 }
             }
-            let Some(n) = end else { return bad(i, "a <!DOCTYPE …> isn't closed") };
+            let Some(n) = end else { return bad(i, t("a <!DOCTYPE …> isn't closed")) };
             push(&mut stack, &mut top, XNode::Other(i..i + n + 1));
             i += n + 1;
         } else if rest.starts_with("</") {
             let name: String = rest[2..].chars().take_while(|c| name_char(*c)).collect();
             let after = rest[2 + name.len()..].trim_start();
             if !after.starts_with('>') {
-                return bad(i, "an end tag isn't closed with >");
+                return bad(i, t("an end tag isn't closed with >"));
             }
             let end = i + rest.len() - after.len() + 1;
-            let Some((open_name, open, kids)) = stack.pop() else { return bad(i, &format!("</{name}> closes nothing")) };
+            let Some((open_name, open, kids)) = stack.pop() else { return bad(i, &tf("</{name}> closes nothing", &[("name", &name)])) };
             if open_name != name {
-                return bad(i, &format!("<{open_name}> is closed with </{name}>"));
+                return bad(i, &tf("<{open_name}> is closed with </{name}>", &[("open_name", &open_name), ("name", &name)]));
             }
             push(&mut stack, &mut top, XNode::El { open, close: Some(i..end), kids });
             i = end;
         } else if b[i] == b'<' {
             let name: String = rest[1..].chars().take_while(|c| name_char(*c)).collect();
             if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.') {
-                return bad(i, "a < that doesn't start a tag (write &lt; for the sign itself)");
+                return bad(i, t("a < that doesn't start a tag (write &lt; for the sign itself)"));
             }
             if stack.is_empty() {
                 roots += 1;
                 if roots > 1 {
-                    return bad(i, "a second main element (there may be only one)");
+                    return bad(i, t("a second main element (there may be only one)"));
                 }
             }
             let mut j = i + 1 + name.len();
@@ -628,7 +629,7 @@ fn read_xml(text: &str) -> Result<Vec<XNode>, (usize, String)> {
                 j = text.len() - text[j..].trim_start().len();
                 let r = &text[j..];
                 if r.is_empty() {
-                    return bad(i, &format!("the tag <{name}> isn't closed with >"));
+                    return bad(i, &tf("the tag <{name}> isn't closed with >", &[("name", &name)]));
                 }
                 if r.starts_with("/>") {
                     j += 2;
@@ -639,29 +640,29 @@ fn read_xml(text: &str) -> Result<Vec<XNode>, (usize, String)> {
                     break false;
                 }
                 if !had_space {
-                    return bad(j, &format!("something unexpected in the tag <{name}>"));
+                    return bad(j, &tf("something unexpected in the tag <{name}>", &[("name", &name)]));
                 }
                 let attr: String = r.chars().take_while(|c| name_char(*c)).collect();
                 if attr.is_empty() {
-                    return bad(j, &format!("something unexpected in the tag <{name}>"));
+                    return bad(j, &tf("something unexpected in the tag <{name}>", &[("name", &name)]));
                 }
                 if seen.contains(&attr) {
-                    return bad(j, &format!("the attribute {attr} is there twice"));
+                    return bad(j, &tf("the attribute {attr} is there twice", &[("attr", &attr)]));
                 }
                 j += attr.len();
                 let r2 = text[j..].trim_start();
                 if !r2.starts_with('=') {
-                    return bad(j, &format!("the attribute {attr} has no value"));
+                    return bad(j, &tf("the attribute {attr} has no value", &[("attr", &attr)]));
                 }
                 let r3 = r2[1..].trim_start();
                 let q = r3.chars().next().unwrap_or(' ');
                 if q != '"' && q != '\'' {
-                    return bad(j, &format!("the value of {attr} isn't in quotes"));
+                    return bad(j, &tf("the value of {attr} isn't in quotes", &[("attr", &attr)]));
                 }
                 let start = text.len() - r3.len() + 1;
-                let Some(n) = text[start..].find(q) else { return bad(j, &format!("the value of {attr} isn't closed")) };
+                let Some(n) = text[start..].find(q) else { return bad(j, &tf("the value of {attr} isn't closed", &[("attr", &attr)])) };
                 if text[start..start + n].contains('<') {
-                    return bad(j, &format!("the value of {attr} holds a <"));
+                    return bad(j, &tf("the value of {attr} holds a <", &[("attr", &attr)]));
                 }
                 seen.push(attr);
                 j = start + n + 1;
@@ -674,18 +675,18 @@ fn read_xml(text: &str) -> Result<Vec<XNode>, (usize, String)> {
             i = j;
         } else {
             let end = rest.find('<').map(|n| i + n).unwrap_or(b.len());
-            let t = &text[i..end];
-            if stack.is_empty() && !t.trim().is_empty() {
-                return bad(i + (t.len() - t.trim_start().len()), "text outside the main element");
+            let chunk = &text[i..end];
+            if stack.is_empty() && !chunk.trim().is_empty() {
+                return bad(i + (chunk.len() - chunk.trim_start().len()), t("text outside the main element"));
             }
             // Every & starts a named or numbered character (&amp; &#38;).
             let mut from = 0;
-            while let Some(n) = t[from..].find('&') {
+            while let Some(n) = chunk[from..].find('&') {
                 let at = from + n;
-                let r = &t[at + 1..];
+                let r = &chunk[at + 1..];
                 let len = r.find(';').filter(|l| *l > 0 && r[..*l].chars().all(|c| c.is_alphanumeric() || c == '#')).ok_or(());
                 if len.is_err() {
-                    return bad(i + at, "an & that doesn't start a character like &amp;");
+                    return bad(i + at, t("an & that doesn't start a character like &amp;"));
                 }
                 from = at + 1;
             }
@@ -694,10 +695,10 @@ fn read_xml(text: &str) -> Result<Vec<XNode>, (usize, String)> {
         }
     }
     if let Some((name, open, _)) = stack.last() {
-        return bad(open.start, &format!("<{name}> is never closed"));
+        return bad(open.start, &tf("<{name}> is never closed", &[("name", &name)]));
     }
     if roots == 0 {
-        return bad(text.len(), "there is no element");
+        return bad(text.len(), t("there is no element"));
     }
     Ok(top)
 }
@@ -710,7 +711,7 @@ pub fn xml_problem(text: &str) -> Option<(usize, String)> {
 /// XML laid out again, two spaces a level. Only the space between tags changes: an element holding text
 /// keeps everything inside it exactly as it is. Refused, unchanged, when it isn't well formed.
 pub fn format_xml(text: &str) -> Result<String, String> {
-    let nodes = read_xml(text).map_err(|(line, words)| format!("This isn't valid XML (line {line}: {words}), so it was left as it is."))?;
+    let nodes = read_xml(text).map_err(|(line, words)| tf("This isn't valid XML (line {line}: {words}), so it was left as it is.", &[("line", &line), ("words", &words)]))?;
     fn put(text: &str, n: &XNode, depth: usize, out: &mut String) {
         let indent = "  ".repeat(depth);
         match n {
@@ -759,7 +760,7 @@ pub fn problem(ext: &str, text: &str) -> Option<String> {
         "xml" => xml_problem(text).map(|(l, w)| (l, w, "XML"))?,
         _ => return None,
     };
-    Some(format!("Not valid {what}: line {line}, {words}."))
+    Some(tf("Not valid {what}: line {line}, {words}.", &[("what", &what), ("line", &line), ("words", &words)]))
 }
 
 /// Tidies a file of this ending, if it is one that can be tidied.

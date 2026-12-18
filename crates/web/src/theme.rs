@@ -54,7 +54,7 @@ pub fn theme_name(id: &str) -> &'static str {
         OWN_NIGHT => "Fileflop Night",
         OWN_DAY => "Fileflop Day",
         "auto" => crate::lang::t("Match system"),
-        _ => theme_def(id).map(|t| t.name).unwrap_or("Like the system"),
+        _ => theme_def(id).map(|def| def.name).unwrap_or(crate::lang::t("Like the system")),
     }
 }
 
@@ -244,7 +244,7 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
 }
 
 /// The colours a pad can be given, by their number (1 to 6) as kept in the person's choices.
-pub const PAD_COLORS: [(&str, [u8; 3]); 6] = [("Red", [229, 83, 80]), ("Orange", [240, 140, 50]), ("Yellow", [222, 172, 44]), ("Green", [46, 168, 100]), ("Blue", [66, 133, 244]), ("Purple", [160, 104, 240])];
+pub const PAD_COLORS: [(&str, [u8; 3]); 6] = [(crate::lang::tl("Red"), [229, 83, 80]), (crate::lang::tl("Orange"), [240, 140, 50]), (crate::lang::tl("Yellow"), [222, 172, 44]), (crate::lang::tl("Green"), [46, 168, 100]), (crate::lang::tl("Blue"), [66, 133, 244]), (crate::lang::tl("Purple"), [160, 104, 240])];
 
 pub fn pad_color(n: u8) -> Option<Color32> {
     PAD_COLORS.get((n as usize).wrapping_sub(1)).map(|(_, c)| Color32::from_rgb(c[0], c[1], c[2]))

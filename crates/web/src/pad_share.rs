@@ -4,6 +4,7 @@
 
 use crate::app::{Dialog, FileflopApp, GROUP_MARK};
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf, tnf};
 use crate::theme::{display, font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, CornerRadius, Frame, Margin, Pos2, Rect, RichText, ScrollArea, Stroke, Ui};
@@ -31,17 +32,17 @@ pub fn names(grants: &[PadGrant]) -> String {
     match grants {
         [] => String::new(),
         [one] => one.name.clone(),
-        [one, two] => format!("{} and {}", one.name, two.name),
-        [one, rest @ ..] => format!("{} and {} more", one.name, rest.len()),
+        [one, two] => tf("{one} and {two}", &[("one", &one.name), ("two", &two.name)]),
+        [one, rest @ ..] => tnf(rest.len(), "{one} and 1 more", "{one} and {n} more", &[("one", &one.name)]),
     }
 }
 
 /// The words at the foot of a pad's card in the list, when it is shared.
 pub fn card_note(info: &PadInfo) -> Option<String> {
     if !info.from.is_empty() {
-        Some(format!("from {}", info.from))
+        Some(tf("from {name}", &[("name", &info.from)]))
     } else if !info.shared_with.is_empty() {
-        Some("Shared".to_string())
+        Some(t("Shared").to_string())
     } else {
         None
     }
@@ -69,7 +70,7 @@ impl FileflopApp {
     /// The same for any pad of the list (the button on its card).
     pub fn pad_ask_share_of(&mut self, info: fileflop_shared::pad::PadInfo) {
         if !self.may().share {
-            return self.oops("You may not share with people. Ask an admin.");
+            return self.oops(t("You may not share with people. Ask an admin."));
         }
         if !info.from.is_empty() {
             return self.oops(fileflop_shared::pad::OWNERS_ONLY);
@@ -84,23 +85,23 @@ impl FileflopApp {
     /// The share dialog; false when it closes.
     pub fn pad_share_dialog(&mut self, ui: &mut Ui, ask: &mut Ask) -> bool {
         let pal = self.pal;
-        ui.label(RichText::new("Share this pad").font(display(18.0)).color(pal.text));
+        ui.label(RichText::new(t("Share this pad")).font(display(18.0)).color(pal.text));
         ui.add_space(2.0);
         let body = |ui: &mut Ui, text: &str| {
             ui.add(egui::Label::new(RichText::new(text).font(font(13.5)).color(pal.subtle)).wrap());
         };
-        body(ui, &format!("The people and groups you tick find \"{}\" in their Scratchpad, from you. Everyone who has it open sees the others type. Only you rename it, remove it or see its history.", ask.title));
+        body(ui, &tf("The people and groups you tick find \"{title}\" in their Scratchpad, from you. Everyone who has it open sees the others type. Only you rename it, remove it or see its history.", &[("title", &ask.title)]));
         ui.add_space(4.0);
         match (self.people.clone(), self.share_groups.clone()) {
             (None, _) | (_, None) => {
                 ui.spinner();
             }
             (Some(people), Some(groups)) if people.is_empty() && groups.is_empty() => {
-                body(ui, "There is nobody else here yet. An admin can add people in the control panel.");
+                body(ui, t("There is nobody else here yet. An admin can add people in the control panel."));
             }
             (Some(people), Some(groups)) => {
                 // Groups first, then people: (key, shown, grey words).
-                let mut rows: Vec<(String, String, String)> = groups.iter().map(|g| (format!("{GROUP_MARK}{}", g.id), g.name.clone(), "group".to_string())).collect();
+                let mut rows: Vec<(String, String, String)> = groups.iter().map(|g| (format!("{GROUP_MARK}{}", g.id), g.name.clone(), t("group").to_string())).collect();
                 rows.extend(people.iter().map(|p| {
                     let shown = p.shown_name().to_string();
                     let extra = if !shown.eq_ignore_ascii_case(&p.name) { p.name.clone() } else { String::new() };
@@ -117,7 +118,7 @@ impl FileflopApp {
                                 let width = (ui.available_width() - if on.is_some() { 170.0 } else { 0.0 }).max(80.0);
                                 let clicked = ui.allocate_ui(egui::vec2(width, 32.0), |ui| tick_row(ui, shown, extra, on.is_some(), &pal)).inner;
                                 if let Some(writable) = on {
-                                    if let Some(pick) = segmented_line(ui, &[("read", "Can read"), ("edit", "Can edit")], if writable { "edit" } else { "read" }, &pal) {
+                                    if let Some(pick) = segmented_line(ui, &[("read", t("Can read")), ("edit", t("Can edit"))], if writable { "edit" } else { "read" }, &pal) {
                                         ask.chosen.insert(key.clone(), pick == "edit");
                                     }
                                 }
@@ -136,13 +137,13 @@ impl FileflopApp {
             }
         }
         ui.add_space(4.0);
-        ui.label(RichText::new("Can read: they see the text, nothing more. Can edit: they type in it too. Untick someone to stop sharing it with them.").font(font(12.5)).color(pal.subtle));
+        ui.label(RichText::new(t("Can read: they see the text, nothing more. Can edit: they type in it too. Untick someone to stop sharing it with them.")).font(font(12.5)).color(pal.subtle));
         let mut out = (false, false);
         ui.add_space(12.0);
         button_row(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            out.0 = primary_button(ui, "Save", None, None).clicked();
-            out.1 = soft_button(ui, "Cancel", None, &pal, false).clicked();
+            out.0 = primary_button(ui, t("Save"), None, None).clicked();
+            out.1 = soft_button(ui, t("Cancel"), None, &pal, false).clicked();
         });
         if out.0 {
             let grants: Vec<PadGrant> = ask
@@ -170,8 +171,8 @@ impl FileflopApp {
                     p.info.shared_with = info.shared_with.clone();
                 }
                 app.toast(match n {
-                    0 => "The pad isn't shared any more".to_string(),
-                    _ => format!("Shared with {}", names(&info.shared_with)),
+                    0 => t("The pad isn't shared any more").to_string(),
+                    _ => tf("Shared with {names}", &[("names", &names(&info.shared_with))]),
                 });
             }
             Err(e) => app.oops(e),
@@ -188,7 +189,7 @@ impl FileflopApp {
                         app.pads.open = None;
                     }
                     app.pads.list.retain(|p| p.id != id);
-                    app.toast(format!("\"{title}\" left your list. Its owner keeps it."));
+                    app.toast(tf("\"{title}\" left your list. Its owner keeps it.", &[("title", &title)]));
                 }
                 Err(e) => app.oops(e),
             }
@@ -201,9 +202,9 @@ impl FileflopApp {
     pub fn pad_lost(&mut self, info: &PadInfo) {
         self.pads.open = None;
         if info.from.is_empty() {
-            self.oops("This pad was removed.");
+            self.oops(t("This pad was removed."));
         } else {
-            self.oops(format!("\"{}\" isn't shared with you any more. Nothing more can be typed in it.", info.title));
+            self.oops(tf("\"{title}\" isn't shared with you any more. Nothing more can be typed in it.", &[("title", &info.title)]));
         }
     }
 }
@@ -212,12 +213,29 @@ impl FileflopApp {
 /// owner clicked it (to change the sharing).
 pub fn shared_line(ui: &mut Ui, info: &PadInfo, pal: &Pal) -> bool {
     let (text, tip) = if !info.from.is_empty() {
-        let how = if info.read_only { "You can only read it." } else { "You can type in it; everyone who has it open sees it at once." };
-        let text = if info.read_only { format!("Shared by {} · you can only read it", info.from) } else { format!("Shared by {} · you can edit it", info.from) };
-        (text, format!("{how} Only {} renames it, removes it or sees its history.", info.from))
+        let by = [("name", &info.from as &dyn std::fmt::Display)];
+        let text = if info.read_only { tf("Shared by {name} · you can only read it", &by) } else { tf("Shared by {name} · you can edit it", &by) };
+        let tip = if info.read_only {
+            tf("You can only read it. Only {name} renames it, removes it or sees its history.", &by)
+        } else {
+            tf("You can type in it; everyone who has it open sees it at once. Only {name} renames it, removes it or sees its history.", &by)
+        };
+        (text, tip)
     } else if !info.shared_with.is_empty() {
-        let all: Vec<String> = info.shared_with.iter().map(|g| format!("{} ({}{})", g.name, if g.group.is_empty() { "" } else { "group, " }, if g.writable { "can edit" } else { "can read" })).collect();
-        (format!("Shared with {}", names(&info.shared_with)), format!("Shared with {}. Click to change.", all.join(", ")))
+        let all: Vec<String> = info
+            .shared_with
+            .iter()
+            .map(|g| {
+                let how = match (g.group.is_empty(), g.writable) {
+                    (true, true) => t("can edit"),
+                    (true, false) => t("can read"),
+                    (false, true) => t("group, can edit"),
+                    (false, false) => t("group, can read"),
+                };
+                tf("{name} ({how})", &[("name", &g.name), ("how", &how)])
+            })
+            .collect();
+        (tf("Shared with {names}", &[("names", &names(&info.shared_with))]), tf("Shared with {names}. Click to change.", &[("names", &all.join(", "))]))
     } else {
         return false;
     };

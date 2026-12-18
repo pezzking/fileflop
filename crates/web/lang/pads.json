@@ -1,2 +1,1502 @@
 {
+  "Colour": {
+    "nl": "Kleur",
+    "de": "Farbe",
+    "fr": "Couleur",
+    "es": "Color"
+  },
+  "No colour": {
+    "nl": "Geen kleur",
+    "de": "Keine Farbe",
+    "fr": "Aucune couleur",
+    "es": "Sin color"
+  },
+  "1 character": {
+    "nl": "1 teken",
+    "de": "1 Zeichen",
+    "fr": "1 caractère",
+    "es": "1 carácter"
+  },
+  "1 word": {
+    "nl": "1 woord",
+    "de": "1 Wort",
+    "fr": "1 mot",
+    "es": "1 palabra"
+  },
+  "{n} characters": {
+    "nl": "{n} tekens",
+    "de": "{n} Zeichen",
+    "fr": "{n} caractères",
+    "es": "{n} caracteres"
+  },
+  "{n} words": {
+    "nl": "{n} woorden",
+    "de": "{n} Wörter",
+    "fr": "{n} mots",
+    "es": "{n} palabras"
+  },
+  "{words} · {characters}": {
+    "nl": "{words} · {characters}",
+    "de": "{words} · {characters}",
+    "fr": "{words} · {characters}",
+    "es": "{words} · {characters}"
+  },
+  "Option+Up and Option+Down": {
+    "nl": "Option+Omhoog en Option+Omlaag",
+    "de": "Option+Hoch und Option+Runter",
+    "fr": "Option+Haut et Option+Bas",
+    "es": "Option+Arriba y Option+Abajo"
+  },
+  "Alt+Up and Alt+Down": {
+    "nl": "Alt+Omhoog en Alt+Omlaag",
+    "de": "Alt+Hoch und Alt+Runter",
+    "fr": "Alt+Haut et Alt+Bas",
+    "es": "Alt+Arriba y Alt+Abajo"
+  },
+  "You may not use the Scratchpad. Ask an admin.": {
+    "nl": "Je mag het Kladblok niet gebruiken. Vraag het een beheerder.",
+    "de": "Sie dürfen den Notizblock nicht benutzen. Fragen Sie einen Administrator.",
+    "fr": "Vous n'avez pas le droit d'utiliser le bloc-notes. Demandez à un administrateur.",
+    "es": "No tiene permiso para usar el bloc de notas. Pídaselo a un administrador."
+  },
+  "Removed the pad. It stays under \"Removed pads\" for 30 days.": {
+    "nl": "De notitie is verwijderd. Hij blijft 30 dagen onder \"Verwijderde notities\" staan.",
+    "de": "Die Notiz wurde entfernt. Sie bleibt 30 Tage unter „Entfernte Notizen“.",
+    "fr": "La note a été retirée. Elle reste 30 jours sous « Notes retirées ».",
+    "es": "Se quitó la nota. Se queda 30 días en «Notas quitadas»."
+  },
+  "\"{title}\" is back, with its history.": {
+    "nl": "\"{title}\" is terug, met de geschiedenis.",
+    "de": "„{title}“ ist zurück, mit dem Verlauf.",
+    "fr": "« {title} » est de retour, avec son historique.",
+    "es": "«{title}» ha vuelto, con su historial."
+  },
+  "You can only read this pad now. What you typed last wasn't kept.": {
+    "nl": "Je kunt deze notitie nu alleen lezen. Wat je het laatst typte, is niet bewaard.",
+    "de": "Sie können diese Notiz jetzt nur noch lesen. Was Sie zuletzt getippt haben, wurde nicht gespeichert.",
+    "fr": "Vous ne pouvez plus que lire cette note. Ce que vous avez tapé en dernier n'a pas été conservé.",
+    "es": "Ahora solo puede leer esta nota. Lo último que escribió no se guardó."
+  },
+  "Brought that version back. What was there is kept in the history.": {
+    "nl": "Die versie is teruggezet. Wat er stond, staat in de geschiedenis.",
+    "de": "Diese Version wurde wiederhergestellt. Was vorher da war, steht im Verlauf.",
+    "fr": "Cette version a été restaurée. Ce qui s'y trouvait est conservé dans l'historique.",
+    "es": "Se restauró esa versión. Lo que había queda en el historial."
+  },
+  "New pad ({keys})": {
+    "nl": "Nieuwe notitie ({keys})",
+    "de": "Neue Notiz ({keys})",
+    "fr": "Nouvelle note ({keys})",
+    "es": "Nueva nota ({keys})"
+  },
+  "No pads yet": {
+    "nl": "Nog geen notities",
+    "de": "Noch keine Notizen",
+    "fr": "Pas encore de notes",
+    "es": "Aún no hay notas"
+  },
+  "A pad is a page of plain text. What you type is kept by itself,\nshows at once in every browser you have open, and keeps its history.": {
+    "nl": "Een notitie is een pagina platte tekst. Wat je typt, wordt vanzelf bewaard,\nverschijnt meteen in elke browser die je open hebt en houdt zijn geschiedenis bij.",
+    "de": "Eine Notiz ist eine Seite mit einfachem Text. Was Sie tippen, wird von selbst gespeichert,\nerscheint sofort in jedem geöffneten Browser und behält seinen Verlauf.",
+    "fr": "Une note est une page de texte brut. Ce que vous tapez est enregistré automatiquement,\napparaît aussitôt dans chaque navigateur ouvert et garde son historique.",
+    "es": "Una nota es una página de texto sin formato. Lo que escribe se guarda solo,\naparece al instante en cada navegador que tenga abierto y conserva su historial."
+  },
+  "Pull to the right: your files beside the pad": {
+    "nl": "Naar rechts slepen: je bestanden naast de notitie",
+    "de": "Nach rechts ziehen: Ihre Dateien neben der Notiz",
+    "fr": "Tirer vers la droite : vos fichiers à côté de la note",
+    "es": "Arrastre a la derecha: sus archivos junto a la nota"
+  },
+  "Pull: more room for the pad, or for your files": {
+    "nl": "Slepen: meer ruimte voor de notitie of voor je bestanden",
+    "de": "Ziehen: mehr Platz für die Notiz oder für Ihre Dateien",
+    "fr": "Tirer : plus de place pour la note ou pour vos fichiers",
+    "es": "Arrastre: más espacio para la nota o para sus archivos"
+  },
+  "Back to the pads": {
+    "nl": "Terug naar de notities",
+    "de": "Zurück zu den Notizen",
+    "fr": "Retour aux notes",
+    "es": "Volver a las notas"
+  },
+  "Removed pads": {
+    "nl": "Verwijderde notities",
+    "de": "Entfernte Notizen",
+    "fr": "Notes retirées",
+    "es": "Notas quitadas"
+  },
+  "A removed pad stays here for 30 days, with its history. Then it is gone for good.": {
+    "nl": "Een verwijderde notitie blijft hier 30 dagen staan, met zijn geschiedenis. Daarna is hij voorgoed weg.",
+    "de": "Eine entfernte Notiz bleibt hier 30 Tage, mit ihrem Verlauf. Danach ist sie endgültig weg.",
+    "fr": "Une note retirée reste ici 30 jours, avec son historique. Ensuite, elle disparaît définitivement.",
+    "es": "Una nota quitada se queda aquí 30 días, con su historial. Después desaparece para siempre."
+  },
+  "Removed {when} · {size}": {
+    "nl": "Verwijderd {when} · {size}",
+    "de": "Entfernt {when} · {size}",
+    "fr": "Retirée {when} · {size}",
+    "es": "Quitada {when} · {size}"
+  },
+  "Bring back": {
+    "nl": "Terugzetten",
+    "de": "Wiederherstellen",
+    "fr": "Restaurer",
+    "es": "Restaurar"
+  },
+  "{keys} open the pad above or below.": {
+    "nl": "{keys} openen de notitie erboven of eronder.",
+    "de": "{keys} öffnen die Notiz darüber oder darunter.",
+    "fr": "{keys} ouvrent la note du dessus ou du dessous.",
+    "es": "{keys} abren la nota de arriba o la de abajo."
+  },
+  "Find in all pads": {
+    "nl": "Zoeken in alle notities",
+    "de": "In allen Notizen suchen",
+    "fr": "Rechercher dans toutes les notes",
+    "es": "Buscar en todas las notas"
+  },
+  "Pin to the top of the list": {
+    "nl": "Bovenaan de lijst vastzetten",
+    "de": "Oben in der Liste anheften",
+    "fr": "Épingler en haut de la liste",
+    "es": "Fijar al principio de la lista"
+  },
+  "Unpin: back among the others": {
+    "nl": "Losmaken: terug tussen de andere",
+    "de": "Lösen: zurück zu den anderen",
+    "fr": "Détacher : retour parmi les autres",
+    "es": "Soltar: vuelve con las demás"
+  },
+  "Remove this pad…": {
+    "nl": "Deze notitie verwijderen…",
+    "de": "Diese Notiz entfernen…",
+    "fr": "Retirer cette note…",
+    "es": "Quitar esta nota…"
+  },
+  "Share with people…": {
+    "nl": "Delen met anderen…",
+    "de": "Mit anderen teilen…",
+    "fr": "Partager avec d'autres personnes…",
+    "es": "Compartir con otras personas…"
+  },
+  "Pads you removed in the last 30 days. They can be brought back.": {
+    "nl": "Notities die je de laatste 30 dagen hebt verwijderd. Ze kunnen worden teruggezet.",
+    "de": "Notizen, die Sie in den letzten 30 Tagen entfernt haben. Sie können wiederhergestellt werden.",
+    "fr": "Notes que vous avez retirées ces 30 derniers jours. Elles peuvent être restaurées.",
+    "es": "Notas que quitó en los últimos 30 días. Se pueden restaurar."
+  },
+  "Removed pads ({n})": {
+    "nl": "Verwijderde notities ({n})",
+    "de": "Entfernte Notizen ({n})",
+    "fr": "Notes retirées ({n})",
+    "es": "Notas quitadas ({n})"
+  },
+  "Choose a pad from the list, or make a new one.": {
+    "nl": "Kies een notitie uit de lijst of maak een nieuwe.",
+    "de": "Wählen Sie eine Notiz aus der Liste oder legen Sie eine neue an.",
+    "fr": "Choisissez une note dans la liste ou créez-en une nouvelle.",
+    "es": "Elija una nota de la lista o cree una nueva."
+  },
+  "Opening…": {
+    "nl": "Openen…",
+    "de": "Wird geöffnet…",
+    "fr": "Ouverture…",
+    "es": "Abriendo…"
+  },
+  "Close the Scratchpad here (the button in the side list opens it)": {
+    "nl": "Het Kladblok hier sluiten (de knop in de zijlijst opent het)",
+    "de": "Den Notizblock hier schließen (die Schaltfläche in der Seitenleiste öffnet ihn)",
+    "fr": "Fermer le bloc-notes ici (le bouton de la liste latérale l'ouvre)",
+    "es": "Cerrar el bloc de notas aquí (el botón de la lista lateral lo abre)"
+  },
+  "The whole view for the Scratchpad": {
+    "nl": "De volledige weergave voor het Kladblok",
+    "de": "Die ganze Ansicht für den Notizblock",
+    "fr": "La vue complète pour le bloc-notes",
+    "es": "La vista completa para el bloc de notas"
+  },
+  "Remove this pad": {
+    "nl": "Deze notitie verwijderen",
+    "de": "Diese Notiz entfernen",
+    "fr": "Retirer cette note",
+    "es": "Quitar esta nota"
+  },
+  "Leave: take it out of your list": {
+    "nl": "Verlaten: uit je lijst halen",
+    "de": "Verlassen: aus Ihrer Liste nehmen",
+    "fr": "Quitter : la retirer de votre liste",
+    "es": "Salir: quitarla de su lista"
+  },
+  "Save a copy in your files…": {
+    "nl": "Een kopie opslaan in je bestanden…",
+    "de": "Eine Kopie in Ihren Dateien speichern…",
+    "fr": "Enregistrer une copie dans vos fichiers…",
+    "es": "Guardar una copia en sus archivos…"
+  },
+  "Download this pad as a file": {
+    "nl": "Deze notitie downloaden als bestand",
+    "de": "Diese Notiz als Datei herunterladen",
+    "fr": "Télécharger cette note en fichier",
+    "es": "Descargar esta nota como archivo"
+  },
+  "Hide the history": {
+    "nl": "De geschiedenis verbergen",
+    "de": "Den Verlauf ausblenden",
+    "fr": "Masquer l'historique",
+    "es": "Ocultar el historial"
+  },
+  "Show the history": {
+    "nl": "De geschiedenis tonen",
+    "de": "Den Verlauf anzeigen",
+    "fr": "Afficher l'historique",
+    "es": "Mostrar el historial"
+  },
+  "All pads": {
+    "nl": "Alle notities",
+    "de": "Alle Notizen",
+    "fr": "Toutes les notes",
+    "es": "Todas las notas"
+  },
+  "Not saved: {reason}": {
+    "nl": "Niet opgeslagen: {reason}",
+    "de": "Nicht gespeichert: {reason}",
+    "fr": "Non enregistré : {reason}",
+    "es": "Sin guardar: {reason}"
+  },
+  "Title": {
+    "nl": "Titel",
+    "de": "Titel",
+    "fr": "Titre",
+    "es": "Título"
+  },
+  "Beside your files: the pad stays while you browse": {
+    "nl": "Naast je bestanden: de notitie blijft staan terwijl je bladert",
+    "de": "Neben Ihren Dateien: Die Notiz bleibt, während Sie stöbern",
+    "fr": "À côté de vos fichiers : la note reste pendant que vous naviguez",
+    "es": "Junto a sus archivos: la nota se queda mientras navega"
+  },
+  "Hide the list of pads": {
+    "nl": "De lijst met notities verbergen",
+    "de": "Die Liste der Notizen ausblenden",
+    "fr": "Masquer la liste des notes",
+    "es": "Ocultar la lista de notas"
+  },
+  "Show the list of pads": {
+    "nl": "De lijst met notities tonen",
+    "de": "Die Liste der Notizen anzeigen",
+    "fr": "Afficher la liste des notes",
+    "es": "Mostrar la lista de notas"
+  },
+  "Copy the text": {
+    "nl": "De tekst kopiëren",
+    "de": "Den Text kopieren",
+    "fr": "Copier le texte",
+    "es": "Copiar el texto"
+  },
+  "Copy": {
+    "nl": "Kopiëren",
+    "de": "Kopieren",
+    "fr": "Copier",
+    "es": "Copiar"
+  },
+  "How the text is shown": {
+    "nl": "Hoe de tekst wordt getoond",
+    "de": "Wie der Text angezeigt wird",
+    "fr": "Comment le texte est affiché",
+    "es": "Cómo se muestra el texto"
+  },
+  "Wrap long lines": {
+    "nl": "Lange regels afbreken",
+    "de": "Lange Zeilen umbrechen",
+    "fr": "Renvoyer les longues lignes",
+    "es": "Ajustar las líneas largas"
+  },
+  "Preview as Markdown": {
+    "nl": "Voorbeeld als Markdown",
+    "de": "Vorschau als Markdown",
+    "fr": "Aperçu en Markdown",
+    "es": "Vista previa como Markdown"
+  },
+  "Text size": {
+    "nl": "Tekstgrootte",
+    "de": "Textgröße",
+    "fr": "Taille du texte",
+    "es": "Tamaño del texto"
+  },
+  "Large": {
+    "nl": "Groot",
+    "de": "Groß",
+    "fr": "Grande",
+    "es": "Grande"
+  },
+  "Normal": {
+    "nl": "Normaal",
+    "de": "Normal",
+    "fr": "Normale",
+    "es": "Normal"
+  },
+  "Small": {
+    "nl": "Klein",
+    "de": "Klein",
+    "fr": "Petite",
+    "es": "Pequeño"
+  },
+  "Find in this pad": {
+    "nl": "Zoeken in deze notitie",
+    "de": "In dieser Notiz suchen",
+    "fr": "Rechercher dans cette note",
+    "es": "Buscar en esta nota"
+  },
+  "Find in this pad (Ctrl+F). Enter: the next one. Esc: stop looking.": {
+    "nl": "Zoeken in deze notitie (Ctrl+F). Enter: de volgende. Esc: stoppen met zoeken.",
+    "de": "In dieser Notiz suchen (Strg+F). Eingabe: der nächste Treffer. Esc: Suche beenden.",
+    "fr": "Rechercher dans cette note (Ctrl+F). Entrée : le suivant. Échap : arrêter la recherche.",
+    "es": "Buscar en esta nota (Ctrl+F). Intro: el siguiente. Esc: dejar de buscar."
+  },
+  "The next one (Enter)": {
+    "nl": "De volgende (Enter)",
+    "de": "Der nächste Treffer (Eingabe)",
+    "fr": "Le suivant (Entrée)",
+    "es": "El siguiente (Intro)"
+  },
+  "The one before (Shift+Enter)": {
+    "nl": "De vorige (Shift+Enter)",
+    "de": "Der vorherige Treffer (Umschalt+Eingabe)",
+    "fr": "Le précédent (Maj+Entrée)",
+    "es": "El anterior (Mayús+Intro)"
+  },
+  "Not in this pad": {
+    "nl": "Niet in deze notitie",
+    "de": "Nicht in dieser Notiz",
+    "fr": "Absent de cette note",
+    "es": "No está en esta nota"
+  },
+  "{n} of {most} or more": {
+    "nl": "{n} van {most} of meer",
+    "de": "{n} von {most} oder mehr",
+    "fr": "{n} sur {most} ou plus",
+    "es": "{n} de {most} o más"
+  },
+  "{n} of {all}": {
+    "nl": "{n} van {all}",
+    "de": "{n} von {all}",
+    "fr": "{n} sur {all}",
+    "es": "{n} de {all}"
+  },
+  "Fileflop keeps trying. What you typed stays on this page meanwhile.": {
+    "nl": "Fileflop blijft het proberen. Wat je typte, blijft intussen op deze pagina staan.",
+    "de": "Fileflop versucht es weiter. Was Sie getippt haben, bleibt solange auf dieser Seite.",
+    "fr": "Fileflop réessaie. Ce que vous avez tapé reste en attendant sur cette page.",
+    "es": "Fileflop sigue intentándolo. Lo que escribió se queda mientras tanto en esta página."
+  },
+  "Nothing to show yet: the pad is empty.": {
+    "nl": "Nog niets om te tonen: de notitie is leeg.",
+    "de": "Noch nichts anzuzeigen: Die Notiz ist leer.",
+    "fr": "Rien à afficher pour l'instant : la note est vide.",
+    "es": "Aún no hay nada que mostrar: la nota está vacía."
+  },
+  "Every line of it is in the pad now.": {
+    "nl": "Elke regel ervan staat nu in de notitie.",
+    "de": "Jede Zeile davon steht jetzt in der Notiz.",
+    "fr": "Toutes ses lignes figurent maintenant dans la note.",
+    "es": "Todas sus líneas están ahora en la nota."
+  },
+  "The marked line isn't in the pad now.": {
+    "nl": "De gemarkeerde regel staat nu niet meer in de notitie.",
+    "de": "Die markierte Zeile steht jetzt nicht mehr in der Notiz.",
+    "fr": "La ligne marquée ne figure plus dans la note.",
+    "es": "La línea marcada ya no está en la nota."
+  },
+  "The {n} marked lines aren't in the pad now.": {
+    "nl": "De {n} gemarkeerde regels staan nu niet meer in de notitie.",
+    "de": "Die {n} markierten Zeilen stehen jetzt nicht mehr in der Notiz.",
+    "fr": "Les {n} lignes marquées ne figurent plus dans la note.",
+    "es": "Las {n} líneas marcadas ya no están en la nota."
+  },
+  "As it was {when}. Look only. {differs}": {
+    "nl": "Zoals het was: {when}. Alleen kijken. {differs}",
+    "de": "So war es: {when}. Nur ansehen. {differs}",
+    "fr": "Telle qu'elle était : {when}. Lecture seule. {differs}",
+    "es": "Como estaba: {when}. Solo para ver. {differs}"
+  },
+  "Bring this back": {
+    "nl": "Dit terugzetten",
+    "de": "Diese Version wiederherstellen",
+    "fr": "Restaurer cette version",
+    "es": "Restaurar esta versión"
+  },
+  "Copy to a new pad": {
+    "nl": "Kopiëren naar een nieuwe notitie",
+    "de": "In eine neue Notiz kopieren",
+    "fr": "Copier dans une nouvelle note",
+    "es": "Copiar a una nota nueva"
+  },
+  "Back to the pad": {
+    "nl": "Terug naar de notitie",
+    "de": "Zurück zur Notiz",
+    "fr": "Retour à la note",
+    "es": "Volver a la nota"
+  },
+  "Type here. It is kept by itself.": {
+    "nl": "Typ hier. Het wordt vanzelf bewaard.",
+    "de": "Tippen Sie hier. Es wird von selbst gespeichert.",
+    "fr": "Écrivez ici. Tout est enregistré automatiquement.",
+    "es": "Escriba aquí. Se guarda solo."
+  },
+  "a pad holds at most {kb} KB": {
+    "nl": "een notitie bevat hooguit {kb} KB",
+    "de": "eine Notiz fasst höchstens {kb} KB",
+    "fr": "une note contient au plus {kb} KB",
+    "es": "una nota admite como máximo {kb} KB"
+  },
+  "Tick": {
+    "nl": "Aanvinken",
+    "de": "Anhaken",
+    "fr": "Cocher",
+    "es": "Marcar"
+  },
+  "Untick": {
+    "nl": "Vinkje weghalen",
+    "de": "Haken entfernen",
+    "fr": "Décocher",
+    "es": "Desmarcar"
+  },
+  "Selected: {counts}": {
+    "nl": "Geselecteerd: {counts}",
+    "de": "Ausgewählt: {counts}",
+    "fr": "Sélection : {counts}",
+    "es": "Seleccionado: {counts}"
+  },
+  "History": {
+    "nl": "Geschiedenis",
+    "de": "Verlauf",
+    "fr": "Historique",
+    "es": "Historial"
+  },
+  "A version is kept a few minutes after you stop typing. All of the last day stay, then one an hour for a month, then one a day.": {
+    "nl": "Een versie wordt een paar minuten nadat je stopt met typen bewaard. Van de laatste dag blijven ze allemaal, daarna een per uur voor een maand, dan een per dag.",
+    "de": "Eine Version wird einige Minuten nach dem letzten Tippen gespeichert. Vom letzten Tag bleiben alle, danach eine pro Stunde für einen Monat, dann eine pro Tag.",
+    "fr": "Une version est conservée quelques minutes après l'arrêt de la frappe. Toutes celles du dernier jour restent, puis une par heure pendant un mois, puis une par jour.",
+    "es": "Se guarda una versión unos minutos después de dejar de escribir. Se conservan todas las del último día, luego una por hora durante un mes y después una por día."
+  },
+  "Reading…": {
+    "nl": "Lezen…",
+    "de": "Wird gelesen…",
+    "fr": "Lecture…",
+    "es": "Leyendo…"
+  },
+  "No versions yet. The first is kept a few minutes after you stop typing.": {
+    "nl": "Nog geen versies. De eerste wordt een paar minuten nadat je stopt met typen bewaard.",
+    "de": "Noch keine Versionen. Die erste wird einige Minuten nach dem letzten Tippen gespeichert.",
+    "fr": "Pas encore de versions. La première est conservée quelques minutes après l'arrêt de la frappe.",
+    "es": "Aún no hay versiones. La primera se guarda unos minutos después de dejar de escribir."
+  },
+  "1 line": {
+    "nl": "1 regel",
+    "de": "1 Zeile",
+    "fr": "1 ligne",
+    "es": "1 línea"
+  },
+  "{n} lines": {
+    "nl": "{n} regels",
+    "de": "{n} Zeilen",
+    "fr": "{n} lignes",
+    "es": "{n} líneas"
+  },
+  "Downloading \"{name}\"": {
+    "nl": "\"{name}\" wordt gedownload",
+    "de": "„{name}“ wird heruntergeladen",
+    "fr": "Téléchargement de « {name} »",
+    "es": "Descargando «{name}»"
+  },
+  "{title} (copy)": {
+    "nl": "{title} (kopie)",
+    "de": "{title} (Kopie)",
+    "fr": "{title} (copie)",
+    "es": "{title} (copia)"
+  },
+  "Copied the pad's text.": {
+    "nl": "De tekst van de notitie is gekopieerd.",
+    "de": "Der Text der Notiz wurde kopiert.",
+    "fr": "Le texte de la note a été copié.",
+    "es": "Se copió el texto de la nota."
+  },
+  "{one} and {two}": {
+    "nl": "{one} en {two}",
+    "de": "{one} und {two}",
+    "fr": "{one} et {two}",
+    "es": "{one} y {two}"
+  },
+  "{one} and 1 more": {
+    "nl": "{one} en nog 1",
+    "de": "{one} und 1 weitere Person",
+    "fr": "{one} et 1 autre",
+    "es": "{one} y 1 más"
+  },
+  "{one} and {n} more": {
+    "nl": "{one} en nog {n}",
+    "de": "{one} und {n} weitere",
+    "fr": "{one} et {n} autres",
+    "es": "{one} y {n} más"
+  },
+  "from {name}": {
+    "nl": "van {name}",
+    "de": "von {name}",
+    "fr": "de {name}",
+    "es": "de {name}"
+  },
+  "Shared": {
+    "nl": "Gedeeld",
+    "de": "Geteilt",
+    "fr": "Partagé",
+    "es": "Compartido"
+  },
+  "You may not share with people. Ask an admin.": {
+    "nl": "Je mag niet met anderen delen. Vraag het een beheerder.",
+    "de": "Sie dürfen nicht mit anderen teilen. Fragen Sie einen Administrator.",
+    "fr": "Vous n'avez pas le droit de partager avec d'autres. Demandez à un administrateur.",
+    "es": "No tiene permiso para compartir con otras personas. Pídaselo a un administrador."
+  },
+  "Share this pad": {
+    "nl": "Deze notitie delen",
+    "de": "Diese Notiz teilen",
+    "fr": "Partager cette note",
+    "es": "Compartir esta nota"
+  },
+  "The people and groups you tick find \"{title}\" in their Scratchpad, from you. Everyone who has it open sees the others type. Only you rename it, remove it or see its history.": {
+    "nl": "De mensen en groepen die je aanvinkt, vinden \"{title}\" in hun Kladblok, van jou. Iedereen die het open heeft, ziet de anderen typen. Alleen jij wijzigt de naam, verwijdert het of ziet de geschiedenis.",
+    "de": "Die Personen und Gruppen, die Sie ankreuzen, finden „{title}“ in ihrem Notizblock, von Ihnen. Alle, die sie geöffnet haben, sehen die anderen tippen. Nur Sie benennen sie um, entfernen sie oder sehen ihren Verlauf.",
+    "fr": "Les personnes et groupes que vous cochez trouvent « {title} » dans leur bloc-notes, de votre part. Tous ceux qui l'ont ouverte voient les autres écrire. Vous seul la renommez, la retirez ou voyez son historique.",
+    "es": "Las personas y grupos que marque encuentran «{title}» en su bloc de notas, de su parte. Todos los que la tengan abierta ven escribir a los demás. Solo usted la renombra, la quita o ve su historial."
+  },
+  "There is nobody else here yet. An admin can add people in the control panel.": {
+    "nl": "Er is hier nog niemand anders. Een beheerder kan mensen toevoegen in het beheer.",
+    "de": "Hier ist noch niemand sonst. Ein Administrator kann Personen in der Verwaltung hinzufügen.",
+    "fr": "Il n'y a encore personne d'autre ici. Un administrateur peut ajouter des personnes dans l'administration.",
+    "es": "Todavía no hay nadie más aquí. Un administrador puede añadir personas en la administración."
+  },
+  "group": {
+    "nl": "groep",
+    "de": "Gruppe",
+    "fr": "groupe",
+    "es": "grupo"
+  },
+  "Can edit": {
+    "nl": "Mag bewerken",
+    "de": "Darf bearbeiten",
+    "fr": "Peut modifier",
+    "es": "Puede editar"
+  },
+  "Can read": {
+    "nl": "Mag lezen",
+    "de": "Darf lesen",
+    "fr": "Peut lire",
+    "es": "Puede leer"
+  },
+  "Can read: they see the text, nothing more. Can edit: they type in it too. Untick someone to stop sharing it with them.": {
+    "nl": "Mag lezen: ze zien de tekst, meer niet. Mag bewerken: ze typen er ook in. Haal het vinkje bij iemand weg om niet meer met die persoon te delen.",
+    "de": "Darf lesen: Sie sehen den Text, mehr nicht. Darf bearbeiten: Sie tippen auch darin. Entfernen Sie bei jemandem den Haken, um das Teilen mit ihm zu beenden.",
+    "fr": "Peut lire : la personne voit le texte, rien de plus. Peut modifier : elle écrit aussi dedans. Décochez quelqu'un pour arrêter de partager avec lui.",
+    "es": "Puede leer: ve el texto, nada más. Puede editar: también escribe en ella. Desmarque a alguien para dejar de compartirla con esa persona."
+  },
+  "Save": {
+    "nl": "Opslaan",
+    "de": "Speichern",
+    "fr": "Enregistrer",
+    "es": "Guardar"
+  },
+  "The pad isn't shared any more": {
+    "nl": "De notitie wordt niet meer gedeeld",
+    "de": "Die Notiz wird nicht mehr geteilt",
+    "fr": "La note n'est plus partagée",
+    "es": "La nota ya no se comparte"
+  },
+  "Shared with {names}": {
+    "nl": "Gedeeld met {names}",
+    "de": "Geteilt mit {names}",
+    "fr": "Partagé avec {names}",
+    "es": "Compartido con {names}"
+  },
+  "\"{title}\" left your list. Its owner keeps it.": {
+    "nl": "\"{title}\" staat niet meer in je lijst. De eigenaar houdt de notitie.",
+    "de": "„{title}“ steht nicht mehr in Ihrer Liste. Der Eigentümer behält sie.",
+    "fr": "« {title} » a quitté votre liste. Son propriétaire la garde.",
+    "es": "«{title}» salió de su lista. Su propietario la conserva."
+  },
+  "This pad was removed.": {
+    "nl": "Deze notitie is verwijderd.",
+    "de": "Diese Notiz wurde entfernt.",
+    "fr": "Cette note a été retirée.",
+    "es": "Se quitó esta nota."
+  },
+  "\"{title}\" isn't shared with you any more. Nothing more can be typed in it.": {
+    "nl": "\"{title}\" wordt niet meer met je gedeeld. Je kunt er niets meer in typen.",
+    "de": "„{title}“ wird nicht mehr mit Ihnen geteilt. Es kann nichts mehr darin getippt werden.",
+    "fr": "« {title} » n'est plus partagée avec vous. Plus rien ne peut y être tapé.",
+    "es": "«{title}» ya no se comparte con usted. Ya no se puede escribir en ella."
+  },
+  "Shared by {name} · you can edit it": {
+    "nl": "Gedeeld door {name} · je kunt het bewerken",
+    "de": "Geteilt von {name} · Sie können sie bearbeiten",
+    "fr": "Partagée par {name} · vous pouvez la modifier",
+    "es": "Compartida por {name} · puede editarla"
+  },
+  "Shared by {name} · you can only read it": {
+    "nl": "Gedeeld door {name} · je kunt het alleen lezen",
+    "de": "Geteilt von {name} · Sie können sie nur lesen",
+    "fr": "Partagée par {name} · vous pouvez seulement la lire",
+    "es": "Compartida por {name} · solo puede leerla"
+  },
+  "You can only read it. Only {name} renames it, removes it or sees its history.": {
+    "nl": "Je kunt het alleen lezen. Alleen {name} wijzigt de naam, verwijdert het of ziet de geschiedenis.",
+    "de": "Sie können sie nur lesen. Nur {name} benennt sie um, entfernt sie oder sieht ihren Verlauf.",
+    "fr": "Vous pouvez seulement la lire. Seul {name} la renomme, la retire ou voit son historique.",
+    "es": "Solo puede leerla. Solo {name} la renombra, la quita o ve su historial."
+  },
+  "You can type in it; everyone who has it open sees it at once. Only {name} renames it, removes it or sees its history.": {
+    "nl": "Je kunt erin typen; iedereen die het open heeft, ziet het meteen. Alleen {name} wijzigt de naam, verwijdert het of ziet de geschiedenis.",
+    "de": "Sie können darin tippen; alle, die sie geöffnet haben, sehen es sofort. Nur {name} benennt sie um, entfernt sie oder sieht ihren Verlauf.",
+    "fr": "Vous pouvez y écrire ; tous ceux qui l'ont ouverte le voient aussitôt. Seul {name} la renomme, la retire ou voit son historique.",
+    "es": "Puede escribir en ella; todos los que la tengan abierta lo ven al instante. Solo {name} la renombra, la quita o ve su historial."
+  },
+  "can edit": {
+    "nl": "kan bewerken",
+    "de": "darf bearbeiten",
+    "fr": "peut modifier",
+    "es": "puede editar"
+  },
+  "can read": {
+    "nl": "kan lezen",
+    "de": "darf lesen",
+    "fr": "peut lire",
+    "es": "puede leer"
+  },
+  "group, can edit": {
+    "nl": "groep, kan bewerken",
+    "de": "Gruppe, darf bearbeiten",
+    "fr": "groupe, peut modifier",
+    "es": "grupo, puede editar"
+  },
+  "group, can read": {
+    "nl": "groep, kan lezen",
+    "de": "Gruppe, darf lesen",
+    "fr": "groupe, peut lire",
+    "es": "grupo, puede leer"
+  },
+  "{name} ({how})": {
+    "nl": "{name} ({how})",
+    "de": "{name} ({how})",
+    "fr": "{name} ({how})",
+    "es": "{name} ({how})"
+  },
+  "Shared with {names}. Click to change.": {
+    "nl": "Gedeeld met {names}. Klik om te wijzigen.",
+    "de": "Geteilt mit {names}. Zum Ändern klicken.",
+    "fr": "Partagé avec {names}. Cliquez pour modifier.",
+    "es": "Compartido con {names}. Haga clic para cambiarlo."
+  },
+  "Open a pad first.": {
+    "nl": "Open eerst een notitie.",
+    "de": "Öffnen Sie zuerst eine Notiz.",
+    "fr": "Ouvrez d'abord une note.",
+    "es": "Abra primero una nota."
+  },
+  "You can only read this pad.": {
+    "nl": "Je kunt deze notitie alleen lezen.",
+    "de": "Sie können diese Notiz nur lesen.",
+    "fr": "Vous pouvez seulement lire cette note.",
+    "es": "Solo puede leer esta nota."
+  },
+  "An earlier version is shown. Close it first.": {
+    "nl": "Er staat een eerdere versie in beeld. Sluit die eerst.",
+    "de": "Eine frühere Version wird angezeigt. Schließen Sie sie zuerst.",
+    "fr": "Une version antérieure est affichée. Fermez-la d'abord.",
+    "es": "Se muestra una versión anterior. Ciérrela primero."
+  },
+  "You may not upload files. Ask an admin.": {
+    "nl": "Je mag geen bestanden uploaden. Vraag het een beheerder.",
+    "de": "Sie dürfen keine Dateien hochladen. Fragen Sie einen Administrator.",
+    "fr": "Vous n'avez pas le droit d'importer des fichiers. Demandez à un administrateur.",
+    "es": "No tiene permiso para subir archivos. Pídaselo a un administrador."
+  },
+  "You have no \"My files\" to keep it in. Ask an admin.": {
+    "nl": "Je hebt geen \"Mijn bestanden\" om het in te bewaren. Vraag het een beheerder.",
+    "de": "Sie haben keine „Meine Dateien“, um es dort zu speichern. Fragen Sie einen Administrator.",
+    "fr": "Vous n'avez pas de « Mes fichiers » pour l'y conserver. Demandez à un administrateur.",
+    "es": "No tiene «Mis archivos» donde guardarlo. Pídaselo a un administrador."
+  },
+  "You were signed out. Please sign in again.": {
+    "nl": "Je bent uitgelogd. Log opnieuw in.",
+    "de": "Sie wurden abgemeldet. Bitte melden Sie sich erneut an.",
+    "fr": "Vous avez été déconnecté. Veuillez vous reconnecter.",
+    "es": "Se cerró su sesión. Inicie sesión de nuevo."
+  },
+  "The server's answer couldn't be read.": {
+    "nl": "Het antwoord van de server kon niet worden gelezen.",
+    "de": "Die Antwort des Servers konnte nicht gelesen werden.",
+    "fr": "La réponse du serveur n'a pas pu être lue.",
+    "es": "No se pudo leer la respuesta del servidor."
+  },
+  "Nothing was put into the pad: {reason}": {
+    "nl": "Er is niets in de notitie gezet: {reason}",
+    "de": "Es wurde nichts in die Notiz eingefügt: {reason}",
+    "fr": "Rien n'a été ajouté à la note : {reason}",
+    "es": "No se añadió nada a la nota: {reason}"
+  },
+  "Kept in {place}. The pad was closed, so nothing was put in.": {
+    "nl": "Bewaard in {place}. De notitie was gesloten, dus er is niets in gezet.",
+    "de": "Gespeichert in {place}. Die Notiz war geschlossen, deshalb wurde nichts eingefügt.",
+    "fr": "Enregistré dans {place}. La note était fermée, rien n'y a donc été ajouté.",
+    "es": "Guardado en {place}. La nota estaba cerrada, así que no se añadió nada."
+  },
+  "Kept in {place}. Only you can open it.": {
+    "nl": "Bewaard in {place}. Alleen jij kunt het openen.",
+    "de": "Gespeichert in {place}. Nur Sie können es öffnen.",
+    "fr": "Enregistré dans {place}. Vous seul pouvez l'ouvrir.",
+    "es": "Guardado en {place}. Solo usted puede abrirlo."
+  },
+  "Kept in {place}.": {
+    "nl": "Bewaard in {place}.",
+    "de": "Gespeichert in {place}.",
+    "fr": "Enregistré dans {place}.",
+    "es": "Guardado en {place}."
+  },
+  "By meaning · {text}": {
+    "nl": "Op betekenis · {text}",
+    "de": "Nach Bedeutung · {text}",
+    "fr": "Par sens · {text}",
+    "es": "Por significado · {text}"
+  },
+  "By meaning": {
+    "nl": "Op betekenis",
+    "de": "Nach Bedeutung",
+    "fr": "Par sens",
+    "es": "Por significado"
+  },
+  "Looking…": {
+    "nl": "Zoeken…",
+    "de": "Suche läuft…",
+    "fr": "Recherche…",
+    "es": "Buscando…"
+  },
+  "Search by meaning doesn't answer now. Only words were looked for.": {
+    "nl": "Zoeken op betekenis geeft nu geen antwoord. Er is alleen op woorden gezocht.",
+    "de": "Die Suche nach Bedeutung antwortet gerade nicht. Es wurde nur nach Wörtern gesucht.",
+    "fr": "La recherche par sens ne répond pas pour le moment. Seuls les mots ont été recherchés.",
+    "es": "La búsqueda por significado no responde ahora. Solo se buscaron palabras."
+  },
+  "No pad found.": {
+    "nl": "Geen notitie gevonden.",
+    "de": "Keine Notiz gefunden.",
+    "fr": "Aucune note trouvée.",
+    "es": "No se encontró ninguna nota."
+  },
+  "\"{name}\" is too big to edit here: at most {size}. You can still look at it and download it.": {
+    "nl": "\"{name}\" is te groot om hier te bewerken: hooguit {size}. Je kunt het nog wel bekijken en downloaden.",
+    "de": "„{name}“ ist zu groß, um es hier zu bearbeiten: höchstens {size}. Sie können es sich weiterhin ansehen und herunterladen.",
+    "fr": "« {name} » est trop volumineux pour être modifié ici : {size} au plus. Vous pouvez toujours l'afficher et le télécharger.",
+    "es": "«{name}» es demasiado grande para editarlo aquí: como máximo {size}. Aún puede verlo y descargarlo."
+  },
+  "Close (Esc)": {
+    "nl": "Sluiten (Esc)",
+    "de": "Schließen (Esc)",
+    "fr": "Fermer (Échap)",
+    "es": "Cerrar (Esc)"
+  },
+  "Saving…": {
+    "nl": "Opslaan…",
+    "de": "Wird gespeichert…",
+    "fr": "Enregistrement…",
+    "es": "Guardando…"
+  },
+  "Not saved": {
+    "nl": "Niet opgeslagen",
+    "de": "Nicht gespeichert",
+    "fr": "Non enregistré",
+    "es": "Sin guardar"
+  },
+  "Can view": {
+    "nl": "Mag bekijken",
+    "de": "Darf ansehen",
+    "fr": "Peut voir",
+    "es": "Puede ver"
+  },
+  "Nothing to save": {
+    "nl": "Niets om op te slaan",
+    "de": "Nichts zu speichern",
+    "fr": "Rien à enregistrer",
+    "es": "Nada que guardar"
+  },
+  "Save (Ctrl+S)": {
+    "nl": "Opslaan (Ctrl+S)",
+    "de": "Speichern (Strg+S)",
+    "fr": "Enregistrer (Ctrl+S)",
+    "es": "Guardar (Ctrl+S)"
+  },
+  "Format": {
+    "nl": "Opmaken",
+    "de": "Formatieren",
+    "fr": "Mettre en forme",
+    "es": "Dar formato"
+  },
+  "Lay it out again, two spaces a level": {
+    "nl": "Opnieuw indelen, twee spaties per niveau",
+    "de": "Neu einrücken, zwei Leerzeichen pro Ebene",
+    "fr": "Réindenter, deux espaces par niveau",
+    "es": "Volver a sangrar, dos espacios por nivel"
+  },
+  "Find in the text (Ctrl+F)": {
+    "nl": "Zoeken in de tekst (Ctrl+F)",
+    "de": "Im Text suchen (Strg+F)",
+    "fr": "Rechercher dans le texte (Ctrl+F)",
+    "es": "Buscar en el texto (Ctrl+F)"
+  },
+  "Find in the text": {
+    "nl": "Zoeken in de tekst",
+    "de": "Im Text suchen",
+    "fr": "Rechercher dans le texte",
+    "es": "Buscar en el texto"
+  },
+  "Preview": {
+    "nl": "Voorbeeld",
+    "de": "Vorschau",
+    "fr": "Aperçu",
+    "es": "Vista previa"
+  },
+  "Write": {
+    "nl": "Schrijven",
+    "de": "Schreiben",
+    "fr": "Écrire",
+    "es": "Escribir"
+  },
+  "This file can't be edited here": {
+    "nl": "Dit bestand kan hier niet worden bewerkt",
+    "de": "Diese Datei kann hier nicht bearbeitet werden",
+    "fr": "Ce fichier ne peut pas être modifié ici",
+    "es": "Este archivo no se puede editar aquí"
+  },
+  "Close": {
+    "nl": "Sluiten",
+    "de": "Schließen",
+    "fr": "Fermer",
+    "es": "Cerrar"
+  },
+  "Nothing to show yet.": {
+    "nl": "Nog niets om te tonen.",
+    "de": "Noch nichts anzuzeigen.",
+    "fr": "Rien à afficher pour l'instant.",
+    "es": "Aún no hay nada que mostrar."
+  },
+  "{reason} Your text is still here to copy.": {
+    "nl": "{reason} Je tekst staat hier nog, je kunt hem kopiëren.",
+    "de": "{reason} Ihr Text ist noch hier und kann kopiert werden.",
+    "fr": "{reason} Votre texte est toujours ici, vous pouvez le copier.",
+    "es": "{reason} Su texto sigue aquí para copiarlo."
+  },
+  "Overwrite": {
+    "nl": "Overschrijven",
+    "de": "Überschreiben",
+    "fr": "Écraser",
+    "es": "Sobrescribir"
+  },
+  "Save your text over it; what is there now goes to the trash": {
+    "nl": "Je tekst erover opslaan; wat er nu staat gaat naar de prullenbak",
+    "de": "Ihren Text darüber speichern; was jetzt dort ist, kommt in den Papierkorb",
+    "fr": "Enregistrer votre texte par-dessus ; ce qui s'y trouve va à la corbeille",
+    "es": "Guardar su texto encima; lo que hay ahora va a la papelera"
+  },
+  "Open the file as it is now": {
+    "nl": "Het bestand openen zoals het nu is",
+    "de": "Die Datei so öffnen, wie sie jetzt ist",
+    "fr": "Ouvrir le fichier tel qu'il est maintenant",
+    "es": "Abrir el archivo tal como está ahora"
+  },
+  "Reload": {
+    "nl": "Opnieuw laden",
+    "de": "Neu laden",
+    "fr": "Recharger",
+    "es": "Recargar"
+  },
+  "Can view only: {reason}": {
+    "nl": "Alleen bekijken: {reason}",
+    "de": "Nur ansehen: {reason}",
+    "fr": "Lecture seule : {reason}",
+    "es": "Solo ver: {reason}"
+  },
+  "Copied the text.": {
+    "nl": "De tekst is gekopieerd.",
+    "de": "Der Text wurde kopiert.",
+    "fr": "Le texte a été copié.",
+    "es": "Se copió el texto."
+  },
+  "It is laid out already.": {
+    "nl": "Het is al zo ingedeeld.",
+    "de": "Es ist bereits so eingerückt.",
+    "fr": "C'est déjà mis en forme.",
+    "es": "Ya tiene ese formato."
+  },
+  "Laid out again. Save to keep it.": {
+    "nl": "Opnieuw ingedeeld. Sla op om het te bewaren.",
+    "de": "Neu eingerückt. Speichern Sie, um es zu behalten.",
+    "fr": "Mis en forme à nouveau. Enregistrez pour le conserver.",
+    "es": "Formato aplicado de nuevo. Guarde para conservarlo."
+  },
+  "Close without saving?": {
+    "nl": "Sluiten zonder op te slaan?",
+    "de": "Ohne Speichern schließen?",
+    "fr": "Fermer sans enregistrer ?",
+    "es": "¿Cerrar sin guardar?"
+  },
+  "Your changes to \"{name}\" aren't saved yet.": {
+    "nl": "Je wijzigingen in \"{name}\" zijn nog niet opgeslagen.",
+    "de": "Ihre Änderungen an „{name}“ sind noch nicht gespeichert.",
+    "fr": "Vos modifications de « {name} » ne sont pas encore enregistrées.",
+    "es": "Sus cambios en «{name}» aún no se han guardado."
+  },
+  "Overwrite \"{name}\"?": {
+    "nl": "\"{name}\" overschrijven?",
+    "de": "„{name}“ überschreiben?",
+    "fr": "Écraser « {name} » ?",
+    "es": "¿Sobrescribir «{name}»?"
+  },
+  "Someone changed it since you opened it. Your text takes its place; what is there now goes to the trash.": {
+    "nl": "Iemand heeft het gewijzigd sinds je het opende. Je tekst komt ervoor in de plaats; wat er nu staat gaat naar de prullenbak.",
+    "de": "Jemand hat es geändert, seit Sie es geöffnet haben. Ihr Text tritt an seine Stelle; was jetzt dort ist, kommt in den Papierkorb.",
+    "fr": "Quelqu'un l'a modifié depuis que vous l'avez ouvert. Votre texte le remplace ; ce qui s'y trouve va à la corbeille.",
+    "es": "Alguien lo cambió desde que lo abrió. Su texto ocupa su lugar; lo que hay ahora va a la papelera."
+  },
+  "Reload \"{name}\"?": {
+    "nl": "\"{name}\" opnieuw laden?",
+    "de": "„{name}“ neu laden?",
+    "fr": "Recharger « {name} » ?",
+    "es": "¿Recargar «{name}»?"
+  },
+  "The file is opened again as it is now. Your changes that aren't saved are lost.": {
+    "nl": "Het bestand wordt opnieuw geopend zoals het nu is. Je niet-opgeslagen wijzigingen gaan verloren.",
+    "de": "Die Datei wird so neu geöffnet, wie sie jetzt ist. Ihre nicht gespeicherten Änderungen gehen verloren.",
+    "fr": "Le fichier est rouvert tel qu'il est maintenant. Vos modifications non enregistrées sont perdues.",
+    "es": "El archivo se abre de nuevo tal como está ahora. Los cambios sin guardar se pierden."
+  },
+  "Close without saving": {
+    "nl": "Sluiten zonder opslaan",
+    "de": "Ohne Speichern schließen",
+    "fr": "Fermer sans enregistrer",
+    "es": "Cerrar sin guardar"
+  },
+  "Bold (Ctrl+B)": {
+    "nl": "Vet (Ctrl+B)",
+    "de": "Fett (Strg+B)",
+    "fr": "Gras (Ctrl+B)",
+    "es": "Negrita (Ctrl+B)"
+  },
+  "Italic (Ctrl+I)": {
+    "nl": "Cursief (Ctrl+I)",
+    "de": "Kursiv (Strg+I)",
+    "fr": "Italique (Ctrl+I)",
+    "es": "Cursiva (Ctrl+I)"
+  },
+  "Struck through": {
+    "nl": "Doorgehaald",
+    "de": "Durchgestrichen",
+    "fr": "Barré",
+    "es": "Tachado"
+  },
+  "Code, inside a line": {
+    "nl": "Code, binnen een regel",
+    "de": "Code innerhalb einer Zeile",
+    "fr": "Code dans une ligne",
+    "es": "Código dentro de una línea"
+  },
+  "Heading": {
+    "nl": "Kop",
+    "de": "Überschrift",
+    "fr": "Intertitre",
+    "es": "Encabezado"
+  },
+  "Smaller heading": {
+    "nl": "Kleinere kop",
+    "de": "Kleinere Überschrift",
+    "fr": "Intertitre plus petit",
+    "es": "Encabezado más pequeño"
+  },
+  "Smallest heading": {
+    "nl": "Kleinste kop",
+    "de": "Kleinste Überschrift",
+    "fr": "Plus petit intertitre",
+    "es": "Encabezado mínimo"
+  },
+  "Numbered list": {
+    "nl": "Genummerde lijst",
+    "de": "Nummerierte Liste",
+    "fr": "Liste numérotée",
+    "es": "Lista numerada"
+  },
+  "List of things to do": {
+    "nl": "Takenlijst",
+    "de": "Aufgabenliste",
+    "fr": "Liste de tâches",
+    "es": "Lista de tareas"
+  },
+  "Quote": {
+    "nl": "Citaat",
+    "de": "Zitat",
+    "fr": "Citation",
+    "es": "Cita"
+  },
+  "Link": {
+    "nl": "Link",
+    "de": "Link",
+    "fr": "Lien",
+    "es": "Enlace"
+  },
+  "Block of code": {
+    "nl": "Codeblok",
+    "de": "Codeblock",
+    "fr": "Bloc de code",
+    "es": "Bloque de código"
+  },
+  "Line across": {
+    "nl": "Scheidingslijn",
+    "de": "Trennlinie",
+    "fr": "Ligne de séparation",
+    "es": "Línea de separación"
+  },
+  "Table": {
+    "nl": "Tabel",
+    "de": "Tabelle",
+    "fr": "Tableau",
+    "es": "Tabla"
+  },
+  "New table": {
+    "nl": "Nieuwe tabel",
+    "de": "Neue Tabelle",
+    "fr": "Nouveau tableau",
+    "es": "Nueva tabla"
+  },
+  "1 column": {
+    "nl": "1 kolom",
+    "de": "1 Spalte",
+    "fr": "1 colonne",
+    "es": "1 columna"
+  },
+  "1 row": {
+    "nl": "1 rij",
+    "de": "1 Zeile",
+    "fr": "1 ligne",
+    "es": "1 fila"
+  },
+  "{columns} wide, {rows} under the headings": {
+    "nl": "{columns} breed, {rows} onder de koppen",
+    "de": "{columns} breit, {rows} unter den Überschriften",
+    "fr": "{columns} de large, {rows} sous les en-têtes",
+    "es": "{columns} de ancho, {rows} bajo los encabezados"
+  },
+  "{n} columns": {
+    "nl": "{n} kolommen",
+    "de": "{n} Spalten",
+    "fr": "{n} colonnes",
+    "es": "{n} columnas"
+  },
+  "{n} rows": {
+    "nl": "{n} rijen",
+    "de": "{n} Zeilen",
+    "fr": "{n} lignes",
+    "es": "{n} filas"
+  },
+  "Point at how big it should be.": {
+    "nl": "Wijs aan hoe groot het moet worden.",
+    "de": "Zeigen Sie, wie groß sie sein soll.",
+    "fr": "Pointez la taille voulue.",
+    "es": "Señale qué tamaño debe tener."
+  },
+  "Picture…": {
+    "nl": "Afbeelding…",
+    "de": "Bild…",
+    "fr": "Image…",
+    "es": "Imagen…"
+  },
+  "Picture": {
+    "nl": "Afbeelding",
+    "de": "Bild",
+    "fr": "Image",
+    "es": "Imagen"
+  },
+  "Copied": {
+    "nl": "Gekopieerd",
+    "de": "Kopiert",
+    "fr": "Copié",
+    "es": "Copiado"
+  },
+  "Copy this code": {
+    "nl": "Deze code kopiëren",
+    "de": "Diesen Code kopieren",
+    "fr": "Copier ce code",
+    "es": "Copiar este código"
+  },
+  "bold text": {
+    "nl": "vetgedrukte tekst",
+    "de": "fetter Text",
+    "fr": "texte en gras",
+    "es": "texto en negrita"
+  },
+  "italic text": {
+    "nl": "cursieve tekst",
+    "de": "kursiver Text",
+    "fr": "texte en italique",
+    "es": "texto en cursiva"
+  },
+  "struck text": {
+    "nl": "doorgehaalde tekst",
+    "de": "durchgestrichener Text",
+    "fr": "texte barré",
+    "es": "texto tachado"
+  },
+  "code": {
+    "nl": "code",
+    "de": "Code",
+    "fr": "code",
+    "es": "código"
+  },
+  "text": {
+    "nl": "tekst",
+    "de": "Text",
+    "fr": "texte",
+    "es": "texto"
+  },
+  "Column {n}": {
+    "nl": "Kolom {n}",
+    "de": "Spalte {n}",
+    "fr": "Colonne {n}",
+    "es": "Columna {n}"
+  },
+  "This isn't valid JSON (line {line}: {words}), so it was left as it is.": {
+    "nl": "Dit is geen geldige JSON (regel {line}: {words}), dus het is gelaten zoals het was.",
+    "de": "Das ist kein gültiges JSON (Zeile {line}: {words}), daher wurde es unverändert gelassen.",
+    "fr": "Ce n'est pas du JSON valide (ligne {line} : {words}), il a donc été laissé tel quel.",
+    "es": "No es JSON válido (línea {line}: {words}), así que se dejó tal como estaba."
+  },
+  "a comment isn't closed with -->": {
+    "nl": "een opmerking is niet gesloten met -->",
+    "de": "ein Kommentar ist nicht mit --> geschlossen",
+    "fr": "un commentaire n'est pas fermé par -->",
+    "es": "un comentario no está cerrado con -->"
+  },
+  "a CDATA section isn't closed with ]]>": {
+    "nl": "een CDATA-sectie is niet gesloten met ]]>",
+    "de": "ein CDATA-Abschnitt ist nicht mit ]]> geschlossen",
+    "fr": "une section CDATA n'est pas fermée par ]]>",
+    "es": "una sección CDATA no está cerrada con ]]>"
+  },
+  "text outside the main element": {
+    "nl": "tekst buiten het hoofdelement",
+    "de": "Text außerhalb des Hauptelements",
+    "fr": "du texte en dehors de l'élément principal",
+    "es": "texto fuera del elemento principal"
+  },
+  "a <? … ?> isn't closed": {
+    "nl": "een <? … ?> is niet gesloten",
+    "de": "ein <? … ?> ist nicht geschlossen",
+    "fr": "un <? … ?> n'est pas fermé",
+    "es": "un <? … ?> no está cerrado"
+  },
+  "a <!DOCTYPE …> belongs before the main element": {
+    "nl": "een <!DOCTYPE …> hoort vóór het hoofdelement",
+    "de": "ein <!DOCTYPE …> gehört vor das Hauptelement",
+    "fr": "un <!DOCTYPE …> doit se trouver avant l'élément principal",
+    "es": "un <!DOCTYPE …> debe ir antes del elemento principal"
+  },
+  "a <!DOCTYPE …> isn't closed": {
+    "nl": "een <!DOCTYPE …> is niet gesloten",
+    "de": "ein <!DOCTYPE …> ist nicht geschlossen",
+    "fr": "un <!DOCTYPE …> n'est pas fermé",
+    "es": "un <!DOCTYPE …> no está cerrado"
+  },
+  "an end tag isn't closed with >": {
+    "nl": "een eindtag is niet gesloten met >",
+    "de": "ein End-Tag ist nicht mit > geschlossen",
+    "fr": "une balise de fin n'est pas fermée par >",
+    "es": "una etiqueta de cierre no está cerrada con >"
+  },
+  "</{name}> closes nothing": {
+    "nl": "</{name}> sluit niets",
+    "de": "</{name}> schließt nichts",
+    "fr": "</{name}> ne ferme rien",
+    "es": "</{name}> no cierra nada"
+  },
+  "<{open_name}> is closed with </{name}>": {
+    "nl": "<{open_name}> wordt gesloten met </{name}>",
+    "de": "<{open_name}> wird mit </{name}> geschlossen",
+    "fr": "<{open_name}> est fermé par </{name}>",
+    "es": "<{open_name}> se cierra con </{name}>"
+  },
+  "a < that doesn't start a tag (write &lt; for the sign itself)": {
+    "nl": "een < die geen tag begint (schrijf &lt; voor het teken zelf)",
+    "de": "ein <, das kein Tag beginnt (schreiben Sie &lt; für das Zeichen selbst)",
+    "fr": "un < qui ne commence pas une balise (écrivez &lt; pour le signe lui-même)",
+    "es": "un < que no empieza una etiqueta (escriba &lt; para el signo en sí)"
+  },
+  "a second main element (there may be only one)": {
+    "nl": "een tweede hoofdelement (er mag er maar een zijn)",
+    "de": "ein zweites Hauptelement (es darf nur eines geben)",
+    "fr": "un deuxième élément principal (il ne peut y en avoir qu'un)",
+    "es": "un segundo elemento principal (solo puede haber uno)"
+  },
+  "the tag <{name}> isn't closed with >": {
+    "nl": "de tag <{name}> is niet gesloten met >",
+    "de": "das Tag <{name}> ist nicht mit > geschlossen",
+    "fr": "la balise <{name}> n'est pas fermée par >",
+    "es": "la etiqueta <{name}> no está cerrada con >"
+  },
+  "something unexpected in the tag <{name}>": {
+    "nl": "iets onverwachts in de tag <{name}>",
+    "de": "etwas Unerwartetes im Tag <{name}>",
+    "fr": "quelque chose d'inattendu dans la balise <{name}>",
+    "es": "algo inesperado en la etiqueta <{name}>"
+  },
+  "the attribute {attr} is there twice": {
+    "nl": "het attribuut {attr} staat er twee keer in",
+    "de": "das Attribut {attr} kommt zweimal vor",
+    "fr": "l'attribut {attr} est présent deux fois",
+    "es": "el atributo {attr} aparece dos veces"
+  },
+  "the attribute {attr} has no value": {
+    "nl": "het attribuut {attr} heeft geen waarde",
+    "de": "das Attribut {attr} hat keinen Wert",
+    "fr": "l'attribut {attr} n'a pas de valeur",
+    "es": "el atributo {attr} no tiene valor"
+  },
+  "the value of {attr} isn't in quotes": {
+    "nl": "de waarde van {attr} staat niet tussen aanhalingstekens",
+    "de": "der Wert von {attr} steht nicht in Anführungszeichen",
+    "fr": "la valeur de {attr} n'est pas entre guillemets",
+    "es": "el valor de {attr} no está entre comillas"
+  },
+  "the value of {attr} isn't closed": {
+    "nl": "de waarde van {attr} is niet afgesloten",
+    "de": "der Wert von {attr} ist nicht geschlossen",
+    "fr": "la valeur de {attr} n'est pas fermée",
+    "es": "el valor de {attr} no está cerrado"
+  },
+  "the value of {attr} holds a <": {
+    "nl": "de waarde van {attr} bevat een <",
+    "de": "der Wert von {attr} enthält ein <",
+    "fr": "la valeur de {attr} contient un <",
+    "es": "el valor de {attr} contiene un <"
+  },
+  "an & that doesn't start a character like &amp;": {
+    "nl": "een & die geen teken begint zoals &amp;",
+    "de": "ein &, das kein Zeichen wie &amp; beginnt",
+    "fr": "un & qui ne commence pas un caractère comme &amp;",
+    "es": "un & que no empieza un carácter como &amp;"
+  },
+  "<{name}> is never closed": {
+    "nl": "<{name}> wordt nooit gesloten",
+    "de": "<{name}> wird nie geschlossen",
+    "fr": "<{name}> n'est jamais fermé",
+    "es": "<{name}> nunca se cierra"
+  },
+  "there is no element": {
+    "nl": "er is geen element",
+    "de": "es gibt kein Element",
+    "fr": "il n'y a aucun élément",
+    "es": "no hay ningún elemento"
+  },
+  "This isn't valid XML (line {line}: {words}), so it was left as it is.": {
+    "nl": "Dit is geen geldige XML (regel {line}: {words}), dus het is gelaten zoals het was.",
+    "de": "Das ist kein gültiges XML (Zeile {line}: {words}), daher wurde es unverändert gelassen.",
+    "fr": "Ce n'est pas du XML valide (ligne {line} : {words}), il a donc été laissé tel quel.",
+    "es": "No es XML válido (línea {line}: {words}), así que se dejó tal como estaba."
+  },
+  "Not valid {what}: line {line}, {words}.": {
+    "nl": "Geen geldige {what}: regel {line}, {words}.",
+    "de": "Kein gültiges {what}: Zeile {line}, {words}.",
+    "fr": "{what} non valide : ligne {line}, {words}.",
+    "es": "{what} no válido: línea {line}, {words}."
+  },
+  "Not saved: see above": {
+    "nl": "Niet opgeslagen: zie hierboven",
+    "de": "Nicht gespeichert: siehe oben",
+    "fr": "Non enregistré : voir ci-dessus",
+    "es": "Sin guardar: véase arriba"
+  },
+  "Unsaved changes": {
+    "nl": "Niet-opgeslagen wijzigingen",
+    "de": "Nicht gespeicherte Änderungen",
+    "fr": "Modifications non enregistrées",
+    "es": "Cambios sin guardar"
+  },
+  "Unsaved": {
+    "nl": "Niet opgeslagen",
+    "de": "Nicht gespeichert",
+    "fr": "Non enregistré",
+    "es": "Sin guardar"
+  },
+  "Ctrl+S, or Cmd+S on a Mac": {
+    "nl": "Ctrl+S, of Cmd+S op een Mac",
+    "de": "Strg+S oder Cmd+S auf einem Mac",
+    "fr": "Ctrl+S, ou Cmd+S sur un Mac",
+    "es": "Ctrl+S, o Cmd+S en un Mac"
+  },
+  "Discard": {
+    "nl": "Weggooien",
+    "de": "Verwerfen",
+    "fr": "Abandonner",
+    "es": "Descartar"
+  },
+  "Remove this tag": {
+    "nl": "Dit label verwijderen",
+    "de": "Dieses Tag entfernen",
+    "fr": "Retirer cette étiquette",
+    "es": "Quitar esta etiqueta"
+  },
+  "Empty": {
+    "nl": "Leeg",
+    "de": "Leer",
+    "fr": "Vide",
+    "es": "Vacío"
+  },
+  "Set": {
+    "nl": "Ingesteld",
+    "de": "Gesetzt",
+    "fr": "Défini",
+    "es": "Definido"
+  },
+  "from environment": {
+    "nl": "uit de omgeving",
+    "de": "aus der Umgebung",
+    "fr": "de l'environnement",
+    "es": "del entorno"
+  },
+  "More about this": {
+    "nl": "Meer hierover",
+    "de": "Mehr dazu",
+    "fr": "En savoir plus",
+    "es": "Más sobre esto"
+  },
+  "Rename": {
+    "nl": "Naam wijzigen",
+    "de": "Umbenennen",
+    "fr": "Renommer",
+    "es": "Cambiar nombre"
+  },
+  "No folder chosen yet": {
+    "nl": "Nog geen map gekozen",
+    "de": "Noch kein Ordner gewählt",
+    "fr": "Aucun dossier choisi pour l'instant",
+    "es": "Aún no se ha elegido ninguna carpeta"
+  },
+  "Click to rate, one to five": {
+    "nl": "Klik om te beoordelen, van een tot vijf",
+    "de": "Zum Bewerten klicken, von eins bis fünf",
+    "fr": "Cliquez pour noter, de un à cinq",
+    "es": "Haga clic para valorar, de uno a cinco"
+  },
+  "Rated {n} of 5. Click it again to take it away": {
+    "nl": "Beoordeeld met {n} van 5. Klik nog eens om het weg te halen",
+    "de": "Mit {n} von 5 bewertet. Noch einmal klicken, um es zu entfernen",
+    "fr": "Noté {n} sur 5. Cliquez à nouveau pour l'enlever",
+    "es": "Valorado con {n} de 5. Haga clic de nuevo para quitarlo"
+  },
+  "No rating": {
+    "nl": "Geen beoordeling",
+    "de": "Keine Bewertung",
+    "fr": "Aucune note",
+    "es": "Sin valoración"
+  },
+  "Rated {n} of 5": {
+    "nl": "Beoordeeld met {n} van 5",
+    "de": "Mit {n} von 5 bewertet",
+    "fr": "Noté {n} sur 5",
+    "es": "Valorado con {n} de 5"
+  },
+  "Pick a day": {
+    "nl": "Een dag kiezen",
+    "de": "Einen Tag wählen",
+    "fr": "Choisir un jour",
+    "es": "Elegir un día"
+  },
+  "A day is written like 2027-03-31.": {
+    "nl": "Een dag schrijf je als 2027-03-31.",
+    "de": "Ein Tag wird so geschrieben: 2027-03-31.",
+    "fr": "Un jour s'écrit comme 2027-03-31.",
+    "es": "Un día se escribe como 2027-03-31."
+  },
+  "The month before": {
+    "nl": "De vorige maand",
+    "de": "Der Vormonat",
+    "fr": "Le mois précédent",
+    "es": "El mes anterior"
+  },
+  "The month after": {
+    "nl": "De volgende maand",
+    "de": "Der Folgemonat",
+    "fr": "Le mois suivant",
+    "es": "El mes siguiente"
+  },
+  "In 3 months": {
+    "nl": "Over 3 maanden",
+    "de": "In 3 Monaten",
+    "fr": "Dans 3 mois",
+    "es": "En 3 meses"
+  },
+  "In a month": {
+    "nl": "Over een maand",
+    "de": "In einem Monat",
+    "fr": "Dans un mois",
+    "es": "En un mes"
+  },
+  "In a year": {
+    "nl": "Over een jaar",
+    "de": "In einem Jahr",
+    "fr": "Dans un an",
+    "es": "En un año"
+  },
+  "Never": {
+    "nl": "Nooit",
+    "de": "Nie",
+    "fr": "Jamais",
+    "es": "Nunca"
+  },
+  "Like the system": {
+    "nl": "Zoals het systeem",
+    "de": "Wie das System",
+    "fr": "Comme le système",
+    "es": "Como el sistema"
+  },
+  "Blue": {
+    "nl": "Blauw",
+    "de": "Blau",
+    "fr": "Bleu",
+    "es": "Azul"
+  },
+  "Green": {
+    "nl": "Groen",
+    "de": "Grün",
+    "fr": "Vert",
+    "es": "Verde"
+  },
+  "Orange": {
+    "nl": "Oranje",
+    "de": "Orange",
+    "fr": "Orange",
+    "es": "Naranja"
+  },
+  "Purple": {
+    "nl": "Paars",
+    "de": "Violett",
+    "fr": "Violet",
+    "es": "Morado"
+  },
+  "Red": {
+    "nl": "Rood",
+    "de": "Rot",
+    "fr": "Rouge",
+    "es": "Rojo"
+  },
+  "Yellow": {
+    "nl": "Geel",
+    "de": "Gelb",
+    "fr": "Jaune",
+    "es": "Amarillo"
+  }
 }
