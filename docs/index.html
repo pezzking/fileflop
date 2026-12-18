@@ -323,12 +323,12 @@ kind: Kustomization
 namespace: fileflop
 
 resources:
-  - https://github.com/pezzking/fileflop//deploy/kubernetes?ref=v0.6.0
+  - https://github.com/pezzking/fileflop//deploy/kubernetes?ref=v0.7.0
 
 # The version to run
 images:
   - name: ghcr.io/pezzking/fileflop
-    newTag: "0.6.0"
+    newTag: "0.7.0"
 
 # Plain settings: every name is in the README
 configMapGenerator:
