@@ -355,11 +355,10 @@ impl FileflopApp {
         p.copy = Some(state);
     }
 
-    fn make_playable(&mut self, at: &std::path::Path) {
-        let Some((root, path)) = self.player_of(at).and_then(|p| p.of.clone()) else { return };
-        if let Some(p) = self.player_of(at) {
-            p.copy = Some(Playable { can: true, state: Making::Making, done: None, said: String::new() });
-        }
+    /// (The player is handed in: while the viewer is drawn it is taken out of the app, so it can't be looked up.)
+    fn make_playable(&mut self, at: &std::path::Path, p: &mut Player) {
+        let Some((root, path)) = p.of.clone() else { return };
+        p.copy = Some(Playable { can: true, state: Making::Making, done: None, said: String::new() });
         let at = at.to_path_buf();
         self.post(&net::url("/api/playable", &[("root", &root), ("path", &path)]), &(), move |app, r: Result<Playable, String>| app.playable_heard(&at, r));
     }
@@ -458,7 +457,7 @@ impl FileflopApp {
             let failed = copy.as_ref().is_some_and(|s| s.state == Making::Failed);
             let label = if failed { t("Try again") } else { t("Make a playable copy") };
             if primary_button(&mut child, label, None, None).on_hover_text(t("The server makes a copy this browser plays and keeps it for a while. The file itself isn't changed.")).clicked() {
-                self.make_playable(&e.path);
+                self.make_playable(&e.path, p);
             }
         }
         if buttons > 0 {
