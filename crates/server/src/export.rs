@@ -112,8 +112,8 @@ fn no_login(address: &str) -> String {
 
 /// The days new sharing links work: the environment's, else the control panel's.
 /// The browser-tab icon as it is handed out now (the environment's, else the control panel's; plan 050).
-fn tab_icon(a: &Accounts, s: &ServerSettings) -> &'static str {
-    fileflop_shared::meta::tab_icon_shown(a.env.tab_icon.as_deref().unwrap_or(&s.tab_icon), s.picture > 0)
+pub(crate) fn tab_icon(a: &Accounts, s: &ServerSettings) -> &'static str {
+    fileflop_shared::meta::tab_icon_now(a.env.tab_icon.as_deref(), &s.tab_icon, s.picture > 0)
 }
 
 fn link_days(a: &Accounts, s: &ServerSettings) -> u64 {

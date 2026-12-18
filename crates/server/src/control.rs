@@ -284,7 +284,7 @@ pub fn tab_icon(app: &App) -> &'static str {
     // (One lock at a time.)
     let from_env = app.accounts.lock().unwrap().env.tab_icon.clone();
     let s = app.settings.lock().unwrap();
-    fileflop_shared::meta::tab_icon_shown(from_env.as_deref().unwrap_or(&s.tab_icon), s.picture > 0)
+    fileflop_shared::meta::tab_icon_now(from_env.as_deref(), &s.tab_icon, s.picture > 0)
 }
 
 /// `FILEFLOP_SIGN_IN_BACKGROUND`: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted

@@ -215,6 +215,11 @@ pub struct ServerSettings {
 /// uploaded logo (only while there is one).
 pub const TAB_ICONS: [&str; 6] = ["orange", "dark", "white", "plain", "folder", "logo"];
 
+/// The tab icon handed out now: the environment's choice when it sets one, else the control panel's (see below).
+pub fn tab_icon_now(from_env: Option<&str>, chosen: &str, has_logo: bool) -> &'static str {
+    tab_icon_shown(from_env.unwrap_or(chosen), has_logo)
+}
+
 /// The tab icon handed out for a choice as kept: anything not known, and the logo while there is none, is the
 /// orange tile.
 pub fn tab_icon_shown(chosen: &str, has_logo: bool) -> &'static str {

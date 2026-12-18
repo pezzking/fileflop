@@ -192,7 +192,8 @@ pub(crate) mod drawing {
     pub fn panel_pngs() -> Vec<(String, Vec<u8>)> {
         let mut out: Vec<(String, Vec<u8>)> = DESIGNS.iter().map(|d| (format!("{}-64.png", d.name), png(&d.pixels(64)))).collect();
         let folder = image::load_from_memory_with_format(include_bytes!("../../../assets/brand/favicon.ico"), image::ImageFormat::Ico).unwrap();
-        let folder = folder.resize_exact(64, 64, image::imageops::FilterType::Lanczos3).to_rgba8();
+        // (A filter of plain arithmetic, so the picture is the same on every computer.)
+        let folder = folder.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_rgba8();
         out.push(("folder-64.png".into(), png(&folder)));
         out
     }

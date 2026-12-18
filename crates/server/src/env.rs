@@ -1165,6 +1165,9 @@ mod tests {
         assert_eq!(a.env.tab_icon.as_deref(), Some("plain"), "{}", joined(&r));
         assert!(a.env.view().locked(TAB_ICON) && joined(&r).contains("the tab icon"));
         assert!(not_set_by_it(&a, TAB_ICON).unwrap_err().contains(TAB_ICON));
+        // It stands over the control panel's choice, which is kept as it was.
+        let chosen = fileflop_shared::meta::ServerSettings { tab_icon: "white".into(), ..Default::default() };
+        assert_eq!(crate::export::tab_icon(&a, &chosen), "plain");
         for wrong in ["pink", "orange tile", "logo.png"] {
             let r = apply(&mut a, &Env::of(&[(TAB_ICON, wrong)]));
             assert_eq!(a.env.tab_icon, None, "{wrong}");
@@ -1172,6 +1175,10 @@ mod tests {
         }
         let r = apply(&mut a, &Env::of(&[]));
         assert!(a.env.tab_icon.is_none() && !joined(&r).contains("TAB_ICON"));
+        assert_eq!(crate::export::tab_icon(&a, &chosen), "white", "without it, the control panel's");
+        // The environment's "logo" while there is none: the orange tile.
+        apply(&mut a, &Env::of(&[(TAB_ICON, "logo")]));
+        assert_eq!(crate::export::tab_icon(&a, &chosen), "orange");
         // What is handed out: the environment's word, the logo only while there is one.
         assert_eq!(fileflop_shared::meta::tab_icon_shown("logo", true), "logo");
         assert_eq!(fileflop_shared::meta::tab_icon_shown("logo", false), "orange");
