@@ -1432,7 +1432,8 @@ impl FileflopApp {
                             let background = if pad.looking_marks.get(i) == Some(&true) { pal.accent_soft } else { egui::Color32::TRANSPARENT };
                             job.append(line, 0.0, egui::TextFormat { font_id: mono(13.5), color: pal.text, background, ..Default::default() });
                         }
-                        ui.label(job);
+                        // (Look only: the words can be selected and copied.)
+                        ui.add(egui::Label::new(job).selectable(true));
                     });
                     return;
                 }

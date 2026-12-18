@@ -10,7 +10,8 @@
 //! right click), and
 //! FILEFLOP_SHOT_SCROLL=600 (scrolls the page down that far after the clicks, to show what is lower; with
 //! FILEFLOP_SHOT_SCROLL_SIDE=300 also that far to the right), and
-//! FILEFLOP_SHOT_DRAG="x,y;x,y" (drags from the first place to the second after the clicks; with
+//! FILEFLOP_SHOT_DRAG="x,y;x,y" (drags from the first place to the second after the clicks, or from the frame
+//! FILEFLOP_SHOT_DRAG_AT; FILEFLOP_SHOT_COPY=1 then presses Ctrl/Cmd+C and writes out what was copied; with
 //! FILEFLOP_SHOT_DRAG_HOLD=1 it isn't let go, so the picture shows the drag), and FILEFLOP_SHOT_AS=member (signed
 //! in as a member, "riley", whom the admin adds first). On a page of the control panel, a few made-up people
 //! are added first, for the table of people. FILEFLOP_SHOT_SHARE=1: the admin shares "Projects" with riley
@@ -65,7 +66,8 @@
 //! tab), so a save is refused. FILEFLOP_SHOT_BIG=1: "Notes/big.md" and "Notes/big.json" of about 1.5 MB too.
 //! FILEFLOP_SHOT_FIND=<words>: once the file is open, Ctrl+F is pressed and the words typed (finding in the
 //! file looked at or edited), then the keys of FILEFLOP_SHOT_PRESS="F3;shift+F3;cmd+S;Enter;Escape;type:XX" (the
-//! last types "XX"; "paste:a\nb" pastes two lines; "alt+ArrowDown" holds Alt), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
+//! last types "XX"; "paste:a\nb" pastes two lines; "alt+ArrowDown" holds Alt; "copy" is Ctrl/Cmd+C as the
+//! browser sends it, and what the page copies is written out as `copied: "…"`, never put on the clipboard), one after another; the clicks come after the first of them (the bar's "Aa" at 1280x800: "522,130" in the editor).
 //! FILEFLOP_SHOT_HOMES=off: "My files" is switched off for members (with FILEFLOP_SHOT_AS=member: riley starts
 //! in a section; with FILEFLOP_SHOT_ENV=1 the environment switches it off, locked on panel:features);
 //! =nowhere: also every place for everyone becomes one for groups, and riley is in no group, so riley has
@@ -1086,8 +1088,13 @@ impl eframe::App for Taker {
         if let Ok(text) = std::env::var("FILEFLOP_SHOT_DRAG") {
             let ends: Vec<egui::Pos2> = text.split(';').filter_map(|c| c.split_once(',')).filter_map(|(x, y)| Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))).collect();
             if let [from, to] = ends[..] {
-                let start = click_frame(self.clicks.len()) + 6;
+                // (FILEFLOP_SHOT_DRAG_AT=<frame>: begun then instead, when what is dragged over comes later.)
+                let start = std::env::var("FILEFLOP_SHOT_DRAG_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(click_frame(self.clicks.len()) + 6);
                 let hold = std::env::var("FILEFLOP_SHOT_DRAG_HOLD").is_ok();
+                // (FILEFLOP_SHOT_COPY=1: Ctrl/Cmd+C a little after it is let go; what is copied is written out.)
+                if self.frames == start + 16 && !hold && std::env::var("FILEFLOP_SHOT_COPY").is_ok() {
+                    raw.events.push(egui::Event::Copy);
+                }
                 let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
                 match self.frames {
                     f if f + 1 == start => raw.events.push(egui::Event::PointerMoved(from)),
@@ -1123,6 +1130,13 @@ impl eframe::App for Taker {
             if let Some(text) = press.trim().strip_prefix("paste:") {
                 if self.frames == down {
                     raw.events.push(egui::Event::Paste(text.replace("\\n", "\n")));
+                }
+                continue;
+            }
+            // ("copy": what the browser sends for Ctrl/Cmd+C; what is copied is written out, see `ui`.)
+            if press.trim() == "copy" {
+                if self.frames == down {
+                    raw.events.push(egui::Event::Copy);
                 }
                 continue;
             }
@@ -1286,6 +1300,14 @@ impl eframe::App for Taker {
             }
         }
         self.app.ui(ui, frame);
+        // What the page copied is written out instead of put on this computer's clipboard (plan 053).
+        let copied: Vec<String> = ui.ctx().output(|o| o.commands.iter().filter_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).collect());
+        if !copied.is_empty() {
+            ui.ctx().output_mut(|o| o.commands.retain(|c| !matches!(c, egui::OutputCommand::CopyText(_))));
+            for t in copied {
+                eprintln!("copied: {t:?}");
+            }
+        }
 
         let ctx = ui.ctx().clone();
         self.frames += 1;

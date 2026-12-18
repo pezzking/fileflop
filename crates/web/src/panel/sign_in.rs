@@ -239,7 +239,7 @@ impl FileflopApp {
                 let back = self.admin.provider.redirect.clone();
                 small(ui, t("Redirect URI (register exactly this at your provider):"), &pal);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&back).font(mono(12.5)).color(pal.text));
+                    ui.add(egui::Label::new(RichText::new(&back).font(mono(12.5)).color(pal.text)).selectable(true));
                     if icon_button(ui, Icon::Copy, t("Copy"), &pal, false, true).clicked() {
                         ui.ctx().copy_text(back.clone());
                         self.toast(t("Copied"));

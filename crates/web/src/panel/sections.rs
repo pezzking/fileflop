@@ -136,7 +136,7 @@ fn fact_long(ui: &mut Ui, label: &str, value: &str, pal: &Pal) {
         ui.painter().text(egui::pos2(cell.min.x, cell.center().y), egui::Align2::LEFT_CENTER, label, font(12.5), pal.subtle);
         ui.vertical(|ui| {
             ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new(value).font(mono(12.5)).color(pal.text)).wrap());
+            ui.add(egui::Label::new(RichText::new(value).font(mono(12.5)).color(pal.text)).wrap().selectable(true));
         });
     });
 }

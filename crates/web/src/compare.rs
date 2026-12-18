@@ -5,10 +5,27 @@ use crate::icons::Icon;
 use crate::lang::{t, tf};
 use crate::model::Entry;
 use crate::net;
+use crate::select;
 use crate::theme::{self, display, font, mono};
 use crate::widgets::*;
 use eframe::egui::{self, Align, Align2, CornerRadius, Layout, Pos2, Rect, RichText, ScrollArea, Sense, Ui};
 use fileflop_shared::api::{TextToEdit, TEXT_EDIT_MOST};
+
+/// A character of a line as it is shown (a tab as four spaces) to that of the line itself.
+fn unshown(line: &str, at: usize) -> usize {
+    if at == select::END {
+        return at;
+    }
+    let mut shown = 0;
+    for (i, c) in line.chars().enumerate() {
+        let w = if c == '\t' { 4 } else { 1 };
+        if shown + w > at {
+            return if at - shown >= 2 { i + 1 } else { i };
+        }
+        shown += w;
+    }
+    line.chars().count()
+}
 
 /// How far apart two texts may be for the line-by-line comparison (in lines that differ): beyond it
 /// the middle is shown as all taken out and all put in.
@@ -278,7 +295,8 @@ impl FileflopApp {
         let card = Rect::from_min_max(full.min, Pos2::new(full.max.x, full.max.y - 14.0));
         ui.painter().rect(card, CornerRadius::same(14), pal.card, egui::Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
         if let Some(e) = &c.failed {
-            ui.painter().text(card.center(), Align2::CENTER_CENTER, e, font(14.0), pal.danger);
+            let g = ui.painter().layout(e.clone(), font(14.0), pal.danger, card.width() - 40.0);
+            select::one(ui, egui::Id::unique("compare-failed"), card.center() - g.size() / 2.0, g, pal.danger, e, pal);
         } else if c.compared {
             let inner = card.shrink(1.0);
             let half = (inner.width() / 2.0).floor();
@@ -304,6 +322,8 @@ impl FileflopApp {
             let jump = c.jump.take();
             let mut longest = 0usize;
             let shift = c.shift;
+            // Each side's lines can be selected and copied on their own (plan 053).
+            let mut sheets = [0, 1].map(|side| select::Sheet::begin(ui, egui::Id::unique(("compare-selection", side)), pal));
             ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
                 ui.set_clip_rect(body);
                 // (No gap between rows: the list reckons with exactly the height each row is drawn with.)
@@ -351,8 +371,19 @@ impl FileflopApp {
                             }
                             // (Tabs as four spaces, so the columns of the two sides agree.)
                             let shown: String = if line.contains('\t') { line.replace('\t', "    ") } else { line.to_string() };
-                            p.text(Pos2::new(x0, r.center().y), Align2::LEFT_CENTER, shown, f.clone(), pal.text);
+                            let g = ui.painter().layout_no_wrap(shown, f.clone(), pal.text);
+                            let at = Pos2::new(x0, r.center().y - g.size().y / 2.0);
+                            if let Some(i) = [row.left, row.right][side] {
+                                sheets[side].piece_in(ui, i, at, g, pal.text, text_rect.intersect(body));
+                            }
                         }
+                    }
+                    for (side, sheet) in sheets.into_iter().enumerate() {
+                        let Some(lines) = texts[side].as_ref() else { continue };
+                        sheet.end(ui, lines.len().checked_sub(1), |a, b| {
+                            let at = |s: select::Spot| select::Spot::new(s.piece, lines.get(s.piece).map(|l| unshown(l, s.ch)).unwrap_or(s.ch));
+                            select::copy_text(at(a), at(b), |k| lines.get(k).map(|l| select::Bit { sep: "\n", lead: "", text: l }))
+                        });
                     }
                 });
             });

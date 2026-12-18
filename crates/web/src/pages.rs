@@ -819,13 +819,13 @@ impl FileflopApp {
                             ui.set_max_width(ui.available_width().min(780.0));
                         }
                         if empty {
-                            ui.label(RichText::new(t("This file is empty.")).color(pal.faint));
+                            ui.add(egui::Label::new(RichText::new(t("This file is empty.")).color(pal.faint)).selectable(true));
                         }
                         let mut pictures = |src: &str| self.md_picture(&dir, src);
                         crate::markdown::show(ui, &blocks, &mut crate::markdown::Look { pal, pictures: &mut pictures, ticked: None });
                         if cut {
                             ui.add_space(14.0);
-                            ui.label(RichText::new(t("… this is only the beginning of a long file.")).font(font(12.5)).color(pal.faint));
+                            ui.add(egui::Label::new(RichText::new(t("… this is only the beginning of a long file.")).font(font(12.5)).color(pal.faint)).selectable(true));
                         }
                     });
                 });
@@ -842,7 +842,7 @@ impl FileflopApp {
                 ScrollArea::both().id_salt("text").auto_shrink([false, false]).show(&mut child, |ui| {
                     Frame::new().inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
                         if text.is_empty() {
-                            ui.label(RichText::new(t("This file is empty.")).color(pal.faint));
+                            ui.add(egui::Label::new(RichText::new(t("This file is empty.")).color(pal.faint)).selectable(true));
                         }
                         // The text can be selected and copied, not changed. What was found is marked behind it.
                         let wrap = if !text_wraps(self.settings.text_wrap, &e, md.is_some()) {
@@ -876,7 +876,7 @@ impl FileflopApp {
                         }
                         if *cut {
                             ui.add_space(10.0);
-                            ui.label(RichText::new(t("… this is only the beginning of a long file.")).font(font(12.5)).color(pal.faint));
+                            ui.add(egui::Label::new(RichText::new(t("… this is only the beginning of a long file.")).font(font(12.5)).color(pal.faint)).selectable(true));
                         }
                     });
                 });
@@ -931,6 +931,9 @@ impl FileflopApp {
                 });
                 ui.add_space(8.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // The names can be selected and copied, one on each line (plan 053).
+                let short = |name: &str| name.trim_end_matches('/').rsplit('/').next().unwrap_or(name).to_string();
+                let mut sheet = crate::select::Sheet::begin(ui, egui::Id::unique("zip-selection"), pal);
                 ScrollArea::vertical().id_salt("zip").auto_shrink([false, false]).show_rows(ui, 30.0, list.len(), |ui, range| {
                     for i in range {
                         let (name, size, is_dir) = &list[i];
@@ -940,18 +943,24 @@ impl FileflopApp {
                         let x = row.min.x + 6.0 + depth * 16.0;
                         icons::draw(ui.painter(), Rect::from_min_size(Pos2::new(x, row.center().y - 8.0), egui::vec2(16.0, 16.0)), if *is_dir { Icon::Folder } else { Icon::File }, if *is_dir { theme::kind_color(Kind::Folder) } else { pal.subtle });
                         let g = elided(ui.painter(), short, font(13.5), pal.text, row.max.x - x - 120.0);
-                        ui.painter().galley(Pos2::new(x + 24.0, row.center().y - g.size().y / 2.0), g, pal.text);
+                        sheet.piece(ui, i, Pos2::new(x + 24.0, row.center().y - g.size().y / 2.0), g, pal.text);
                         if !*is_dir {
                             ui.painter().text(Pos2::new(row.max.x - 8.0, row.center().y), Align2::RIGHT_CENTER, model::human_size(*size), font(12.5), pal.subtle);
                         }
                     }
+                    sheet.end(ui, list.len().checked_sub(1), |a, b| {
+                        let names: Vec<String> = list.iter().map(|x| short(&x.0)).collect();
+                        crate::select::copy_text(a, b, |k| names.get(k).map(|n| crate::select::Bit { sep: "\n", lead: "", text: n }))
+                    });
                 });
             }
             ViewContent::InTab(message) | ViewContent::Nothing(message) => {
                 ui.painter().rect_filled(area, CornerRadius::same(14), stage);
                 let c = area.center() - egui::vec2(0.0, 50.0);
                 theme::file_art(ui.painter(), Rect::from_center_size(c, egui::vec2(110.0, 110.0)), e.kind, &model::ext_of(&e.name), &pal);
-                ui.painter().text(c + egui::vec2(0.0, 84.0), Align2::CENTER_CENTER, message.as_str(), font(14.5), pal.subtle);
+                // (The words can be selected and copied: an error to pass on, say.)
+                let g = ui.painter().layout(message.clone(), font(14.5), pal.subtle, area.width() - 40.0);
+                crate::select::one(ui, egui::Id::unique("viewer-message"), c + egui::vec2(0.0, 84.0) - g.size() / 2.0, g, pal.subtle, message, pal);
                 // The browser shows it in a tab of its own; what it can't show is downloaded instead.
                 let button = Rect::from_center_size(c + egui::vec2(0.0, 130.0), egui::vec2(250.0, 36.0));
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
