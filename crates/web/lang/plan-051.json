@@ -1,0 +1,14 @@
+{
+  "Waiting for the connection…": {
+    "nl": "Wachten op de verbinding…",
+    "de": "Warten auf die Verbindung…",
+    "fr": "En attente de la connexion…",
+    "es": "Esperando la conexión…"
+  },
+  "Going on at {n} %": {
+    "nl": "Gaat verder bij {n} %",
+    "de": "Weiter bei {n} %",
+    "fr": "Reprise à {n} %",
+    "es": "Sigue en el {n} %"
+  }
+}
