@@ -2,6 +2,7 @@
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
+use crate::lang::{t, tf};
 use crate::model::Entry;
 use crate::net;
 use crate::theme::{self, display, font, mono};
@@ -177,7 +178,7 @@ impl FileflopApp {
     pub fn compare_open(&mut self, left: &Entry, right: &Entry) {
         for e in [left, right] {
             if e.size > TEXT_EDIT_MOST {
-                return self.oops(format!("\"{}\" is too big to compare here: at most {}.", e.name, crate::model::human_size(TEXT_EDIT_MOST)));
+                return self.oops(tf("\"{name}\" is too big to compare here: at most {size}.", &[("name", &e.name), ("size", &crate::model::human_size(TEXT_EDIT_MOST))]));
             }
         }
         self.compare = Some(Compare { names: [left.name.clone(), right.name.clone()], texts: [None, None], failed: None, rows: Vec::new(), blocks: Vec::new(), at: 0, jump: None, shift: 0.0, compared: false });
@@ -188,7 +189,7 @@ impl FileflopApp {
                 let Some(c) = app.compare.as_mut().filter(|c| c.names[side] == name) else { return };
                 match r {
                     Ok(t) => c.texts[side] = Some(t.text.replace("\r\n", "\n").lines().map(str::to_string).collect()),
-                    Err(e) => c.failed = Some(format!("\"{name}\" couldn't be opened: {e}")),
+                    Err(e) => c.failed = Some(tf("\"{name}\" couldn't be opened: {error}", &[("name", &name), ("error", &e)])),
                 }
             });
         }
@@ -241,17 +242,17 @@ impl FileflopApp {
         ui.allocate_ui_with_layout(egui::vec2(width, 56.0), Layout::left_to_right(Align::Center), |ui| {
             ui.add_space(12.0);
             ui.spacing_mut().item_spacing.x = 6.0;
-            close = icon_button(ui, Icon::Left, "Close (Esc)", &pal, false, true).clicked();
+            close = icon_button(ui, Icon::Left, t("Close (Esc)"), &pal, false, true).clicked();
             ui.add_space(2.0);
-            ui.label(RichText::new("Compare").font(display(18.0)).color(pal.text));
+            ui.label(RichText::new(t("Compare")).font(display(18.0)).color(pal.text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 let n = c.blocks.len();
                 if c.compared && n > 0 {
-                    if icon_button(ui, Icon::Down, "The next difference (Alt+Down)", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Down, t("The next difference (Alt+Down)"), &pal, false, true).clicked() {
                         step = 1;
                     }
-                    if icon_button(ui, Icon::Up, "The difference before (Alt+Up)", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Up, t("The difference before (Alt+Up)"), &pal, false, true).clicked() {
                         step = -1;
                     }
                     ui.add_space(4.0);
@@ -259,13 +260,13 @@ impl FileflopApp {
                 let words = if c.failed.is_some() {
                     String::new()
                 } else if !c.compared {
-                    "Opening…".to_string()
+                    t("Opening…").to_string()
                 } else if n == 0 {
-                    "The two are the same".to_string()
+                    t("The two are the same").to_string()
                 } else if narrow {
-                    format!("{} of {n}", c.at + 1)
+                    tf("{at} of {n}", &[("at", &(c.at + 1)), ("n", &n)])
                 } else {
-                    format!("Difference {} of {n}", c.at + 1)
+                    tf("Difference {at} of {n}", &[("at", &(c.at + 1)), ("n", &n)])
                 };
                 ui.label(RichText::new(words).font(font(13.5)).color(pal.subtle));
             });

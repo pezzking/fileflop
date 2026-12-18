@@ -3,6 +3,7 @@
 
 use crate::app::{FileflopApp, Place};
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
 use crate::net;
 use crate::theme::{font, Pal};
 use eframe::egui::{self, Pos2, Rect};
@@ -28,7 +29,7 @@ struct Known {
 
 /// "Alice (editing), Bob (viewing)".
 pub fn words(who: &[Opener]) -> String {
-    who.iter().map(|p| format!("{} ({})", p.name, if p.editing { "editing" } else { "viewing" })).collect::<Vec<_>>().join(", ")
+    who.iter().map(|p| if p.editing { tf("{name} (editing)", &[("name", &p.name)]) } else { tf("{name} (viewing)", &[("name", &p.name)]) }).collect::<Vec<_>>().join(", ")
 }
 
 /// "Alice is editing this too": those who edit it now; None when nobody does.
@@ -36,8 +37,8 @@ pub fn editing_too(who: &[Opener]) -> Option<String> {
     let names: Vec<&str> = who.iter().filter(|p| p.editing).map(|p| p.name.as_str()).collect();
     match names.as_slice() {
         [] => None,
-        [one] => Some(format!("{one} is editing this too")),
-        [rest @ .., last] => Some(format!("{} and {last} are editing this too", rest.join(", "))),
+        [one] => Some(tf("{name} is editing this too", &[("name", one)])),
+        [rest @ .., last] => Some(tf("{names} and {last} are editing this too", &[("names", &rest.join(", ")), ("last", last)])),
     }
 }
 
@@ -108,7 +109,7 @@ impl FileflopApp {
         }
         let (root, path) = self.read_at(&e.path);
         let who = self.others_in(&root, &path);
-        (!who.is_empty()).then(|| ("Open now".into(), words(&who)))
+        (!who.is_empty()).then(|| (t("Open now").into(), words(&who)))
     }
 
     /// Who else has this file of the folder shown open, for its mark in the list.
@@ -127,13 +128,13 @@ impl FileflopApp {
 pub fn mark(ui: &egui::Ui, p: &egui::Painter, at: Rect, who: &[Opener], path: &Path, pal: &Pal) {
     let editing = who.iter().any(|p| p.editing);
     icons::draw(p, at, if editing { Icon::Pencil } else { Icon::Eye }, if editing { pal.good } else { pal.subtle });
-    ui.interact(at.expand(4.0), ui.scope_id().with(("open-mark", path)), egui::Sense::hover()).on_hover_text(format!("Open now: {}", words(who)));
+    ui.interact(at.expand(4.0), ui.scope_id().with(("open-mark", path)), egui::Sense::hover()).on_hover_text(tf("Open now: {who}", &[("who", &words(who))]));
 }
 
 /// The line under a file's name in the text editor while someone else edits it.
 pub fn line(ui: &mut egui::Ui, text: &str, pal: &Pal) {
     let width = ui.available_width();
-    let g = ui.painter().layout(format!("{text}. Whoever saves last is asked which version to keep."), font(12.5), pal.text, (width - 52.0).max(80.0));
+    let g = ui.painter().layout(tf("{who_edits}. Whoever saves last is asked which version to keep.", &[("who_edits", &text)]), font(12.5), pal.text, (width - 52.0).max(80.0));
     let (r, _) = ui.allocate_exact_size(egui::vec2(width, g.size().y + 14.0), egui::Sense::hover());
     ui.painter().rect_filled(r, 0.0, pal.accent_soft);
     icons::draw(ui.painter(), Rect::from_center_size(Pos2::new(r.min.x + 24.0, r.center().y), egui::vec2(14.0, 14.0)), Icon::Pencil, pal.good);

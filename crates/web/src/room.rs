@@ -4,6 +4,7 @@
 
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
 use crate::model::human_size;
 use crate::net;
 use crate::theme::{font, Pal};
@@ -45,44 +46,56 @@ pub struct Said {
 
 /// The ring and the line for what the server said.
 pub fn said(r: &Room) -> Option<Said> {
-    let whose = if r.whose.is_empty() { "Your files".to_string() } else { r.whose.clone() };
+    // Your own files, or a shared section's (its name): two whole sentences each, so both translate.
+    let mine = r.whose.is_empty();
+    let whose = &r.whose;
     match (r.limit, r.used, r.disk) {
         (Some(limit), Some(used), _) => {
             let share = used as f32 / limit.max(1) as f32;
             let almost = share >= ALMOST;
-            let left = limit.saturating_sub(used);
-            let tip = if almost {
-                format!("Almost full: {whose} may hold {}, and {} is left. The trash counts too: empty it, or delete what isn't needed.", human_size(limit), human_size(left))
-            } else {
-                format!("{whose} may hold {}, and {} is left. The trash counts too.", human_size(limit), human_size(left))
+            let (limit, left) = (human_size(limit), human_size(limit.saturating_sub(used)));
+            let holes: &[(&str, &dyn std::fmt::Display)] = &[("whose", whose), ("limit", &limit), ("left", &left)];
+            let tip = match (almost, mine) {
+                (true, true) => tf("Almost full: your files may hold {limit}, and {left} is left. The trash counts too: empty it, or delete what isn't needed.", holes),
+                (true, false) => tf("Almost full: {whose} may hold {limit}, and {left} is left. The trash counts too: empty it, or delete what isn't needed.", holes),
+                (false, true) => tf("Your files may hold {limit}, and {left} is left. The trash counts too.", holes),
+                (false, false) => tf("{whose} may hold {limit}, and {left} is left. The trash counts too.", holes),
             };
-            Some(Said { share: Some(share), line: format!("{} of {} used", human_size(used), human_size(limit)), tip, almost })
+            Some(Said { share: Some(share), line: tf("{used} of {limit} used", &[("used", &human_size(used)), ("limit", &limit)]), tip, almost })
         }
-        (Some(limit), None, _) => Some(Said {
-            share: Some(0.0),
-            line: "Not counted yet".into(),
-            tip: format!("{whose} may hold {}. There are many files here: they are being counted, and until then nothing is refused for the quota.", human_size(limit)),
-            almost: false,
-        }),
+        (Some(limit), None, _) => {
+            let holes: &[(&str, &dyn std::fmt::Display)] = &[("whose", whose), ("limit", &human_size(limit))];
+            Some(Said {
+                share: Some(0.0),
+                line: t("Not counted yet").into(),
+                tip: if mine {
+                    tf("Your files may hold {limit}. There are many files here: they are being counted, and until then nothing is refused for the quota.", holes)
+                } else {
+                    tf("{whose} may hold {limit}. There are many files here: they are being counted, and until then nothing is refused for the quota.", holes)
+                },
+                almost: false,
+            })
+        }
         (None, _, Some(d)) if d.total > 0 => {
             let share = 1.0 - d.free as f32 / d.total as f32;
             let almost = share >= ALMOST;
+            let holes: &[(&str, &dyn std::fmt::Display)] = &[("free", &human_size(d.free)), ("total", &human_size(d.total))];
             let tip = if almost {
-                format!("Almost full: the disk this place is on has {} free of {}.", human_size(d.free), human_size(d.total))
+                tf("Almost full: the disk this place is on has {free} free of {total}.", holes)
             } else {
-                format!("The disk this place is on has {} free of {}. There is no quota here.", human_size(d.free), human_size(d.total))
+                tf("The disk this place is on has {free} free of {total}. There is no quota here.", holes)
             };
-            Some(Said { share: Some(share), line: format!("{} free of {}", human_size(d.free), human_size(d.total)), tip, almost })
+            Some(Said { share: Some(share), line: tf("{free} free of {total}", holes), tip, almost })
         }
         _ => None,
     }
 }
 
-/// The lock's words and what they mean.
+/// The lock's words and what they mean (the server's note on the encrypting, as it said it, after them).
 pub fn lock_words(r: &Room) -> (&'static str, String) {
-    let base = if r.encrypted { "New files here are stored encrypted on the server's disk." } else { "New files here are stored as they are, not encrypted." };
+    let base = if r.encrypted { t("New files here are stored encrypted on the server's disk.") } else { t("New files here are stored as they are, not encrypted.") };
     let tip = if r.encryption_note.is_empty() { base.to_string() } else { format!("{base} {}", r.encryption_note) };
-    (if r.encrypted { "Encrypted" } else { "Not encrypted" }, tip)
+    (if r.encrypted { t("Encrypted") } else { t("Not encrypted") }, tip)
 }
 
 impl FileflopApp {

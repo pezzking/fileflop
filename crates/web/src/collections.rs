@@ -6,6 +6,7 @@
 
 use crate::app::{Action, Dialog, DropAt, FileflopApp, Place, GROUP_MARK};
 use crate::icons::Icon;
+use crate::lang::{t, tf, tnf};
 use crate::model::Entry;
 use crate::net;
 use crate::places::{Group, Row};
@@ -43,8 +44,8 @@ pub fn names(grants: &[CollectionGrant]) -> String {
     match grants {
         [] => String::new(),
         [one] => one.name.clone(),
-        [one, two] => format!("{} and {}", one.name, two.name),
-        [one, rest @ ..] => format!("{} and {} more", one.name, rest.len()),
+        [one, two] => tf("{one} and {two}", &[("one", &one.name), ("two", &two.name)]),
+        [one, rest @ ..] => tf("{one} and {n} more", &[("one", &one.name), ("n", &rest.len())]),
     }
 }
 
@@ -93,27 +94,27 @@ impl FileflopApp {
     pub fn collection_line(&self) -> String {
         let id = self.shown_collection().unwrap_or_default();
         match self.collections.list.iter().find(|c| c.id == id) {
-            Some(c) if c.lent() => format!("Shared by {} to look at", c.from),
-            Some(c) if !c.shared_with.is_empty() => format!("A collection, shared with {}", names(&c.shared_with)),
-            _ => "A collection: its files stay where they are".into(),
+            Some(c) if c.lent() => tf("Shared by {name} to look at", &[("name", &c.from)]),
+            Some(c) if !c.shared_with.is_empty() => tf("A collection, shared with {names}", &[("names", &names(&c.shared_with))]),
+            _ => t("A collection: its files stay where they are").into(),
         }
     }
 
     /// What an empty collection says (or an empty folder of one).
     pub fn collection_empty(&self) -> (&'static str, &'static str) {
         if self.shown_key().is_some_and(|k| !split_key(k).1.is_empty()) {
-            ("This folder is empty", "")
+            (t("This folder is empty"), "")
         } else if self.lent_shown() {
-            ("Nothing in this collection yet", "What is put in it shows up here.")
+            (t("Nothing in this collection yet"), t("What is put in it shows up here."))
         } else {
-            ("Nothing in this collection yet", "Drag things onto it in the sidebar, or right-click them.")
+            (t("Nothing in this collection yet"), t("Drag things onto it in the sidebar, or right-click them."))
         }
     }
 
     /// The name of the collection being shown, as far as the page knows.
     pub fn collection_name(&self) -> String {
         let id = self.shown_collection().unwrap_or_default();
-        self.collections.list.iter().find(|c| c.id == id).map(|c| c.name.clone()).or_else(|| self.collections.shown.as_ref().filter(|s| s.id == id).map(|s| s.name.clone())).unwrap_or_else(|| "Collection".into())
+        self.collections.list.iter().find(|c| c.id == id).map(|c| c.name.clone()).or_else(|| self.collections.shown.as_ref().filter(|s| s.id == id).map(|s| s.name.clone())).unwrap_or_else(|| t("Collection").into())
     }
 
     /// A thing of the collection being shown, by its path in the list.
@@ -203,7 +204,7 @@ impl FileflopApp {
     /// Opens the folder a thing of a collection is in (or the folder itself), in its own place.
     pub fn go_where(&mut self, root: &str, path: &str) {
         let Some(i) = self.roots.iter().position(|r| r.id == root) else {
-            return self.oops("That place isn't one of yours any more.");
+            return self.oops(t("That place isn't one of yours any more."));
         };
         self.show_root(i);
         let dir = PathBuf::from(path);
@@ -255,7 +256,7 @@ impl FileflopApp {
             }
             // Changing files is done where they are (the server would refuse it here anyway).
             Action::AskRename(_) | Action::AskDelete(_) | Action::AskDeleteForGood(_) | Action::AskTarget(..) | Action::AskZip(_) | Action::Unzip(_) | Action::Duplicate(_) | Action::Star(_) | Action::AskShare(_) | Action::QuickShare(_) | Action::AskShareWith(_) | Action::SendTo(..) => {
-                self.oops("Open its folder to change it: right-click it and choose \"Go to its folder\".");
+                self.oops(t("Open its folder to change it: right-click it and choose \"Go to its folder\"."));
                 true
             }
             _ => false,
@@ -314,9 +315,9 @@ impl FileflopApp {
             .iter()
             .map(|c| {
                 let (icon, note, tip) = if c.lent() {
-                    (Icon::People, Some(c.from.clone()), Some(format!("Shared by {} to look at", c.from)))
+                    (Icon::People, Some(c.from.clone()), Some(tf("Shared by {name} to look at", &[("name", &c.from)])))
                 } else if !c.shared_with.is_empty() {
-                    (Icon::Stack, Some(c.count.to_string()), Some(format!("Shared with {}", names(&c.shared_with))))
+                    (Icon::Stack, Some(c.count.to_string()), Some(tf("Shared with {names}", &[("names", &names(&c.shared_with))])))
                 } else {
                     (Icon::Stack, Some(c.count.to_string()), None)
                 };
@@ -333,17 +334,17 @@ impl FileflopApp {
                 ui.set_width(230.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 if c.lent() {
-                    if menu_row(ui, Icon::Minus, "Remove from my list", &pal, false) {
+                    if menu_row(ui, Icon::Minus, t("Remove from my list"), &pal, false) {
                         self.collection_leave(&c.id);
                     }
                 } else {
-                    if menu_row(ui, Icon::Pencil, crate::lang::t("Rename…"), &pal, false) {
+                    if menu_row(ui, Icon::Pencil, t("Rename…"), &pal, false) {
                         self.dialog = Some(Dialog::Collection(Ask::Rename { id: c.id.clone(), name: c.name.clone(), error: None }));
                     }
-                    if self.may().share && menu_row(ui, Icon::People, "Share with people…", &pal, false) {
+                    if self.may().share && menu_row(ui, Icon::People, t("Share with people…"), &pal, false) {
                         self.ask_share_collection(c);
                     }
-                    if menu_row(ui, Icon::Trash, crate::lang::t("Remove…"), &pal, true) {
+                    if menu_row(ui, Icon::Trash, t("Remove…"), &pal, true) {
                         self.dialog = Some(Dialog::Collection(Ask::Remove { id: c.id.clone(), name: c.name.clone() }));
                     }
                 }
@@ -353,7 +354,7 @@ impl FileflopApp {
                 }
             });
         }
-        if nav_row(ui, Icon::Plus, crate::lang::t("New collection…"), None, false, &pal).clicked() {
+        if nav_row(ui, Icon::Plus, t("New collection…"), None, false, &pal).clicked() {
             self.dialog = Some(Dialog::Collection(Ask::New { name: String::new(), error: None }));
         }
     }
@@ -378,23 +379,23 @@ impl FileflopApp {
         let Some(id) = self.shown_collection().map(str::to_string) else { return };
         let name = self.collection_name();
         if self.lent_shown() {
-            if menu_row(ui, Icon::Minus, "Remove from my list", &pal, false) {
+            if menu_row(ui, Icon::Minus, t("Remove from my list"), &pal, false) {
                 self.collection_leave(&id);
             }
             menu_line(ui, &pal);
             return;
         }
-        if menu_row(ui, Icon::Pencil, crate::lang::t("Rename this collection…"), &pal, false) {
+        if menu_row(ui, Icon::Pencil, t("Rename this collection…"), &pal, false) {
             self.dialog = Some(Dialog::Collection(Ask::Rename { id: id.clone(), name: name.clone(), error: None }));
         }
         if self.may().share {
             if let Some(c) = self.collections.list.iter().find(|c| c.id == id).cloned() {
-                if menu_row(ui, Icon::People, "Share with people…", &pal, false) {
+                if menu_row(ui, Icon::People, t("Share with people…"), &pal, false) {
                     self.ask_share_collection(&c);
                 }
             }
         }
-        if menu_row(ui, Icon::Trash, crate::lang::t("Remove this collection…"), &pal, true) {
+        if menu_row(ui, Icon::Trash, t("Remove this collection…"), &pal, true) {
             self.dialog = Some(Dialog::Collection(Ask::Remove { id, name }));
         }
         menu_line(ui, &pal);
@@ -405,14 +406,14 @@ impl FileflopApp {
         let pal = self.pal;
         if paths.len() == 1 {
             if e.is_dir {
-                if menu_row(ui, Icon::Folder, "Open", &pal, false) {
+                if menu_row(ui, Icon::Folder, t("Open"), &pal, false) {
                     self.actions.push(Action::Open(e.clone()));
                 }
             } else {
-                if menu_row(ui, Icon::Eye, "Look at it", &pal, false) {
+                if menu_row(ui, Icon::Eye, t("Look at it"), &pal, false) {
                     self.actions.push(Action::Preview(e.clone()));
                 }
-                if menu_row(ui, Icon::Open, "Open in a new tab", &pal, false) {
+                if menu_row(ui, Icon::Open, t("Open in a new tab"), &pal, false) {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
             }
@@ -421,10 +422,10 @@ impl FileflopApp {
             if paths.len() == 1 {
                 menu_line(ui, &pal);
             }
-            if menu_row(ui, Icon::Download, "Download", &pal, false) {
+            if menu_row(ui, Icon::Download, t("Download"), &pal, false) {
                 self.actions.push(Action::SaveCopy(paths.clone()));
             }
-            if menu_row(ui, Icon::Lock, "Download encrypted…", &pal, false) {
+            if menu_row(ui, Icon::Lock, t("Download encrypted…"), &pal, false) {
                 self.actions.push(Action::SaveEncrypted(paths));
             }
         }
@@ -434,16 +435,16 @@ impl FileflopApp {
     pub fn collections_detail(&mut self, ui: &mut Ui, e: &Entry) {
         let pal = self.pal;
         let Some(thing) = self.things_of(std::slice::from_ref(&e.path)).pop() else { return };
-        caption(ui, "Collections", &pal);
+        caption(ui, t("Collections"), &pal);
         ui.add_space(2.0);
         let words = match self.collections_holding(thing) {
             None => "…".to_string(),
-            Some(names) if names.is_empty() => "In none yet".to_string(),
+            Some(names) if names.is_empty() => t("In none yet").to_string(),
             Some(names) => names.join(", "),
         };
         ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
         ui.add_space(4.0);
-        if soft_button(ui, "Add to collection…", Some(Icon::Stack), &pal, false).clicked() {
+        if soft_button(ui, t("Add to collection…"), Some(Icon::Stack), &pal, false).clicked() {
             self.actions.push(Action::AskCollect(vec![e.path.clone()]));
         }
     }
@@ -480,13 +481,13 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let parent = Path::new(&item.path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
-                if !lent && soft_button(ui, "Go to its folder", Some(Icon::Folder), &pal, false).clicked() {
+                if !lent && soft_button(ui, t("Go to its folder"), Some(Icon::Folder), &pal, false).clicked() {
                     self.go_where(&item.root, &parent);
                 }
-                if lent && e.is_dir && soft_button(ui, "Open", Some(Icon::Folder), &pal, false).clicked() {
+                if lent && e.is_dir && soft_button(ui, t("Open"), Some(Icon::Folder), &pal, false).clicked() {
                     self.actions.push(Action::Open(e.clone()));
                 }
-                if self.may_tab(e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if self.may_tab(e) && icon_button(ui, Icon::Open, t("Open in a new tab"), &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
             });
@@ -496,13 +497,13 @@ impl FileflopApp {
             }
             let mut facts: Vec<(String, String)> = Vec::new();
             if !e.is_dir {
-                facts.push(("Size".into(), crate::model::human_size(e.size)));
+                facts.push((t("Size").into(), crate::model::human_size(e.size)));
             }
             // (In a collection someone shared: when, not who; the server doesn't say who.)
-            facts.extend(self.who_and_when(e).into_iter().filter(|(label, _)| !lent || !label.ends_with(" by")));
+            facts.extend(self.who_and_when(e).into_iter().filter(|(label, _)| !lent || ![t("Created by"), t("Changed by"), "Created by", "Changed by"].contains(&label.as_str())));
             if !lent {
                 facts.extend(self.open_line(e));
-                facts.push(("Where".into(), item.place.clone()));
+                facts.push((t("Where").into(), item.place.clone()));
             }
             for (label, value) in facts {
                 ui.horizontal_top(|ui| {
@@ -515,7 +516,7 @@ impl FileflopApp {
             ui.add_space(12.0);
             if lent {
                 let from = self.collections.shown.as_ref().map(|s| s.from.clone()).unwrap_or_default();
-                ui.add(egui::Label::new(RichText::new(format!("Shared by {from} to look at. Nothing here can be changed.")).font(font(12.0)).color(pal.subtle)).wrap());
+                ui.add(egui::Label::new(RichText::new(tf("Shared by {name} to look at. Nothing here can be changed.", &[("name", &from)])).font(font(12.0)).color(pal.subtle)).wrap());
                 return;
             }
             self.collections_detail(ui, e);
@@ -523,11 +524,11 @@ impl FileflopApp {
             if item.thing.is_empty() {
                 return;
             }
-            if soft_button(ui, "Take out of this collection", Some(Icon::Minus), &pal, false).clicked() {
+            if soft_button(ui, t("Take out of this collection"), Some(Icon::Minus), &pal, false).clicked() {
                 self.actions.push(Action::TakeOut(vec![e.path.clone()]));
             }
             ui.add_space(6.0);
-            ui.add(egui::Label::new(RichText::new("Stars, tags, notes and comments are kept where it is: open its folder to see them.").font(font(12.0)).color(pal.subtle)).wrap());
+            ui.add(egui::Label::new(RichText::new(t("Stars, tags, notes and comments are kept where it is: open its folder to see them.")).font(font(12.0)).color(pal.subtle)).wrap());
         });
     }
 
@@ -553,7 +554,7 @@ impl FileflopApp {
             button_row(ui, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 out.0 = if danger { soft_button(ui, main, None, &pal, true).clicked() } else { primary_button(ui, main, None, None).clicked() };
-                out.1 = soft_button(ui, "Cancel", None, &pal, false).clicked();
+                out.1 = soft_button(ui, t("Cancel"), None, &pal, false).clicked();
             });
             out
         };
@@ -564,11 +565,11 @@ impl FileflopApp {
         };
         match ask {
             Ask::New { name, error } => {
-                title(ui, "New collection");
-                body(ui, "A collection gathers files and folders from anywhere you can see. They stay where they are.");
-                name_box(ui, name, "Name", true);
+                title(ui, t("New collection"));
+                body(ui, t("A collection gathers files and folders from anywhere you can see. They stay where they are."));
+                name_box(ui, name, t("Name"), true);
                 show_error(ui, error);
-                let (ok, cancel) = buttons(ui, "Make", false);
+                let (ok, cancel) = buttons(ui, t("Make"), false);
                 if ok || enter {
                     match clean_name(name) {
                         Ok(n) => {
@@ -581,10 +582,10 @@ impl FileflopApp {
                 !cancel
             }
             Ask::Rename { id, name, error } => {
-                title(ui, "Rename the collection");
-                name_box(ui, name, "Name", true);
+                title(ui, t("Rename the collection"));
+                name_box(ui, name, t("Name"), true);
                 show_error(ui, error);
-                let (ok, cancel) = buttons(ui, "Rename", false);
+                let (ok, cancel) = buttons(ui, t("Rename"), false);
                 if ok || enter {
                     match clean_name(name) {
                         Ok(n) => {
@@ -597,14 +598,14 @@ impl FileflopApp {
                 !cancel
             }
             Ask::Remove { id, name } => {
-                title(ui, "Remove this collection?");
+                title(ui, t("Remove this collection?"));
                 let shared = self.collections.list.iter().any(|c| c.id == *id && !c.shared_with.is_empty());
                 if shared {
-                    body(ui, &format!("\"{name}\" leaves your sidebar, and the sidebars of those you shared it with. The files in it stay where they are."));
+                    body(ui, &tf("\"{name}\" leaves your sidebar, and the sidebars of those you shared it with. The files in it stay where they are.", &[("name", &name)]));
                 } else {
-                    body(ui, &format!("\"{name}\" leaves your sidebar. The files in it stay where they are."));
+                    body(ui, &tf("\"{name}\" leaves your sidebar. The files in it stay where they are.", &[("name", &name)]));
                 }
-                let (ok, cancel) = buttons(ui, "Remove", true);
+                let (ok, cancel) = buttons(ui, t("Remove"), true);
                 if ok {
                     self.collection_op(CollectionOp::Remove { id: id.clone() }, false);
                     return false;
@@ -612,19 +613,19 @@ impl FileflopApp {
                 !cancel
             }
             Ask::Share { id, name, chosen } => {
-                title(ui, "Share this collection");
-                body(ui, &format!("Those you tick find \"{name}\" in their sidebar. They can look at it and download it, but change nothing. What you take out, or can no longer see, is gone for them too."));
+                title(ui, t("Share this collection"));
+                body(ui, &tf("Those you tick find \"{name}\" in their sidebar. They can look at it and download it, but change nothing. What you take out, or can no longer see, is gone for them too.", &[("name", &name)]));
                 ui.add_space(4.0);
                 match (self.people.clone(), self.share_groups.clone()) {
                     (None, _) | (_, None) => {
                         ui.spinner();
                     }
                     (Some(people), Some(groups)) if people.is_empty() && groups.is_empty() => {
-                        body(ui, "There is nobody else here yet. An admin can add people in the control panel.");
+                        body(ui, t("There is nobody else here yet. An admin can add people in the control panel."));
                     }
                     (Some(people), Some(groups)) => {
                         // Groups first, then people: (key, shown, grey words).
-                        let mut rows: Vec<(String, String, String)> = groups.iter().map(|g| (format!("{GROUP_MARK}{}", g.id), g.name.clone(), "group".to_string())).collect();
+                        let mut rows: Vec<(String, String, String)> = groups.iter().map(|g| (format!("{GROUP_MARK}{}", g.id), g.name.clone(), t("group").to_string())).collect();
                         rows.extend(people.iter().map(|p| {
                             let shown = p.shown_name().to_string();
                             let extra = if !shown.eq_ignore_ascii_case(&p.name) { p.name.clone() } else { String::new() };
@@ -644,8 +645,8 @@ impl FileflopApp {
                     }
                 }
                 ui.add_space(4.0);
-                ui.label(RichText::new("Untick someone to stop sharing it with them.").font(font(12.5)).color(pal.subtle));
-                let (ok, cancel) = buttons(ui, "Save", false);
+                ui.label(RichText::new(t("Untick someone to stop sharing it with them.")).font(font(12.5)).color(pal.subtle));
+                let (ok, cancel) = buttons(ui, t("Save"), false);
                 if ok {
                     let grants = chosen
                         .iter()
@@ -660,14 +661,14 @@ impl FileflopApp {
                 !cancel
             }
             Ask::Add { things, chosen, name, error } => {
-                title(ui, "Add to collection");
+                title(ui, t("Add to collection"));
                 let what = crate::app::count_words(things.len());
                 // (Only the person's own: one someone shared can't be changed.)
                 let list: Vec<CollectionView> = self.collections.list.iter().filter(|c| !c.lent()).cloned().collect();
                 if list.is_empty() {
-                    body(ui, &format!("{what}. You have no collections yet: name one, and they go in it. The files stay where they are."));
+                    body(ui, &tf("{what}. You have no collections yet: name one, and they go in it. The files stay where they are.", &[("what", &what)]));
                 } else {
-                    body(ui, &format!("{what}. Tick the collections to put {} in, or name a new one. The files stay where they are.", if things.len() == 1 { "it" } else { "them" }));
+                    body(ui, &tnf(things.len(), "{what}. Tick the collections to put it in, or name a new one. The files stay where they are.", "{what}. Tick the collections to put them in, or name a new one. The files stay where they are.", &[("what", &what)]));
                     ui.add_space(4.0);
                     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -682,15 +683,15 @@ impl FileflopApp {
                     });
                 }
                 ui.add_space(4.0);
-                ui.label(RichText::new(if list.is_empty() { "Name" } else { "Or a new collection" }).font(font(12.5)).color(pal.faint));
-                name_box(ui, name, "Name of a new collection", list.is_empty());
+                ui.label(RichText::new(if list.is_empty() { t("Name") } else { t("Or a new collection") }).font(font(12.5)).color(pal.faint));
+                name_box(ui, name, t("Name of a new collection"), list.is_empty());
                 show_error(ui, error);
-                let (ok, cancel) = buttons(ui, "Add", false);
+                let (ok, cancel) = buttons(ui, t("Add"), false);
                 if ok || enter {
                     let new = (!name.trim().is_empty()).then(|| clean_name(name));
                     match new {
                         Some(Err(e)) => *error = Some(e),
-                        None if chosen.is_empty() => *error = Some("Tick a collection, or name a new one.".into()),
+                        None if chosen.is_empty() => *error = Some(t("Tick a collection, or name a new one.").into()),
                         new => {
                             for id in chosen.iter() {
                                 self.collection_op(CollectionOp::Add { id: id.clone(), things: things.clone() }, false);

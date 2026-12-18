@@ -1,2 +1,1418 @@
 {
+  "Pull: a wider or narrower details panel. Double-click: as it was.": {
+    "nl": "Slepen: een breder of smaller detailpaneel. Dubbelklikken: zoals het was.",
+    "de": "Ziehen: ein breiteres oder schmaleres Detailfeld. Doppelklick: wie vorher.",
+    "fr": "Faites glisser : un panneau de détails plus large ou plus étroit. Double-clic : comme avant.",
+    "es": "Arrastre: un panel de detalles más ancho o más estrecho. Doble clic: como estaba."
+  },
+  "Hide details": {
+    "nl": "Details verbergen",
+    "de": "Details ausblenden",
+    "fr": "Masquer les détails",
+    "es": "Ocultar detalles"
+  },
+  "New file.txt": {
+    "nl": "Nieuw bestand.txt",
+    "de": "Neue Datei.txt",
+    "fr": "Nouveau fichier.txt",
+    "es": "Archivo nuevo.txt"
+  },
+  "New file.md": {
+    "nl": "Nieuw bestand.md",
+    "de": "Neue Datei.md",
+    "fr": "Nouveau fichier.md",
+    "es": "Archivo nuevo.md"
+  },
+  "By date created": {
+    "nl": "Op datum gemaakt",
+    "de": "Nach Erstelldatum",
+    "fr": "Par date de création",
+    "es": "Por fecha de creación"
+  },
+  "By ending": {
+    "nl": "Op extensie",
+    "de": "Nach Endung",
+    "fr": "Par extension",
+    "es": "Por extensión"
+  },
+  "{name} ({role})": {
+    "nl": "{name} ({role})",
+    "de": "{name} ({role})",
+    "fr": "{name} ({role})",
+    "es": "{name} ({role})"
+  },
+  "1 folder": {
+    "nl": "1 map",
+    "de": "1 Ordner",
+    "fr": "1 dossier",
+    "es": "1 carpeta"
+  },
+  "{n} folders": {
+    "nl": "{n} mappen",
+    "de": "{n} Ordner",
+    "fr": "{n} dossiers",
+    "es": "{n} carpetas"
+  },
+  "1 result for \"{words}\"": {
+    "nl": "1 resultaat voor \"{words}\"",
+    "de": "1 Ergebnis für „{words}“",
+    "fr": "1 résultat pour « {words} »",
+    "es": "1 resultado para «{words}»"
+  },
+  "{n} results for \"{words}\"": {
+    "nl": "{n} resultaten voor \"{words}\"",
+    "de": "{n} Ergebnisse für „{words}“",
+    "fr": "{n} résultats pour « {words} »",
+    "es": "{n} resultados para «{words}»"
+  },
+  "rated {n}": {
+    "nl": "beoordeeld met {n}",
+    "de": "mit {n} bewertet",
+    "fr": "note {n}",
+    "es": "valorados con {n}"
+  },
+  "rated {n} or more": {
+    "nl": "beoordeeld met {n} of meer",
+    "de": "mit {n} oder mehr bewertet",
+    "fr": "note {n} ou plus",
+    "es": "valorados con {n} o más"
+  },
+  "Working…": {
+    "nl": "Bezig…",
+    "de": "In Arbeit…",
+    "fr": "En cours…",
+    "es": "Trabajando…"
+  },
+  "Read again": {
+    "nl": "Opnieuw lezen",
+    "de": "Neu einlesen",
+    "fr": "Relire",
+    "es": "Volver a leer"
+  },
+  "Columns in the list": {
+    "nl": "Kolommen in de lijst",
+    "de": "Spalten in der Liste",
+    "fr": "Colonnes de la liste",
+    "es": "Columnas de la lista"
+  },
+  "Clear the selection (Esc)": {
+    "nl": "Selectie wissen (Esc)",
+    "de": "Auswahl aufheben (Esc)",
+    "fr": "Effacer la sélection (Échap)",
+    "es": "Borrar la selección (Esc)"
+  },
+  "Look at it (Space)": {
+    "nl": "Bekijken (spatie)",
+    "de": "Ansehen (Leertaste)",
+    "fr": "Afficher (Espace)",
+    "es": "Ver (Espacio)"
+  },
+  "Open (Enter)": {
+    "nl": "Openen (Enter)",
+    "de": "Öffnen (Eingabe)",
+    "fr": "Ouvrir (Entrée)",
+    "es": "Abrir (Intro)"
+  },
+  "Download": {
+    "nl": "Downloaden",
+    "de": "Herunterladen",
+    "fr": "Télécharger",
+    "es": "Descargar"
+  },
+  "Add to collection…": {
+    "nl": "Aan collectie toevoegen…",
+    "de": "Zur Sammlung hinzufügen…",
+    "fr": "Ajouter à une collection…",
+    "es": "Añadir a una colección…"
+  },
+  "Take out of this collection": {
+    "nl": "Uit deze collectie halen",
+    "de": "Aus dieser Sammlung nehmen",
+    "fr": "Retirer de cette collection",
+    "es": "Quitar de esta colección"
+  },
+  "In another place: open its folder first (right-click, \"Go to its folder\")": {
+    "nl": "Op een andere plek: open eerst de map (rechtsklikken, \"Naar de map\")",
+    "de": "An einem anderen Ort: öffnen Sie zuerst seinen Ordner (Rechtsklick, „Zum Ordner“)",
+    "fr": "Dans un autre emplacement : ouvrez d'abord son dossier (clic droit, « Aller au dossier »)",
+    "es": "En otra ubicación: abra primero su carpeta (clic derecho, «Ir a su carpeta»)"
+  },
+  "Edit": {
+    "nl": "Bewerken",
+    "de": "Bearbeiten",
+    "fr": "Modifier",
+    "es": "Editar"
+  },
+  "Edit in {editor} (opens in a new tab)": {
+    "nl": "Bewerken in {editor} (opent in een nieuw tabblad)",
+    "de": "Bearbeiten in {editor} (öffnet in einem neuen Tab)",
+    "fr": "Modifier dans {editor} (s'ouvre dans un nouvel onglet)",
+    "es": "Editar en {editor} (se abre en una pestaña nueva)"
+  },
+  "Sharing link…": {
+    "nl": "Deellink…",
+    "de": "Freigabelink…",
+    "fr": "Lien de partage…",
+    "es": "Enlace compartido…"
+  },
+  "Rename… (F2)": {
+    "nl": "Naam wijzigen… (F2)",
+    "de": "Umbenennen… (F2)",
+    "fr": "Renommer… (F2)",
+    "es": "Cambiar nombre… (F2)"
+  },
+  "Remove the star": {
+    "nl": "Ster weghalen",
+    "de": "Markierung entfernen",
+    "fr": "Retirer des favoris",
+    "es": "Quitar destacado"
+  },
+  "Star": {
+    "nl": "Ster geven",
+    "de": "Markieren",
+    "fr": "Ajouter aux favoris",
+    "es": "Destacar"
+  },
+  "Move to…": {
+    "nl": "Verplaatsen naar…",
+    "de": "Verschieben nach…",
+    "fr": "Déplacer vers…",
+    "es": "Mover a…"
+  },
+  "Zip…": {
+    "nl": "Als zip inpakken…",
+    "de": "Als ZIP packen…",
+    "fr": "Compresser en zip…",
+    "es": "Comprimir en ZIP…"
+  },
+  "Move to the trash (Delete)": {
+    "nl": "Naar de prullenbak (Delete)",
+    "de": "In den Papierkorb (Entf)",
+    "fr": "Mettre à la corbeille (Suppr)",
+    "es": "Mover a la papelera (Supr)"
+  },
+  "Select everything": {
+    "nl": "Alles selecteren",
+    "de": "Alles auswählen",
+    "fr": "Tout sélectionner",
+    "es": "Seleccionar todo"
+  },
+  "Details of this folder": {
+    "nl": "Details van deze map",
+    "de": "Details dieses Ordners",
+    "fr": "Détails de ce dossier",
+    "es": "Detalles de esta carpeta"
+  },
+  "Details panel": {
+    "nl": "Detailpaneel",
+    "de": "Detailfeld",
+    "fr": "Panneau de détails",
+    "es": "Panel de detalles"
+  },
+  "Show details": {
+    "nl": "Details tonen",
+    "de": "Details zeigen",
+    "fr": "Afficher les détails",
+    "es": "Mostrar detalles"
+  },
+  "Only when something is selected": {
+    "nl": "Alleen als er iets geselecteerd is",
+    "de": "Nur wenn etwas ausgewählt ist",
+    "fr": "Seulement quand quelque chose est sélectionné",
+    "es": "Solo cuando hay algo seleccionado"
+  },
+  "Always show details": {
+    "nl": "Details altijd tonen",
+    "de": "Details immer zeigen",
+    "fr": "Toujours afficher les détails",
+    "es": "Mostrar siempre los detalles"
+  },
+  "Size": {
+    "nl": "Grootte",
+    "de": "Größe",
+    "fr": "Taille",
+    "es": "Tamaño"
+  },
+  "Type": {
+    "nl": "Soort",
+    "de": "Art",
+    "fr": "Type",
+    "es": "Tipo"
+  },
+  "Ending": {
+    "nl": "Extensie",
+    "de": "Endung",
+    "fr": "Extension",
+    "es": "Extensión"
+  },
+  "Rating": {
+    "nl": "Beoordeling",
+    "de": "Bewertung",
+    "fr": "Note",
+    "es": "Valoración"
+  },
+  "Changed": {
+    "nl": "Gewijzigd",
+    "de": "Geändert",
+    "fr": "Modifié",
+    "es": "Modificado"
+  },
+  "Created": {
+    "nl": "Gemaakt",
+    "de": "Erstellt",
+    "fr": "Créé",
+    "es": "Creado"
+  },
+  "Created by": {
+    "nl": "Gemaakt door",
+    "de": "Erstellt von",
+    "fr": "Créé par",
+    "es": "Creado por"
+  },
+  "Changed by": {
+    "nl": "Gewijzigd door",
+    "de": "Geändert von",
+    "fr": "Modifié par",
+    "es": "Modificado por"
+  },
+  "Tags": {
+    "nl": "Labels",
+    "de": "Tags",
+    "fr": "Étiquettes",
+    "es": "Etiquetas"
+  },
+  "Too narrow now for: {columns}. They come back in a wider window.": {
+    "nl": "Nu te smal voor: {columns}. Ze komen terug in een breder venster.",
+    "de": "Gerade zu schmal für: {columns}. In einem breiteren Fenster kommen sie zurück.",
+    "fr": "Trop étroit pour : {columns}. Elles reviennent dans une fenêtre plus large.",
+    "es": "Ahora demasiado estrecho para: {columns}. Vuelven en una ventana más ancha."
+  },
+  "Without the type, the name gets a small badge with the ending.": {
+    "nl": "Zonder de soort krijgt de naam een klein label met de extensie.",
+    "de": "Ohne die Art bekommt der Name ein kleines Schild mit der Endung.",
+    "fr": "Sans le type, le nom reçoit un petit badge avec l'extension.",
+    "es": "Sin el tipo, el nombre lleva una pequeña etiqueta con la extensión."
+  },
+  "Opening…": {
+    "nl": "Openen…",
+    "de": "Wird geöffnet…",
+    "fr": "Ouverture…",
+    "es": "Abriendo…"
+  },
+  "This folder is empty": {
+    "nl": "Deze map is leeg",
+    "de": "Dieser Ordner ist leer",
+    "fr": "Ce dossier est vide",
+    "es": "Esta carpeta está vacía"
+  },
+  "Drop files here, or press New to add some.": {
+    "nl": "Zet hier bestanden neer, of druk op Nieuw om iets toe te voegen.",
+    "de": "Legen Sie hier Dateien ab, oder fügen Sie mit Neu welche hinzu.",
+    "fr": "Déposez des fichiers ici, ou appuyez sur Nouveau pour en ajouter.",
+    "es": "Suelte archivos aquí, o pulse Nuevo para añadir algunos."
+  },
+  "Looking for pictures…": {
+    "nl": "Afbeeldingen zoeken…",
+    "de": "Bilder werden gesucht…",
+    "fr": "Recherche d'images…",
+    "es": "Buscando imágenes…"
+  },
+  "No pictures yet": {
+    "nl": "Nog geen afbeeldingen",
+    "de": "Noch keine Bilder",
+    "fr": "Pas encore d'images",
+    "es": "Aún no hay imágenes"
+  },
+  "Pictures from all your folders show up here.": {
+    "nl": "Afbeeldingen uit al je mappen verschijnen hier.",
+    "de": "Bilder aus all Ihren Ordnern erscheinen hier.",
+    "fr": "Les images de tous vos dossiers apparaissent ici.",
+    "es": "Aquí aparecen las imágenes de todas sus carpetas."
+  },
+  "Nothing yet": {
+    "nl": "Nog niets",
+    "de": "Noch nichts",
+    "fr": "Rien pour l'instant",
+    "es": "Aún nada"
+  },
+  "The files you changed last show up here.": {
+    "nl": "De bestanden die je het laatst wijzigde verschijnen hier.",
+    "de": "Die zuletzt von Ihnen geänderten Dateien erscheinen hier.",
+    "fr": "Les fichiers que vous avez modifiés en dernier apparaissent ici.",
+    "es": "Aquí aparecen los últimos archivos que cambió."
+  },
+  "No stars yet": {
+    "nl": "Nog geen sterren",
+    "de": "Noch nichts markiert",
+    "fr": "Pas encore de favoris",
+    "es": "Aún no hay destacados"
+  },
+  "Star the things you want to keep close at hand.": {
+    "nl": "Geef een ster aan wat je bij de hand wilt houden.",
+    "de": "Markieren Sie, was Sie griffbereit haben möchten.",
+    "fr": "Ajoutez aux favoris ce que vous voulez garder sous la main.",
+    "es": "Destaque lo que quiera tener a mano."
+  },
+  "Searching…": {
+    "nl": "Zoeken…",
+    "de": "Suche läuft…",
+    "fr": "Recherche…",
+    "es": "Buscando…"
+  },
+  "Nothing found": {
+    "nl": "Niets gevonden",
+    "de": "Nichts gefunden",
+    "fr": "Rien trouvé",
+    "es": "No se encontró nada"
+  },
+  "Try other words, or part of a name.": {
+    "nl": "Probeer andere woorden, of een deel van een naam.",
+    "de": "Versuchen Sie andere Wörter oder einen Teil eines Namens.",
+    "fr": "Essayez d'autres mots, ou une partie d'un nom.",
+    "es": "Pruebe otras palabras, o parte de un nombre."
+  },
+  "Nothing here": {
+    "nl": "Hier staat niets",
+    "de": "Hier ist nichts",
+    "fr": "Rien ici",
+    "es": "Aquí no hay nada"
+  },
+  "Add to the selection": {
+    "nl": "Aan de selectie toevoegen",
+    "de": "Zur Auswahl hinzufügen",
+    "fr": "Ajouter à la sélection",
+    "es": "Añadir a la selección"
+  },
+  "Take out of the selection": {
+    "nl": "Uit de selectie halen",
+    "de": "Aus der Auswahl nehmen",
+    "fr": "Retirer de la sélection",
+    "es": "Quitar de la selección"
+  },
+  "Open": {
+    "nl": "Openen",
+    "de": "Öffnen",
+    "fr": "Ouvrir",
+    "es": "Abrir"
+  },
+  "Look at it": {
+    "nl": "Bekijken",
+    "de": "Ansehen",
+    "fr": "Afficher",
+    "es": "Ver"
+  },
+  "Open in a new tab": {
+    "nl": "Openen in een nieuw tabblad",
+    "de": "In neuem Tab öffnen",
+    "fr": "Ouvrir dans un nouvel onglet",
+    "es": "Abrir en una pestaña nueva"
+  },
+  "Go to its folder": {
+    "nl": "Naar de map",
+    "de": "Zum Ordner",
+    "fr": "Aller au dossier",
+    "es": "Ir a su carpeta"
+  },
+  "Download encrypted…": {
+    "nl": "Versleuteld downloaden…",
+    "de": "Verschlüsselt herunterladen…",
+    "fr": "Télécharger chiffré…",
+    "es": "Descargar cifrado…"
+  },
+  "Open a copy in Scratchpad": {
+    "nl": "Een kopie openen in Kladblok",
+    "de": "Eine Kopie im Notizblock öffnen",
+    "fr": "Ouvrir une copie dans le Bloc-notes",
+    "es": "Abrir una copia en el Bloc de notas"
+  },
+  "Copy a sharing link": {
+    "nl": "Een deellink kopiëren",
+    "de": "Einen Freigabelink kopieren",
+    "fr": "Copier un lien de partage",
+    "es": "Copiar un enlace compartido"
+  },
+  "Share with people…": {
+    "nl": "Delen met mensen…",
+    "de": "Mit Personen teilen…",
+    "fr": "Partager avec des personnes…",
+    "es": "Compartir con personas…"
+  },
+  "Compare the two": {
+    "nl": "De twee vergelijken",
+    "de": "Die beiden vergleichen",
+    "fr": "Comparer les deux",
+    "es": "Comparar los dos"
+  },
+  "Copy the name": {
+    "nl": "Naam kopiëren",
+    "de": "Namen kopieren",
+    "fr": "Copier le nom",
+    "es": "Copiar el nombre"
+  },
+  "Copy the names": {
+    "nl": "Namen kopiëren",
+    "de": "Namen kopieren",
+    "fr": "Copier les noms",
+    "es": "Copiar los nombres"
+  },
+  "Copied {n} names": {
+    "nl": "{n} namen gekopieerd",
+    "de": "{n} Namen kopiert",
+    "fr": "{n} noms copiés",
+    "es": "{n} nombres copiados"
+  },
+  "Copied: {name}": {
+    "nl": "Gekopieerd: {name}",
+    "de": "Kopiert: {name}",
+    "fr": "Copié : {name}",
+    "es": "Copiado: {name}"
+  },
+  "Make a copy": {
+    "nl": "Een kopie maken",
+    "de": "Eine Kopie erstellen",
+    "fr": "Faire une copie",
+    "es": "Hacer una copia"
+  },
+  "New folder with these…": {
+    "nl": "Nieuwe map met deze…",
+    "de": "Neuer Ordner mit diesen…",
+    "fr": "Nouveau dossier avec ceux-ci…",
+    "es": "Nueva carpeta con estos…"
+  },
+  "New folder with this…": {
+    "nl": "Nieuwe map met dit…",
+    "de": "Neuer Ordner mit diesem…",
+    "fr": "Nouveau dossier avec ceci…",
+    "es": "Nueva carpeta con esto…"
+  },
+  "Copy to…": {
+    "nl": "Kopiëren naar…",
+    "de": "Kopieren nach…",
+    "fr": "Copier vers…",
+    "es": "Copiar a…"
+  },
+  "Copy to \"{place}\"": {
+    "nl": "Kopiëren naar \"{place}\"",
+    "de": "Nach „{place}“ kopieren",
+    "fr": "Copier vers « {place} »",
+    "es": "Copiar a «{place}»"
+  },
+  "Unzip here": {
+    "nl": "Hier uitpakken",
+    "de": "Hier entpacken",
+    "fr": "Extraire ici",
+    "es": "Extraer aquí"
+  },
+  "Move to the trash": {
+    "nl": "Naar de prullenbak",
+    "de": "In den Papierkorb",
+    "fr": "Mettre à la corbeille",
+    "es": "Mover a la papelera"
+  },
+  "Select nothing": {
+    "nl": "Niets selecteren",
+    "de": "Nichts auswählen",
+    "fr": "Ne rien sélectionner",
+    "es": "No seleccionar nada"
+  },
+  "Link": {
+    "nl": "Link",
+    "de": "Link",
+    "fr": "Lien",
+    "es": "Enlace"
+  },
+  "Link made": {
+    "nl": "Link gemaakt",
+    "de": "Link erstellt",
+    "fr": "Lien créé",
+    "es": "Enlace creado"
+  },
+  "Shared with {names}": {
+    "nl": "Gedeeld met {names}",
+    "de": "Geteilt mit {names}",
+    "fr": "Partagé avec {names}",
+    "es": "Compartido con {names}"
+  },
+  "Picture": {
+    "nl": "Afbeelding",
+    "de": "Bild",
+    "fr": "Image",
+    "es": "Imagen"
+  },
+  "1 triangle": {
+    "nl": "1 driehoek",
+    "de": "1 Dreieck",
+    "fr": "1 triangle",
+    "es": "1 triángulo"
+  },
+  "Model": {
+    "nl": "Model",
+    "de": "Modell",
+    "fr": "Modèle",
+    "es": "Modelo"
+  },
+  "{n} triangles": {
+    "nl": "{n} driehoeken",
+    "de": "{n} Dreiecke",
+    "fr": "{n} triangles",
+    "es": "{n} triángulos"
+  },
+  "Measures": {
+    "nl": "Afmetingen",
+    "de": "Maße",
+    "fr": "Dimensions",
+    "es": "Medidas"
+  },
+  "Where": {
+    "nl": "Waar",
+    "de": "Ort",
+    "fr": "Où",
+    "es": "Dónde"
+  },
+  "Add a tag": {
+    "nl": "Label toevoegen",
+    "de": "Tag hinzufügen",
+    "fr": "Ajouter une étiquette",
+    "es": "Añadir etiqueta"
+  },
+  "Note": {
+    "nl": "Notitie",
+    "de": "Notiz",
+    "fr": "Note",
+    "es": "Nota"
+  },
+  "Write something to remember about this…": {
+    "nl": "Schrijf iets op om dit te onthouden…",
+    "de": "Schreiben Sie etwas dazu auf…",
+    "fr": "Écrivez quelque chose à retenir…",
+    "es": "Escriba algo para recordar…"
+  },
+  "Work it out": {
+    "nl": "Uitrekenen",
+    "de": "Berechnen",
+    "fr": "Calculer",
+    "es": "Calcular"
+  },
+  "Count every file inside, folders inside too. Links are not followed.": {
+    "nl": "Elk bestand erin tellen, ook in mappen erin. Links worden niet gevolgd.",
+    "de": "Jede Datei darin zählen, auch in Ordnern darin. Links wird nicht gefolgt.",
+    "fr": "Compter chaque fichier, y compris dans les sous-dossiers. Les liens ne sont pas suivis.",
+    "es": "Contar cada archivo, también en las carpetas de dentro. No se siguen los enlaces."
+  },
+  "Working it out…": {
+    "nl": "Uitrekenen…",
+    "de": "Wird berechnet…",
+    "fr": "Calcul en cours…",
+    "es": "Calculando…"
+  },
+  "Not known: it took too long. So far {files} · {size}": {
+    "nl": "Onbekend: het duurde te lang. Tot nu toe {files} · {size}",
+    "de": "Unbekannt: Es dauerte zu lange. Bisher {files} · {size}",
+    "fr": "Inconnu : c'était trop long. Jusqu'ici {files} · {size}",
+    "es": "Desconocido: tardó demasiado. Hasta ahora {files} · {size}"
+  },
+  "Not known: it took too long.": {
+    "nl": "Onbekend: het duurde te lang.",
+    "de": "Unbekannt: Es dauerte zu lange.",
+    "fr": "Inconnu : c'était trop long.",
+    "es": "Desconocido: tardó demasiado."
+  },
+  "Not known: the server didn't say.": {
+    "nl": "Onbekend: de server gaf geen antwoord.",
+    "de": "Unbekannt: Der Server hat es nicht gesagt.",
+    "fr": "Inconnu : le serveur ne l'a pas dit.",
+    "es": "Desconocido: el servidor no lo dijo."
+  },
+  "items selected · {size}": {
+    "nl": "geselecteerd · {size}",
+    "de": "ausgewählt · {size}",
+    "fr": "éléments sélectionnés · {size}",
+    "es": "elementos seleccionados · {size}"
+  },
+  "Use the buttons above the files, or right-click the selection, to star, move, zip or delete them together.": {
+    "nl": "Gebruik de knoppen boven de bestanden, of rechtsklik op de selectie, om ze samen een ster te geven, te verplaatsen, in te pakken of te verwijderen.",
+    "de": "Mit den Knöpfen über den Dateien oder einem Rechtsklick auf die Auswahl können Sie sie gemeinsam markieren, verschieben, packen oder löschen.",
+    "fr": "Utilisez les boutons au-dessus des fichiers, ou un clic droit sur la sélection, pour les mettre en favoris, les déplacer, les compresser ou les supprimer ensemble.",
+    "es": "Use los botones sobre los archivos, o haga clic derecho en la selección, para destacarlos, moverlos, comprimirlos o eliminarlos a la vez."
+  },
+  "A shared section: everyone sees it": {
+    "nl": "Een gedeelde ruimte: iedereen ziet hem",
+    "de": "Ein gemeinsamer Bereich: Alle sehen ihn",
+    "fr": "Un espace partagé : tout le monde le voit",
+    "es": "Un espacio compartido: todos lo ven"
+  },
+  "A mounted folder": {
+    "nl": "Een gekoppelde map",
+    "de": "Ein eingebundener Ordner",
+    "fr": "Un dossier monté",
+    "es": "Una carpeta montada"
+  },
+  "{name}'s folder, shared with you: you can view and edit": {
+    "nl": "Map van {name}, met je gedeeld: je kunt bekijken en bewerken",
+    "de": "Ordner von {name}, mit Ihnen geteilt: Sie können ansehen und bearbeiten",
+    "fr": "Dossier de {name}, partagé avec vous : vous pouvez afficher et modifier",
+    "es": "Carpeta de {name}, compartida con usted: puede ver y editar"
+  },
+  "{name}'s folder, shared with you: you can view": {
+    "nl": "Map van {name}, met je gedeeld: je kunt bekijken",
+    "de": "Ordner von {name}, mit Ihnen geteilt: Sie können ansehen",
+    "fr": "Dossier de {name}, partagé avec vous : vous pouvez afficher",
+    "es": "Carpeta de {name}, compartida con usted: puede ver"
+  },
+  "Your own files": {
+    "nl": "Je eigen bestanden",
+    "de": "Ihre eigenen Dateien",
+    "fr": "Vos propres fichiers",
+    "es": "Sus propios archivos"
+  },
+  "Folder": {
+    "nl": "Map",
+    "de": "Ordner",
+    "fr": "Dossier",
+    "es": "Carpeta"
+  },
+  "Every picture, newest first": {
+    "nl": "Elke afbeelding, nieuwste eerst",
+    "de": "Jedes Bild, neueste zuerst",
+    "fr": "Toutes les images, les plus récentes d'abord",
+    "es": "Todas las imágenes, las más nuevas primero"
+  },
+  "What changed last": {
+    "nl": "Wat het laatst veranderde",
+    "de": "Was zuletzt geändert wurde",
+    "fr": "Ce qui a changé en dernier",
+    "es": "Lo último que cambió"
+  },
+  "Kept close at hand": {
+    "nl": "Bij de hand gehouden",
+    "de": "Griffbereit",
+    "fr": "Gardé sous la main",
+    "es": "A mano"
+  },
+  "By name and by tag": {
+    "nl": "Op naam en op label",
+    "de": "Nach Name und Tag",
+    "fr": "Par nom et par étiquette",
+    "es": "Por nombre y por etiqueta"
+  },
+  "By name, by tag and inside files": {
+    "nl": "Op naam, op label en in bestanden",
+    "de": "Nach Name, Tag und in Dateien",
+    "fr": "Par nom, par étiquette et dans les fichiers",
+    "es": "Por nombre, por etiqueta y dentro de archivos"
+  },
+  "Shown here": {
+    "nl": "Hier getoond",
+    "de": "Hier gezeigt",
+    "fr": "Affichés ici",
+    "es": "Mostrados aquí"
+  },
+  "Good to know": {
+    "nl": "Goed om te weten",
+    "de": "Gut zu wissen",
+    "fr": "Bon à savoir",
+    "es": "Conviene saber"
+  },
+  "Shared with you to look at: nothing here can be changed.": {
+    "nl": "Met je gedeeld om te bekijken: hier kan niets worden gewijzigd.",
+    "de": "Zum Ansehen mit Ihnen geteilt: Hier lässt sich nichts ändern.",
+    "fr": "Partagé avec vous en lecture : rien ici ne peut être modifié.",
+    "es": "Compartido con usted para ver: aquí no se puede cambiar nada."
+  },
+  "Drag things onto another collection in the sidebar to add them there too.": {
+    "nl": "Sleep iets naar een andere collectie in de zijbalk om het daar ook toe te voegen.",
+    "de": "Ziehen Sie Dinge auf eine andere Sammlung in der Seitenleiste, um sie auch dort hinzuzufügen.",
+    "fr": "Faites glisser des éléments sur une autre collection de la barre latérale pour les y ajouter aussi.",
+    "es": "Arrastre elementos a otra colección de la barra lateral para añadirlos también allí."
+  },
+  "Drag things onto a folder to move them; drop files from your computer to add them.": {
+    "nl": "Sleep iets naar een map om het te verplaatsen; zet bestanden van je computer neer om ze toe te voegen.",
+    "de": "Ziehen Sie Dinge auf einen Ordner, um sie zu verschieben; legen Sie Dateien von Ihrem Computer ab, um sie hinzuzufügen.",
+    "fr": "Faites glisser des éléments sur un dossier pour les déplacer ; déposez des fichiers de votre ordinateur pour les ajouter.",
+    "es": "Arrastre elementos a una carpeta para moverlos; suelte archivos de su ordenador para añadirlos."
+  },
+  "You can look here, but not change anything.": {
+    "nl": "Je kunt hier kijken, maar niets wijzigen.",
+    "de": "Sie können hier ansehen, aber nichts ändern.",
+    "fr": "Vous pouvez regarder ici, mais rien modifier.",
+    "es": "Puede mirar aquí, pero no cambiar nada."
+  },
+  "Click something to see its details here.": {
+    "nl": "Klik op iets om hier de details te zien.",
+    "de": "Klicken Sie auf etwas, um hier seine Details zu sehen.",
+    "fr": "Cliquez sur un élément pour voir ses détails ici.",
+    "es": "Haga clic en algo para ver aquí sus detalles."
+  },
+  "Double-click to open it; Space to look at it.": {
+    "nl": "Dubbelklik om te openen; spatie om te bekijken.",
+    "de": "Doppelklick zum Öffnen; Leertaste zum Ansehen.",
+    "fr": "Double-clic pour ouvrir ; Espace pour afficher.",
+    "es": "Doble clic para abrir; Espacio para ver."
+  },
+  "Right-click for everything else.": {
+    "nl": "Rechtsklik voor al het andere.",
+    "de": "Rechtsklick für alles andere.",
+    "fr": "Clic droit pour tout le reste.",
+    "es": "Clic derecho para todo lo demás."
+  },
+  "Not known": {
+    "nl": "Onbekend",
+    "de": "Unbekannt",
+    "fr": "Inconnu",
+    "es": "Desconocido"
+  },
+  "Pull to make it wider or narrower. Double-click: as it was.": {
+    "nl": "Slepen om hem breder of smaller te maken. Dubbelklikken: zoals het was.",
+    "de": "Ziehen, um sie breiter oder schmaler zu machen. Doppelklick: wie vorher.",
+    "fr": "Faites glisser pour l'élargir ou la rétrécir. Double-clic : comme avant.",
+    "es": "Arrastre para hacerla más ancha o más estrecha. Doble clic: como estaba."
+  },
+  "Pull to make the columns wider or narrower. Double-click: as they were.": {
+    "nl": "Slepen om de kolommen breder of smaller te maken. Dubbelklikken: zoals ze waren.",
+    "de": "Ziehen, um die Spalten breiter oder schmaler zu machen. Doppelklick: wie vorher.",
+    "fr": "Faites glisser pour élargir ou rétrécir les colonnes. Double-clic : comme avant.",
+    "es": "Arrastre para hacer las columnas más anchas o más estrechas. Doble clic: como estaban."
+  },
+  "This folder couldn't be read.": {
+    "nl": "Deze map kon niet worden gelezen.",
+    "de": "Dieser Ordner konnte nicht gelesen werden.",
+    "fr": "Ce dossier n'a pas pu être lu.",
+    "es": "No se pudo leer esta carpeta."
+  },
+  "Link copied. It doesn't end.": {
+    "nl": "Link gekopieerd. Hij verloopt niet.",
+    "de": "Link kopiert. Er läuft nicht ab.",
+    "fr": "Lien copié. Il n'expire pas.",
+    "es": "Enlace copiado. No caduca."
+  },
+  "Link copied. It works for 1 more day.": {
+    "nl": "Link gekopieerd. Hij werkt nog 1 dag.",
+    "de": "Link kopiert. Er funktioniert noch 1 Tag.",
+    "fr": "Lien copié. Il fonctionne encore 1 jour.",
+    "es": "Enlace copiado. Funciona 1 día más."
+  },
+  "Link copied. It works for {n} days.": {
+    "nl": "Link gekopieerd. Hij werkt {n} dagen.",
+    "de": "Link kopiert. Er funktioniert {n} Tage.",
+    "fr": "Lien copié. Il fonctionne {n} jours.",
+    "es": "Enlace copiado. Funciona {n} días."
+  },
+  "Fileflop can't show this kind of file, and you may not download files. Ask an admin.": {
+    "nl": "Fileflop kan dit soort bestand niet tonen, en je mag geen bestanden downloaden. Vraag het een beheerder.",
+    "de": "Fileflop kann diese Art Datei nicht zeigen, und Sie dürfen keine Dateien herunterladen. Fragen Sie einen Administrator.",
+    "fr": "Fileflop ne peut pas afficher ce type de fichier, et vous ne pouvez pas télécharger de fichiers. Demandez à un administrateur.",
+    "es": "Fileflop no puede mostrar este tipo de archivo, y usted no puede descargar archivos. Pregunte a un administrador."
+  },
+  "Edit in {editor}": {
+    "nl": "Bewerken in {editor}",
+    "de": "Bearbeiten in {editor}",
+    "fr": "Modifier dans {editor}",
+    "es": "Editar en {editor}"
+  },
+  "Copy its sharing link": {
+    "nl": "De deellink kopiëren",
+    "de": "Den Freigabelink kopieren",
+    "fr": "Copier son lien de partage",
+    "es": "Copiar su enlace compartido"
+  },
+  "Make a sharing link and copy it": {
+    "nl": "Een deellink maken en kopiëren",
+    "de": "Einen Freigabelink erstellen und kopieren",
+    "fr": "Créer un lien de partage et le copier",
+    "es": "Crear un enlace compartido y copiarlo"
+  },
+  "The link couldn't be made. Try again.": {
+    "nl": "De link kon niet worden gemaakt. Probeer het opnieuw.",
+    "de": "Der Link konnte nicht erstellt werden. Versuchen Sie es erneut.",
+    "fr": "Le lien n'a pas pu être créé. Réessayez.",
+    "es": "No se pudo crear el enlace. Inténtelo de nuevo."
+  },
+  "Almost full: your files may hold {limit}, and {left} is left. The trash counts too: empty it, or delete what isn't needed.": {
+    "nl": "Bijna vol: je bestanden mogen {limit} innemen, en er is nog {left} over. De prullenbak telt mee: leeg hem, of verwijder wat niet nodig is.",
+    "de": "Fast voll: Ihre Dateien dürfen {limit} belegen, und {left} sind noch frei. Der Papierkorb zählt mit: Leeren Sie ihn, oder löschen Sie, was nicht gebraucht wird.",
+    "fr": "Presque plein : vos fichiers peuvent occuper {limit}, et il reste {left}. La corbeille compte aussi : videz-la, ou supprimez ce qui ne sert pas.",
+    "es": "Casi lleno: sus archivos pueden ocupar {limit}, y quedan {left}. La papelera también cuenta: vacíela, o elimine lo que no necesite."
+  },
+  "Almost full: {whose} may hold {limit}, and {left} is left. The trash counts too: empty it, or delete what isn't needed.": {
+    "nl": "Bijna vol: {whose} mag {limit} innemen, en er is nog {left} over. De prullenbak telt mee: leeg hem, of verwijder wat niet nodig is.",
+    "de": "Fast voll: {whose} darf {limit} belegen, und {left} sind noch frei. Der Papierkorb zählt mit: Leeren Sie ihn, oder löschen Sie, was nicht gebraucht wird.",
+    "fr": "Presque plein : {whose} peut occuper {limit}, et il reste {left}. La corbeille compte aussi : videz-la, ou supprimez ce qui ne sert pas.",
+    "es": "Casi lleno: {whose} puede ocupar {limit}, y quedan {left}. La papelera también cuenta: vacíela, o elimine lo que no necesite."
+  },
+  "Your files may hold {limit}, and {left} is left. The trash counts too.": {
+    "nl": "Je bestanden mogen {limit} innemen, en er is nog {left} over. De prullenbak telt mee.",
+    "de": "Ihre Dateien dürfen {limit} belegen, und {left} sind noch frei. Der Papierkorb zählt mit.",
+    "fr": "Vos fichiers peuvent occuper {limit}, et il reste {left}. La corbeille compte aussi.",
+    "es": "Sus archivos pueden ocupar {limit}, y quedan {left}. La papelera también cuenta."
+  },
+  "{whose} may hold {limit}, and {left} is left. The trash counts too.": {
+    "nl": "{whose} mag {limit} innemen, en er is nog {left} over. De prullenbak telt mee.",
+    "de": "{whose} darf {limit} belegen, und {left} sind noch frei. Der Papierkorb zählt mit.",
+    "fr": "{whose} peut occuper {limit}, et il reste {left}. La corbeille compte aussi.",
+    "es": "{whose} puede ocupar {limit}, y quedan {left}. La papelera también cuenta."
+  },
+  "{used} of {limit} used": {
+    "nl": "{used} van {limit} gebruikt",
+    "de": "{used} von {limit} belegt",
+    "fr": "{used} sur {limit} utilisés",
+    "es": "{used} de {limit} usados"
+  },
+  "Not counted yet": {
+    "nl": "Nog niet geteld",
+    "de": "Noch nicht gezählt",
+    "fr": "Pas encore compté",
+    "es": "Aún sin contar"
+  },
+  "Your files may hold {limit}. There are many files here: they are being counted, and until then nothing is refused for the quota.": {
+    "nl": "Je bestanden mogen {limit} innemen. Hier staan veel bestanden: ze worden geteld, en tot dan wordt niets geweigerd vanwege het quotum.",
+    "de": "Ihre Dateien dürfen {limit} belegen. Hier liegen viele Dateien: Sie werden gezählt, und bis dahin wird nichts wegen des Kontingents abgelehnt.",
+    "fr": "Vos fichiers peuvent occuper {limit}. Il y a beaucoup de fichiers ici : ils sont en cours de comptage, et d'ici là rien n'est refusé pour le quota.",
+    "es": "Sus archivos pueden ocupar {limit}. Aquí hay muchos archivos: se están contando, y hasta entonces no se rechaza nada por la cuota."
+  },
+  "{whose} may hold {limit}. There are many files here: they are being counted, and until then nothing is refused for the quota.": {
+    "nl": "{whose} mag {limit} innemen. Hier staan veel bestanden: ze worden geteld, en tot dan wordt niets geweigerd vanwege het quotum.",
+    "de": "{whose} darf {limit} belegen. Hier liegen viele Dateien: Sie werden gezählt, und bis dahin wird nichts wegen des Kontingents abgelehnt.",
+    "fr": "{whose} peut occuper {limit}. Il y a beaucoup de fichiers ici : ils sont en cours de comptage, et d'ici là rien n'est refusé pour le quota.",
+    "es": "{whose} puede ocupar {limit}. Aquí hay muchos archivos: se están contando, y hasta entonces no se rechaza nada por la cuota."
+  },
+  "Almost full: the disk this place is on has {free} free of {total}.": {
+    "nl": "Bijna vol: de schijf van deze plek heeft {free} vrij van {total}.",
+    "de": "Fast voll: Der Datenträger dieses Orts hat {free} von {total} frei.",
+    "fr": "Presque plein : le disque de cet emplacement a {free} de libre sur {total}.",
+    "es": "Casi lleno: el disco de esta ubicación tiene {free} libres de {total}."
+  },
+  "The disk this place is on has {free} free of {total}. There is no quota here.": {
+    "nl": "De schijf van deze plek heeft {free} vrij van {total}. Hier geldt geen quotum.",
+    "de": "Der Datenträger dieses Orts hat {free} von {total} frei. Hier gibt es kein Kontingent.",
+    "fr": "Le disque de cet emplacement a {free} de libre sur {total}. Il n'y a pas de quota ici.",
+    "es": "El disco de esta ubicación tiene {free} libres de {total}. Aquí no hay cuota."
+  },
+  "{free} free of {total}": {
+    "nl": "{free} vrij van {total}",
+    "de": "{free} von {total} frei",
+    "fr": "{free} libres sur {total}",
+    "es": "{free} libres de {total}"
+  },
+  "New files here are stored as they are, not encrypted.": {
+    "nl": "Nieuwe bestanden worden hier opgeslagen zoals ze zijn, niet versleuteld.",
+    "de": "Neue Dateien werden hier so gespeichert, wie sie sind, nicht verschlüsselt.",
+    "fr": "Les nouveaux fichiers sont stockés ici tels quels, non chiffrés.",
+    "es": "Los archivos nuevos se guardan aquí tal cual, sin cifrar."
+  },
+  "New files here are stored encrypted on the server's disk.": {
+    "nl": "Nieuwe bestanden worden hier versleuteld opgeslagen op de schijf van de server.",
+    "de": "Neue Dateien werden hier verschlüsselt auf dem Datenträger des Servers gespeichert.",
+    "fr": "Les nouveaux fichiers sont stockés ici chiffrés sur le disque du serveur.",
+    "es": "Los archivos nuevos se guardan aquí cifrados en el disco del servidor."
+  },
+  "Encrypted": {
+    "nl": "Versleuteld",
+    "de": "Verschlüsselt",
+    "fr": "Chiffré",
+    "es": "Cifrado"
+  },
+  "Not encrypted": {
+    "nl": "Niet versleuteld",
+    "de": "Nicht verschlüsselt",
+    "fr": "Non chiffré",
+    "es": "Sin cifrar"
+  },
+  "{name} (editing)": {
+    "nl": "{name} (bewerkt)",
+    "de": "{name} (bearbeitet)",
+    "fr": "{name} (modifie)",
+    "es": "{name} (editando)"
+  },
+  "{name} (viewing)": {
+    "nl": "{name} (bekijkt)",
+    "de": "{name} (sieht es an)",
+    "fr": "{name} (consulte)",
+    "es": "{name} (viendo)"
+  },
+  "{name} is editing this too": {
+    "nl": "{name} bewerkt dit ook",
+    "de": "{name} bearbeitet dies auch",
+    "fr": "{name} modifie aussi ceci",
+    "es": "{name} también está editando esto"
+  },
+  "{names} and {last} are editing this too": {
+    "nl": "{names} en {last} bewerken dit ook",
+    "de": "{names} und {last} bearbeiten dies auch",
+    "fr": "{names} et {last} modifient aussi ceci",
+    "es": "{names} y {last} también están editando esto"
+  },
+  "Open now": {
+    "nl": "Nu open",
+    "de": "Gerade offen",
+    "fr": "Ouvert en ce moment",
+    "es": "Abierto ahora"
+  },
+  "Open now: {who}": {
+    "nl": "Nu open: {who}",
+    "de": "Gerade offen: {who}",
+    "fr": "Ouvert en ce moment : {who}",
+    "es": "Abierto ahora: {who}"
+  },
+  "{who_edits}. Whoever saves last is asked which version to keep.": {
+    "nl": "{who_edits}. Wie het laatst opslaat, krijgt de vraag welke versie blijft.",
+    "de": "{who_edits}. Wer zuletzt speichert, wird gefragt, welche Version bleibt.",
+    "fr": "{who_edits}. La dernière personne à enregistrer choisit la version à garder.",
+    "es": "{who_edits}. A quien guarde el último se le pregunta qué versión conservar."
+  },
+  "Hide from the side list": {
+    "nl": "Verbergen in de zijlijst",
+    "de": "In der Seitenliste ausblenden",
+    "fr": "Masquer de la liste latérale",
+    "es": "Ocultar de la lista lateral"
+  },
+  "Side list": {
+    "nl": "Zijlijst",
+    "de": "Seitenliste",
+    "fr": "Liste latérale",
+    "es": "Lista lateral"
+  },
+  "The rows under the places. People can switch each one for themselves.": {
+    "nl": "De regels onder de plekken. Iedereen kan ze zelf aan- of uitzetten.",
+    "de": "Die Zeilen unter den Orten. Jede Person kann sie für sich ein- und ausschalten.",
+    "fr": "Les lignes sous les emplacements. Chacun peut les activer ou non pour lui-même.",
+    "es": "Las filas bajo las ubicaciones. Cada persona puede activarlas o no para sí."
+  },
+  "Choose which rows the side list shows. A row you hide still works: open it from here.": {
+    "nl": "Kies welke regels de zijlijst toont. Een verborgen regel werkt nog: open hem van hier.",
+    "de": "Wählen Sie, welche Zeilen die Seitenliste zeigt. Eine ausgeblendete Zeile funktioniert weiter: Öffnen Sie sie von hier.",
+    "fr": "Choisissez les lignes que montre la liste latérale. Une ligne masquée fonctionne toujours : ouvrez-la d'ici.",
+    "es": "Elija qué filas muestra la lista lateral. Una fila oculta sigue funcionando: ábrala desde aquí."
+  },
+  "Hidden now. Open one:": {
+    "nl": "Nu verborgen. Open er een:",
+    "de": "Gerade ausgeblendet. Eine öffnen:",
+    "fr": "Masquées pour l'instant. En ouvrir une :",
+    "es": "Ocultas ahora. Abra una:"
+  },
+  "You follow what your admin chose.": {
+    "nl": "Je volgt wat je beheerder koos.",
+    "de": "Sie folgen der Wahl Ihres Administrators.",
+    "fr": "Vous suivez le choix de votre administrateur.",
+    "es": "Sigue lo que eligió su administrador."
+  },
+  "These are your own choices.": {
+    "nl": "Dit zijn je eigen keuzes.",
+    "de": "Das ist Ihre eigene Wahl.",
+    "fr": "Ce sont vos propres choix.",
+    "es": "Son sus propias elecciones."
+  },
+  "Back to the defaults": {
+    "nl": "Terug naar de standaard",
+    "de": "Zurück zum Standard",
+    "fr": "Revenir aux valeurs par défaut",
+    "es": "Volver a lo predeterminado"
+  },
+  "The side list follows the defaults": {
+    "nl": "De zijlijst volgt de standaard",
+    "de": "Die Seitenliste folgt dem Standard",
+    "fr": "La liste latérale suit les valeurs par défaut",
+    "es": "La lista lateral sigue lo predeterminado"
+  },
+  "This is in another place. Open its folder first: right-click it and choose \"Go to its folder\".": {
+    "nl": "Dit staat op een andere plek. Open eerst de map: rechtsklik erop en kies \"Naar de map\".",
+    "de": "Dies liegt an einem anderen Ort. Öffnen Sie zuerst seinen Ordner: Rechtsklick darauf und „Zum Ordner“ wählen.",
+    "fr": "Ceci est dans un autre emplacement. Ouvrez d'abord son dossier : faites un clic droit et choisissez « Aller au dossier ».",
+    "es": "Esto está en otra ubicación. Abra primero su carpeta: haga clic derecho y elija «Ir a su carpeta»."
+  },
+  "These are in different places: download the things of one place at a time.": {
+    "nl": "Deze staan op verschillende plekken: download per plek.",
+    "de": "Diese liegen an verschiedenen Orten: Laden Sie jeweils die Dinge eines Orts herunter.",
+    "fr": "Ces éléments sont dans des emplacements différents : téléchargez ceux d'un emplacement à la fois.",
+    "es": "Están en ubicaciones distintas: descargue lo de una ubicación cada vez."
+  },
+  "All {n} starred…": {
+    "nl": "Alle {n} met ster…",
+    "de": "Alle {n} markierten…",
+    "fr": "Les {n} favoris…",
+    "es": "Los {n} destacados…"
+  },
+  "Stars in \"{place}\" can't be read right now": {
+    "nl": "Sterren in \"{place}\" kunnen nu niet worden gelezen",
+    "de": "Markierungen in „{place}“ können gerade nicht gelesen werden",
+    "fr": "Les favoris de « {place} » sont illisibles pour le moment",
+    "es": "Los destacados de «{place}» no se pueden leer ahora"
+  },
+  "Stars in {places} and \"{last}\" can't be read right now": {
+    "nl": "Sterren in {places} en \"{last}\" kunnen nu niet worden gelezen",
+    "de": "Markierungen in {places} und „{last}“ können gerade nicht gelesen werden",
+    "fr": "Les favoris de {places} et « {last} » sont illisibles pour le moment",
+    "es": "Los destacados de {places} y «{last}» no se pueden leer ahora"
+  },
+  "You can look in \"{name}\", but not change its stars.": {
+    "nl": "Je kunt in \"{name}\" kijken, maar de sterren niet wijzigen.",
+    "de": "Sie können in „{name}“ ansehen, aber die Markierungen nicht ändern.",
+    "fr": "Vous pouvez regarder dans « {name} », mais pas modifier ses favoris.",
+    "es": "Puede mirar en «{name}», pero no cambiar sus destacados."
+  },
+  "You can look in this place, but not change its stars.": {
+    "nl": "Je kunt op deze plek kijken, maar de sterren niet wijzigen.",
+    "de": "Sie können an diesem Ort ansehen, aber die Markierungen nicht ändern.",
+    "fr": "Vous pouvez regarder dans cet emplacement, mais pas modifier ses favoris.",
+    "es": "Puede mirar en esta ubicación, pero no cambiar sus destacados."
+  },
+  "It is in another place: open its folder first (\"Go to its folder\").": {
+    "nl": "Het staat op een andere plek: open eerst de map (\"Naar de map\").",
+    "de": "Es liegt an einem anderen Ort: Öffnen Sie zuerst seinen Ordner („Zum Ordner“).",
+    "fr": "C'est dans un autre emplacement : ouvrez d'abord son dossier (« Aller au dossier »).",
+    "es": "Está en otra ubicación: abra primero su carpeta («Ir a su carpeta»)."
+  },
+  "Tags, notes and comments are kept where it is: open its folder to see them.": {
+    "nl": "Labels, notities en opmerkingen staan bij het bestand zelf: open de map om ze te zien.",
+    "de": "Tags, Notizen und Kommentare liegen dort, wo es ist: Öffnen Sie seinen Ordner, um sie zu sehen.",
+    "fr": "Les étiquettes, notes et commentaires restent là où il se trouve : ouvrez son dossier pour les voir.",
+    "es": "Las etiquetas, notas y comentarios se guardan donde está: abra su carpeta para verlos."
+  },
+  "{one} and {two}": {
+    "nl": "{one} en {two}",
+    "de": "{one} und {two}",
+    "fr": "{one} et {two}",
+    "es": "{one} y {two}"
+  },
+  "{one} and {n} more": {
+    "nl": "{one} en nog {n}",
+    "de": "{one} und {n} weitere",
+    "fr": "{one} et {n} autres",
+    "es": "{one} y {n} más"
+  },
+  "Shared by {name} to look at": {
+    "nl": "Gedeeld door {name} om te bekijken",
+    "de": "Von {name} zum Ansehen geteilt",
+    "fr": "Partagé par {name} en lecture",
+    "es": "Compartido por {name} para ver"
+  },
+  "A collection, shared with {names}": {
+    "nl": "Een collectie, gedeeld met {names}",
+    "de": "Eine Sammlung, geteilt mit {names}",
+    "fr": "Une collection, partagée avec {names}",
+    "es": "Una colección, compartida con {names}"
+  },
+  "A collection: its files stay where they are": {
+    "nl": "Een collectie: de bestanden blijven waar ze zijn",
+    "de": "Eine Sammlung: Ihre Dateien bleiben, wo sie sind",
+    "fr": "Une collection : ses fichiers restent où ils sont",
+    "es": "Una colección: sus archivos se quedan donde están"
+  },
+  "Nothing in this collection yet": {
+    "nl": "Nog niets in deze collectie",
+    "de": "Noch nichts in dieser Sammlung",
+    "fr": "Rien dans cette collection pour l'instant",
+    "es": "Aún no hay nada en esta colección"
+  },
+  "What is put in it shows up here.": {
+    "nl": "Wat erin komt, verschijnt hier.",
+    "de": "Was hineinkommt, erscheint hier.",
+    "fr": "Ce qu'on y met apparaît ici.",
+    "es": "Lo que se añada aparece aquí."
+  },
+  "Drag things onto it in the sidebar, or right-click them.": {
+    "nl": "Sleep iets ernaartoe in de zijbalk, of rechtsklik erop.",
+    "de": "Ziehen Sie Dinge in der Seitenleiste darauf, oder klicken Sie sie mit rechts an.",
+    "fr": "Faites glisser des éléments dessus dans la barre latérale, ou faites un clic droit.",
+    "es": "Arrastre elementos sobre ella en la barra lateral, o haga clic derecho en ellos."
+  },
+  "Collection": {
+    "nl": "Collectie",
+    "de": "Sammlung",
+    "fr": "Collection",
+    "es": "Colección"
+  },
+  "That place isn't one of yours any more.": {
+    "nl": "Die plek is niet meer van jou.",
+    "de": "Dieser Ort gehört nicht mehr zu Ihren.",
+    "fr": "Cet emplacement n'est plus l'un des vôtres.",
+    "es": "Esa ubicación ya no es suya."
+  },
+  "Open its folder to change it: right-click it and choose \"Go to its folder\".": {
+    "nl": "Open de map om het te wijzigen: rechtsklik erop en kies \"Naar de map\".",
+    "de": "Öffnen Sie seinen Ordner, um es zu ändern: Rechtsklick darauf und „Zum Ordner“ wählen.",
+    "fr": "Ouvrez son dossier pour le modifier : faites un clic droit et choisissez « Aller au dossier ».",
+    "es": "Abra su carpeta para cambiarlo: haga clic derecho y elija «Ir a su carpeta»."
+  },
+  "Remove from my list": {
+    "nl": "Uit mijn lijst halen",
+    "de": "Aus meiner Liste entfernen",
+    "fr": "Retirer de ma liste",
+    "es": "Quitar de mi lista"
+  },
+  "In none yet": {
+    "nl": "Nog in geen enkele",
+    "de": "Noch in keiner",
+    "fr": "Dans aucune pour l'instant",
+    "es": "Aún en ninguna"
+  },
+  "Shared by {name} to look at. Nothing here can be changed.": {
+    "nl": "Gedeeld door {name} om te bekijken. Hier kan niets worden gewijzigd.",
+    "de": "Von {name} zum Ansehen geteilt. Hier lässt sich nichts ändern.",
+    "fr": "Partagé par {name} en lecture. Rien ici ne peut être modifié.",
+    "es": "Compartido por {name} para ver. Aquí no se puede cambiar nada."
+  },
+  "Stars, tags, notes and comments are kept where it is: open its folder to see them.": {
+    "nl": "Sterren, labels, notities en opmerkingen staan bij het bestand zelf: open de map om ze te zien.",
+    "de": "Markierungen, Tags, Notizen und Kommentare liegen dort, wo es ist: Öffnen Sie seinen Ordner, um sie zu sehen.",
+    "fr": "Les favoris, étiquettes, notes et commentaires restent là où il se trouve : ouvrez son dossier pour les voir.",
+    "es": "Los destacados, etiquetas, notas y comentarios se guardan donde está: abra su carpeta para verlos."
+  },
+  "New collection": {
+    "nl": "Nieuwe collectie",
+    "de": "Neue Sammlung",
+    "fr": "Nouvelle collection",
+    "es": "Nueva colección"
+  },
+  "A collection gathers files and folders from anywhere you can see. They stay where they are.": {
+    "nl": "Een collectie verzamelt bestanden en mappen van overal waar je kunt kijken. Ze blijven waar ze zijn.",
+    "de": "Eine Sammlung fasst Dateien und Ordner von überall zusammen, wo Sie hinsehen können. Sie bleiben, wo sie sind.",
+    "fr": "Une collection rassemble des fichiers et dossiers de partout où vous avez accès. Ils restent où ils sont.",
+    "es": "Una colección reúne archivos y carpetas de cualquier lugar que pueda ver. Se quedan donde están."
+  },
+  "Make": {
+    "nl": "Maken",
+    "de": "Erstellen",
+    "fr": "Créer",
+    "es": "Crear"
+  },
+  "Rename the collection": {
+    "nl": "Naam van de collectie wijzigen",
+    "de": "Sammlung umbenennen",
+    "fr": "Renommer la collection",
+    "es": "Cambiar el nombre de la colección"
+  },
+  "Rename": {
+    "nl": "Naam wijzigen",
+    "de": "Umbenennen",
+    "fr": "Renommer",
+    "es": "Cambiar nombre"
+  },
+  "Remove this collection?": {
+    "nl": "Deze collectie verwijderen?",
+    "de": "Diese Sammlung entfernen?",
+    "fr": "Retirer cette collection ?",
+    "es": "¿Quitar esta colección?"
+  },
+  "\"{name}\" leaves your sidebar, and the sidebars of those you shared it with. The files in it stay where they are.": {
+    "nl": "\"{name}\" verdwijnt uit je zijbalk, en uit de zijbalken van wie je hem deelde. De bestanden erin blijven waar ze zijn.",
+    "de": "„{name}“ verschwindet aus Ihrer Seitenleiste und aus denen der Personen, mit denen Sie sie geteilt haben. Die Dateien darin bleiben, wo sie sind.",
+    "fr": "« {name} » quitte votre barre latérale, et celles des personnes avec qui vous l'avez partagée. Les fichiers qu'elle contient restent où ils sont.",
+    "es": "«{name}» sale de su barra lateral y de las de quienes la compartió. Los archivos que contiene se quedan donde están."
+  },
+  "\"{name}\" leaves your sidebar. The files in it stay where they are.": {
+    "nl": "\"{name}\" verdwijnt uit je zijbalk. De bestanden erin blijven waar ze zijn.",
+    "de": "„{name}“ verschwindet aus Ihrer Seitenleiste. Die Dateien darin bleiben, wo sie sind.",
+    "fr": "« {name} » quitte votre barre latérale. Les fichiers qu'elle contient restent où ils sont.",
+    "es": "«{name}» sale de su barra lateral. Los archivos que contiene se quedan donde están."
+  },
+  "Share this collection": {
+    "nl": "Deze collectie delen",
+    "de": "Diese Sammlung teilen",
+    "fr": "Partager cette collection",
+    "es": "Compartir esta colección"
+  },
+  "Those you tick find \"{name}\" in their sidebar. They can look at it and download it, but change nothing. What you take out, or can no longer see, is gone for them too.": {
+    "nl": "Wie je aanvinkt, vindt \"{name}\" in de eigen zijbalk. Zij kunnen hem bekijken en downloaden, maar niets wijzigen. Wat jij eruit haalt, of niet meer kunt zien, verdwijnt ook voor hen.",
+    "de": "Wen Sie ankreuzen, findet „{name}“ in der eigenen Seitenleiste. Diese Personen können sie ansehen und herunterladen, aber nichts ändern. Was Sie herausnehmen oder nicht mehr sehen können, ist auch für sie weg.",
+    "fr": "Les personnes cochées trouvent « {name} » dans leur barre latérale. Elles peuvent la consulter et la télécharger, mais rien modifier. Ce que vous retirez, ou ne pouvez plus voir, disparaît aussi pour elles.",
+    "es": "Quienes marque encuentran «{name}» en su barra lateral. Pueden verla y descargarla, pero no cambiar nada. Lo que usted quite, o ya no pueda ver, desaparece también para ellos."
+  },
+  "There is nobody else here yet. An admin can add people in the control panel.": {
+    "nl": "Er is hier nog niemand anders. Een beheerder kan mensen toevoegen in Beheer.",
+    "de": "Hier ist noch niemand sonst. Ein Administrator kann in der Verwaltung Personen hinzufügen.",
+    "fr": "Il n'y a encore personne d'autre ici. Un administrateur peut ajouter des personnes dans l'administration.",
+    "es": "Aún no hay nadie más aquí. Un administrador puede añadir personas en Administración."
+  },
+  "group": {
+    "nl": "groep",
+    "de": "Gruppe",
+    "fr": "groupe",
+    "es": "grupo"
+  },
+  "Untick someone to stop sharing it with them.": {
+    "nl": "Vink iemand uit om niet meer met diegene te delen.",
+    "de": "Entfernen Sie das Häkchen, um nicht mehr mit dieser Person zu teilen.",
+    "fr": "Décochez quelqu'un pour arrêter de partager avec lui.",
+    "es": "Desmarque a alguien para dejar de compartirla con esa persona."
+  },
+  "Save": {
+    "nl": "Opslaan",
+    "de": "Speichern",
+    "fr": "Enregistrer",
+    "es": "Guardar"
+  },
+  "Add to collection": {
+    "nl": "Aan collectie toevoegen",
+    "de": "Zur Sammlung hinzufügen",
+    "fr": "Ajouter à une collection",
+    "es": "Añadir a una colección"
+  },
+  "{what}. You have no collections yet: name one, and they go in it. The files stay where they are.": {
+    "nl": "{what}. Je hebt nog geen collecties: geef er een een naam, en ze gaan erin. De bestanden blijven waar ze zijn.",
+    "de": "{what}. Sie haben noch keine Sammlung: Benennen Sie eine, und sie kommen hinein. Die Dateien bleiben, wo sie sind.",
+    "fr": "{what}. Vous n'avez pas encore de collection : nommez-en une, et ils y vont. Les fichiers restent où ils sont.",
+    "es": "{what}. Aún no tiene colecciones: ponga nombre a una y entrarán en ella. Los archivos se quedan donde están."
+  },
+  "{what}. Tick the collections to put it in, or name a new one. The files stay where they are.": {
+    "nl": "{what}. Vink de collecties aan om het erin te zetten, of geef een nieuwe een naam. De bestanden blijven waar ze zijn.",
+    "de": "{what}. Kreuzen Sie die Sammlungen an, in die es soll, oder benennen Sie eine neue. Die Dateien bleiben, wo sie sind.",
+    "fr": "{what}. Cochez les collections où le mettre, ou nommez-en une nouvelle. Les fichiers restent où ils sont.",
+    "es": "{what}. Marque las colecciones donde ponerlo, o ponga nombre a una nueva. Los archivos se quedan donde están."
+  },
+  "{what}. Tick the collections to put them in, or name a new one. The files stay where they are.": {
+    "nl": "{what}. Vink de collecties aan om ze erin te zetten, of geef een nieuwe een naam. De bestanden blijven waar ze zijn.",
+    "de": "{what}. Kreuzen Sie die Sammlungen an, in die sie sollen, oder benennen Sie eine neue. Die Dateien bleiben, wo sie sind.",
+    "fr": "{what}. Cochez les collections où les mettre, ou nommez-en une nouvelle. Les fichiers restent où ils sont.",
+    "es": "{what}. Marque las colecciones donde ponerlos, o ponga nombre a una nueva. Los archivos se quedan donde están."
+  },
+  "Or a new collection": {
+    "nl": "Of een nieuwe collectie",
+    "de": "Oder eine neue Sammlung",
+    "fr": "Ou une nouvelle collection",
+    "es": "O una colección nueva"
+  },
+  "Name of a new collection": {
+    "nl": "Naam van een nieuwe collectie",
+    "de": "Name einer neuen Sammlung",
+    "fr": "Nom d'une nouvelle collection",
+    "es": "Nombre de una colección nueva"
+  },
+  "Add": {
+    "nl": "Toevoegen",
+    "de": "Hinzufügen",
+    "fr": "Ajouter",
+    "es": "Añadir"
+  },
+  "Tick a collection, or name a new one.": {
+    "nl": "Vink een collectie aan, of geef een nieuwe een naam.",
+    "de": "Kreuzen Sie eine Sammlung an, oder benennen Sie eine neue.",
+    "fr": "Cochez une collection, ou nommez-en une nouvelle.",
+    "es": "Marque una colección, o ponga nombre a una nueva."
+  },
+  "Line {line}: {text}": {
+    "nl": "Regel {line}: {text}",
+    "de": "Zeile {line}: {text}",
+    "fr": "Ligne {line} : {text}",
+    "es": "Línea {line}: {text}"
+  },
+  "By meaning · {text}": {
+    "nl": "Op betekenis · {text}",
+    "de": "Nach Bedeutung · {text}",
+    "fr": "Par le sens · {text}",
+    "es": "Por significado · {text}"
+  },
+  "still reading files, more may be found": {
+    "nl": "bestanden worden nog gelezen, er kan meer gevonden worden",
+    "de": "Dateien werden noch gelesen, es kann mehr gefunden werden",
+    "fr": "lecture des fichiers en cours, d'autres résultats peuvent venir",
+    "es": "aún leyendo archivos, puede haber más"
+  },
+  "more inside files: try more words": {
+    "nl": "meer in bestanden: probeer meer woorden",
+    "de": "mehr in Dateien: Versuchen Sie mehr Wörter",
+    "fr": "d'autres dans les fichiers : essayez plus de mots",
+    "es": "hay más dentro de archivos: pruebe más palabras"
+  },
+  "looking by meaning…": {
+    "nl": "zoeken op betekenis…",
+    "de": "Suche nach Bedeutung…",
+    "fr": "recherche par le sens…",
+    "es": "buscando por significado…"
+  },
+  "search by meaning doesn't answer now": {
+    "nl": "zoeken op betekenis antwoordt nu niet",
+    "de": "Suche nach Bedeutung antwortet gerade nicht",
+    "fr": "la recherche par le sens ne répond pas pour le moment",
+    "es": "la búsqueda por significado no responde ahora"
+  },
+  "The next one (Enter)": {
+    "nl": "Volgende (Enter)",
+    "de": "Nächster Treffer (Eingabe)",
+    "fr": "Suivant (Entrée)",
+    "es": "Siguiente (Intro)"
+  },
+  "The one before (Shift+Enter)": {
+    "nl": "Vorige (Shift+Enter)",
+    "de": "Vorheriger Treffer (Umschalt+Eingabe)",
+    "fr": "Précédent (Maj+Entrée)",
+    "es": "Anterior (Mayús+Intro)"
+  },
+  "No matches": {
+    "nl": "Geen treffers",
+    "de": "Keine Treffer",
+    "fr": "Aucun résultat",
+    "es": "Sin coincidencias"
+  },
+  "{at} of {n}+": {
+    "nl": "{at} van {n}+",
+    "de": "{at} von {n}+",
+    "fr": "{at} sur {n}+",
+    "es": "{at} de {n}+"
+  },
+  "{at} of {n}": {
+    "nl": "{at} van {n}",
+    "de": "{at} von {n}",
+    "fr": "{at} sur {n}",
+    "es": "{at} de {n}"
+  },
+  "Match case": {
+    "nl": "Hoofdlettergevoelig",
+    "de": "Groß-/Kleinschreibung beachten",
+    "fr": "Respecter la casse",
+    "es": "Distinguir mayúsculas"
+  },
+  "Match case: on": {
+    "nl": "Hoofdlettergevoelig: aan",
+    "de": "Groß-/Kleinschreibung beachten: an",
+    "fr": "Respecter la casse : activé",
+    "es": "Distinguir mayúsculas: activado"
+  },
+  "\"{name}\" is too big to compare here: at most {size}.": {
+    "nl": "\"{name}\" is te groot om hier te vergelijken: hooguit {size}.",
+    "de": "„{name}“ ist zu groß, um es hier zu vergleichen: höchstens {size}.",
+    "fr": "« {name} » est trop gros pour être comparé ici : {size} au plus.",
+    "es": "«{name}» es demasiado grande para compararlo aquí: como mucho {size}."
+  },
+  "\"{name}\" couldn't be opened: {error}": {
+    "nl": "\"{name}\" kon niet worden geopend: {error}",
+    "de": "„{name}“ konnte nicht geöffnet werden: {error}",
+    "fr": "« {name} » n'a pas pu être ouvert : {error}",
+    "es": "No se pudo abrir «{name}»: {error}"
+  },
+  "Close (Esc)": {
+    "nl": "Sluiten (Esc)",
+    "de": "Schließen (Esc)",
+    "fr": "Fermer (Échap)",
+    "es": "Cerrar (Esc)"
+  },
+  "Compare": {
+    "nl": "Vergelijken",
+    "de": "Vergleichen",
+    "fr": "Comparer",
+    "es": "Comparar"
+  },
+  "The next difference (Alt+Down)": {
+    "nl": "Volgend verschil (Alt+omlaag)",
+    "de": "Nächster Unterschied (Alt+Pfeil runter)",
+    "fr": "Différence suivante (Alt+Bas)",
+    "es": "Siguiente diferencia (Alt+Abajo)"
+  },
+  "The difference before (Alt+Up)": {
+    "nl": "Vorige verschil (Alt+omhoog)",
+    "de": "Vorheriger Unterschied (Alt+Pfeil hoch)",
+    "fr": "Différence précédente (Alt+Haut)",
+    "es": "Diferencia anterior (Alt+Arriba)"
+  },
+  "The two are the same": {
+    "nl": "De twee zijn gelijk",
+    "de": "Die beiden sind gleich",
+    "fr": "Les deux sont identiques",
+    "es": "Los dos son iguales"
+  },
+  "Difference {at} of {n}": {
+    "nl": "Verschil {at} van {n}",
+    "de": "Unterschied {at} von {n}",
+    "fr": "Différence {at} sur {n}",
+    "es": "Diferencia {at} de {n}"
+  }
 }

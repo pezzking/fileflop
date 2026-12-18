@@ -4,6 +4,7 @@
 
 use crate::app::{Action, FileflopApp, Place};
 use crate::icons::Icon;
+use crate::lang::t;
 use crate::widgets::*;
 use eframe::egui::Ui;
 use fileflop_shared::order;
@@ -15,15 +16,15 @@ fn switches(ui: &mut Ui, hidden: &BTreeSet<String>, app: &FileflopApp) -> Option
     let pal = app.pal;
     let mut out = None;
     let rows: [(&str, Option<bool>); 9] = [
-        (order::PHOTOS, switch_row(ui, "Photos", !hidden.contains(order::PHOTOS), &pal)),
-        (order::RECENT, switch_row(ui, "Recent", !hidden.contains(order::RECENT), &pal)),
-        (order::STARRED, switch_row(ui, "Starred", !hidden.contains(order::STARRED), &pal)),
-        (order::SHARED, switch_row(ui, "Shared by me", !hidden.contains(order::SHARED), &pal)),
-        (order::TRASH, switch_row(ui, "Trash", !hidden.contains(order::TRASH), &pal)),
-        (order::PART_SHARED, switch_row(ui, "Shared with me", !hidden.contains(order::PART_SHARED), &pal)),
-        (order::PART_COLLECTIONS, switch_row(ui, "Collections", !hidden.contains(order::PART_COLLECTIONS), &pal)),
-        (order::PART_FOLDERS, switch_row(ui, "Folders", !hidden.contains(order::PART_FOLDERS), &pal)),
-        (start::PADS, if app.side_row_possible(start::PADS) { switch_row(ui, "Scratchpad", !hidden.contains(start::PADS), &pal) } else { None }),
+        (order::PHOTOS, switch_row(ui, t("Photos"), !hidden.contains(order::PHOTOS), &pal)),
+        (order::RECENT, switch_row(ui, t("Recent"), !hidden.contains(order::RECENT), &pal)),
+        (order::STARRED, switch_row(ui, t("Starred"), !hidden.contains(order::STARRED), &pal)),
+        (order::SHARED, switch_row(ui, t("Shared by me"), !hidden.contains(order::SHARED), &pal)),
+        (order::TRASH, switch_row(ui, t("Trash"), !hidden.contains(order::TRASH), &pal)),
+        (order::PART_SHARED, switch_row(ui, t("Shared with me"), !hidden.contains(order::PART_SHARED), &pal)),
+        (order::PART_COLLECTIONS, switch_row(ui, t("Collections"), !hidden.contains(order::PART_COLLECTIONS), &pal)),
+        (order::PART_FOLDERS, switch_row(ui, t("Folders"), !hidden.contains(order::PART_FOLDERS), &pal)),
+        (start::PADS, if app.side_row_possible(start::PADS) { switch_row(ui, t("Scratchpad"), !hidden.contains(start::PADS), &pal) } else { None }),
     ];
     for (id, pick) in rows {
         if let Some(on) = pick {
@@ -41,9 +42,9 @@ impl FileflopApp {
         let mut next = now.clone();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Side list", &pal);
+            caption(ui, t("Side list"), &pal);
             ui.add_space(4.0);
-            small(ui, "The rows under the places. People can switch each one for themselves.", &pal);
+            small(ui, t("The rows under the places. People can switch each one for themselves."), &pal);
             ui.add_space(6.0);
             // (A switch is drawn for every row, so a row the server has switched off is drawn too: it stays away from the list.)
             if let Some((id, shown)) = switches(ui, &now.side_hidden, self) {
@@ -67,9 +68,9 @@ impl FileflopApp {
         let own_rows = self.settings.own.as_ref().is_some_and(|o| o.iter().any(|g| start::is_row_group(g)));
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Side list", &pal);
+            caption(ui, t("Side list"), &pal);
             ui.add_space(4.0);
-            small(ui, "Choose which rows the side list shows. A row you hide still works: open it from here.", &pal);
+            small(ui, t("Choose which rows the side list shows. A row you hide still works: open it from here."), &pal);
             ui.add_space(6.0);
             if let Some((id, shown)) = switches(ui, &mine, self) {
                 self.side_row_set(&id, shown);
@@ -88,18 +89,18 @@ impl FileflopApp {
             .collect();
             if !hidden.is_empty() {
                 ui.add_space(8.0);
-                small(ui, "Hidden now. Open one:", &pal);
+                small(ui, t("Hidden now. Open one:"), &pal);
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     for (id, place) in hidden {
                         let (label, icon) = match id {
-                            order::PHOTOS => ("Photos", Icon::Picture),
-                            order::RECENT => ("Recent", Icon::Clock),
-                            order::STARRED => ("Starred", Icon::Star),
-                            order::SHARED => ("Shared by me", Icon::Link),
-                            order::TRASH => ("Trash", Icon::Trash),
-                            _ => ("Scratchpad", Icon::Pencil),
+                            order::PHOTOS => (t("Photos"), Icon::Picture),
+                            order::RECENT => (t("Recent"), Icon::Clock),
+                            order::STARRED => (t("Starred"), Icon::Star),
+                            order::SHARED => (t("Shared by me"), Icon::Link),
+                            order::TRASH => (t("Trash"), Icon::Trash),
+                            _ => (t("Scratchpad"), Icon::Pencil),
                         };
                         if soft_button(ui, label, Some(icon), &pal, false).clicked() {
                             self.actions.push(Action::Go(place));
@@ -109,12 +110,12 @@ impl FileflopApp {
             }
             ui.add_space(8.0);
             if !own_rows && mine == defaults.side_hidden {
-                small(ui, "You follow what your admin chose.", &pal);
+                small(ui, t("You follow what your admin chose."), &pal);
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    small(ui, "These are your own choices.", &pal);
-                    if soft_button(ui, "Back to the defaults", Some(Icon::Restore), &pal, false).clicked() {
+                    small(ui, t("These are your own choices."), &pal);
+                    if soft_button(ui, t("Back to the defaults"), Some(Icon::Restore), &pal, false).clicked() {
                         self.side_rows_to_defaults(&defaults);
                     }
                 });
@@ -131,6 +132,6 @@ impl FileflopApp {
             }
         }
         self.save_settings();
-        self.toast("The side list follows the defaults");
+        self.toast(t("The side list follows the defaults"));
     }
 }

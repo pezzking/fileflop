@@ -4,6 +4,7 @@
 //! from the server once per folder (`GET /api/list/about`), only while one of them is shown.
 
 use crate::app::{FileflopApp, Place};
+use crate::lang::t;
 use crate::model::{self, Entry, SortKey};
 use crate::net;
 use crate::theme::font;
@@ -88,16 +89,16 @@ pub fn lay_out(width: f32, s: &Prefs, fields: &[(String, String)], in_folder: bo
             wanted.push(Col { id: id.to_string(), label: label.to_string(), what, w: w(id) });
         }
     };
-    want(s.col_size, cols::SIZE, "Size", What::Size);
-    want(s.col_kind, cols::KIND, "Type", What::Kind);
-    want(s.col_ending, cols::ENDING, "Ending", What::Ending);
-    want(s.col_rating, cols::RATING, "Rating", What::Rating);
-    want(s.col_changed, cols::CHANGED, "Changed", What::Changed);
+    want(s.col_size, cols::SIZE, t("Size"), What::Size);
+    want(s.col_kind, cols::KIND, t("Type"), What::Kind);
+    want(s.col_ending, cols::ENDING, t("Ending"), What::Ending);
+    want(s.col_rating, cols::RATING, t("Rating"), What::Rating);
+    want(s.col_changed, cols::CHANGED, t("Changed"), What::Changed);
     // (Known only of the things of a folder: elsewhere these aren't shown, nor said to be left out.)
-    want(s.col_created && in_folder, cols::CREATED, "Created", What::Created);
-    want(s.col_made_by && in_folder, cols::MADE_BY, "Created by", What::MadeBy);
-    want(s.col_changed_by && in_folder, cols::CHANGED_BY, "Changed by", What::ChangedBy);
-    want(s.col_tags, cols::TAGS, "Tags", What::Tags);
+    want(s.col_created && in_folder, cols::CREATED, t("Created"), What::Created);
+    want(s.col_made_by && in_folder, cols::MADE_BY, t("Created by"), What::MadeBy);
+    want(s.col_changed_by && in_folder, cols::CHANGED_BY, t("Changed by"), What::ChangedBy);
+    want(s.col_tags, cols::TAGS, t("Tags"), What::Tags);
     for (i, (id, name)) in fields.iter().enumerate() {
         wanted.push(Col { id: id.clone(), label: name.clone(), what: What::Field(i), w: w(id) });
     }
@@ -266,7 +267,7 @@ impl FileflopApp {
             What::Changed => model::human_time(e.modified),
             What::Created => match about() {
                 Some(a) if a.created > 0 => model::human_time(a.created),
-                Some(_) => "Not known".to_string(),
+                Some(_) => t("Not known").to_string(),
                 None => String::new(),
             },
             What::MadeBy => about().and_then(|a| a.made_by.clone()).unwrap_or_default(),
@@ -344,7 +345,7 @@ impl FileflopApp {
                 ui.painter().vline(at - 0.5, (head.center().y - 7.0)..=(head.center().y + 7.0), Stroke::new(1.0, pal.border));
             }
             if lit && !resp.dragged() {
-                resp.on_hover_text("Pull to make it wider or narrower. Double-click: as it was.");
+                resp.on_hover_text(t("Pull to make it wider or narrower. Double-click: as it was."));
             }
             x += c.w;
         }
