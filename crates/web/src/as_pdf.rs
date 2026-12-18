@@ -105,6 +105,12 @@ impl FileflopApp {
         });
     }
 
+    /// The address of the PDF made of this file, when it is ready and the browser shows PDFs in the page.
+    pub fn as_pdf_shown(&self, e: &Entry) -> Option<String> {
+        let ready = self.as_pdf.as_ref().is_some_and(|(p, m)| *p == e.path && *m == Made::Ready);
+        (ready && self.shows_as_pdf(e) && crate::media::shows_pdfs()).then(|| self.as_pdf_url(&e.path, false))
+    }
+
     /// The band at the foot of the viewer for a file shown in full as a PDF; the room left above it.
     pub fn as_pdf_band(&mut self, ui: &mut Ui, e: &Entry, area: Rect) -> Rect {
         if !self.shows_as_pdf(e) {
