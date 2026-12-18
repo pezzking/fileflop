@@ -216,6 +216,26 @@ impl FileflopApp {
         self.go(Place::Panel);
     }
 
+    /// A page chosen in the menu shows its start: one person, one group, one section or a "New …" form that was
+    /// open closes (what was typed for a person is kept and found again when they are opened). A form that
+    /// would lose its typing (storage being changed, a set of fields) closes only when its own page is chosen
+    /// again.
+    pub(crate) fn panel_to_start(&mut self, id: &'static str) {
+        let again = self.panel.page == id;
+        self.forms.people.leave();
+        self.forms.people.open_named = None;
+        self.forms.groups.open = None;
+        self.forms.groups.open_named = None;
+        self.forms.place_open = None;
+        self.forms.adding = None;
+        self.forms.renaming = None;
+        self.forms.reset = None;
+        if again {
+            self.forms.mount_edit = None;
+            self.forms.field_sets.open = None;
+        }
+    }
+
     /// Opens a page; `caption`: the card brought into view there (a setting found).
     pub(crate) fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
         self.panel.page = id;
@@ -386,6 +406,7 @@ impl FileflopApp {
         let open = self.find_setting(ui);
         ui.add_space(8.0);
         if let Some((id, caption)) = open {
+            self.panel_to_start(id);
             self.panel_page(id, caption);
         }
     }
@@ -517,6 +538,31 @@ impl FileflopApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_chosen_in_the_menu_shows_its_start() {
+        let mut app = crate::app::FileflopApp::new(&egui::Context::default());
+        // One person open with something typed, one group open, a "New …" form open.
+        app.panel.page = "people";
+        let mut person = people::PersonForm::default();
+        person.id = "u2".into();
+        draft::Draft::set_saved(&mut person, Default::default());
+        person.note = "typed".into();
+        app.forms.people.open = Some(person);
+        app.forms.groups.open = Some("g1".into());
+        app.forms.adding = Some("people");
+        app.forms.place_open = Some("s1".into());
+        app.panel_to_start("people");
+        app.panel_page("people", None);
+        assert!(app.forms.people.open.is_none() && app.forms.groups.open.is_none() && app.forms.adding.is_none() && app.forms.place_open.is_none());
+        // (What was typed for the person isn't lost: it is found again when they are opened.)
+        assert!(app.forms.people.kept.iter().any(|f| f.id == "u2" && f.note == "typed"));
+        // The same when another page is chosen and then this one again.
+        app.forms.groups.open = Some("g1".into());
+        app.panel_to_start("features");
+        app.panel_page("features", None);
+        assert!(app.forms.groups.open.is_none());
+    }
 
     #[test]
     fn no_icon_is_used_twice() {
