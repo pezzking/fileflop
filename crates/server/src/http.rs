@@ -151,6 +151,8 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     }
     crate::sealed::set_keys(keys.clone());
     fileflop_shared::meta::set_own_io(fileflop_shared::meta::OwnIo { read: crate::sealed::own_text_checked, write: |p, text| crate::sealed::own_write(p, text.as_bytes()) });
+    // Uploads in pieces left unfinished for days go, now and every hour (upload_pieces.rs).
+    crate::upload_pieces::watch();
     let mut accounts = Accounts::load_checked().map_err(|e| format!("{e} Fileflop doesn't start."))?;
     if accounts.users.is_empty() && !alone {
         // The first admin can be made from the environment (the image's way of starting ready).

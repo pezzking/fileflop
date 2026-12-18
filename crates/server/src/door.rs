@@ -29,7 +29,10 @@ const MOST_BODIES_EACH: usize = 32;
 /// Requests worked on at once on their own threads, once their body is in (as many as there are workers).
 const MOST_WORKING: usize = 16;
 /// Where the body is a file, read as it comes (as long as it keeps coming), never all kept in memory.
-const STREAMED: [&str; 3] = ["/api/upload", "/api/remote/upload", "/api/edit/save"];
+const STREAMED: [&str; 4] = ["/api/upload", "/api/upload/piece", "/api/remote/upload", "/api/edit/save"];
+/// Requests without a body that may take long (an upload in pieces put in place: copied to another disk, or
+/// encrypted): on a thread of their own too, never holding a worker.
+const LONG_WORK: [&str; 1] = ["/api/upload/finish"];
 
 pub const TOO_MANY_DOWNLOADS: &str = "Too many downloads at once. Wait for one to finish, then try again.";
 pub const TOO_MANY_REQUESTS: &str = "The server is busy right now. Try again in a moment.";
@@ -132,9 +135,10 @@ pub fn body_in_memory(req: &Request) -> bool {
 pub fn door(server: &tiny_http::Server, app: &Arc<App>, workers: &Sender<Request>) {
     while let Ok(req) = server.recv() {
         let in_memory = body_in_memory(&req);
-        if req.url().split('?').next() == Some("/healthz") && in_memory {
+        let path = req.url().split('?').next().unwrap_or("");
+        if path == "/healthz" && in_memory {
             let _ = req.respond(problem(200, "ok"));
-        } else if in_memory {
+        } else if in_memory && !LONG_WORK.contains(&path) {
             if let Err(back) = workers.send(req) {
                 drop(back);
                 return;
@@ -162,7 +166,7 @@ fn with_body(mut req: Request, app: &Arc<App>) {
     if path == "/healthz" {
         return crate::http::respond(req, problem(200, "ok"));
     }
-    if STREAMED.contains(&path.as_str()) {
+    if STREAMED.contains(&path.as_str()) || LONG_WORK.contains(&path.as_str()) {
         return crate::http::handle(req, app);
     }
     match read_within(&mut req, crate::http::MOST_JSON + 1, BODY_TIME) {

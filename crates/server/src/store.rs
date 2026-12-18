@@ -99,10 +99,15 @@ pub fn work_dir() -> PathBuf {
     data_dir().join("work")
 }
 
+/// The bytes of uploads in pieces that aren't finished yet (upload_pieces.rs); kept over a restart.
+pub fn parts_dir() -> PathBuf {
+    data_dir().join("parts")
+}
+
 /// The folders under the data folder that are Fileflop's own: never a section, mount or home.
 pub fn own_folders() -> Vec<PathBuf> {
     let d = data_dir();
-    vec![d.join("config"), d.join("pads"), d.join("cache"), d.join("work"), d.join("log"), index_dir(), editors_dir()]
+    vec![d.join("config"), d.join("pads"), d.join("cache"), d.join("work"), d.join("log"), index_dir(), editors_dir(), parts_dir()]
 }
 
 /// Where the web editors are: each one's files in a folder of its own (plan 002). Whoever can write here

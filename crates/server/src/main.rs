@@ -65,6 +65,7 @@ mod stop;
 mod store;
 mod sync;
 mod thumbs;
+mod upload_pieces;
 mod users;
 
 #[cfg(test)]
@@ -81,6 +82,8 @@ mod tests;
 mod unzip_password_tests;
 #[cfg(test)]
 mod room_tests;
+#[cfg(test)]
+mod upload_pieces_tests;
 #[cfg(test)]
 mod words_tests;
 
