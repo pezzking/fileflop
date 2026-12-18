@@ -339,4 +339,17 @@ mod tests {
         assert_eq!(ENDINGS.iter().filter(|x| x.shown_as.is_some()).count(), 20, "the twenty a browser shows itself");
         assert_eq!(listed(&[]), "");
     }
+
+    /// Search never reads inside programs, archives, pictures, sound, film or 3D models: only their names are found.
+    #[test]
+    fn nothing_is_read_inside_binary_files() {
+        for x in ENDINGS {
+            if matches!(x.kind, Kind::Program | Kind::Archive | Kind::Image | Kind::ImageExtra | Kind::Video | Kind::Audio | Kind::Model3d) {
+                assert!(x.words == Words::None, ".{} would be read for words", x.ext);
+            }
+        }
+        for ext in ["exe", "msi", "dll", "dmg", "iso", "apk", "deb", "rpm", "zip", "7z", "jar"] {
+            assert!(of(&format!("a.{ext}")).words == Words::None, ".{ext}");
+        }
+    }
 }

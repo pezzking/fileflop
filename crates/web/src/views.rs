@@ -704,7 +704,7 @@ impl FileflopApp {
                 path_end = left - 10.0;
                 let rect = Rect::from_min_max(Pos2::new(left, bar.center().y - 17.0), Pos2::new(left + width, bar.center().y + 17.0));
                 let edit = egui::TextEdit::singleline(&mut self.search)
-                    .hint_text(RichText::new(t("Search files and tags")).color(pal.faint))
+                    .hint_text(RichText::new(t("Search anything")).color(pal.faint))
                     .desired_width(width)
                     .margin(Margin { left: 32, right: 8, top: 7, bottom: 7 });
                 let r = ui.put(rect, edit);

@@ -1037,11 +1037,11 @@
     "fr": "Rechercher",
     "es": "Buscar"
   },
-  "Search files and tags": {
-    "nl": "Bestanden en labels zoeken",
-    "de": "Dateien und Tags suchen",
-    "fr": "Rechercher fichiers et étiquettes",
-    "es": "Buscar archivos y etiquetas"
+  "Search anything": {
+    "nl": "Zoek alles",
+    "de": "Alles durchsuchen",
+    "fr": "Rechercher partout",
+    "es": "Buscar cualquier cosa"
   },
   "Send files…": {
     "nl": "Bestanden versturen…",
