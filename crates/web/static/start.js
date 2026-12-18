@@ -285,6 +285,160 @@ window.fileflopDecode = async (bytes, type) => {
   });
 }
 
+// Videos, sound and PDFs in the viewer (plan 055, media.rs): the browser's own <video>, <audio> or <iframe>, laid
+// over the canvas where the page says (fileflopMediaBox: CSS pixels, hidden while a dialog or menu is open). One at
+// a time; fileflopMedia(JSON) says what to show, null removes it. A sound file after another reuses the player
+// (its volume, and "play the folder" starts the next at once). Only the server's own addresses are shown: a PDF
+// in a frame comes as application/pdf, framed by this page alone. What happens is handed back through
+// fileflopMediaNews ([address, "failed" | "ended" | "escape"]), and the page is woken (fileflopMediaWake).
+// The volume is kept in this browser.
+{
+  let shown = null;
+  let news = [];
+  const kept = (key, none) => { try { const v = localStorage.getItem(key); return v === null ? none : v; } catch (_) { return none; } };
+  const keep = (key, value) => { try { localStorage.setItem(key, value); } catch (_) { /* (only a convenience) */ } };
+  const tell = (s, what) => {
+    if (s.gone) return;
+    news.push([s.src, what]);
+    if (typeof window.fileflopMediaWake === "function") window.fileflopMediaWake();
+  };
+  const own = (address) => typeof address === "string" && address.startsWith("/api/") && !address.includes("//");
+  const canvas = () => document.getElementById("fileflop");
+
+  const drop = () => {
+    if (!shown) return;
+    const s = shown;
+    shown = null;
+    s.gone = true;
+    if (s.wrap.contains(document.activeElement) && canvas()) canvas().focus();
+    if (s.kind !== "pdf") {
+      s.el.pause();
+      s.el.removeAttribute("src");
+      try { s.el.load(); } catch (_) { /* (only to let go of the file) */ }
+    }
+    s.wrap.remove();
+  };
+
+  // The keys while the player has them: space plays and pauses, the arrows go back and on 5 seconds, F is
+  // the whole screen, Esc hands the keys back to the page (and closes the viewer there).
+  const keys = (s) => (e) => {
+    const v = s.el;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") {
+      if (document.fullscreenElement) return;
+      e.preventDefault();
+      if (canvas()) canvas().focus();
+      tell(s, "escape");
+    } else if (e.key === " " || e.key === "k") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (v.paused) v.play().catch(() => {}); else v.pause();
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      v.currentTime = Math.max(0, v.currentTime + (e.key === "ArrowLeft" ? -5 : 5));
+    } else if ((e.key === "f" || e.key === "F") && s.kind === "video") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (v.requestFullscreen) v.requestFullscreen().catch(() => {});
+      else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+    }
+  };
+
+  const make = (want) => {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;overflow:hidden;z-index:1;"
+      + (want.kind === "audio" ? "" : "border-radius:14px;");
+    const s = { kind: want.kind, src: want.src, wrap, el: null, gone: false };
+    if (want.kind === "pdf") {
+      const f = document.createElement("iframe");
+      f.title = want.title || "";
+      f.referrerPolicy = "no-referrer";
+      f.style.cssText = "border:0;width:100%;height:100%;display:block;background:#fff;";
+      f.src = want.src;
+      s.el = f;
+    } else {
+      const m = document.createElement(want.kind === "video" ? "video" : "audio");
+      m.controls = true;
+      m.preload = "metadata";
+      m.playsInline = true;
+      m.title = want.title || "";
+      m.style.cssText = "width:100%;height:100%;display:block;outline:none;" + (want.kind === "video" ? "background:#000;" : "");
+      if (want.poster && own(want.poster)) m.poster = want.poster;
+      const volume = parseFloat(kept("fileflop-volume", "1"));
+      m.volume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
+      m.muted = kept("fileflop-muted", "0") === "1";
+      m.addEventListener("volumechange", () => { keep("fileflop-volume", String(m.volume)); keep("fileflop-muted", m.muted ? "1" : "0"); });
+      m.addEventListener("error", () => tell(s, "failed"));
+      // (A film whose picture the browser can't read plays only its sound: that is no playing either.)
+      m.addEventListener("loadedmetadata", () => { if (s.kind === "video" && m.videoWidth === 0) tell(s, "failed"); });
+      m.addEventListener("ended", () => tell(s, "ended"));
+      wrap.addEventListener("keydown", keys(s), true);
+      m.src = want.src;
+      if (want.autoplay) m.play().catch(() => {});
+      s.el = m;
+    }
+    wrap.appendChild(s.el);
+    document.body.appendChild(wrap);
+    shown = s;
+  };
+
+  window.fileflopMedia = (said) => {
+    const want = said ? JSON.parse(said) : null;
+    if (!want || !own(want.src)) return drop();
+    if (shown && shown.kind === want.kind && shown.src === want.src) return;
+    if (shown && shown.kind === "audio" && want.kind === "audio") {
+      shown.src = want.src;
+      shown.el.title = want.title || "";
+      shown.el.src = want.src;
+      if (want.autoplay) shown.el.play().catch(() => {});
+      return;
+    }
+    drop();
+    make(want);
+  };
+
+  window.fileflopMediaBox = (left, top, width, height, visible) => {
+    if (!shown) return;
+    const st = shown.wrap.style;
+    if (!visible) {
+      st.visibility = "hidden";
+      // (The keys go back to the page, to the dialog or menu now over it.)
+      if (shown.wrap.contains(document.activeElement) && canvas()) canvas().focus();
+      return;
+    }
+    [st.left, st.top, st.width, st.height] = [left, top, width, height].map((n) => n + "px");
+    st.visibility = "visible";
+  };
+
+  // Subtitles found beside a video, as cues ([[start, end, text], …] per track); the first is shown.
+  window.fileflopMediaTracks = (src, said) => {
+    if (!shown || shown.src !== src || shown.kind !== "video" || typeof VTTCue !== "function") return;
+    JSON.parse(said).forEach((t, i) => {
+      const track = shown.el.addTextTrack("subtitles", t.label, t.lang || "");
+      for (const [start, end, text] of t.cues) {
+        try { track.addCue(new VTTCue(start, end, text)); } catch (_) { /* (one cue the browser won't take) */ }
+      }
+      track.mode = i === 0 ? "showing" : "disabled";
+    });
+  };
+
+  window.fileflopMediaDo = (what) => {
+    if (!shown || shown.kind === "pdf") return;
+    if (what === "toggle") {
+      if (shown.el.paused) shown.el.play().catch(() => {}); else shown.el.pause();
+    }
+  };
+
+  window.fileflopMediaNews = () => {
+    if (!news.length) return null;
+    const said = JSON.stringify(news);
+    news = [];
+    return said;
+  };
+}
+
 // While an upload is on its way (the page sets the flag), leaving or reloading the page asks first.
 window.addEventListener("beforeunload", (e) => {
   if (window.fileflopUploading) { e.preventDefault(); e.returnValue = ""; }

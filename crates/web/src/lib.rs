@@ -27,6 +27,7 @@ mod markdown;
 mod mdtools;
 #[cfg(test)]
 mod measure;
+mod media;
 mod net;
 mod opens;
 mod pad_paste;

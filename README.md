@@ -23,7 +23,13 @@ when it is removed they end.
 **Opening a file.** A double-click (or Enter) shows pictures, videos, sound, PDFs, text, Markdown, 3D models and zip
 files in the page. Word, Excel and PowerPoint files open in their editor when one is set up. Programs, installers, disk
 images and other archives (`exe`, `msi`, `apk`, `deb`, `dmg`, `iso`, `tar.gz`, …) are downloaded at once; a file of no
-known kind is shown when it is text and downloaded otherwise. "Open in a new tab" is offered only for what a browser
+known kind is shown when it is text and downloaded otherwise. Videos, sound and PDFs play and show inside Fileflop's
+viewer, by the browser's own player and PDF viewer: space plays and pauses, F is the whole screen, subtitles
+(`film.srt`, `film.vtt`, `film.en.srt`) beside a video are offered, the volume is remembered in the browser, and "Play
+the folder" plays the folder's sound files one after the other. A file the browser can't play (`mkv`, `avi`, `wmv`, …)
+can be downloaded, or the server makes a playable copy with ffmpeg (MP4, H.264 and AAC, at most 720p; one at a time,
+originals up to 8 GB, at most an hour of work). Copies are kept in `/data/cache/playable` (20 GB at most, the oldest
+go first, encrypted when the server has a key); the file itself is never changed, and none is made of an encrypted file. "Open in a new tab" is offered only for what a browser
 shows itself. At the end of each row sit small buttons: look, edit, download, copy a sharing link, and the star; they
 are faint until the pointer is on the row.
 

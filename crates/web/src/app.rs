@@ -159,6 +159,8 @@ pub enum ViewContent {
     Zip(Vec<(String, u64, bool)>),
     /// The browser can show it in a tab of its own (videos, sound, PDFs).
     InTab(String),
+    /// A video, sound file or PDF the browser plays or shows over the viewer (media.rs, plan 055).
+    Media(Box<crate::media::Player>),
     Nothing(String),
 }
 
@@ -756,6 +758,8 @@ pub struct FileflopApp {
     pub md_as_text: bool,
     /// Pictures that Markdown shows, by place and path.
     pub md_pictures: HashMap<(String, String), MdPicture>,
+    /// The element laid over the viewer for a video, sound or PDF (media.rs).
+    pub media: crate::media::Overlay,
     pub dialog: Option<Dialog>,
     pub dialog_shown: bool,
     pub toasts: Vec<Toast>,
@@ -875,6 +879,7 @@ impl FileflopApp {
             compare: None,
             md_as_text: false,
             md_pictures: HashMap::new(),
+            media: Default::default(),
             dialog: None,
             dialog_shown: false,
             toasts: Vec::new(),
@@ -3278,6 +3283,8 @@ impl FileflopApp {
                 });
                 ViewContent::Loading
             }
+            // Played or shown by the browser inside the viewer (media.rs), where that works.
+            Kind::Video | Kind::Audio | Kind::Pdf if crate::media::shown_here(&e) => self.media_content(&e),
             kind if self.thumbs.kinds.contains(&kind) => {
                 let ctx = self.ctx.clone();
                 self.get_picture(net::url("/api/preview", &[("root", &root), ("path", &p)]), move |app, pixels| {
@@ -3428,7 +3435,10 @@ impl FileflopApp {
             return;
         }
         if self.viewer.is_some() {
-            if pressed(Key::Escape) || (pressed(Key::Space) && !typing) {
+            // (Space plays and pauses a video or sound file, and closes anything else.)
+            if pressed(Key::Space) && !typing && crate::media::plays(self.viewer.as_ref()) {
+                crate::media::toggle();
+            } else if pressed(Key::Escape) || (pressed(Key::Space) && !typing) {
                 self.viewer = None;
             } else if pressed(Key::ArrowRight) && !typing {
                 self.viewer_step(1);
@@ -3602,6 +3612,7 @@ impl FileflopApp {
         self.draw(ui);
         self.drag_frame(&ctx);
         self.apply_actions();
+        self.media_frame(&ctx);
         self.keep_index(&ctx);
         self.keep_room(&ctx);
         self.address_frame();

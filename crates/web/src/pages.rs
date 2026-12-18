@@ -947,6 +947,7 @@ impl FileflopApp {
                     }
                 });
             }
+            ViewContent::Media(p) => self.media_ui(ui, &e, p, area),
             ViewContent::InTab(message) | ViewContent::Nothing(message) => {
                 ui.painter().rect_filled(area, CornerRadius::same(14), stage);
                 let c = area.center() - egui::vec2(0.0, 50.0);
