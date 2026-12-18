@@ -2238,7 +2238,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 a.language = default;
             }
             AdminOp::SaveServer(_) | AdminOp::Disconnect { .. } | AdminOp::LinkDirectory { .. } => {}
-            AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } | AdminOp::SetLinkDays { .. } => {}
+            AdminOp::SetFeatures(_) | AdminOp::SetStart { .. } | AdminOp::SetLooks { .. } | AdminOp::SetPicture { .. } | AdminOp::RemovePicture | AdminOp::EndLink { .. } | AdminOp::SetLinkDays { .. } | AdminOp::SetTabIcon { .. } => {}
             AdminOp::SaveFieldSet(_) | AdminOp::RemoveFieldSet { .. } => {}
             AdminOp::SetSearch { .. } | AdminOp::RebuildSearch | AdminOp::Encryption(_) => {}
         }

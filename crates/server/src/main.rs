@@ -64,6 +64,7 @@ mod starred;
 mod stop;
 mod store;
 mod sync;
+mod tab_icon;
 mod thumbs;
 mod users;
 

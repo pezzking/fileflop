@@ -401,7 +401,9 @@ New menu uploads a folder with what is inside it.)
 
 **Branding** (control panel): this Fileflop's name (1 to 40 characters) and a logo of its own (PNG or
 JPEG, at most 512 KB; kept as a small PNG), shown on the sign-in page and at the top of the sidebar, and the theme
-of people who haven't chosen one ("Match system" in their My settings then means this theme).
+of people who haven't chosen one ("Match system" in their My settings then means this theme). Also the icon of the
+browser's tab (on the sign-in page too): a white F on an orange tile unless chosen otherwise, an orange F on a dark
+or a white tile or on its own, the earlier icon, or the uploaded logo.
 
 **Languages** (control panel): the pages come in English, Dutch, German, French and Spanish. An admin chooses
 which of them people can pick and the one they start with (also the sign-in screen's). Everyone picks their own in
@@ -479,6 +481,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | `FILEFLOP_THEME_LIGHT`, `FILEFLOP_THEME_DARK` | The themes people start with, on a light and on a dark system (`light`, `harbour`, `porcelain`, `stone`, `moss`, `ink`, `sand`, `dune`, `sage`, `dark`, `graphite`, `indigo`, `evergreen`, `abyss`, `ember`, `fileflop-day`, `fileflop-night`). Without them: Sand and Ember. Everyone can still choose their own in My settings |
 | `FILEFLOP_LANGUAGES` | The languages people can choose, with commas: `en`, `nl`, `de`, `fr`, `es` (not set: all five). Locked on the Languages page while set |
 | `FILEFLOP_LANGUAGE` | The language people start with, and the sign-in screen's: one of those above (not set: `en`). Everyone can still choose their own |
+| `FILEFLOP_TAB_ICON` | The browser tab's icon: `orange` (a white F on an orange tile; also when not set), `dark`, `white` (an orange F on a dark or a white tile), `plain` (an orange F alone), `folder` (the earlier icon) or `logo` (the uploaded logo; while there is none, `orange`). Locked on the Branding page while set |
 | `FILEFLOP_SIGN_IN_BACKGROUND` | What is behind the sign-in screen: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted sky over hills, in the colours of the theme; it then also lies behind the files: clear at the foot of the window, fading when a list reaches down there). |
 | `FILEFLOP_ADMIN_PASSWORD` | The first admin's password, read only while no account exists |
 
@@ -641,7 +644,7 @@ their MIT/Apache licences). The image carries the WordCraft, GridCraft, DeckCraf
 own licences (see [THIRD-PARTY.md](THIRD-PARTY.md)).
 
 The logo is a picture for each theme (`assets/brand/<theme>/app-icon-192.png`, shown in the colours of the theme
-in use); `assets/fileflop-logo.png` is a copy of Fileflop Night's.
+in use); `assets/fileflop-logo.png` is a copy of Fileflop Night's. The tab icons are in `assets/brand/tab/`.
 
 ## Licence
 

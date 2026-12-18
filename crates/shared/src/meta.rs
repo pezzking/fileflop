@@ -206,6 +206,23 @@ pub struct ServerSettings {
     /// 0: new links don't end. At most `MOST_LINK_DAYS`. Links made before keep their own last day.
     #[serde(default = "default_link_days")]
     pub link_days: u64,
+    /// The browser-tab icon (plan 050): one of `TAB_ICONS`; empty: the first, the orange tile.
+    pub tab_icon: String,
+}
+
+/// The browser-tab icons an admin can choose, by the word kept and set in `FILEFLOP_TAB_ICON`: a white F on an
+/// orange tile (the default), an orange F on a dark tile, on a white tile, alone, the earlier icon, and the
+/// uploaded logo (only while there is one).
+pub const TAB_ICONS: [&str; 6] = ["orange", "dark", "white", "plain", "folder", "logo"];
+
+/// The tab icon handed out for a choice as kept: anything not known, and the logo while there is none, is the
+/// orange tile.
+pub fn tab_icon_shown(chosen: &str, has_logo: bool) -> &'static str {
+    match TAB_ICONS.iter().find(|i| **i == chosen.trim()) {
+        Some(&"logo") if !has_logo => TAB_ICONS[0],
+        Some(i) => i,
+        None => TAB_ICONS[0],
+    }
 }
 
 /// The days a new sharing link works, unless an admin chose otherwise.
@@ -219,7 +236,7 @@ fn default_link_days() -> u64 {
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS }
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS, tab_icon: String::new() }
     }
 }
 
