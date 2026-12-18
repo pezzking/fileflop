@@ -60,7 +60,7 @@ impl Column {
             Column::Company => 104.0,
             Column::Role => 66.0,
             Column::Made => 92.0,
-            Column::LastSignIn => 104.0,
+            Column::LastSignIn => 124.0,
             Column::EndsOn => 92.0,
         }
     }

@@ -79,7 +79,7 @@
   },
   "Mounted folder": {
     "nl": "Gekoppelde map",
-    "de": "Eingebundener Ordner",
+    "de": "Ordner",
     "fr": "Dossier monté",
     "es": "Carpeta montada"
   },
@@ -139,7 +139,7 @@
   },
   "Fileflop asks the system to connect it. A container usually may not: then mount it as a volume and choose Mounted folder.": {
     "nl": "Fileflop vraagt het systeem om te koppelen. Een container mag dat meestal niet: koppel het dan als volume en kies Gekoppelde map.",
-    "de": "Fileflop bittet das System, es einzubinden. Ein Container darf das meist nicht: Binden Sie es dann als Volume ein und wählen Sie Eingebundener Ordner.",
+    "de": "Fileflop bittet das System, es einzubinden. Ein Container darf das meist nicht: Binden Sie es dann als Volume ein und wählen Sie Ordner.",
     "fr": "Fileflop demande au système de le connecter. Un conteneur ne le peut généralement pas : montez-le alors comme volume et choisissez Dossier monté.",
     "es": "Fileflop pide al sistema que lo conecte. Un contenedor normalmente no puede: móntelo entonces como volumen y elija Carpeta montada."
   },
@@ -1177,8 +1177,8 @@
   },
   "Last sign-in": {
     "nl": "Laatst ingelogd",
-    "de": "Zuletzt angemeldet",
-    "fr": "Dernière connexion",
+    "de": "Letzter Login",
+    "fr": "Dernier accès",
     "es": "Último acceso"
   },
   "Expires": {
@@ -1290,10 +1290,10 @@
     "es": "caducado"
   },
   "Admin": {
-    "nl": "Beheerder",
-    "de": "Administrator",
-    "fr": "Administrateur",
-    "es": "Administrador"
+    "nl": "Admin",
+    "de": "Admin",
+    "fr": "Admin",
+    "es": "Admin"
   },
   "not known": {
     "nl": "onbekend",
@@ -2041,7 +2041,7 @@
   },
   "Synced at sign-in": {
     "nl": "Bij het inloggen gesynchroniseerd",
-    "de": "Bei der Anmeldung synchronisiert",
+    "de": "Per Login synchron",
     "fr": "Synchronisé à la connexion",
     "es": "Sincronizado al acceder"
   },
@@ -2215,7 +2215,7 @@
   },
   "synced at sign-in": {
     "nl": "bij het inloggen gesynchroniseerd",
-    "de": "bei der Anmeldung synchronisiert",
+    "de": "per Login synchron",
     "fr": "synchronisé à la connexion",
     "es": "sincronizado al acceder"
   },
