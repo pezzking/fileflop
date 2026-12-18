@@ -311,7 +311,14 @@ fn has_header(req: &Request, name: &'static str) -> bool {
 pub type Answer = Response<std::io::Cursor<Vec<u8>>>;
 
 fn hardened<R: Read>(r: Response<R>) -> Response<R> {
-    r.with_header(header("X-Content-Type-Options", "nosniff")).with_header(header("Referrer-Policy", "no-referrer")).with_header(header("X-Frame-Options", "DENY"))
+    // (An answer that says itself who may frame it keeps that: only a PDF the page shows, `api::send_inline_from`.)
+    let framed = r.headers().iter().any(|h| h.field.equiv("X-Frame-Options"));
+    let r = r.with_header(header("X-Content-Type-Options", "nosniff")).with_header(header("Referrer-Policy", "no-referrer"));
+    if framed {
+        r
+    } else {
+        r.with_header(header("X-Frame-Options", "DENY"))
+    }
 }
 
 thread_local! {

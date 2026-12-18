@@ -17,6 +17,8 @@ pub mod order;
 pub mod pad;
 // Uploads in pieces that go on where they stopped (plan 051).
 pub mod pieces;
+// Playable copies of videos and sound the browser can't play (plan 055).
+pub mod playable;
 pub mod search;
 pub mod start;
 pub mod stl;
