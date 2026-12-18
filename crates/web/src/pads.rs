@@ -3,6 +3,7 @@
 
 use crate::app::{Dialog, FileflopApp, Place};
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf, tn};
 use crate::model;
 use crate::net;
 use crate::theme::{display, font, mono};
@@ -63,7 +64,7 @@ fn pad_colour_menu(ui: &mut Ui, now: u8, pal: &crate::theme::Pal) -> Option<u8> 
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        ui.label(RichText::new("Colour").font(font(12.0)).color(pal.faint));
+        ui.label(RichText::new(t("Colour")).font(font(12.0)).color(pal.faint));
     });
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -76,13 +77,13 @@ fn pad_colour_menu(ui: &mut Ui, now: u8, pal: &crate::theme::Pal) -> Option<u8> 
             if now == n {
                 ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(1.5, pal.text));
             }
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(*name).clicked() {
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::lang::look(name)).clicked() {
                 chosen = Some(n);
             }
         }
     });
     ui.add_space(2.0);
-    if now != 0 && menu_row(ui, Icon::Close, "No colour", pal, false) {
+    if now != 0 && menu_row(ui, Icon::Close, t("No colour"), pal, false) {
         chosen = Some(0);
     }
     if chosen.is_some() {
@@ -206,8 +207,7 @@ fn counts(text: &str) -> (usize, usize) {
 
 /// "128 words · 742 characters".
 fn counts_words(words: usize, chars: usize) -> String {
-    let many = |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
-    format!("{} · {}", many(words, "word", "words"), many(chars, "character", "characters"))
+    tf("{words} · {characters}", &[("words", &tn(words, "1 word", "{n} words")), ("characters", &tn(chars, "1 character", "{n} characters"))])
 }
 
 /// Which pad of the list (`ids`, as shown) comes `step` places from the one open now (`now`): the first
@@ -226,9 +226,9 @@ fn step_in(ids: &[String], now: Option<&str>, step: i32) -> Option<usize> {
 /// types a character on a Mac, and Ctrl+N and Ctrl+Tab are the browser's: so Alt with Enter and the arrows.)
 fn keys_said(ctx: &egui::Context) -> (&'static str, &'static str) {
     if ctx.os() == egui::os::OperatingSystem::Mac {
-        ("Option+Return", "Option+Up and Option+Down")
+        ("Option+Return", t("Option+Up and Option+Down"))
     } else {
-        ("Alt+Enter", "Alt+Up and Alt+Down")
+        ("Alt+Enter", t("Alt+Up and Alt+Down"))
     }
 }
 
@@ -416,7 +416,7 @@ impl FileflopApp {
     /// Makes a pad and opens it in the Scratchpad.
     pub fn pad_new(&mut self, title: &str, text: &str) {
         if !self.may().pad {
-            return self.oops("You may not use the Scratchpad. Ask an admin.");
+            return self.oops(t("You may not use the Scratchpad. Ask an admin."));
         }
         self.post("/api/pad/new", &PadNew { title: title.to_string(), text: text.to_string() }, |app, r: Result<PadInfo, String>| match r {
             Ok(info) => {
@@ -431,7 +431,7 @@ impl FileflopApp {
     /// A new pad with a copy of a text file's text.
     pub fn pad_from_file(&mut self, path: &std::path::Path) {
         if !self.may().pad {
-            return self.oops("You may not use the Scratchpad. Ask an admin.");
+            return self.oops(t("You may not use the Scratchpad. Ask an admin."));
         }
         let body = PadFile { pad: String::new(), root: self.root_id(), path: path.to_string_lossy().to_string(), name: String::new() };
         self.post("/api/pad/from-file", &body, |app, r: Result<PadInfo, String>| match r {
@@ -473,7 +473,7 @@ impl FileflopApp {
                     if app.pad_is(&id) {
                         app.pads.open = None;
                     }
-                    app.toast("Removed the pad. It stays under \"Removed pads\" for 30 days.");
+                    app.toast(t("Removed the pad. It stays under \"Removed pads\" for 30 days."));
                 }
                 Err(e) => app.oops(e),
             }
@@ -489,7 +489,7 @@ impl FileflopApp {
                     app.pads.show_removed = false;
                     app.pads.show_list = false;
                     app.pad_open(&info.id);
-                    app.toast(format!("\"{}\" is back, with its history.", info.title));
+                    app.toast(tf("\"{title}\" is back, with its history.", &[("title", &info.title)]));
                 }
                 Err(e) => app.oops(e),
             }
@@ -606,7 +606,7 @@ impl FileflopApp {
                 // Made read only meanwhile: what was typed last isn't kept; the pad opens again as it is.
                 Err(e) if e == READ_ONLY => {
                     app.pads.open = None;
-                    app.oops("You can only read this pad now. What you typed last wasn't kept.");
+                    app.oops(t("You can only read this pad now. What you typed last wasn't kept."));
                     app.pad_open(&wanted);
                     app.pads_load();
                 }
@@ -700,7 +700,7 @@ impl FileflopApp {
                 if let Some(p) = app.pads.open.as_mut().filter(|p| p.id() == id) {
                     p.looking = None;
                 }
-                app.toast("Brought that version back. What was there is kept in the history.");
+                app.toast(t("Brought that version back. What was there is kept in the history."));
                 app.pad_ask();
                 app.pad_history();
             }
@@ -755,17 +755,17 @@ impl FileflopApp {
                 self.pad_step(step);
             }
         }
-        let new_tip = format!("New pad ({})", keys_said(ui.ctx()).0);
+        let new_tip = tf("New pad ({keys})", &[("keys", &keys_said(ui.ctx()).0)]);
         if self.pads.loaded && self.pads.list.is_empty() && self.pads.removed.is_empty() && self.pads.open.is_none() {
             ui.vertical_centered(|ui| {
                 ui.add_space((ui.available_height() * 0.28).max(20.0));
                 let (r, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), Sense::hover());
                 icons::draw(ui.painter(), r, Icon::Pencil, pal.accent);
                 ui.add_space(8.0);
-                ui.label(RichText::new("No pads yet").font(display(20.0)).color(pal.text));
-                ui.label(RichText::new("A pad is a page of plain text. What you type is kept by itself,\nshows at once in every browser you have open, and keeps its history.").font(font(13.5)).color(pal.subtle));
+                ui.label(RichText::new(t("No pads yet")).font(display(20.0)).color(pal.text));
+                ui.label(RichText::new(t("A pad is a page of plain text. What you type is kept by itself,\nshows at once in every browser you have open, and keeps its history.")).font(font(13.5)).color(pal.subtle));
                 ui.add_space(12.0);
-                if primary_button(ui, "New pad", Some(Icon::Plus), None).on_hover_text(&new_tip).clicked() {
+                if primary_button(ui, t("New pad"), Some(Icon::Plus), None).on_hover_text(&new_tip).clicked() {
                     self.pad_new("", "");
                 }
             });
@@ -785,7 +785,7 @@ impl FileflopApp {
         // The pad's left edge can be pulled to the right: the files come back beside it (the split view).
         if !narrow && self.dialog.is_none() {
             let edge = Rect::from_min_max(Pos2::new(full.min.x - 14.0, full.min.y), Pos2::new(full.min.x - 1.0, full.max.y - 14.0));
-            if let Some(x) = self.pad_edge(ui, edge, "Pull to the right: your files beside the pad") {
+            if let Some(x) = self.pad_edge(ui, edge, t("Pull to the right: your files beside the pad")) {
                 if x > full.min.x + 60.0 {
                     self.settings.pads_split_width = full.max.x + 18.0 - x;
                     self.pad_to_split();
@@ -848,7 +848,7 @@ impl FileflopApp {
         let full = ui.available_rect_before_wrap();
         // The edge to pull: wider or narrower.
         let edge = Rect::from_min_max(Pos2::new(full.min.x - 13.0, full.min.y), Pos2::new(full.min.x - 1.0, full.max.y));
-        if let Some(x) = self.pad_edge(ui, edge, "Pull: more room for the pad, or for your files") {
+        if let Some(x) = self.pad_edge(ui, edge, t("Pull: more room for the pad, or for your files")) {
             self.settings.pads_split_width = full.max.x + 18.0 - x + 7.0;
         }
         let strip = Rect::from_min_max(Pos2::new(full.max.x - STRIP_WIDTH, full.min.y), full.max);
@@ -874,7 +874,7 @@ impl FileflopApp {
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space(4.0);
-            new = icon_button(ui, Icon::Plus, &format!("New pad ({})", keys_said(ui.ctx()).0), &pal, false, true).clicked();
+            new = icon_button(ui, Icon::Plus, &tf("New pad ({keys})", &[("keys", &keys_said(ui.ctx()).0)]), &pal, false, true).clicked();
             ScrollArea::vertical().id_salt("pads-strip").auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
@@ -940,13 +940,13 @@ impl FileflopApp {
     /// The pads removed in the last month, each with "Bring back".
     fn pads_removed(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        if soft_button(ui, "Back to the pads", Some(Icon::Left), &pal, false).clicked() {
+        if soft_button(ui, t("Back to the pads"), Some(Icon::Left), &pal, false).clicked() {
             self.pads.show_removed = false;
         }
         ui.add_space(10.0);
-        caption(ui, "Removed pads", &pal);
+        caption(ui, t("Removed pads"), &pal);
         ui.add_space(4.0);
-        ui.label(RichText::new("A removed pad stays here for 30 days, with its history. Then it is gone for good.").font(font(12.0)).color(pal.faint));
+        ui.label(RichText::new(t("A removed pad stays here for 30 days, with its history. Then it is gone for good.")).font(font(12.0)).color(pal.faint));
         ui.add_space(8.0);
         let mut back = None;
         ScrollArea::vertical().id_salt("pads-removed").auto_shrink([false, false]).show(ui, |ui| {
@@ -961,9 +961,9 @@ impl FileflopApp {
                         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, g.size().y), Sense::hover());
                         ui.painter().galley(rect.min, g, ink);
                     }
-                    ui.label(RichText::new(format!("Removed {} · {}", model::human_time(pad.changed).to_lowercase(), model::human_size(pad.size))).font(font(11.5)).color(pal.faint));
+                    ui.label(RichText::new(tf("Removed {when} · {size}", &[("when", &model::human_time(pad.changed).to_lowercase()), ("size", &model::human_size(pad.size))])).font(font(11.5)).color(pal.faint));
                     ui.add_space(3.0);
-                    if soft_button(ui, "Bring back", Some(Icon::Restore), &pal, false).clicked() {
+                    if soft_button(ui, t("Bring back"), Some(Icon::Restore), &pal, false).clicked() {
                         back = Some(pad.id.clone());
                     }
                 });
@@ -987,9 +987,9 @@ impl FileflopApp {
         ui.horizontal(|ui| {
             ui.add_space(2.0);
             let (new_key, step_keys) = keys_said(ui.ctx());
-            ui.label(RichText::new("Pads").font(display(15.0)).color(pal.text)).on_hover_text(format!("{step_keys} open the pad above or below."));
+            ui.label(RichText::new(t("Pads")).font(display(15.0)).color(pal.text)).on_hover_text(tf("{keys} open the pad above or below.", &[("keys", &step_keys)]));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                new = icon_button(ui, Icon::Plus, &format!("New pad ({new_key})"), &pal, false, true).clicked();
+                new = icon_button(ui, Icon::Plus, &tf("New pad ({keys})", &[("keys", &new_key)]), &pal, false, true).clicked();
             });
         });
         if new {
@@ -999,7 +999,7 @@ impl FileflopApp {
         // A field to find a pad (none with a single pad).
         if self.pads.list.len() > 1 {
             ui.add_space(2.0);
-            ui.add(egui::TextEdit::singleline(&mut self.pads.filter).font(font(13.5)).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 5)).hint_text("Find in all pads"));
+            ui.add(egui::TextEdit::singleline(&mut self.pads.filter).font(font(13.5)).desired_width(f32::INFINITY).margin(Margin::symmetric(8, 5)).hint_text(t("Find in all pads")));
             ui.add_space(8.0);
         } else if self.pads.loaded {
             self.pads.filter.clear();
@@ -1067,13 +1067,13 @@ impl FileflopApp {
                     let ink = if pad.pinned { pal.accent } else if pin_resp.hovered() { pal.text } else { pal.faint };
                     icons::draw(p, pin_rect.shrink(5.0), Icon::Pin, ink);
                 }
-                if own && pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { "Unpin: back among the others" } else { "Pin to the top of the list" }).clicked() {
+                if own && pin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if pad.pinned { t("Unpin: back among the others") } else { t("Pin to the top of the list") }).clicked() {
                     pin = Some((pad.id.clone(), !pad.pinned));
                 }
-                if own && bin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Remove this pad…").clicked() {
+                if own && bin_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Remove this pad…")).clicked() {
                     remove = Some((pad.id.clone(), pad.title.clone()));
                 }
-                if own && may_share && share_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Share with people…").clicked() {
+                if own && may_share && share_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Share with people…")).clicked() {
                     share = Some(pad.clone());
                 }
                 // Its colour, as a bar along the left edge.
@@ -1122,7 +1122,7 @@ impl FileflopApp {
         if foot > 0.0 {
             ui.add_space(6.0);
             let n = self.pads.removed.len();
-            if soft_button(ui, &format!("Removed pads ({n})"), Some(Icon::Trash), &pal, false).on_hover_text("Pads you removed in the last 30 days. They can be brought back.").clicked() {
+            if soft_button(ui, &tf("Removed pads ({n})", &[("n", &n)]), Some(Icon::Trash), &pal, false).on_hover_text(t("Pads you removed in the last 30 days. They can be brought back.")).clicked() {
                 self.pads.show_removed = true;
             }
         }
@@ -1152,7 +1152,7 @@ impl FileflopApp {
         let (mut fold, mut new) = (false, false);
         let Some(pad) = self.pads.open.as_mut() else {
             ui.centered_and_justified(|ui| {
-                ui.label(RichText::new(if self.pads.opening.is_some() || !self.pads.loaded { "Opening…" } else { "Choose a pad from the list, or make a new one." }).font(font(14.0)).color(pal.subtle));
+                ui.label(RichText::new(if self.pads.opening.is_some() || !self.pads.loaded { t("Opening…") } else { t("Choose a pad from the list, or make a new one.") }).font(font(14.0)).color(pal.subtle));
             });
             return;
         };
@@ -1174,22 +1174,22 @@ impl FileflopApp {
         if split {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(RichText::new("Scratchpad").font(font(12.5)).color(pal.faint));
+                ui.label(RichText::new(t("Scratchpad")).font(font(12.5)).color(pal.faint));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    hide = icon_button(ui, Icon::Close, "Close the Scratchpad here (the button in the side list opens it)", &pal, false, true).clicked();
-                    to_full = icon_button(ui, Icon::Open, "The whole view for the Scratchpad", &pal, false, true).clicked();
+                    hide = icon_button(ui, Icon::Close, t("Close the Scratchpad here (the button in the side list opens it)"), &pal, false, true).clicked();
+                    to_full = icon_button(ui, Icon::Open, t("The whole view for the Scratchpad"), &pal, false, true).clicked();
                     ui.add_space(6.0);
                     if owner {
-                        remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
-                        share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
+                        remove = icon_button(ui, Icon::Trash, t("Remove this pad"), &pal, false, true).clicked();
+                        share = may_share && icon_button(ui, Icon::People, t("Share with people…"), &pal, !info.shared_with.is_empty(), true).clicked();
                     } else {
-                        quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
+                        quit = icon_button(ui, Icon::Exit, t("Leave: take it out of your list"), &pal, false, true).clicked();
                     }
-                    to_file = may_upload && icon_button(ui, Icon::Move, "Save a copy in your files…", &pal, false, true).clicked();
-                    download = may_download && icon_button(ui, Icon::Download, "Download this pad as a file", &pal, false, true).clicked();
+                    to_file = may_upload && icon_button(ui, Icon::Move, t("Save a copy in your files…"), &pal, false, true).clicked();
+                    download = may_download && icon_button(ui, Icon::Download, t("Download this pad as a file"), &pal, false, true).clicked();
                     if owner {
-                        history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                        history = icon_button(ui, Icon::Clock, if pad.history_open { t("Hide the history") } else { t("Show the history") }, &pal, pad.history_open, true).clicked();
                     }
                 });
             });
@@ -1197,7 +1197,7 @@ impl FileflopApp {
         // The top line: the title, looking for words, what can be done with the pad, and a save that failed.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if narrow && !split && icon_button(ui, Icon::Left, "All pads", &pal, false, true).clicked() {
+            if narrow && !split && icon_button(ui, Icon::Left, t("All pads"), &pal, false, true).clicked() {
                 back = true;
             }
             let buttons = if split {
@@ -1207,7 +1207,7 @@ impl FileflopApp {
                 (if can_split { 40.0 } else { 0.0 }) + (if owner && may_share { 5.0 } else if owner { 4.0 } else { 3.0 } + if may_download { 1.0 } else { 0.0 }) * 36.0 + 8.0 + if narrow { 40.0 } else if list_shown { 46.0 + 96.0 } else { 86.0 + 96.0 }
             };
             // Only said when it goes wrong: a pad keeps itself, and "Saving…" at every letter only flickered.
-            let state = pad.problem.as_ref().map(|e| format!("Not saved: {e}"));
+            let state = pad.problem.as_ref().map(|e| tf("Not saved: {reason}", &[("reason", e)]));
             let state_width = if state.is_none() { 0.0 } else if narrow { 60.0 } else { 220.0 };
             // Looking for words: a small field in this line, with the count and the arrows once something is typed.
             let finding = !pad.find.query.is_empty();
@@ -1218,7 +1218,7 @@ impl FileflopApp {
             let fixed_title = pad.title.clone();
             let mut fixed_title = fixed_title.as_str();
             let title_text: &mut dyn egui::TextBuffer = if owner { &mut pad.title } else { &mut fixed_title };
-            let r = ui.add(egui::TextEdit::singleline(title_text).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text("Title"));
+            let r = ui.add(egui::TextEdit::singleline(title_text).font(display(18.0)).frame(Frame::NONE).desired_width(title_width).char_limit(MOST_TITLE).hint_text(t("Title")));
             if std::mem::take(&mut pad.focus_title) {
                 r.request_focus();
                 // A name nobody chose yet is selected, so typing takes its place.
@@ -1237,22 +1237,22 @@ impl FileflopApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if can_split {
-                    to_split = icon_button(ui, Icon::Columns, "Beside your files: the pad stays while you browse", &pal, false, true).clicked();
+                    to_split = icon_button(ui, Icon::Columns, t("Beside your files: the pad stays while you browse"), &pal, false, true).clicked();
                     ui.add_space(2.0);
                 }
                 if !narrow {
                     // The list of pads folds away; while it is away, a new pad is made from here.
-                    fold = icon_button(ui, Icon::List, if list_shown { "Hide the list of pads" } else { "Show the list of pads" }, &pal, list_shown, true).clicked();
+                    fold = icon_button(ui, Icon::List, if list_shown { t("Hide the list of pads") } else { t("Show the list of pads") }, &pal, list_shown, true).clicked();
                     if !list_shown {
-                        new = icon_button(ui, Icon::Plus, &format!("New pad ({})", keys_said(ui.ctx()).0), &pal, false, true).clicked();
+                        new = icon_button(ui, Icon::Plus, &tf("New pad ({keys})", &[("keys", &keys_said(ui.ctx()).0)]), &pal, false, true).clicked();
                     }
                     ui.add_space(6.0);
                 }
                 // The whole text to the clipboard: the one thing a pad is most used for, so it has its word on it.
                 let copy_now = if narrow {
-                    icon_button(ui, Icon::Copy, "Copy the text", &pal, false, true)
+                    icon_button(ui, Icon::Copy, t("Copy the text"), &pal, false, true)
                 } else {
-                    soft_button(ui, "Copy", Some(Icon::Copy), &pal, false).on_hover_text("Copy the whole text of this pad")
+                    soft_button(ui, t("Copy"), Some(Icon::Copy), &pal, false).on_hover_text("Copy the whole text of this pad")
                 };
                 if copy_now.clicked() {
                     ui.ctx().copy_text(pad.editor.clone());
@@ -1260,37 +1260,37 @@ impl FileflopApp {
                 }
                 if !split {
                     if owner {
-                        remove = icon_button(ui, Icon::Trash, "Remove this pad", &pal, false, true).clicked();
-                        share = may_share && icon_button(ui, Icon::People, "Share with people…", &pal, !info.shared_with.is_empty(), true).clicked();
+                        remove = icon_button(ui, Icon::Trash, t("Remove this pad"), &pal, false, true).clicked();
+                        share = may_share && icon_button(ui, Icon::People, t("Share with people…"), &pal, !info.shared_with.is_empty(), true).clicked();
                     } else {
-                        quit = icon_button(ui, Icon::Exit, "Leave: take it out of your list", &pal, false, true).clicked();
+                        quit = icon_button(ui, Icon::Exit, t("Leave: take it out of your list"), &pal, false, true).clicked();
                     }
-                    to_file = may_upload && icon_button(ui, Icon::Move, "Save a copy in your files…", &pal, false, true).clicked();
-                    download = may_download && icon_button(ui, Icon::Download, "Download this pad as a file", &pal, false, true).clicked();
+                    to_file = may_upload && icon_button(ui, Icon::Move, t("Save a copy in your files…"), &pal, false, true).clicked();
+                    download = may_download && icon_button(ui, Icon::Download, t("Download this pad as a file"), &pal, false, true).clicked();
                     if owner {
-                        history = icon_button(ui, Icon::Clock, if pad.history_open { "Hide the history" } else { "Show the history" }, &pal, pad.history_open, true).clicked();
+                        history = icon_button(ui, Icon::Clock, if pad.history_open { t("Hide the history") } else { t("Show the history") }, &pal, pad.history_open, true).clicked();
                     }
                 }
                 // How the text is shown, in one small menu.
                 // (Lit while the preview shows, which in a narrow space is in place of the text.)
-                let b = icon_button(ui, Icon::Eye, "How the text is shown", &pal, preview, true);
+                let b = icon_button(ui, Icon::Eye, t("How the text is shown"), &pal, preview, true);
                 egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     ui.set_width(220.0);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    if crate::views::menu_toggle(ui, wrap, "Wrap long lines", &pal) {
+                    if crate::views::menu_toggle(ui, wrap, t("Wrap long lines"), &pal) {
                         view = Some(View::Wrap(!wrap));
                     }
-                    if crate::views::menu_toggle(ui, preview, "Preview as Markdown", &pal) {
+                    if crate::views::menu_toggle(ui, preview, t("Preview as Markdown"), &pal) {
                         view = Some(View::Preview(!preview));
                     }
                     menu_line(ui, &pal);
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
-                        ui.label(RichText::new("Text size").font(font(12.0)).color(pal.faint));
+                        ui.label(RichText::new(t("Text size")).font(font(12.0)).color(pal.faint));
                     });
                     ui.add_space(2.0);
-                    for (n, label) in [(0u8, "Small"), (1, "Normal"), (2, "Large")] {
+                    for (n, label) in [(0u8, t("Small")), (1, t("Normal")), (2, t("Large"))] {
                         if menu_choice(ui, size_choice == n, label, &pal) {
                             view = Some(View::Size(n));
                         }
@@ -1301,8 +1301,8 @@ impl FileflopApp {
                 let find = &mut pad.find;
                 let can = pad.looking.is_none();
                 let find_id = egui::Id::unique("pad-find");
-                let r = ui.add_enabled(can, egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(find_field).margin(egui::Margin::symmetric(10, 7)).hint_text("Find in this pad"));
-                let r = r.on_hover_text("Find in this pad (Ctrl+F). Enter: the next one. Esc: stop looking.");
+                let r = ui.add_enabled(can, egui::TextEdit::singleline(&mut find.query).id(find_id).font(font(13.5)).desired_width(find_field).margin(egui::Margin::symmetric(10, 7)).hint_text(t("Find in this pad")));
+                let r = r.on_hover_text(t("Find in this pad (Ctrl+F). Enter: the next one. Esc: stop looking."));
                 if std::mem::take(&mut find.focus) && can {
                     r.request_focus();
                     // The words from last time are selected, so typing takes their place.
@@ -1324,19 +1324,19 @@ impl FileflopApp {
                 }
                 if finding {
                     let some = !find.hits.is_empty();
-                    if icon_button(ui, Icon::Down, "The next one (Enter)", &pal, false, some).clicked() {
+                    if icon_button(ui, Icon::Down, t("The next one (Enter)"), &pal, false, some).clicked() {
                         find.step = 1;
                     }
-                    if icon_button(ui, Icon::Up, "The one before (Shift+Enter)", &pal, false, some).clicked() {
+                    if icon_button(ui, Icon::Up, t("The one before (Shift+Enter)"), &pal, false, some).clicked() {
                         find.step = -1;
                     }
                     if !narrow {
                         let count = if find.hits.is_empty() {
-                            "Not in this pad".to_string()
+                            t("Not in this pad").to_string()
                         } else if find.hits.len() >= MOST_FINDS {
-                            format!("{} of {MOST_FINDS} or more", find.at + 1)
+                            tf("{n} of {most} or more", &[("n", &(find.at + 1)), ("most", &MOST_FINDS)])
                         } else {
-                            format!("{} of {}", find.at + 1, find.hits.len())
+                            tf("{n} of {all}", &[("n", &(find.at + 1)), ("all", &find.hits.len())])
                         };
                         ui.label(RichText::new(count).font(font(12.5)).color(pal.subtle));
                         ui.add_space(2.0);
@@ -1348,7 +1348,7 @@ impl FileflopApp {
                     let g = elided(ui.painter(), state, font(12.5), pal.danger, ui.available_width().max(20.0));
                     let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
                     ui.painter().galley(rect.min, g, pal.danger);
-                    resp.on_hover_text("Fileflop keeps trying. What you typed stays on this page meanwhile.");
+                    resp.on_hover_text(t("Fileflop keeps trying. What you typed stays on this page meanwhile."));
                 }
             });
         });
@@ -1394,7 +1394,7 @@ impl FileflopApp {
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                 ScrollArea::vertical().id_salt("pad-preview").auto_shrink([false, false]).show(ui, |ui| {
                     if blocks.is_empty() {
-                        ui.label(RichText::new("Nothing to show yet: the pad is empty.").font(font(13.5)).color(pal.faint));
+                        ui.label(RichText::new(t("Nothing to show yet: the pad is empty.")).font(font(13.5)).color(pal.faint));
                     }
                     crate::markdown::show(ui, blocks, &mut crate::markdown::Look { pal, pictures: &mut |_: &str| crate::markdown::Pic::No, ticked: Some(&mut ticked) });
                 });
@@ -1415,14 +1415,14 @@ impl FileflopApp {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let marked = pad.looking_marks.iter().filter(|m| **m).count();
                         let differs = match marked {
-                            0 => "Every line of it is in the pad now.".to_string(),
-                            1 => "The marked line isn't in the pad now.".to_string(),
-                            n => format!("The {n} marked lines aren't in the pad now."),
+                            0 => t("Every line of it is in the pad now.").to_string(),
+                            1 => t("The marked line isn't in the pad now.").to_string(),
+                            n => tf("The {n} marked lines aren't in the pad now.", &[("n", &n)]),
                         };
-                        ui.label(RichText::new(format!("As it was {}. Look only. {differs}", model::full_time(version.at))).font(font(13.0)).color(pal.subtle));
-                        bring_back = soft_button(ui, "Bring this back", Some(Icon::Restore), &pal, false).clicked();
-                        copy = soft_button(ui, "Copy to a new pad", Some(Icon::Copy), &pal, false).clicked();
-                        leave = soft_button(ui, "Back to the pad", None, &pal, false).clicked();
+                        ui.label(RichText::new(tf("As it was {when}. Look only. {differs}", &[("when", &model::full_time(version.at)), ("differs", &differs)])).font(font(13.0)).color(pal.subtle));
+                        bring_back = soft_button(ui, t("Bring this back"), Some(Icon::Restore), &pal, false).clicked();
+                        copy = soft_button(ui, t("Copy to a new pad"), Some(Icon::Copy), &pal, false).clicked();
+                        leave = soft_button(ui, t("Back to the pad"), None, &pal, false).clicked();
                     });
                     ui.add_space(6.0);
                     ScrollArea::vertical().id_salt("pad-version").auto_shrink([false, false]).show(ui, |ui| {
@@ -1510,7 +1510,7 @@ impl FileflopApp {
                                 .desired_rows(rows)
                                 .lock_focus(true)
                                 .layouter(&mut layouter)
-                                .hint_text("Type here. It is kept by itself.")
+                                .hint_text(t("Type here. It is kept by itself."))
                                 .show(ui)
                         })
                         .inner;
@@ -1532,7 +1532,7 @@ impl FileflopApp {
                         if pad.editor.len() > MOST_TEXT {
                             // More than a pad holds: what was typed last isn't taken.
                             pad.editor = pad.client.text.clone();
-                            pad.problem = Some(format!("a pad holds at most {} KB", MOST_TEXT / 1024));
+                            pad.problem = Some(tf("a pad holds at most {kb} KB", &[("kb", &(MOST_TEXT / 1024))]));
                         } else {
                             pad.client.typed(&pad.editor);
                         }
@@ -1598,7 +1598,7 @@ impl FileflopApp {
                         p.rect_filled(rect.expand2(egui::vec2(1.0, 0.0)), 0.0, pal.card);
                         let side = (size + 0.5).min(rect.height() - 2.0);
                         crate::markdown::check_box(p, Rect::from_center_size(rect.center(), egui::vec2(side, side)), done, hit.hovered(), &pal);
-                        if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Untick" } else { "Tick" }).clicked() {
+                        if hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { t("Untick") } else { t("Tick") }).clicked() {
                             tick = Some(at);
                         }
                     }
@@ -1624,7 +1624,7 @@ impl FileflopApp {
                 pad.counted = Some((mark, counts(&pad.editor)));
             }
             let words = match (selected, pad.counted) {
-                (Some((w, c)), _) => format!("Selected: {}", counts_words(w, c)),
+                (Some((w, c)), _) => tf("Selected: {counts}", &[("counts", &counts_words(w, c))]),
                 // (An empty pad says nothing.)
                 (None, Some((_, (_, 0)))) => String::new(),
                 (None, Some((_, (w, c)))) => counts_words(w, c),
@@ -1636,16 +1636,16 @@ impl FileflopApp {
         if history_width > 0.0 {
             let rect = Rect::from_min_max(Pos2::new(body.max.x - history_width, body.min.y), body.max);
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                caption(ui, "History", &pal);
+                caption(ui, t("History"), &pal);
                 ui.add_space(4.0);
-                ui.label(RichText::new("A version is kept a few minutes after you stop typing. All of the last day stay, then one an hour for a month, then one a day.").font(font(12.0)).color(pal.faint));
+                ui.label(RichText::new(t("A version is kept a few minutes after you stop typing. All of the last day stay, then one an hour for a month, then one a day.")).font(font(12.0)).color(pal.faint));
                 ui.add_space(8.0);
                 match &pad.history {
                     None => {
-                        ui.label(RichText::new("Reading…").font(font(13.0)).color(pal.subtle));
+                        ui.label(RichText::new(t("Reading…")).font(font(13.0)).color(pal.subtle));
                     }
                     Some(v) if v.is_empty() => {
-                        ui.label(RichText::new("No versions yet. The first is kept a few minutes after you stop typing.").font(font(13.0)).color(pal.subtle));
+                        ui.label(RichText::new(t("No versions yet. The first is kept a few minutes after you stop typing.")).font(font(13.0)).color(pal.subtle));
                     }
                     Some(versions) => {
                         let shown = pad.looking.as_ref().map(|(v, _)| v.id.clone());
@@ -1661,7 +1661,7 @@ impl FileflopApp {
                                     p.rect_filled(rect, CornerRadius::same(9), pal.hover);
                                 }
                                 p.text(rect.min + egui::vec2(10.0, 14.0), Align2::LEFT_CENTER, model::full_time(v.at), font(13.5), pal.text);
-                                let lines = if v.lines == 1 { "1 line".to_string() } else { format!("{} lines", v.lines) };
+                                let lines = tn(v.lines, "1 line", "{n} lines");
                                 p.text(rect.min + egui::vec2(10.0, 31.0), Align2::LEFT_CENTER, format!("{lines} · {}", model::human_size(v.size)), font(11.5), pal.faint);
                                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     look = Some(v.clone());
@@ -1697,7 +1697,7 @@ impl FileflopApp {
                 let name = if name.is_empty() { "pad".to_string() } else { name };
                 let name = if std::path::Path::new(&name).extension().is_some_and(|e| e == "md" || e == "txt") { name } else { format!("{name}.md") };
                 crate::net::download_text(&name, &pad.editor);
-                self.toast(format!("Downloading \"{name}\""));
+                self.toast(tf("Downloading \"{name}\"", &[("name", &name)]));
             }
         }
         if to_split {
@@ -1740,7 +1740,7 @@ impl FileflopApp {
                 self.pad_restore(&version.id);
             }
             if copy {
-                self.pad_new(&format!("{title} (copy)"), &text);
+                self.pad_new(&tf("{title} (copy)", &[("title", &title)]), &text);
             }
         }
         if to_file {
@@ -1751,7 +1751,7 @@ impl FileflopApp {
             self.pad_ask_share();
         }
         if copied {
-            self.toast("Copied the pad's text.");
+            self.toast(t("Copied the pad's text."));
         }
         if quit {
             self.pad_leave(&id, &title);

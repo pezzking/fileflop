@@ -7,6 +7,7 @@
 use crate::app::FileflopApp;
 use crate::find::{Find, KeyDid};
 use crate::icons::Icon;
+use crate::lang::{t, tf, tn};
 use crate::markdown::{self, Block};
 use crate::mdtools::{self, Tool};
 use crate::model::{self, Entry, Kind};
@@ -214,7 +215,7 @@ impl FileflopApp {
 
     pub fn open_text_editor(&mut self, e: &Entry) {
         if e.size > TEXT_EDIT_MOST {
-            self.oops(format!("\"{}\" is too big to edit here: at most {}. You can still look at it and download it.", e.name, model::human_size(TEXT_EDIT_MOST)));
+            self.oops(tf("\"{name}\" is too big to edit here: at most {size}. You can still look at it and download it.", &[("name", &e.name), ("size", &model::human_size(TEXT_EDIT_MOST))]));
             return;
         }
         let ext = model::ext_of(&e.name);
@@ -403,7 +404,7 @@ impl FileflopApp {
         ui.allocate_ui_with_layout(egui::vec2(width, 56.0), Layout::left_to_right(Align::Center), |ui| {
             ui.add_space(12.0);
             ui.spacing_mut().item_spacing.x = 6.0;
-            if icon_button(ui, Icon::Left, "Close (Esc)", &pal, false, true).clicked() {
+            if icon_button(ui, Icon::Left, t("Close (Esc)"), &pal, false, true).clicked() {
                 close = true;
             }
             let (icon, _) = ui.allocate_exact_size(egui::vec2(26.0, 30.0), Sense::hover());
@@ -414,22 +415,25 @@ impl FileflopApp {
             let (tiny, narrow) = (width < 480.0, width < 700.0);
             let find_tight = width < 950.0;
             let squeezed = (narrow && ed.find.open) || (tiny && ed.find.wanted(ui.ctx(), "edit"));
+            // (The Save button is 76 wide, and wider where the word needs it.)
+            let save_wide = (text_width(ui.painter(), t("Save"), font(14.5)) + 32.0).max(76.0);
+            let save_extra = save_wide - 76.0;
             let find_room = if tiny && !squeezed { 44.0 } else { ed.find.inline_width(find_tight) };
             let buttons = if squeezed {
-                (if tiny { 20.0 } else { 104.0 }) + find_room
+                (if tiny { 20.0 } else { 104.0 + save_extra }) + find_room
             } else {
-                104.0 + find_room + if narrow { 0.0 } else { 44.0 } + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
+                104.0 + save_extra + find_room + if narrow { 0.0 } else { 44.0 } + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
             };
             let room = (ui.available_width() - buttons).max(if squeezed { 36.0 } else { 60.0 });
             let g = elided(ui.painter(), &ed.entry.name, font(16.0), pal.text, room);
             let (r, _) = ui.allocate_exact_size(egui::vec2(g.size().x, 30.0), Sense::hover());
             ui.painter().galley(Pos2::new(r.min.x, r.center().y - g.size().y / 2.0), g, pal.text);
             let state = if ed.saving {
-                "Saving…"
+                t("Saving…")
             } else if changed {
-                "Not saved"
+                t("Not saved")
             } else if !ed.may_save && !ed.loading && ed.failed.is_none() {
-                "Can view"
+                t("Can view")
             } else {
                 ""
             };
@@ -441,26 +445,26 @@ impl FileflopApp {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if ed.may_save && !(squeezed && tiny) {
                     let on = changed && !ed.saving;
-                    let r = ui.add_enabled_ui(on, |ui| primary_button(ui, "Save", None, Some(76.0))).inner;
-                    if r.on_hover_text(if on { "Save (Ctrl+S)" } else { "Nothing to save" }).clicked() && on {
+                    let r = ui.add_enabled_ui(on, |ui| primary_button(ui, t("Save"), None, Some(save_wide))).inner;
+                    if r.on_hover_text(if on { t("Save (Ctrl+S)") } else { t("Nothing to save") }).clicked() && on {
                         save = true;
                     }
                 }
-                if !squeezed && syntax::format(&ed.ext, "").is_some() && !ed.loading && ed.failed.is_none() && soft_button(ui, "Format", None, &pal, false).on_hover_text("Lay it out again, two spaces a level").clicked() {
+                if !squeezed && syntax::format(&ed.ext, "").is_some() && !ed.loading && ed.failed.is_none() && soft_button(ui, t("Format"), None, &pal, false).on_hover_text(t("Lay it out again, two spaces a level")).clicked() {
                     format = true;
                 }
-                if !narrow && !ed.loading && ed.failed.is_none() && icon_button(ui, Icon::Copy, "Copy the text", &pal, false, true).clicked() {
+                if !narrow && !ed.loading && ed.failed.is_none() && icon_button(ui, Icon::Copy, t("Copy the text"), &pal, false, true).clicked() {
                     ui.ctx().copy_text(ed.text.clone());
                     copied = true;
                 }
                 // Finding words: a small field here, always there.
                 if !ed.loading && ed.failed.is_none() {
                     if tiny && !squeezed {
-                        if icon_button(ui, Icon::Search, "Find in the text (Ctrl+F)", &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Search, t("Find in the text (Ctrl+F)"), &pal, false, true).clicked() {
                             ed.open_find();
                         }
                     } else {
-                        ed.find.inline(ui, "edit", "Find in the text", &pal, find_tight);
+                        ed.find.inline(ui, "edit", t("Find in the text"), &pal, find_tight);
                     }
                     // (What is found is in the text, not in the preview a narrow window may be showing.)
                     if ed.find.open {
@@ -481,7 +485,7 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
                 let current = if ed.pane == Pane::Write { "write" } else { "preview" };
-                if let Some(p) = segmented(ui, &[("write", "Write"), ("preview", "Preview")], current, &pal) {
+                if let Some(p) = segmented(ui, &[("write", t("Write")), ("preview", t("Preview"))], current, &pal) {
                     ed.pane = if p == "write" { Pane::Write } else { Pane::Preview };
                     ed.focus = ed.pane == Pane::Write;
                 }
@@ -492,8 +496,8 @@ impl FileflopApp {
         if ed.is_markdown() && ed.may_save && !ed.loading && ed.failed.is_none() && (wide || ed.pane == Pane::Write) {
             egui::Frame::new().inner_margin(Margin { left: 18, right: 18, top: 8, bottom: 0 }).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if let Some(t) = md_tools(ui, &pal) {
-                        ed.tool = Some(t);
+                    if let Some(tool) = md_tools(ui, &pal) {
+                        ed.tool = Some(tool);
                     }
                 });
             });
@@ -521,11 +525,11 @@ impl FileflopApp {
         } else if let Some(why) = ed.failed.clone() {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center(), egui::vec2(area.width().min(460.0), 160.0))));
             child.vertical_centered(|ui| {
-                ui.label(RichText::new("This file can't be edited here").font(display(17.0)).color(pal.text));
+                ui.label(RichText::new(t("This file can't be edited here")).font(display(17.0)).color(pal.text));
                 ui.add_space(6.0);
                 ui.add(egui::Label::new(RichText::new(why).font(font(13.5)).color(pal.subtle)).wrap());
                 ui.add_space(14.0);
-                if soft_button(ui, "Close", None, &pal, false).clicked() {
+                if soft_button(ui, t("Close"), None, &pal, false).clicked() {
                     close = true;
                 }
             });
@@ -562,55 +566,55 @@ impl FileflopApp {
                 let dir = ed.entry.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(egui::vec2(4.0, 6.0))));
                 let mut scroll = ScrollArea::vertical().id_salt("md-preview").auto_shrink([false, false]);
-                let t = &ed.together;
+                let tog = &ed.together;
                 // (Only the side under the mouse leads: else each would answer the other's answer.)
                 let over = ui.rect_contains_pointer(r);
-                let leads = both && !led && !over && ((t.write - was).abs() > 0.5 || t.after_jump > 0);
+                let leads = both && !led && !over && ((tog.write - was).abs() > 0.5 || tog.after_jump > 0);
                 if leads {
-                    let to = if t.write >= t.write_most - 1.0 { t.preview_most } else { across(t.write, &pairs(&begins, &t.tops, t.write_long, t.preview_long)) };
-                    scroll = scroll.vertical_scroll_offset(to.clamp(0.0, t.preview_most));
+                    let to = if tog.write >= tog.write_most - 1.0 { tog.preview_most } else { across(tog.write, &pairs(&begins, &tog.tops, tog.write_long, tog.preview_long)) };
+                    scroll = scroll.vertical_scroll_offset(to.clamp(0.0, tog.preview_most));
                 }
                 let mut tops = Vec::new();
                 let shown = scroll.show(&mut child, |ui| {
                     egui::Frame::new().inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
                         ui.set_max_width(ui.available_width().min(760.0));
                         if blocks.is_empty() {
-                            ui.label(RichText::new("Nothing to show yet.").font(font(13.5)).color(pal.faint));
+                            ui.label(RichText::new(t("Nothing to show yet.")).font(font(13.5)).color(pal.faint));
                         }
                         let mut pictures = |src: &str| self.md_picture(&dir, src);
                         markdown::show_marked(ui, &blocks, &mut markdown::Look { pal, pictures: &mut pictures, ticked: None }, &mut tops);
                     });
                 });
-                let t = &mut ed.together;
-                if t.after_jump > 0 {
-                    t.after_jump -= 1;
+                let tog = &mut ed.together;
+                if tog.after_jump > 0 {
+                    tog.after_jump -= 1;
                     ui.ctx().request_repaint();
                 }
                 let top = shown.inner_rect.min.y - shown.state.clamped_offset().y;
-                t.tops = tops.iter().map(|y| y - top).collect();
-                t.preview_long = shown.content_size.y;
-                t.preview_most = (shown.content_size.y - shown.inner_rect.height()).max(0.0);
+                tog.tops = tops.iter().map(|y| y - top).collect();
+                tog.preview_long = shown.content_size.y;
+                tog.preview_most = (shown.content_size.y - shown.inner_rect.height()).max(0.0);
                 let now = shown.state.clamped_offset().y;
                 // The formatted view was scrolled: the text follows at the next frame.
                 // (It follows until it is there: the text is put in place a frame later than it was asked.)
                 if both && over {
-                    if (now - t.preview).abs() > 0.5 {
-                        t.follows = true;
+                    if (now - tog.preview).abs() > 0.5 {
+                        tog.follows = true;
                     }
-                    if t.follows {
-                        let back: Vec<(f32, f32)> = pairs(&begins, &t.tops, t.write_long, t.preview_long).into_iter().map(|(a, b)| (b, a)).collect();
-                        let to = if now >= t.preview_most - 1.0 { t.write_most } else { across(now, &back) }.clamp(0.0, t.write_most);
-                        if (to - t.write).abs() > 0.5 {
-                            t.set_write = Some(to);
+                    if tog.follows {
+                        let back: Vec<(f32, f32)> = pairs(&begins, &tog.tops, tog.write_long, tog.preview_long).into_iter().map(|(a, b)| (b, a)).collect();
+                        let to = if now >= tog.preview_most - 1.0 { tog.write_most } else { across(now, &back) }.clamp(0.0, tog.write_most);
+                        if (to - tog.write).abs() > 0.5 {
+                            tog.set_write = Some(to);
                             ui.ctx().request_repaint();
                         } else {
-                            t.follows = false;
+                            tog.follows = false;
                         }
                     }
                 } else {
-                    t.follows = false;
+                    tog.follows = false;
                 }
-                t.preview = now;
+                tog.preview = now;
             }
             // ── under the text ──
             let line = Rect::from_min_max(Pos2::new(area.min.x, area.max.y + 6.0), Pos2::new(area.max.x, area.max.y + under));
@@ -618,7 +622,7 @@ impl FileflopApp {
             if let Some(SaveConflict { conflict: kind, text: c }) = ed.conflict.clone() {
                 // (A file that is gone can't be overwritten or read again: the text stays here to copy.)
                 let gone = kind == "gone";
-                let c = if gone { format!("{c} Your text is still here to copy.") } else { c };
+                let c = if gone { tf("{reason} Your text is still here to copy.", &[("reason", &c)]) } else { c };
                 egui::Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.danger)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 4)).show(&mut child, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
@@ -627,10 +631,10 @@ impl FileflopApp {
                             if gone {
                                 return;
                             }
-                            if soft_button(ui, "Overwrite", None, &pal, true).on_hover_text("Save your text over it; what is there now goes to the trash").clicked() {
+                            if soft_button(ui, t("Overwrite"), None, &pal, true).on_hover_text(t("Save your text over it; what is there now goes to the trash")).clicked() {
                                 ed.ask = Some(Ask::Overwrite);
                             }
-                            if soft_button(ui, "Reload", None, &pal, false).on_hover_text("Open the file as it is now").clicked() {
+                            if soft_button(ui, t("Reload"), None, &pal, false).on_hover_text(t("Open the file as it is now")).clicked() {
                                 reload = true;
                             }
                         });
@@ -641,21 +645,21 @@ impl FileflopApp {
             } else if let Some((n, bad)) = &ed.note {
                 note(&mut child, n, *bad, &pal);
             } else if !ed.may_save {
-                small(&mut child, &format!("Can view only: {}", ed.why), &pal);
+                small(&mut child, &tf("Can view only: {reason}", &[("reason", &ed.why)]), &pal);
             }
         }
 
         // ── doing what was asked ──
         if copied {
-            ed.note = Some(("Copied the text.".into(), false));
+            ed.note = Some((t("Copied the text.").into(), false));
         }
         if format {
             if let Some(r) = syntax::format(&ed.ext, &ed.text) {
                 match r {
-                    Ok(t) if t == ed.text => ed.note = Some(("It is laid out already.".into(), false)),
-                    Ok(t) => {
-                        ed.text = t;
-                        ed.note = Some(("Laid out again. Save to keep it.".into(), false));
+                    Ok(done) if done == ed.text => ed.note = Some((t("It is laid out already.").into(), false)),
+                    Ok(done) => {
+                        ed.text = done;
+                        ed.note = Some((t("Laid out again. Save to keep it.").into(), false));
                     }
                     Err(e) => ed.note = Some((e, true)),
                 }
@@ -703,8 +707,8 @@ impl FileflopApp {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(gutter + 8.0);
                 let TextEditor { text, colours, path, .. } = &mut *ed;
-                let (t, a) = (pal.text.to_array(), pal.accent.to_array());
-                let theme_key = [t[0], t[1], t[2], t[3], a[0], a[1], a[2], a[3]];
+                let (ink, accent) = (pal.text.to_array(), pal.accent.to_array());
+                let theme_key = [ink[0], ink[1], ink[2], ink[3], accent[0], accent[1], accent[2], accent[3]];
                 let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
                     let key = (hash(buf.as_str()), wrap.to_bits(), theme_key);
                     match colours {
@@ -831,9 +835,9 @@ impl FileflopApp {
         let pal = self.pal;
         let frame = egui::Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(16)).inner_margin(Margin::same(22));
         let (title, body) = match ask {
-            Ask::Close => ("Close without saving?".to_string(), format!("Your changes to \"{name}\" aren't saved yet.")),
-            Ask::Overwrite => (format!("Overwrite \"{name}\"?"), "Someone changed it since you opened it. Your text takes its place; what is there now goes to the trash.".to_string()),
-            Ask::Reload => (format!("Reload \"{name}\"?"), "The file is opened again as it is now. Your changes that aren't saved are lost.".to_string()),
+            Ask::Close => (t("Close without saving?").to_string(), tf("Your changes to \"{name}\" aren't saved yet.", &[("name", &name)])),
+            Ask::Overwrite => (tf("Overwrite \"{name}\"?", &[("name", &name)]), t("Someone changed it since you opened it. Your text takes its place; what is there now goes to the trash.").to_string()),
+            Ask::Reload => (tf("Reload \"{name}\"?", &[("name", &name)]), t("The file is opened again as it is now. Your changes that aren't saved are lost.").to_string()),
         };
         let mut answer: Option<&str> = None;
         let modal = egui::Modal::new(egui::Id::unique("text-editor-question")).frame(frame).backdrop_color(egui::Color32::from_black_alpha(if pal.dark { 150 } else { 90 })).show(ctx, |ui| {
@@ -847,25 +851,25 @@ impl FileflopApp {
                 match ask {
                     Ask::Close => {
                         let may_save = self.text_editor.as_ref().map(|e| e.may_save).unwrap_or(false);
-                        if may_save && primary_button(ui, "Save", None, None).clicked() {
+                        if may_save && primary_button(ui, t("Save"), None, None).clicked() {
                             answer = Some("save");
                         }
-                        if soft_button(ui, "Close without saving", None, &pal, true).clicked() {
+                        if soft_button(ui, t("Close without saving"), None, &pal, true).clicked() {
                             answer = Some("drop");
                         }
                     }
                     Ask::Overwrite => {
-                        if soft_button(ui, "Overwrite", None, &pal, true).clicked() {
+                        if soft_button(ui, t("Overwrite"), None, &pal, true).clicked() {
                             answer = Some("overwrite");
                         }
                     }
                     Ask::Reload => {
-                        if soft_button(ui, "Reload", None, &pal, true).clicked() {
+                        if soft_button(ui, t("Reload"), None, &pal, true).clicked() {
                             answer = Some("reload");
                         }
                     }
                 }
-                if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                if soft_button(ui, t("Cancel"), None, &pal, false).clicked() {
                     answer = Some("cancel");
                 }
             });
@@ -962,31 +966,31 @@ fn md_tools(ui: &mut Ui, pal: &Pal) -> Option<Tool> {
             picked = Some(tool);
         }
     };
-    button(ui, Mark::Words("B"), "Bold (Ctrl+B)", Tool::Bold);
-    button(ui, Mark::Italic, "Italic (Ctrl+I)", Tool::Italic);
-    button(ui, Mark::Struck, "Struck through", Tool::Strike);
-    button(ui, Mark::Angles, "Code, inside a line", Tool::Code);
+    button(ui, Mark::Words("B"), t("Bold (Ctrl+B)"), Tool::Bold);
+    button(ui, Mark::Italic, t("Italic (Ctrl+I)"), Tool::Italic);
+    button(ui, Mark::Struck, t("Struck through"), Tool::Strike);
+    button(ui, Mark::Angles, t("Code, inside a line"), Tool::Code);
     gap(ui);
-    button(ui, Mark::Words("H1"), "Heading", Tool::Heading(1));
-    button(ui, Mark::Words("H2"), "Smaller heading", Tool::Heading(2));
-    button(ui, Mark::Words("H3"), "Smallest heading", Tool::Heading(3));
+    button(ui, Mark::Words("H1"), t("Heading"), Tool::Heading(1));
+    button(ui, Mark::Words("H2"), t("Smaller heading"), Tool::Heading(2));
+    button(ui, Mark::Words("H3"), t("Smallest heading"), Tool::Heading(3));
     gap(ui);
-    button(ui, Mark::Icon(Icon::List), "List", Tool::Bullets);
-    button(ui, Mark::Words("1."), "Numbered list", Tool::Numbers);
-    button(ui, Mark::Icon(Icon::Check), "List of things to do", Tool::Tasks);
-    button(ui, Mark::Quote, "Quote", Tool::Quote);
+    button(ui, Mark::Icon(Icon::List), t("List"), Tool::Bullets);
+    button(ui, Mark::Words("1."), t("Numbered list"), Tool::Numbers);
+    button(ui, Mark::Icon(Icon::Check), t("List of things to do"), Tool::Tasks);
+    button(ui, Mark::Quote, t("Quote"), Tool::Quote);
     gap(ui);
-    button(ui, Mark::Icon(Icon::Link), "Link", Tool::Link);
-    button(ui, Mark::Code("{ }"), "Block of code", Tool::CodeBlock);
-    button(ui, Mark::Rule, "Line across", Tool::Rule);
+    button(ui, Mark::Icon(Icon::Link), t("Link"), Tool::Link);
+    button(ui, Mark::Code("{ }"), t("Block of code"), Tool::CodeBlock);
+    button(ui, Mark::Rule, t("Line across"), Tool::Rule);
     // A table: its size is picked from a grid.
-    let table = tool_button(ui, Mark::Icon(Icon::Grid), "Table", pal);
+    let table = tool_button(ui, Mark::Icon(Icon::Grid), t("Table"), pal);
     egui::Popup::menu(&table).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         const COLS: usize = 8;
         const ROWS: usize = 6;
         const CELL: f32 = 22.0;
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 6.0);
-        ui.label(RichText::new("New table").font(font(12.5)).color(pal.subtle));
+        ui.label(RichText::new(t("New table")).font(font(12.5)).color(pal.subtle));
         let (r, resp) = ui.allocate_exact_size(egui::vec2(COLS as f32 * CELL, ROWS as f32 * CELL), Sense::click());
         let over = resp.hover_pos().map(|p| ((((p.x - r.min.x) / CELL) as usize).min(COLS - 1) + 1, (((p.y - r.min.y) / CELL) as usize).min(ROWS - 1) + 1));
         for row in 0..ROWS {
@@ -997,8 +1001,8 @@ fn md_tools(ui: &mut Ui, pal: &Pal) -> Option<Tool> {
             }
         }
         let words = match over {
-            Some((c, r)) => format!("{c} {} wide, {r} {} under the headings", if c == 1 { "column" } else { "columns" }, if r == 1 { "row" } else { "rows" }),
-            None => "Point at how big it should be.".to_string(),
+            Some((c, r)) => tf("{columns} wide, {rows} under the headings", &[("columns", &tn(c, "1 column", "{n} columns")), ("rows", &tn(r, "1 row", "{n} rows"))]),
+            None => t("Point at how big it should be.").to_string(),
         };
         ui.label(RichText::new(words).font(font(12.5)).color(pal.text));
         if resp.clicked() {

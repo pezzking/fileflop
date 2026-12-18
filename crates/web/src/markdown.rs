@@ -2,6 +2,7 @@
 //! with egui in the theme's colours. HTML written in the Markdown is shown as text, never used; links open in a
 //! new tab, and only http, https and mailto addresses are links at all.
 
+use crate::lang::t;
 use crate::syntax::{self, Lang};
 use crate::theme::{display, font, mix, mono, Pal, BODY_WEIGHT};
 use eframe::egui::{self, text::LayoutJob, Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, TextFormat, Ui};
@@ -562,7 +563,7 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
                             let r = Rect::from_center_size(Pos2::new(g.min.x + 8.0, g.center().y), egui::vec2(14.0, 14.0));
                             check_box(p, r, done, clickable && resp.hovered(), &pal);
                             if clickable {
-                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Untick" } else { "Tick" });
+                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { t("Untick") } else { t("Tick") });
                                 if resp.clicked() {
                                     if let (Some(t), Some(at)) = (look.ticked.as_deref_mut(), item.task_at) {
                                         *t = Some(at);
@@ -614,11 +615,11 @@ fn block(ui: &mut Ui, b: &Block, look: &mut Look, n: usize, depth: usize) {
             Pic::Waiting => {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(320.0), 120.0), Sense::hover());
                 ui.painter().rect(r, CornerRadius::same(10), code_fill(&pal), Stroke::new(1.0, pal.border), StrokeKind::Inside);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, if alt.is_empty() { "Picture…" } else { alt.as_str() }, font(13.0), pal.faint);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, if alt.is_empty() { t("Picture…") } else { alt.as_str() }, font(13.0), pal.faint);
             }
             Pic::No => {
                 // The picture's words instead, as a link to it when it is on the web.
-                let words_of = if alt.trim().is_empty() { "Picture".to_string() } else { alt.clone() };
+                let words_of = if alt.trim().is_empty() { t("Picture").to_string() } else { alt.clone() };
                 let link = link.clone();
                 let run = Run { text: format!("[{words_of}]"), em: link.is_none(), dead_link: link.is_none(), link, ..Default::default() };
                 words(ui, &[run], BODY, false, pal.subtle, &pal);
@@ -654,7 +655,7 @@ fn code_card(ui: &mut Ui, lang: Lang, text: &str, pal: &Pal, id: (&str, usize, u
     ui.painter().rect(spot, CornerRadius::same(7), if over { pal.hover } else { code_fill(pal) }, Stroke::new(1.0, if over { pal.border } else { egui::Color32::TRANSPARENT }), egui::StrokeKind::Inside);
     let (icon, ink) = if done { (crate::icons::Icon::Check, pal.accent) } else { (crate::icons::Icon::Copy, if over { pal.text } else { pal.faint }) };
     crate::icons::draw(ui.painter(), spot.shrink(6.0), icon, ink);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { "Copied" } else { "Copy this code" });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if done { t("Copied") } else { t("Copy this code") });
 }
 
 fn table(ui: &mut Ui, align: &[Align], head: &[Vec<Run>], rows: &[Vec<Vec<Run>>], pal: &Pal, id: (usize, usize)) {

@@ -3,6 +3,7 @@
 //! meaning is on, for pads about the same thing.
 
 use crate::app::FileflopApp;
+use crate::lang::{t, tf};
 use crate::net;
 use fileflop_shared::pad::{pad_matches, PadInfo};
 use fileflop_shared::search::{PadAnswer, PadHit};
@@ -98,7 +99,7 @@ impl FileflopApp {
             return None;
         }
         let h = f.near.iter().find(|h| h.id == pad.id)?;
-        Some(if h.text.is_empty() { "By meaning".into() } else { format!("By meaning · {}", h.text) })
+        Some(if h.text.is_empty() { t("By meaning").into() } else { tf("By meaning · {text}", &[("text", &h.text)]) })
     }
 
     /// Words under the pads found.
@@ -107,11 +108,11 @@ impl FileflopApp {
         if self.pads.filter.trim().is_empty() {
             None
         } else if f.waiting || f.asked != self.pads.filter.trim() {
-            none.then_some("Looking…")
+            none.then_some(t("Looking…"))
         } else if f.away {
-            Some("Search by meaning doesn't answer now. Only words were looked for.")
+            Some(t("Search by meaning doesn't answer now. Only words were looked for."))
         } else {
-            none.then_some("No pad found.")
+            none.then_some(t("No pad found."))
         }
     }
 }

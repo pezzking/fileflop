@@ -6,6 +6,7 @@
 //! there, and gives nobody else a way to it. Pasting is caught in `static/start.js`.
 
 use crate::app::{FileflopApp, Place};
+use crate::lang::{t, tf};
 use crate::net::{self, Body};
 use fileflop_shared::api::{OpResult, RootKind};
 use fileflop_shared::pad::PAD_FOLDER;
@@ -48,7 +49,7 @@ impl FileflopApp {
     /// Every frame: tells start.js whether a paste of files is the page's.
     pub fn pad_paste_switch(&self) {
         let on = self.pad_takes_files();
-        if TAKES.with(|t| t.replace(on)) != on {
+        if TAKES.with(|cell| cell.replace(on)) != on {
             net::takes_paste(on);
         }
     }
@@ -78,20 +79,20 @@ impl FileflopApp {
             return;
         }
         let Some(pad) = self.pads.open.as_ref() else {
-            return self.oops("Open a pad first.");
+            return self.oops(t("Open a pad first."));
         };
         let (pad_id, info, looking) = (pad.client.pad.clone(), pad.info.clone(), pad.looking_back());
         if info.read_only {
-            return self.oops("You can only read this pad.");
+            return self.oops(t("You can only read this pad."));
         }
         if looking {
-            return self.oops("An earlier version is shown. Close it first.");
+            return self.oops(t("An earlier version is shown. Close it first."));
         }
         if !self.may().upload {
-            return self.oops("You may not upload files. Ask an admin.");
+            return self.oops(t("You may not upload files. Ask an admin."));
         }
         let Some(home) = self.roots.iter().find(|r| r.kind == RootKind::Home) else {
-            return self.oops("You have no \"My files\" to keep it in. Ask an admin.");
+            return self.oops(t("You have no \"My files\" to keep it in. Ask an admin."));
         };
         let (root, home_name) = (home.id.clone(), home.name.clone());
         let shared = !info.from.is_empty() || !info.shared_with.is_empty();
@@ -125,22 +126,22 @@ impl FileflopApp {
         let (signed_out, result) = crate::app::answer_of(answer);
         if signed_out && self.user.is_some() {
             self.signed_out();
-            self.sign_in.error = Some("You were signed out. Please sign in again.".into());
+            self.sign_in.error = Some(t("You were signed out. Please sign in again.").into());
             return;
         }
-        let path = match result.and_then(|bytes| serde_json::from_slice::<OpResult>(&bytes).map_err(|_| "The server's answer couldn't be read.".to_string())) {
+        let path = match result.and_then(|bytes| serde_json::from_slice::<OpResult>(&bytes).map_err(|_| t("The server's answer couldn't be read.").to_string())) {
             Ok(done) => done.select.first().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
-            Err(e) => return self.oops(format!("Nothing was put into the pad: {e}")),
+            Err(e) => return self.oops(tf("Nothing was put into the pad: {reason}", &[("reason", &e)])),
         };
         // "My files/Scratchpad/Pasted picture.png": plain words, no link.
         let line = format!("{home_name}{path}");
         let place = format!("{home_name}/{PAD_FOLDER}");
         if !self.pad_insert_line(pad, &line) {
-            self.toast(format!("Kept in {place}. The pad was closed, so nothing was put in."));
+            self.toast(tf("Kept in {place}. The pad was closed, so nothing was put in.", &[("place", &place)]));
         } else if shared {
-            self.toast(format!("Kept in {place}. Only you can open it."));
+            self.toast(tf("Kept in {place}. Only you can open it.", &[("place", &place)]));
         } else {
-            self.toast(format!("Kept in {place}."));
+            self.toast(tf("Kept in {place}.", &[("place", &place)]));
         }
     }
 }

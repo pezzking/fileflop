@@ -1,6 +1,7 @@
 //! Small drawn controls shared by Fileflop's screens.
 
 use crate::icons::{self, Icon};
+use crate::lang::{t, tf};
 use crate::theme::{display, font, mono, Pal};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui};
 use std::sync::Arc;
@@ -225,14 +226,14 @@ pub fn save_bar(ui: &mut Ui, failed: bool, pal: &Pal) -> Option<bool> {
         let (r, _) = ui.allocate_exact_size(egui::vec2(6.0, 20.0), Sense::hover());
         ui.painter().circle_filled(r.center(), 3.0, if failed { pal.danger } else { pal.accent });
         ui.add_space(2.0);
-        let (words, ink) = if failed { ("Not saved: see above", pal.danger) } else if narrow { ("Unsaved", pal.text) } else { ("Unsaved changes", pal.text) };
+        let (words, ink) = if failed { (t("Not saved: see above"), pal.danger) } else if narrow { (t("Unsaved"), pal.text) } else { (t("Unsaved changes"), pal.text) };
         ui.label(RichText::new(words).font(font(13.5)).color(ink));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if primary_button(ui, "Save", None, None).on_hover_text("Ctrl+S, or Cmd+S on a Mac").clicked() {
+            if primary_button(ui, t("Save"), None, None).on_hover_text(t("Ctrl+S, or Cmd+S on a Mac")).clicked() {
                 out = Some(true);
             }
-            if soft_button(ui, "Discard", None, pal, false).clicked() {
+            if soft_button(ui, t("Discard"), None, pal, false).clicked() {
                 out = Some(false);
             }
         });
@@ -302,7 +303,7 @@ pub fn chip(ui: &mut Ui, text: &str, pal: &Pal, removable: bool) -> bool {
     if removable {
         let x = Rect::from_center_size(Pos2::new(rect.max.x - 13.0, rect.center().y), egui::vec2(9.0, 9.0));
         icons::draw(p, x, Icon::Close, if resp.hovered() { pal.text } else { pal.accent });
-        return resp.on_hover_text("Remove this tag").clicked();
+        return resp.on_hover_text(t("Remove this tag")).clicked();
     }
     false
 }
@@ -559,7 +560,7 @@ pub fn locked_field(ui: &mut Ui, label: &str, value: &str, secret: bool, var: Op
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
     let p = ui.painter();
     p.rect(rect, CornerRadius::same(6), pal.raised, Stroke::NONE, StrokeKind::Inside);
-    let (text, color) = if secret { ("Set", pal.subtle) } else if value.is_empty() { ("Empty", pal.faint) } else { (value, pal.text) };
+    let (text, color) = if secret { (t("Set"), pal.subtle) } else if value.is_empty() { (t("Empty"), pal.faint) } else { (value, pal.text) };
     // (The value keeps at least half the field, and all of itself when it is short.)
     let need = text_width(p, text, font(14.0)) + 20.0;
     let keep = need.min(rect.width() / 2.0).max(20.0);
@@ -694,7 +695,7 @@ pub fn status_tag(ui: &mut Ui, text: &str, good: bool, pal: &Pal) -> Response {
 
 /// Where a row's buttons would be when the environment sets it: a "from environment" tag, its variable on hover.
 pub fn env_tag(ui: &mut Ui, tip: &str, pal: &Pal) {
-    tag_ink(ui, "from environment", pal.subtle, pal).on_hover_text(tip);
+    tag_ink(ui, t("from environment"), pal.subtle, pal).on_hover_text(tip);
 }
 
 /// The first row of a list card: a few grey words (how many there are) and, at the right, the main button
@@ -720,7 +721,7 @@ pub fn form_buttons(ui: &mut Ui, ok: &str, pal: &Pal) -> (bool, bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         out.0 |= primary_button(ui, ok, Some(Icon::Plus), None).clicked();
-        out.1 = soft_button(ui, "Cancel", None, pal, false).clicked();
+        out.1 = soft_button(ui, t("Cancel"), None, pal, false).clicked();
     });
     out
 }
@@ -955,7 +956,7 @@ pub fn revoke_step(ui: &mut Ui, button: &str, what: &str, pal: &Pal) -> Option<b
         ui.set_min_width(ui.available_width());
         // (The words on a line of their own when they don't fit beside the buttons, so none wraps around them.)
         let words = text_width(ui.painter(), what, font(12.5));
-        let buttons = text_width(ui.painter(), button, font(14.0)) + text_width(ui.painter(), "Cancel", font(14.0)) + 110.0;
+        let buttons = text_width(ui.painter(), button, font(14.0)) + text_width(ui.painter(), t("Cancel"), font(14.0)) + 110.0;
         let fits = words + buttons <= ui.available_width();
         if !fits {
             ui.label(RichText::new(what).font(font(12.5)).color(pal.text));
@@ -969,7 +970,7 @@ pub fn revoke_step(ui: &mut Ui, button: &str, what: &str, pal: &Pal) -> Option<b
             if soft_button(ui, button, Some(Icon::Trash), pal, true).clicked() {
                 out = Some(true);
             }
-            if soft_button(ui, "Cancel", None, pal, false).clicked() {
+            if soft_button(ui, t("Cancel"), None, pal, false).clicked() {
                 out = Some(false);
             }
         });
@@ -989,7 +990,7 @@ pub fn more_about(ui: &mut Ui, id: &str, pal: &Pal, add: impl FnOnce(&mut Ui)) {
     let key = egui::Id::unique(("more-about", id));
     let open = ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
     ui.add_space(4.0);
-    if soft_button(ui, "More about this", Some(if open { Icon::Up } else { Icon::Down }), pal, false).clicked() {
+    if soft_button(ui, t("More about this"), Some(if open { Icon::Up } else { Icon::Down }), pal, false).clicked() {
         ui.ctx().data_mut(|d| d.insert_temp(key, !open));
     }
     if open {
@@ -1055,7 +1056,7 @@ pub fn title_row(ui: &mut Ui, title: &str, tags: &[(String, Color32)], pencil: O
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
         ui.add(egui::Label::new(RichText::new(title).font(display(22.0)).color(pal.text)).wrap());
         if let Some(p) = pencil {
-            if icon_button(ui, Icon::Pencil, "Rename", pal, false, true).clicked() {
+            if icon_button(ui, Icon::Pencil, t("Rename"), pal, false, true).clicked() {
                 *p = true;
             }
         }
@@ -1154,7 +1155,7 @@ pub fn caption_tag(ui: &mut Ui, text: &str, state: Option<(&str, Color32)>, pal:
 
 /// A folder of the server that was chosen, or that none is yet.
 pub fn folder_line(ui: &mut Ui, folder: &Option<String>, pal: &Pal) {
-    let text = folder.clone().unwrap_or_else(|| "No folder chosen yet".into());
+    let text = folder.clone().unwrap_or_else(|| t("No folder chosen yet").into());
     ui.add(egui::Label::new(RichText::new(text).font(mono(12.0)).color(if folder.is_some() { pal.text } else { pal.faint })).wrap());
 }
 
@@ -1176,10 +1177,10 @@ pub fn rating_marks(ui: &mut Ui, current: u8, pal: &Pal, enabled: bool) -> Optio
         }
     }
     let words = match (enabled, current) {
-        (true, 0) => "Click to rate, one to five".to_string(),
-        (true, n) => format!("Rated {n} of 5. Click it again to take it away"),
-        (false, 0) => "No rating".to_string(),
-        (false, n) => format!("Rated {n} of 5"),
+        (true, 0) => t("Click to rate, one to five").to_string(),
+        (true, n) => tf("Rated {n} of 5. Click it again to take it away", &[("n", &n)]),
+        (false, 0) => t("No rating").to_string(),
+        (false, n) => tf("Rated {n} of 5", &[("n", &n)]),
     };
     let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }.on_hover_text(words);
     if enabled && resp.clicked() {
@@ -1244,13 +1245,13 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
     let button = ui
         .allocate_ui_with_layout(egui::vec2(ui.available_width(), 34.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let button = icon_button(ui, Icon::Calendar, "Pick a day", pal, false, true);
+            let button = icon_button(ui, Icon::Calendar, t("Pick a day"), pal, false, true);
             ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)).text_color_opt(odd.then_some(pal.danger)));
             button
         })
         .inner;
     if odd {
-        ui.label(RichText::new("A day is written like 2027-03-31.").font(font(12.0)).color(pal.danger));
+        ui.label(RichText::new(t("A day is written like 2027-03-31.")).font(font(12.0)).color(pal.danger));
     } else if let Some(d) = chosen {
         // What was typed, read back in words, so a slip shows.
         let words = crate::lang::tf("{weekday} {day} {month} {year}", &[("weekday", &fileflop_shared::words::day(d.weekday().num_days_from_monday())), ("day", &d.day()), ("month", &fileflop_shared::words::month(d.month())), ("year", &d.year())]);
@@ -1264,12 +1265,12 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
         let start = chosen.filter(|d| *d >= today).unwrap_or(today).with_day(1).unwrap_or(today);
         let mut month: NaiveDate = ui.memory(|m| m.data.get_temp(month_id)).unwrap_or(start);
         ui.horizontal(|ui| {
-            if icon_button(ui, Icon::Left, "The month before", pal, false, true).clicked() {
+            if icon_button(ui, Icon::Left, t("The month before"), pal, false, true).clicked() {
                 month = month.checked_sub_months(Months::new(1)).unwrap_or(month);
             }
             let (r, _) = ui.allocate_exact_size(egui::vec2(7.0 * 34.0 - 64.0, 32.0), Sense::hover());
             ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::lang::tf("{month} {year}", &[("month", &fileflop_shared::words::month(month.month())), ("year", &month.year())]), font(14.0), pal.text);
-            if icon_button(ui, Icon::Right, "The month after", pal, false, true).clicked() {
+            if icon_button(ui, Icon::Right, t("The month after"), pal, false, true).clicked() {
                 month = month.checked_add_months(Months::new(1)).unwrap_or(month);
             }
         });
@@ -1320,12 +1321,12 @@ pub fn date_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pal:
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            for (words, months) in [("In a month", 1), ("In 3 months", 3), ("In a year", 12)] {
+            for (words, months) in [(t("In a month"), 1), (t("In 3 months"), 3), (t("In a year"), 12)] {
                 if soft_button(ui, words, None, pal, false).clicked() {
                     picked = Some(today.checked_add_months(Months::new(months)));
                 }
             }
-            if soft_button(ui, "Never", None, pal, false).clicked() {
+            if soft_button(ui, t("Never"), None, pal, false).clicked() {
                 picked = Some(None);
             }
         });

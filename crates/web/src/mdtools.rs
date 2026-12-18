@@ -3,6 +3,8 @@
 //! table, a line). Each takes the text and what is chosen in it, and gives the new text and what is chosen
 //! then. Places are counted in characters, as the text area counts them.
 
+use crate::lang::{t, tf};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     Bold,
@@ -36,10 +38,10 @@ pub fn apply(text: &str, chosen: (usize, usize), tool: Tool) -> (String, (usize,
     let a = byte_of(text, chosen.0.min(chosen.1));
     let b = byte_of(text, chosen.0.max(chosen.1));
     let (new, (x, y)) = match tool {
-        Tool::Bold => around(text, a, b, "**", "bold text"),
-        Tool::Italic => around(text, a, b, "*", "italic text"),
-        Tool::Strike => around(text, a, b, "~~", "struck text"),
-        Tool::Code => around(text, a, b, "`", "code"),
+        Tool::Bold => around(text, a, b, "**", t("bold text")),
+        Tool::Italic => around(text, a, b, "*", t("italic text")),
+        Tool::Strike => around(text, a, b, "~~", t("struck text")),
+        Tool::Code => around(text, a, b, "`", t("code")),
         Tool::Heading(_) | Tool::Bullets | Tool::Numbers | Tool::Tasks | Tool::Quote => before_lines(text, a, b, tool),
         Tool::Link => link(text, a, b),
         Tool::CodeBlock => code_block(text, a, b),
@@ -222,14 +224,16 @@ fn before_lines(text: &str, a: usize, b: usize, tool: Tool) -> (String, (usize, 
 fn link(text: &str, a: usize, b: usize) -> (String, (usize, usize)) {
     const ADDRESS: &str = "https://";
     let inner = &text[a..b];
+    // (What stands where the words of the link go.)
+    let word = t("text");
     if inner.is_empty() {
-        let new = format!("{}[text]({ADDRESS}){}", &text[..a], &text[b..]);
-        return (new, (a + 1, a + 5));
+        let new = format!("{}[{word}]({ADDRESS}){}", &text[..a], &text[b..]);
+        return (new, (a + 1, a + 1 + word.len()));
     }
     // (Something that is an address already: that is where the link leads, and its words are to write.)
     if inner.starts_with("http://") || inner.starts_with("https://") {
-        let new = format!("{}[text]({inner}){}", &text[..a], &text[b..]);
-        return (new, (a + 1, a + 5));
+        let new = format!("{}[{word}]({inner}){}", &text[..a], &text[b..]);
+        return (new, (a + 1, a + 1 + word.len()));
     }
     let new = format!("{}[{inner}]({ADDRESS}){}", &text[..a], &text[b..]);
     let at = a + 1 + inner.len() + 2;
@@ -238,7 +242,7 @@ fn link(text: &str, a: usize, b: usize) -> (String, (usize, usize)) {
 
 fn code_block(text: &str, a: usize, b: usize) -> (String, (usize, usize)) {
     let inner = &text[a..b];
-    let body = if inner.is_empty() { "code" } else { inner.trim_end_matches('\n') };
+    let body = if inner.is_empty() { t("code") } else { inner.trim_end_matches('\n') };
     let before = if a == 0 || text[..a].ends_with('\n') { "" } else { "\n" };
     let after = if text[b..].is_empty() || text[b..].starts_with('\n') { "" } else { "\n" };
     let new = format!("{}{before}```\n{body}\n```{after}{}", &text[..a], &text[b..]);
@@ -249,11 +253,11 @@ fn code_block(text: &str, a: usize, b: usize) -> (String, (usize, usize)) {
 /// A table of `rows` empty rows under a heading row, and the first heading's words (to choose them).
 fn table(rows: usize, cols: usize) -> (String, String) {
     let (rows, cols) = (rows.clamp(1, 50), cols.clamp(1, 20));
-    let heads: Vec<String> = (1..=cols).map(|c| format!("Column {c}")).collect();
+    let heads: Vec<String> = (1..=cols).map(|c| tf("Column {n}", &[("n", &c)])).collect();
     let line = |cells: Vec<String>| format!("| {} |", cells.join(" | "));
-    let mut out = vec![line(heads.clone()), line(heads.iter().map(|h| "-".repeat(h.len())).collect())];
+    let mut out = vec![line(heads.clone()), line(heads.iter().map(|h| "-".repeat(h.chars().count())).collect())];
     for _ in 0..rows {
-        out.push(line(heads.iter().map(|h| " ".repeat(h.len())).collect()));
+        out.push(line(heads.iter().map(|h| " ".repeat(h.chars().count())).collect()));
     }
     (out.join("\n"), heads[0].clone())
 }
