@@ -5,6 +5,8 @@
 #![cfg(any(target_arch = "wasm32", feature = "picture"))]
 
 mod admin;
+// Plan 052: every place has an address.
+mod address;
 mod app;
 mod brand;
 mod collections;

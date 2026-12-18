@@ -93,6 +93,9 @@
 //! FILEFLOP_SHOT_ROOM=10|95|counting|disk|disk-full: made-up figures at the foot of the side list (10 % or 95 % of a
 //! 50 GB quota, a quota not counted yet, a disk with no quota, nearly full); with ",sealed" or ",open" the lock says
 //! encrypted or not, with ",converting" that what was there before is being encrypted now (room.rs).
+//! FILEFLOP_SHOT_ADDRESS=<address>: the page opened at that address (what follows `#`, address.rs), as a browser
+//! would; `{home}` in it is the id of the first place ("/files/{home}/Projects?select=Website"). The address and
+//! the tab's title the page ends at are written out.
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};
@@ -1178,6 +1181,10 @@ impl eframe::App for Taker {
                 Ok(p) if p.starts_with("panel:") => self.app.open_panel(Some(&p["panel:".len()..])),
                 _ => {}
             }
+            if let Ok(a) = std::env::var("FILEFLOP_SHOT_ADDRESS") {
+                let home = self.app.roots.first().map(|r| r.id.clone()).unwrap_or_default();
+                self.app.go_address(&a.replace("{home}", &home));
+            }
             match std::env::var("FILEFLOP_SHOT_DIALOG_FIRST") {
                 Ok(first) => {
                     self.app.dialog = shot_dialog(&self.app, &first);
@@ -1244,6 +1251,10 @@ impl eframe::App for Taker {
         }
         if self.frames >= FRAMES.max(after_clicks) && (self.app.settled() || self.started.elapsed() > WAIT_FOR_SERVER) {
             self.asked = true;
+            if std::env::var("FILEFLOP_SHOT_ADDRESS").is_ok() {
+                let at = self.app.where_now().map(|w| crate::address::to_address(&w)).unwrap_or_default();
+                eprintln!("address: #{at}\ntitle: {}", self.app.address_title());
+            }
             let (file, outcome, wake) = (self.file.clone(), self.outcome.clone(), ctx.clone());
             ctx.request_screenshot(move |image| {
                 let (w, h) = (image.width() as u32, image.height() as u32);

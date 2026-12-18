@@ -1581,6 +1581,10 @@ impl FileflopApp {
             self.toast(if names.len() == 1 { tf("Copied: {name}", &[("name", &names[0])]) } else { tf("Copied {n} names", &[("n", &names.len())]) });
             ui.ctx().copy_text(names.join("\n"));
         }
+        // Its address in Fileflop, for someone who may see it too (plan 052): no sharing link.
+        if one && self.address_of(e).is_some() && menu_row(ui, Icon::Copy, t("Copy address"), &pal, false) {
+            self.copy_address(e);
+        }
         if one && menu_row(ui, Icon::Pencil, t("Rename…"), &pal, false) {
             self.actions.push(Action::AskRename(e.path.clone()));
         }
@@ -1896,6 +1900,9 @@ impl FileflopApp {
                 }
                 if self.may_tab(&e) && icon_button(ui, Icon::Open, t("Open in a new tab"), &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
+                }
+                if self.address_of(&e).is_some() && icon_button(ui, Icon::Copy, t("Copy address"), &pal, false, true).clicked() {
+                    self.copy_address(&e);
                 }
             });
             self.edit_button(ui, &e);
