@@ -2262,6 +2262,7 @@ fn the_server_lets_in_only_who_signed_in() {
     crate::room_tests::quotas_hold(port, &root, home_id, &session, &member);
 
     crate::usage::tests::usage_holds(port, &session, &member);
+    crate::upload_pieces_tests::pieces_hold(port, &root, home_id, &session, &member);
 
     crate::control::tests::the_control_panel_holds(port, home_id, &session, &member);
 

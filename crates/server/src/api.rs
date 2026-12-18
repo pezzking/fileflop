@@ -35,13 +35,13 @@ pub(crate) const NO_HOME: &str = "My files is switched off here: work in the sha
 const NO_PURGE: &str = "You may not empty the trash or delete things for good. Ask an admin.";
 const GONE: &str = "That isn't there any more.";
 
-fn bad(text: impl AsRef<str>) -> Answer {
+pub(crate) fn bad(text: impl AsRef<str>) -> Answer {
     problem(400, text.as_ref())
 }
 fn refused() -> Answer {
     problem(403, "You may not do that.")
 }
-fn gone() -> Answer {
+pub(crate) fn gone() -> Answer {
     problem(404, GONE)
 }
 
@@ -92,7 +92,7 @@ const COUNTED: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The same for an upload, of which many come one after the other: the place is counted once in a while, not for
 /// every file (counted anew when something else changed there, and before saying there is no room).
-fn room_for_upload(app: &App, p: &Place, adding: Option<u64>) -> Result<Option<(u64, u64)>, Answer> {
+pub(crate) fn room_for_upload(app: &App, p: &Place, adding: Option<u64>) -> Result<Option<(u64, u64)>, Answer> {
     // (An upload that doesn't say how big it is may take all there is, so for that one it is counted.)
     let fresh = if adding.is_some() { COUNTED } else { std::time::Duration::ZERO };
     let room = room_within(app, p, fresh);
@@ -198,7 +198,7 @@ pub(crate) fn room_of(app: &App, p: &Place) -> Room {
     Room { limit, used, whose, disk: crate::room::disk(&p.folder), encrypted, encryption_note }
 }
 
-fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>) {
+pub(crate) fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>) {
     match result {
         Ok(v) => respond(req, json(&v)),
         Err(a) => respond(req, a),
@@ -1233,17 +1233,40 @@ pub(crate) fn do_op(app: &App, user: &User, body: OpRequest, follow: &mut crate:
     Ok(OpResult { text, problems, select, meta: p.meta() })
 }
 
+/// Where an upload goes, checked as for every upload: the place (one the person may change), the upload right,
+/// the folder `dir` in it (links followed, never outside), and the name. Used by `upload`, and by uploads in
+/// pieces at their start and again at their finish (upload_pieces.rs).
+pub(crate) fn upload_target(app: &App, user: &User, root: &str, dir: &str, name: &str) -> Result<(Place, PathBuf), Answer> {
+    let p = place(app, user, root)?;
+    p.writable()?;
+    need(rights(app, user).upload, NO_UPLOAD)?;
+    let top = p.find(dir)?;
+    ops::valid_name(name).map_err(bad)?;
+    if !top.is_dir() {
+        return Err(gone());
+    }
+    Ok((p, top))
+}
+
+/// After an uploaded file was put in place as `made` in `dir` (and a new folder made in `made_in`): who made
+/// it, the news to open pages, the log, and the answer. Used by `upload` and by uploads in pieces.
+pub(crate) fn uploaded(app: &App, user: &User, page: &str, p: &Place, dir: &Path, made: &Path, made_in: Option<PathBuf>, notes: bool) -> OpResult {
+    crate::authors::made(&p.base, user, made);
+    // What changed: the folder the file went into, and the one a new folder was made in. (Only those: the
+    // index of what is inside files looks through what it is told, and a folder of thousands of files
+    // comes one file at a time.)
+    let changed: Vec<PathBuf> = std::iter::once(dir.to_path_buf()).chain(made_in).collect();
+    app.hub.changed(&app.accounts.lock().unwrap(), &changed, None, page);
+    crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(made).to_string_lossy());
+    // (The page reads no notes from the answer and says so: they are read from the disk only for those who do.)
+    let meta = if notes { p.meta() } else { Meta::default() };
+    OpResult { text: format!("Added \"{}\"", file_name(made)), problems: Vec::new(), select: vec![p.virt(made)], meta }
+}
+
 fn upload(mut req: Request, app: &App, user: &User) {
     let r = (|| {
-        let p = place_of(&req, app, user)?;
-        p.writable()?;
-        need(rights(app, user).upload, NO_UPLOAD)?;
         let name = q(&req, "name");
-        let top = p.find(&q(&req, "dir"))?;
-        ops::valid_name(&name).map_err(bad)?;
-        if !top.is_dir() {
-            return Err(gone());
-        }
+        let (p, top) = upload_target(app, user, &q(&req, "root"), &q(&req, "dir"), &name)?;
         // A file of an uploaded folder: the folders it is in ("Trip/Day 1"), made one by one (switch: control.rs).
         // A picture pasted or a file dropped into a pad: into the folder "Scratchpad" of the person's own
         // files, made when it isn't there (not an uploaded folder, so not behind that switch).
@@ -1279,16 +1302,7 @@ fn upload(mut req: Request, app: &App, user: &User) {
         whole(&req, n)?;
         crate::room::came_in(&p.base, n);
         let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
-        crate::authors::made(&p.base, user, &made);
-        // What changed: the folder the file went into, and the one a new folder was made in. (Only those: the
-        // index of what is inside files looks through what it is told, and a folder of thousands of files
-        // comes one file at a time.)
-        let changed: Vec<PathBuf> = std::iter::once(dir.clone()).chain(made_in).collect();
-        app.hub.changed(&app.accounts.lock().unwrap(), &changed, None, &http::page_of(&req));
-        crate::log::file(user, crate::log::Kind::Upload, &crate::log::shown_place(&p.root), &p.virt(&made).to_string_lossy());
-        // (The page reads no notes from the answer and says so: they are read from the disk only for those who do.)
-        let meta = if q(&req, "notes") == "no" { Meta::default() } else { p.meta() };
-        Ok(OpResult { text: format!("Added \"{}\"", file_name(&made)), problems: Vec::new(), select: vec![p.virt(&made)], meta })
+        Ok(uploaded(app, user, &http::page_of(&req), &p, &dir, &made, made_in, q(&req, "notes") != "no"))
     })();
     reply(req, r);
 }
@@ -2372,6 +2386,11 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("file", false) => file(req, app, &user),
         ("op", true) => op(req, app, &user),
         ("upload", true) => upload(req, app, &user),
+        // Big files in pieces that go on where they stopped (upload_pieces.rs).
+        ("upload/start", true) => crate::upload_pieces::start(req, app, &user),
+        ("upload/piece", true) => crate::upload_pieces::piece(req, app, &user),
+        ("upload/finish", true) => crate::upload_pieces::finish(req, app, &user),
+        ("upload/drop", true) => crate::upload_pieces::drop_it(req, app, &user),
         ("prefs", true) => prefs(req, app, &user),
         ("prefs/zip-password", true) => zip_password(req, app, &user),
         ("download", true) => crate::download::prepare(req, app, &user),

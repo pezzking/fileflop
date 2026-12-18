@@ -60,7 +60,7 @@ const LOOK: &[&str] = &[
 ];
 /// Routes a key that may change things may send (POST).
 const CHANGE: &[&str] = &[
-    "op", "upload", "remote/op", "remote/upload", "share", "comment", "pad/edit", "pad/new", "pad/rename", "pad/pin", "pad/remove", "pad/bring-back", "pad/restore", "pad/to-file", "pad/from-file", "pad/share", "pad/leave",
+    "op", "upload", "upload/start", "upload/piece", "upload/finish", "upload/drop", "remote/op", "remote/upload", "share", "comment", "pad/edit", "pad/new", "pad/rename", "pad/pin", "pad/remove", "pad/bring-back", "pad/restore", "pad/to-file", "pad/from-file", "pad/share", "pad/leave",
     "edit/save",
 ];
 

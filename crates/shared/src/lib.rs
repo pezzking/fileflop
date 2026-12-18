@@ -15,6 +15,8 @@ pub mod model;
 pub mod opening;
 pub mod order;
 pub mod pad;
+// Uploads in pieces that go on where they stopped (plan 051).
+pub mod pieces;
 pub mod search;
 pub mod start;
 pub mod stl;

@@ -259,6 +259,8 @@ disk or the storage directly sees names and folders, not what is in the files. G
 FTP server, S3 bucket or SMB share; or use the On/Off switch each place has on the control panel's Encryption page
 (what the environment sets can't be changed there). Files
 are encrypted as they arrive and stored with `.ffenc` after their name; in Fileflop they look and work as always.
+A file uploaded in pieces (bigger than 32 MB) waits readable in `/data/parts` until all of it is there and is
+encrypted as it is put in place, the readable copy removed right after.
 Files that were there before stay readable until they are saved again, or until an admin presses "Encrypt what is
 here now" on the control panel's Encryption page; that page also decrypts a place again and moves everything to a
 new key. **Without the key the files are lost: keep a copy of it elsewhere.** It doesn't protect against whoever runs the server. A server that has a key also
@@ -563,7 +565,12 @@ list (hold one over a folder for a moment and it opens), onto the trash, or onto
 Holding Alt copies instead of moving; a move can be taken back for a few seconds. A name that is already taken is
 never overwritten: both are kept. Files dragged in from your computer land in the folder they are dropped on.
 An upload that takes more than a moment shows a card at the bottom right with how far it is, the speed and the
-time left, and Cancel (a file cut off is not kept); leaving the page while one runs asks first. A folder dropped
+time left, and Cancel (a file cut off is not kept); leaving the page while one runs asks first. Files bigger than
+32 MB go up in pieces of 16 MB and go on where they stopped: when the connection drops, the card says "Waiting for
+the connection…" and the upload goes on by itself once it is back; after a reload, choose or drop the same file into
+the same folder again and it goes on from where it was. What has arrived of an unfinished file waits in
+`/data/parts`, outside everyone's files, counts towards the quota of the place it goes to, and is removed after
+three days untouched (Cancel removes it at once; at most 20 unfinished files per person). A folder dropped
 on the page starts going while it is still being read (the card counts the files found), files keep going while
 the tab is in the background, and the folder shown fills in every few seconds as they arrive.
 
@@ -610,6 +617,8 @@ person in a shared section, or by another program in a folder that is open (look
 this each page keeps one connection to the server open (`/api/events`). A proxy in front of Fileflop must pass
 that answer on as it comes (no buffering) and not cut it within half a minute; if it can't, the page looks again
 by itself every half minute. Fileflop runs as one server: two copies behind one address wouldn't tell each other.
+Uploads are big requests: a proxy must let `/api/upload`, `/api/upload/piece` (pieces of 16 MB), `/api/remote/upload`
+and `/api/edit/save` through without a small body limit, as `deploy/kubernetes/ingress.yaml` does.
 
 **The audit log** (control panel, Audit log) lists who signed in and from which address, refused sign-ins,
 uploads, downloads (from Fileflop and through sharing links), renames, moves, copies, the trash, new folders and
