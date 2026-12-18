@@ -3,6 +3,7 @@
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
+use crate::lang::{t, tf};
 use crate::model::{self, Entry};
 use crate::net;
 use crate::widgets::*;
@@ -47,10 +48,10 @@ impl FileflopApp {
     pub fn edit_menu_row(&mut self, ui: &mut Ui, e: &Entry) {
         let pal = self.pal;
         if let Some(editor) = self.editor_for(e) {
-            if menu_row(ui, Icon::Pencil, &format!("Edit in {}", editor.name), &pal, false) {
+            if menu_row(ui, Icon::Pencil, &tf("Edit in {editor}", &[("editor", &editor.name)]), &pal, false) {
                 self.open_in_editor(e);
             }
-        } else if self.may_edit_text(e) && menu_row(ui, Icon::Pencil, "Edit", &pal, false) {
+        } else if self.may_edit_text(e) && menu_row(ui, Icon::Pencil, t("Edit"), &pal, false) {
             self.open_text_editor(e);
         }
     }
@@ -60,13 +61,13 @@ impl FileflopApp {
         let pal = self.pal;
         if let Some(editor) = self.editor_for(e) {
             ui.add_space(6.0);
-            let tip = if self.writable() || self.real_place_of(&e.path).is_some() { "Opens in a new tab; saving goes back here." } else { "Opens in a new tab. You can look here, but saving keeps a copy in your own files." };
-            if soft_button(ui, &format!("Edit in {}", editor.name), Some(Icon::Pencil), &pal, false).on_hover_text(tip).clicked() {
+            let tip = if self.writable() || self.real_place_of(&e.path).is_some() { t("Opens in a new tab; saving goes back here.") } else { t("Opens in a new tab. You can look here, but saving keeps a copy in your own files.") };
+            if soft_button(ui, &tf("Edit in {editor}", &[("editor", &editor.name)]), Some(Icon::Pencil), &pal, false).on_hover_text(tip).clicked() {
                 self.open_in_editor(e);
             }
         } else if self.may_edit_text(e) {
             ui.add_space(6.0);
-            if soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text("Edit the text here; saving goes back to the file.").clicked() {
+            if soft_button(ui, t("Edit"), Some(Icon::Pencil), &pal, false).on_hover_text(t("Edit the text here; saving goes back to the file.")).clicked() {
                 self.open_text_editor(e);
             }
         }

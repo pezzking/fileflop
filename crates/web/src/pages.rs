@@ -4,7 +4,7 @@ use crate::theme::display;
 use crate::app::{Action, Dialog, FileflopApp, PasswordPick, ViewContent, TOAST_SECONDS};
 use crate::find::{Find, KeyDid};
 use crate::icons::{self, Icon};
-use crate::lang::{t, tf};
+use crate::lang::{t, tf, tn, tnf};
 use crate::model::{self, Entry, Kind};
 use crate::theme::{self, font, mono};
 use crate::views::paint_texture;
@@ -49,11 +49,11 @@ impl FileflopApp {
         let pal = self.pal;
         let out = ScrollArea::vertical().id_salt("shared").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
-            page_title(ui, "Shared by me", "Folders you share with people here, and links anyone can use.", &pal);
+            page_title(ui, t("Shared by me"), t("Folders you share with people here, and links anyone can use."), &pal);
             self.people_shares(ui);
             ui.add_space(18.0);
-            caption(ui, "Sharing links", &pal);
-            ui.add(egui::Label::new(RichText::new("Whoever has a link can download that file or folder, without signing in.").font(font(13.0)).color(pal.subtle)).wrap());
+            caption(ui, t("Sharing links"), &pal);
+            ui.add(egui::Label::new(RichText::new(t("Whoever has a link can download that file or folder, without signing in.")).font(font(13.0)).color(pal.subtle)).wrap());
             ui.add_space(8.0);
 
             let server = self.server_settings();
@@ -64,11 +64,11 @@ impl FileflopApp {
                     let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 20.0), Sense::hover());
                     ui.painter().circle_filled(dot.center(), 5.0, if server.sharing { pal.good } else { pal.faint });
                     let line = if server.sharing {
-                        format!("Sharing is on. Links start with {}", self.link_address(""))
+                        tf("Sharing is on. Links start with {address}", &[("address", &self.link_address(""))])
                     } else if admin {
-                        "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on in the control panel, on the Sharing links page.".to_string()
+                        t("Sharing links are off. They are kept, but nobody can use them. An admin can switch them on in the control panel, on the Sharing links page.").to_string()
                     } else {
-                        "Sharing links are off. They are kept, but nobody can use them. An admin can switch them on.".to_string()
+                        t("Sharing links are off. They are kept, but nobody can use them. An admin can switch them on.").to_string()
                     };
                     ui.add(egui::Label::new(RichText::new(line).font(font(13.5)).color(pal.text)).wrap());
                 });
@@ -83,8 +83,8 @@ impl FileflopApp {
                     ui.painter().circle_stroke(r.center(), 46.0, Stroke::new(1.0, pal.border));
                     icons::draw(ui.painter(), r.shrink(26.0), Icon::Link, pal.accent);
                     ui.add_space(10.0);
-                    ui.label(RichText::new("No links here yet").font(font(17.0)).color(pal.text));
-                    ui.label(RichText::new("Right-click a file or folder and choose \"Sharing link…\".").font(font(13.5)).color(pal.subtle));
+                    ui.label(RichText::new(t("No links here yet")).font(font(17.0)).color(pal.text));
+                    ui.label(RichText::new(t("Right-click a file or folder and choose \"Sharing link…\".")).font(font(13.5)).color(pal.subtle));
                 });
                 return;
             }
@@ -109,37 +109,40 @@ impl FileflopApp {
                             None => theme::file_art(ui.painter(), icon, model::kind_of(&link.path, false), "", &pal),
                         }
                         ui.add_space(4.0);
-                        ui.vertical(|ui| {
+                        // The buttons' room is kept free first, so the words give way in a small window (and in a
+                        // language with longer words) instead of running under the buttons.
+                        let buttons_w = [t("Copy link"), t("Revoke")].iter().map(|l| text_width(ui.painter(), l, font(13.5)) + 46.0 + 6.0).sum::<f32>() + if gone { 0.0 } else { 38.0 } + 8.0;
+                        ui.allocate_ui_with_layout(egui::vec2((ui.available_width() - buttons_w).max(60.0), 46.0), Layout::top_down(Align::Min), |ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
                             let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            ui.label(RichText::new(name).font(font(15.0)).color(pal.text));
+                            ui.add(egui::Label::new(RichText::new(name).font(font(15.0)).color(pal.text)).truncate());
                             let state = if gone {
-                                ("The file is gone".to_string(), pal.danger)
+                                (t("The file is gone").to_string(), pal.danger)
                             } else if link.expired(now) {
-                                ("Ended".to_string(), pal.danger)
+                                (t("Ended").to_string(), pal.danger)
                             } else {
                                 match link.expires {
-                                    Some(t) => (format!("Ends {}", model::human_time(t)), pal.subtle),
-                                    None => ("Never ends".to_string(), pal.subtle),
+                                    Some(at) => (tf("Ends {when}", &[("when", &model::human_time(at))]), pal.subtle),
+                                    None => (t("Never ends").to_string(), pal.subtle),
                                 }
                             };
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 ui.label(RichText::new(state.0).font(font(12.5)).color(state.1));
-                                ui.label(RichText::new(format!("·  {}  ·  made {}", if link.downloads == 1 { "1 download".to_string() } else { format!("{} downloads", link.downloads) }, model::human_time(link.created))).font(font(12.5)).color(pal.subtle));
+                                ui.add(egui::Label::new(RichText::new(format!("·  {}  ·  {}", tn(link.downloads, "1 download", "{n} downloads"), tf("made {when}", &[("when", &model::human_time(link.created))]))).font(font(12.5)).color(pal.subtle)).truncate());
                             });
-                            ui.label(RichText::new(&address).font(mono(12.0)).color(pal.accent));
+                            ui.add(egui::Label::new(RichText::new(&address).font(mono(12.0)).color(pal.accent)).truncate());
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            if soft_button(ui, "Revoke", Some(Icon::Close), &pal, true).on_hover_text("The link stops working").clicked() {
+                            if soft_button(ui, t("Revoke"), Some(Icon::Close), &pal, true).on_hover_text(t("The link stops working")).clicked() {
                                 self.actions.push(Action::StopLink(link.token.clone()));
                             }
-                            if soft_button(ui, "Copy link", Some(Icon::Copy), &pal, false).clicked() {
+                            if soft_button(ui, t("Copy link"), Some(Icon::Copy), &pal, false).clicked() {
                                 ui.ctx().copy_text(address.clone());
-                                self.toast("Link copied");
+                                self.toast(t("Link copied"));
                             }
-                            if !gone && icon_button(ui, Icon::Pencil, "Change when it ends", &pal, false, true).clicked() {
+                            if !gone && icon_button(ui, Icon::Pencil, t("Change when it ends"), &pal, false, true).clicked() {
                                 self.dialog = Some(Dialog::Share { rel: link.path.clone(), days: self.link_days() });
                             }
                         });
@@ -156,7 +159,7 @@ impl FileflopApp {
     /// The folders the person shares with other people, each with "End it".
     fn people_shares(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        caption(ui, "With people", &pal);
+        caption(ui, t("With people"), &pal);
         ui.add_space(4.0);
         if self.my_shares.is_empty() {
             card(ui, &pal, |ui| {
@@ -164,7 +167,7 @@ impl FileflopApp {
                 ui.horizontal(|ui| {
                     let (icon, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::hover());
                     icons::draw(ui.painter(), icon.shrink(4.0), Icon::People, pal.accent);
-                    ui.add(egui::Label::new(RichText::new(if self.roots.iter().any(|r| r.kind == fileflop_shared::api::RootKind::Home) { "No folder is shared with people yet. Right-click a folder in My files and choose \"Share with people…\"." } else { "No folder is shared with people: only folders of one's own files can be, and My files is switched off here." }).font(font(13.5)).color(pal.subtle)).wrap());
+                    ui.add(egui::Label::new(RichText::new(if self.roots.iter().any(|r| r.kind == fileflop_shared::api::RootKind::Home) { t("No folder is shared with people yet. Right-click a folder in My files and choose \"Share with people…\".") } else { t("No folder is shared with people: only folders of one's own files can be, and My files is switched off here.") }).font(font(13.5)).color(pal.subtle)).wrap());
                 });
             });
             return;
@@ -185,18 +188,18 @@ impl FileflopApp {
                         ui.spacing_mut().item_spacing.y = 3.0;
                         let name = s.path.rsplit('/').next().unwrap_or(&s.path).to_string();
                         ui.add(egui::Label::new(RichText::new(name).font(font(15.0)).color(pal.text)).truncate());
-                        let how = if s.writable { "can edit" } else { "can view" };
-                        let line = format!("{} {how}  ·  shared {}", s.receiver(), model::human_time(s.made));
+                        let holes: [(&str, &dyn std::fmt::Display); 2] = [("who", &s.receiver()), ("when", &model::human_time(s.made))];
+                        let line = if s.writable { tf("{who} can edit  ·  shared {when}", &holes) } else { tf("{who} can view  ·  shared {when}", &holes) };
                         ui.add(egui::Label::new(RichText::new(line).font(font(12.5)).color(pal.subtle)).truncate());
                         if !s.there {
-                            ui.label(RichText::new("The folder isn't there now").font(font(12.5)).color(pal.danger));
+                            ui.label(RichText::new(t("The folder isn't there now")).font(font(12.5)).color(pal.danger));
                         } else {
-                            let place = s.path.trim_start_matches('/').rsplit_once('/').map(|(dir, _)| format!("My files / {}", dir.replace('/', " / "))).unwrap_or_else(|| "My files".into());
+                            let place = s.path.trim_start_matches('/').rsplit_once('/').map(|(dir, _)| tf("My files / {folder}", &[("folder", &dir.replace('/', " / "))])).unwrap_or_else(|| t("My files").into());
                             ui.add(egui::Label::new(RichText::new(place).font(font(12.0)).color(pal.faint)).truncate());
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if soft_button(ui, "End it", Some(Icon::Close), &pal, true).on_hover_text(format!("{} no longer sees it", s.receiver())).clicked() {
+                        if soft_button(ui, t("End it"), Some(Icon::Close), &pal, true).on_hover_text(tf("{who} no longer sees it", &[("who", &s.receiver())])).clicked() {
                             self.actions.push(Action::EndShare(s.id.clone()));
                         }
                     });
@@ -213,10 +216,10 @@ impl FileflopApp {
         let out = ScrollArea::vertical().id_salt("trash").auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
             ui.horizontal(|ui| {
-                ui.vertical(|ui| page_title(ui, "Trash", "Deleted things wait here until you empty the trash.", &pal));
+                ui.vertical(|ui| page_title(ui, t("Trash"), t("Deleted things wait here until you empty the trash."), &pal));
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     ui.add_space(2.0);
-                    if !self.meta.trash.is_empty() && self.may().empty_trash && soft_button(ui, "Empty the trash", Some(Icon::Trash), &pal, true).clicked() {
+                    if !self.meta.trash.is_empty() && self.may().empty_trash && soft_button(ui, t("Empty the trash"), Some(Icon::Trash), &pal, true).clicked() {
                         self.dialog = Some(Dialog::EmptyTrash);
                     }
                 });
@@ -229,7 +232,7 @@ impl FileflopApp {
                     ui.painter().circle_stroke(r.center(), 46.0, Stroke::new(1.0, pal.border));
                     icons::draw(ui.painter(), r.shrink(26.0), Icon::Trash, pal.accent);
                     ui.add_space(10.0);
-                    ui.label(RichText::new("The trash is empty").font(font(17.0)).color(pal.text));
+                    ui.label(RichText::new(t("The trash is empty")).font(font(17.0)).color(pal.text));
                 });
                 return;
             }
@@ -257,14 +260,14 @@ impl FileflopApp {
                                 Some(f) => format!("{} / {f}", self.root_name()),
                                 None => self.root_name(),
                             };
-                            ui.label(RichText::new(format!("Was in {place}  ·  deleted {}  ·  {}", model::human_time(item.deleted), model::human_size(item.size))).font(font(12.5)).color(pal.subtle));
+                            ui.label(RichText::new(format!("{}  ·  {}", tf("Was in {place}  ·  deleted {when}", &[("place", &place), ("when", &model::human_time(item.deleted))]), model::human_size(item.size))).font(font(12.5)).color(pal.subtle));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
-                            if self.may().empty_trash && soft_button(ui, "Delete for good", None, &pal, true).clicked() {
+                            if self.may().empty_trash && soft_button(ui, t("Delete for good"), None, &pal, true).clicked() {
                                 self.dialog = Some(Dialog::Purge { id: item.id.clone(), name: item.name.clone() });
                             }
-                            if soft_button(ui, "Put back", Some(Icon::Restore), &pal, false).clicked() {
+                            if soft_button(ui, t("Put back"), Some(Icon::Restore), &pal, false).clicked() {
                                 self.actions.push(Action::Restore(item.id.clone()));
                             }
                         });
@@ -628,7 +631,7 @@ impl FileflopApp {
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 56.0), Layout::left_to_right(Align::Center), |ui| {
             ui.add_space(12.0);
             ui.spacing_mut().item_spacing.x = 4.0;
-            if icon_button(ui, Icon::Left, "Back to the files (Esc)", &pal, false, true).clicked() {
+            if icon_button(ui, Icon::Left, t("Back to the files (Esc)"), &pal, false, true).clicked() {
                 close = true;
             }
             ui.add_space(6.0);
@@ -665,38 +668,38 @@ impl FileflopApp {
                 ui.add_space(12.0);
                 // (A text file in a narrow window: finding takes the place of opening it in a new tab.)
                 // (Only what a browser shows itself: an office file would come as a page of signs.)
-                if !(is_text && narrow) && self.may_tab(&e) && in_browser(&e) && icon_button(ui, Icon::Open, "Open in a new tab", &pal, false, true).clicked() {
+                if !(is_text && narrow) && self.may_tab(&e) && in_browser(&e) && icon_button(ui, Icon::Open, t("Open in a new tab"), &pal, false, true).clicked() {
                     self.actions.push(Action::OpenOutside(e.path.clone()));
                 }
-                if !squeezed && self.may().download && icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
+                if !squeezed && self.may().download && icon_button(ui, Icon::Download, t("Download"), &pal, false, true).clicked() {
                     self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
                 }
                 if squeezed {
                 } else if let Some(editor) = self.editor_for(&e) {
-                    if icon_button(ui, Icon::Pencil, &format!("Edit in {} (opens in a new tab)", editor.name), &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Pencil, &tf("Edit in {editor} (opens in a new tab)", &[("editor", &editor.name)]), &pal, false, true).clicked() {
                         self.open_in_editor(&e);
                     }
-                } else if may_edit && if narrow { icon_button(ui, Icon::Pencil, "Edit", &pal, false, true) } else { soft_button(ui, "Edit", Some(Icon::Pencil), &pal, false).on_hover_text("Edit the text here; saving goes back to the file.") }.clicked() {
+                } else if may_edit && if narrow { icon_button(ui, Icon::Pencil, t("Edit"), &pal, false, true) } else { soft_button(ui, t("Edit"), Some(Icon::Pencil), &pal, false).on_hover_text(t("Edit the text here; saving goes back to the file.")) }.clicked() {
                     edit = true;
                 }
                 // The whole text to the clipboard. (In a narrow window the star gives way to it: that is in the list too.)
                 if let ViewContent::Text { text, cut, .. } = &v.content {
-                    let tip = if *cut { "Copy the part shown" } else { "Copy the whole text" };
-                    if !squeezed && if narrow { icon_button(ui, Icon::Copy, tip, &pal, false, true) } else { soft_button(ui, "Copy", Some(Icon::Copy), &pal, false).on_hover_text(tip) }.clicked() {
+                    let tip = if *cut { t("Copy the part shown") } else { t("Copy the whole text") };
+                    if !squeezed && if narrow { icon_button(ui, Icon::Copy, tip, &pal, false, true) } else { soft_button(ui, t("Copy"), Some(Icon::Copy), &pal, false).on_hover_text(tip) }.clicked() {
                         ui.ctx().copy_text(text.clone());
-                        self.toast(if *cut { "Copied the part shown." } else { "Copied the text." });
+                        self.toast(if *cut { t("Copied the part shown.") } else { t("Copied the text.") });
                     }
                 }
                 // How the text is shown: the whole width or a column, long lines wrapped or not.
                 if is_text && !narrow && !squeezed {
                     let wide = self.settings.text_wide;
-                    if soft_button(ui, if wide { "Narrow" } else { "Wide" }, None, &pal, false).on_hover_text(if wide { "A column in the middle, easier to read" } else { "The whole width of the window" }).clicked() {
+                    if soft_button(ui, if wide { t("Narrow") } else { t("Wide") }, None, &pal, false).on_hover_text(if wide { t("A column in the middle, easier to read") } else { t("The whole width of the window") }).clicked() {
                         self.settings.text_wide = !wide;
                         self.save_settings();
                     }
                     if !(is_md && !(self.md_as_text || v.find.open)) {
                         let wraps = text_wraps(self.settings.text_wrap, &e, is_md);
-                        if soft_button(ui, if wraps { "No wrap" } else { "Wrap" }, None, &pal, false).on_hover_text(if wraps { "Long lines stay on one row and scroll sideways" } else { "Long lines go on over several rows" }).clicked() {
+                        if soft_button(ui, if wraps { t("No wrap") } else { t("Wrap") }, None, &pal, false).on_hover_text(if wraps { t("Long lines stay on one row and scroll sideways") } else { t("Long lines go on over several rows") }).clicked() {
                             self.settings.text_wrap = if wraps { 2 } else { 1 };
                             self.save_settings();
                         }
@@ -706,14 +709,14 @@ impl FileflopApp {
                 // Finding words: a small field here, always there.
                 if let ViewContent::Text { cut, md, .. } = &v.content {
                     let hint = if *cut {
-                        "Find in the part shown"
+                        t("Find in the part shown")
                     } else if md.is_some() {
-                        "Find in the text"
+                        t("Find in the text")
                     } else {
-                        "Find in this file"
+                        t("Find in this file")
                     };
                     if tiny && !squeezed {
-                        if icon_button(ui, Icon::Search, "Find in this file (Ctrl+F)", &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Search, t("Find in this file (Ctrl+F)"), &pal, false, true).clicked() {
                             let from = v.find.from;
                             v.find.open_at(from);
                         }
@@ -726,23 +729,24 @@ impl FileflopApp {
                 // One click makes a sharing link (or takes the one there is) and copies it (`row_acts.rs`).
                 if !squeezed && !in_collection && self.may_quick_share(&e) {
                     let made = self.meta.link_for(&self.rel(&e.path)).is_some_and(|l| !l.expired(model::now()));
-                    if icon_button(ui, Icon::Link, if made { "Copy its sharing link" } else { "Make a sharing link and copy it" }, &pal, made, true).clicked() {
+                    if icon_button(ui, Icon::Link, if made { t("Copy its sharing link") } else { t("Make a sharing link and copy it") }, &pal, made, true).clicked() {
                         self.actions.push(Action::QuickShare(e.path.clone()));
                     }
                 }
                 let starred = self.starred(&e.path);
-                if !squeezed && !(is_text && narrow) && !in_collection && self.may_star(&e) && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { "Remove the star" } else { "Star" }, &pal, starred, true).clicked() {
+                if !squeezed && !(is_text && narrow) && !in_collection && self.may_star(&e) && icon_button(ui, if starred { Icon::StarFull } else { Icon::Star }, if starred { t("Remove the star") } else { t("Star") }, &pal, starred, true).clicked() {
                     self.actions.push(Action::Star(vec![e.path.clone()]));
                 }
                 ui.add_space(10.0);
                 if let Some((i, n)) = position.filter(|_| !(squeezed && tiny)) {
-                    if icon_button(ui, Icon::Right, "Next (→)", &pal, false, i < n).clicked() {
+                    // (The arrow key after the word: the arrow isn't translated, and the headings' font lacks it.)
+                    if icon_button(ui, Icon::Right, &format!("{} (→)", t("Next")), &pal, false, i < n).clicked() {
                         step = 1;
                     }
                     if show_count {
-                        ui.label(RichText::new(format!("{i} of {n}")).font(font(12.5)).color(pal.subtle));
+                        ui.label(RichText::new(tf("{i} of {n}", &[("i", &i), ("n", &n)])).font(font(12.5)).color(pal.subtle));
                     }
-                    if icon_button(ui, Icon::Left, "Previous (←)", &pal, false, i > 1).clicked() {
+                    if icon_button(ui, Icon::Left, &format!("{} (←)", t("Previous")), &pal, false, i > 1).clicked() {
                         step = -1;
                     }
                 }
@@ -795,7 +799,7 @@ impl FileflopApp {
                 let p = ui.painter_at(area);
                 p.image(tex.id(), Rect::from_center_size(area.center() + v.pan, size), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 if v.zoom > 1.01 {
-                    p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  double-click to fit", v.zoom * 100.0), font(12.0), pal.subtle);
+                    p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  {}", v.zoom * 100.0, t("double-click to fit")), font(12.0), pal.subtle);
                 }
             }
             ViewContent::Text { text, cut, md: Some(blocks) } if !as_text => {
@@ -815,13 +819,13 @@ impl FileflopApp {
                             ui.set_max_width(ui.available_width().min(780.0));
                         }
                         if empty {
-                            ui.label(RichText::new("This file is empty.").color(pal.faint));
+                            ui.label(RichText::new(t("This file is empty.")).color(pal.faint));
                         }
                         let mut pictures = |src: &str| self.md_picture(&dir, src);
                         crate::markdown::show(ui, &blocks, &mut crate::markdown::Look { pal, pictures: &mut pictures, ticked: None });
                         if cut {
                             ui.add_space(14.0);
-                            ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));
+                            ui.label(RichText::new(t("… this is only the beginning of a long file.")).font(font(12.5)).color(pal.faint));
                         }
                     });
                 });
@@ -838,7 +842,7 @@ impl FileflopApp {
                 ScrollArea::both().id_salt("text").auto_shrink([false, false]).show(&mut child, |ui| {
                     Frame::new().inner_margin(Margin::symmetric(20, 14)).show(ui, |ui| {
                         if text.is_empty() {
-                            ui.label(RichText::new("This file is empty.").color(pal.faint));
+                            ui.label(RichText::new(t("This file is empty.")).color(pal.faint));
                         }
                         // The text can be selected and copied, not changed. What was found is marked behind it.
                         let wrap = if !text_wraps(self.settings.text_wrap, &e, md.is_some()) {
@@ -872,7 +876,7 @@ impl FileflopApp {
                         }
                         if *cut {
                             ui.add_space(10.0);
-                            ui.label(RichText::new("… this is only the beginning of a long file.").font(font(12.5)).color(pal.faint));
+                            ui.label(RichText::new(t("… this is only the beginning of a long file.")).font(font(12.5)).color(pal.faint));
                         }
                     });
                 });
@@ -905,7 +909,7 @@ impl FileflopApp {
                 if let Some(tex) = texture {
                     ui.painter().image(tex.id(), Rect::from_center_size(area.center(), egui::vec2(side, side)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 }
-                ui.painter().text(area.center_bottom() - egui::vec2(0.0, 16.0), Align2::CENTER_CENTER, format!("Drag to turn it  ·  {} triangles", mesh.tris.len()), font(12.5), pal.subtle);
+                ui.painter().text(area.center_bottom() - egui::vec2(0.0, 16.0), Align2::CENTER_CENTER, tn(mesh.tris.len(), "Drag to turn it  ·  1 triangle", "Drag to turn it  ·  {n} triangles"), font(12.5), pal.subtle);
                 resp.on_hover_cursor(egui::CursorIcon::Grab);
             }
             ViewContent::Zip(list) => {
@@ -917,9 +921,9 @@ impl FileflopApp {
                 ui.horizontal(|ui| {
                     let files = list.iter().filter(|x| !x.2).count();
                     let total: u64 = list.iter().map(|x| x.1).sum();
-                    ui.label(RichText::new(format!("{} inside  ·  {} unpacked", if files == 1 { "1 file".to_string() } else { format!("{files} files") }, model::human_size(total))).font(font(14.0)).color(pal.text));
+                    ui.label(RichText::new(tnf(files, "1 file inside  ·  {size} unpacked", "{n} files inside  ·  {size} unpacked", &[("size", &model::human_size(total))])).font(font(14.0)).color(pal.text));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if model::ext_of(&e.name) == "zip" && primary_button(ui, "Unzip here", Some(Icon::Folder), None).clicked() {
+                        if model::ext_of(&e.name) == "zip" && primary_button(ui, t("Unzip here"), Some(Icon::Folder), None).clicked() {
                             self.actions.push(Action::Unzip(e.path.clone()));
                             close = true;
                         }
@@ -954,19 +958,19 @@ impl FileflopApp {
                 // What can be done instead, by the table of endings (plan 042): the browser shows it, or its
                 // editor does, or it can be downloaded.
                 if self.may_tab(&e) && in_browser(&e) {
-                    if primary_button(&mut child, "Open in a new tab", Some(Icon::Open), Some(250.0)).clicked() {
+                    if primary_button(&mut child, t("Open in a new tab"), Some(Icon::Open), Some(250.0)).clicked() {
                         self.actions.push(Action::OpenOutside(e.path.clone()));
                     }
                 } else if let Some(editor) = self.editor_for(&e) {
-                    if primary_button(&mut child, &format!("Look at it in {}", editor.name), Some(Icon::Eye), Some(250.0)).on_hover_text("Opens in a new tab; nothing is saved until you choose Edit there.").clicked() {
+                    if primary_button(&mut child, &tf("Look at it in {editor}", &[("editor", &editor.name)]), Some(Icon::Eye), Some(250.0)).on_hover_text(t("Opens in a new tab; nothing is saved until you choose Edit there.")).clicked() {
                         self.look_in_editor(&e);
                     }
                 } else if self.may().download {
-                    if primary_button(&mut child, "Download", Some(Icon::Download), Some(250.0)).clicked() {
+                    if primary_button(&mut child, t("Download"), Some(Icon::Download), Some(250.0)).clicked() {
                         self.actions.push(Action::SaveCopy(vec![e.path.clone()]));
                     }
                 } else {
-                    child.vertical_centered(|ui| ui.label(RichText::new("You may not download files. Ask an admin.").font(font(12.5)).color(pal.faint)));
+                    child.vertical_centered(|ui| ui.label(RichText::new(t("You may not download files. Ask an admin.")).font(font(12.5)).color(pal.faint)));
                 }
             }
         }
@@ -986,7 +990,7 @@ impl FileflopApp {
     fn md_switch(&mut self, ui: &mut Ui, find: &mut Find) {
         let pal = self.pal;
         let current = if self.md_as_text || find.open { "text" } else { "formatted" };
-        if let Some(c) = segmented_line(ui, &[("formatted", "Formatted"), ("text", "Text")], current, &pal) {
+        if let Some(c) = segmented_line(ui, &[("formatted", t("Formatted")), ("text", t("Text"))], current, &pal) {
             self.md_as_text = c == "text";
             if !self.md_as_text {
                 find.close();
@@ -1047,7 +1051,7 @@ impl FileflopApp {
                 button_row(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     out.0 = if danger { soft_button(ui, main, None, &pal, true).clicked() } else { primary_button(ui, main, None, None).clicked() };
-                    out.1 = soft_button(ui, "Cancel", None, &pal, false).clicked();
+                    out.1 = soft_button(ui, t("Cancel"), None, &pal, false).clicked();
                 });
                 out
             };
@@ -1075,24 +1079,24 @@ impl FileflopApp {
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.add_space(4.0);
-                            ui.label(RichText::new("Welcome to Fileflop").font(display(20.0)).color(pal.text));
-                            ui.label(RichText::new("Your files, tidy and close at hand.").font(font(13.5)).color(pal.subtle));
+                            ui.label(RichText::new(t("Welcome to Fileflop")).font(display(20.0)).color(pal.text));
+                            ui.label(RichText::new(t("Your files, tidy and close at hand.")).font(font(13.5)).color(pal.subtle));
                         });
                     });
                     ui.add_space(10.0);
-                    body(ui, "Nobody has an account here yet. You are the first person, and the admin: you can add other people later in the control panel.");
+                    body(ui, t("Nobody has an account here yet. You are the first person, and the admin: you can add other people later in the control panel."));
                     ui.add_space(4.0);
                     ui.columns(2, |cols| {
-                        cols[0].label(RichText::new("Your name to sign in with").font(font(12.5)).color(pal.subtle));
+                        cols[0].label(RichText::new(t("Your name to sign in with")).font(font(12.5)).color(pal.subtle));
                         let r = cols[0].add(egui::TextEdit::singleline(name).hint_text("admin").desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
                         if fresh {
                             r.request_focus();
                         }
-                        cols[1].label(RichText::new("Password").font(font(12.5)).color(pal.subtle));
-                        cols[1].add(egui::TextEdit::singleline(password).password(true).hint_text("At least 8 characters").desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                        cols[1].label(RichText::new(t("Password")).font(font(12.5)).color(pal.subtle));
+                        cols[1].add(egui::TextEdit::singleline(password).password(true).hint_text(t("At least 8 characters")).desired_width(f32::INFINITY).font(font(14.0)).margin(Margin::symmetric(10, 7)));
                     });
                     ui.add_space(4.0);
-                    ui.checkbox(samples, "Add a few sample files to my folder");
+                    ui.checkbox(samples, t("Add a few sample files to my folder"));
                     if let Some(e) = error {
                         ui.label(RichText::new(e.as_str()).font(font(12.5)).color(pal.danger));
                     }
@@ -1100,7 +1104,7 @@ impl FileflopApp {
                     button_row(ui, |ui| {
                         if self.busy > 0 {
                             ui.spinner();
-                        } else if primary_button(ui, "Start", None, Some(120.0)).clicked() || enter {
+                        } else if primary_button(ui, t("Start"), None, Some(120.0)).clicked() || enter {
                             if let Err(e) = self.first_user(&name.clone(), &password.clone(), *samples) {
                                 *error = Some(e);
                             }
@@ -1110,55 +1114,55 @@ impl FileflopApp {
                 Dialog::Collection(ask) => keep = self.collection_dialog(ui, ask, fresh, enter),
                 Dialog::PadShare(ask) => keep = self.pad_share_dialog(ui, ask),
                 Dialog::NewFolder { name } => {
-                    title(ui, "New folder");
+                    title(ui, t("New folder"));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Make folder", false);
+                    let (ok, cancel) = buttons(ui, t("Make folder"), false);
                     if ok || enter {
                         keep = problem(ui, self.do_new_folder(name));
                     }
                     keep &= !cancel;
                 }
                 Dialog::NewFolderWith { name, paths } => {
-                    title(ui, "New folder with the selection");
+                    title(ui, t("New folder with the selection"));
                     let n = paths.len();
-                    body(ui, &format!("A new folder is made here and {} moved into it.", if n == 1 { "the selected one is".to_string() } else { format!("the {n} selected are") }));
+                    body(ui, &tn(n, "A new folder is made here and the selected one is moved into it.", "A new folder is made here and the {n} selected are moved into it."));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Make folder", false);
+                    let (ok, cancel) = buttons(ui, t("Make folder"), false);
                     if ok || enter {
                         keep = problem(ui, self.do_new_folder_with(name, paths));
                     }
                     keep &= !cancel;
                 }
                 Dialog::NewFile { name } => {
-                    title(ui, "New file");
-                    body(ui, "An empty text file in this folder. Open it to write in it.");
+                    title(ui, t("New file"));
+                    body(ui, t("An empty text file in this folder. Open it to write in it."));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Make file", false);
+                    let (ok, cancel) = buttons(ui, t("Make file"), false);
                     if ok || enter {
                         keep = problem(ui, self.do_new_file(name));
                     }
                     keep &= !cancel;
                 }
                 Dialog::PadToFile { name } => {
-                    title(ui, "Save a copy in your files");
+                    title(ui, t("Save a copy in your files"));
                     let dir = self.current_dir();
                     let folder = if dir == self.home { self.root_name() } else { dir.file_name().unwrap_or_default().to_string_lossy().to_string() };
-                    body(ui, &format!("The pad's text goes into \"{folder}\" as a file. The pad stays as it is. A name that is taken isn't overwritten."));
+                    body(ui, &tf("The pad's text goes into \"{folder}\" as a file. The pad stays as it is. A name that is taken isn't overwritten.", &[("folder", &folder)]));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Save a copy", false);
+                    let (ok, cancel) = buttons(ui, t("Save a copy"), false);
                     if ok || enter {
                         keep = problem(ui, self.check_writable().and_then(|_| self.do_pad_to_file(name)));
                     }
                     keep &= !cancel;
                 }
                 Dialog::PadRemove { pad, title: name } => {
-                    title(ui, "Remove this pad?");
-                    body(ui, &format!("\"{name}\" and its history leave your list. They stay under \"Removed pads\" for 30 days and can be brought back from there."));
-                    let (ok, cancel) = buttons(ui, "Remove the pad", true);
+                    title(ui, t("Remove this pad?"));
+                    body(ui, &tf("\"{name}\" and its history leave your list. They stay under \"Removed pads\" for 30 days and can be brought back from there.", &[("name", &name)]));
+                    let (ok, cancel) = buttons(ui, t("Remove the pad"), true);
                     if ok {
                         self.pad_remove(&pad.clone());
                         keep = false;
@@ -1166,10 +1170,10 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::Rename { path, name } => {
-                    title(ui, "Rename");
+                    title(ui, t("Rename"));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Rename", false);
+                    let (ok, cancel) = buttons(ui, t("Rename"), false);
                     if ok || enter {
                         let path = path.clone();
                         keep = problem(ui, self.do_rename(&path, name));
@@ -1177,55 +1181,55 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::Encrypt { paths, ask, encrypt, pick, typed, shown } => {
-                    let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
+                    let (n, first) = (paths.len(), paths.first().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).unwrap_or_default());
                     let has_default = self.settings.zip_password_set;
                     if *ask {
-                        title(ui, "Download");
-                        body(ui, &format!("Download {what} as it is, or encrypted?"));
+                        title(ui, t("Download"));
+                        body(ui, &tnf(n, "Download \"{name}\" as it is, or encrypted?", "Download {n} items as it is, or encrypted?", &[("name", &first)]));
                         ui.add_space(2.0);
-                        if let Some(p) = segmented(ui, &[("plain", "As it is"), ("encrypted", "Encrypted")], if *encrypt { "encrypted" } else { "plain" }, &pal) {
+                        if let Some(p) = segmented(ui, &[("plain", t("As it is")), ("encrypted", t("Encrypted"))], if *encrypt { "encrypted" } else { "plain" }, &pal) {
                             *encrypt = p == "encrypted";
                         }
                     } else {
-                        title(ui, "Download encrypted");
+                        title(ui, t("Download encrypted"));
                     }
                     if *encrypt {
                         if !*ask {
-                            body(ui, &format!("{what} comes as a zip file whose files are locked with a password (AES-256)."));
+                            body(ui, &tnf(n, "\"{name}\" comes as a zip file whose files are locked with a password (AES-256).", "{n} items come as a zip file whose files are locked with a password (AES-256).", &[("name", &first)]));
                         }
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Password").font(font(12.5)).color(pal.subtle));
+                        ui.label(RichText::new(t("Password")).font(font(12.5)).color(pal.subtle));
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        if has_default && choice_row(ui, "My default password", *pick == PasswordPick::Mine, &pal) {
+                        if has_default && choice_row(ui, t("My default password"), *pick == PasswordPick::Mine, &pal) {
                             *pick = PasswordPick::Mine;
                         }
-                        if choice_row(ui, "Type one for this download", *pick == PasswordPick::Typed, &pal) {
+                        if choice_row(ui, t("Type one for this download"), *pick == PasswordPick::Typed, &pal) {
                             *pick = PasswordPick::Typed;
                         }
-                        if choice_row(ui, "Let Fileflop make one", *pick == PasswordPick::Made, &pal) {
+                        if choice_row(ui, t("Let Fileflop make one"), *pick == PasswordPick::Made, &pal) {
                             *pick = PasswordPick::Made;
                         }
                         ui.spacing_mut().item_spacing.y = 6.0;
                         if *pick == PasswordPick::Typed {
                             ui.horizontal(|ui| {
                                 let w = ui.available_width() - 80.0;
-                                let r = ui.add(egui::TextEdit::singleline(typed).password(!*shown).hint_text("At least 8 characters").desired_width(w).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                                let r = ui.add(egui::TextEdit::singleline(typed).password(!*shown).hint_text(t("At least 8 characters")).desired_width(w).font(font(14.0)).margin(Margin::symmetric(10, 7)));
                                 if fresh || ui.memory(|m| m.focused().is_none()) && typed.is_empty() {
                                     r.request_focus();
                                 }
-                                if soft_button(ui, if *shown { "Hide" } else { "Show" }, None, &pal, false).clicked() {
+                                if soft_button(ui, if *shown { t("Hide") } else { t("Show") }, None, &pal, false).clicked() {
                                     *shown = !*shown;
                                 }
                             });
                         }
                         if *pick == PasswordPick::Made {
-                            small(ui, "You see it once, as the download starts.", &pal);
+                            small(ui, t("You see it once, as the download starts."), &pal);
                         }
                         ui.add_space(2.0);
-                        small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
+                        small(ui, t("Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip."), &pal);
                     }
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Download", false);
+                    let (ok, cancel) = buttons(ui, t("Download"), false);
                     if ok || enter {
                         if !*encrypt {
                             self.plain_download(paths);
@@ -1234,7 +1238,7 @@ impl FileflopApp {
                             let password = match pick {
                                 PasswordPick::Mine => Ok(fileflop_shared::api::ZipPassword::Mine),
                                 PasswordPick::Made => Ok(fileflop_shared::api::ZipPassword::Generate),
-                                PasswordPick::Typed if typed.chars().count() < fileflop_shared::api::ZIP_PASSWORD_MIN => Err("The password needs at least 8 characters.".to_string()),
+                                PasswordPick::Typed if typed.chars().count() < fileflop_shared::api::ZIP_PASSWORD_MIN => Err(t("The password needs at least 8 characters.").to_string()),
                                 PasswordPick::Typed => Ok(fileflop_shared::api::ZipPassword::Typed(std::mem::take(typed))),
                             };
                             match password {
@@ -1251,56 +1255,56 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::MadePassword { password, name } => {
-                    title(ui, "The password of your download");
-                    body(ui, &format!("\"{name}\" is locked with this password, made for it alone. Copy it now: it won't be shown again."));
+                    title(ui, t("The password of your download"));
+                    body(ui, &tf("\"{name}\" is locked with this password, made for it alone. Copy it now: it won't be shown again.", &[("name", &name)]));
                     ui.add_space(4.0);
                     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.accent)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.add(egui::Label::new(RichText::new(password.as_str()).font(mono(15.0)).color(pal.accent)).wrap());
                     });
                     ui.add_space(4.0);
-                    small(ui, "Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip.", &pal);
+                    small(ui, t("Windows Explorer and the macOS Finder can't open it: use a program such as 7-Zip."), &pal);
                     ui.add_space(12.0);
                     button_row(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        if primary_button(ui, "Copy", Some(Icon::Copy), None).clicked() {
+                        if primary_button(ui, t("Copy"), Some(Icon::Copy), None).clicked() {
                             ui.ctx().copy_text(password.clone());
-                            self.toast("Password copied");
+                            self.toast(t("Password copied"));
                         }
-                        if soft_button(ui, "Done", None, &pal, false).clicked() {
+                        if soft_button(ui, t("Done"), None, &pal, false).clicked() {
                             keep = false;
                         }
                     });
                 }
                 Dialog::ZipName { paths, name } => {
-                    title(ui, "Make a zip file");
-                    body(ui, &format!("Packs {} into one file, next to {}.", crate::app::count_words(paths.len()), if paths.len() == 1 { "it" } else { "them" }));
+                    title(ui, t("Make a zip file"));
+                    body(ui, &tn(paths.len(), "Packs 1 item into one file, next to it.", "Packs {n} items into one file, next to them."));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Zip", false);
+                    let (ok, cancel) = buttons(ui, t("Zip"), false);
                     if ok || enter {
                         keep = problem(ui, self.do_zip(paths.clone(), name));
                     }
                     keep &= !cancel;
                 }
                 Dialog::ZipPassword { path, typed, shown, wrong } => {
-                    title(ui, "This zip file is protected");
-                    body(ui, &format!("Type the password of \"{}\" to unzip it.", path.file_name().unwrap_or_default().to_string_lossy()));
+                    title(ui, t("This zip file is protected"));
+                    body(ui, &tf("Type the password of \"{name}\" to unzip it.", &[("name", &path.file_name().unwrap_or_default().to_string_lossy())]));
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let w = ui.available_width() - 80.0;
-                        let r = ui.add(egui::TextEdit::singleline(typed).password(!*shown).hint_text("Password").desired_width(w).font(font(14.0)).margin(Margin::symmetric(10, 7)));
+                        let r = ui.add(egui::TextEdit::singleline(typed).password(!*shown).hint_text(t("Password")).desired_width(w).font(font(14.0)).margin(Margin::symmetric(10, 7)));
                         if fresh || ui.memory(|m| m.focused().is_none()) && typed.is_empty() {
                             r.request_focus();
                         }
-                        if soft_button(ui, if *shown { "Hide" } else { "Show" }, None, &pal, false).clicked() {
+                        if soft_button(ui, if *shown { t("Hide") } else { t("Show") }, None, &pal, false).clicked() {
                             *shown = !*shown;
                         }
                     });
                     if *wrong {
-                        ui.label(RichText::new("That password doesn't open this zip file. Try again.").font(font(12.5)).color(pal.danger));
+                        ui.label(RichText::new(t("That password doesn't open this zip file. Try again.")).font(font(12.5)).color(pal.danger));
                     }
-                    let (ok, cancel) = buttons(ui, "Unzip", false);
+                    let (ok, cancel) = buttons(ui, t("Unzip"), false);
                     if (ok || enter) && !typed.is_empty() {
                         // (What was typed leaves the page with the request and is not kept.)
                         self.unzip_with_password(path.clone(), std::mem::take(typed));
@@ -1309,11 +1313,11 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::Delete { paths } => {
-                    let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
-                    title(ui, "Move to the trash?");
+                    let (n, first) = (paths.len(), paths.first().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).unwrap_or_default());
+                    title(ui, t("Move to the trash?"));
                     match self.shared_by() {
-                        Some(owner) => body(ui, &format!("{what} will wait in {owner}'s trash. Only {owner} can put it back.")),
-                        None => body(ui, &format!("{what} will wait in the trash, from where you can put it back.")),
+                        Some(owner) => body(ui, &tnf(n, "\"{name}\" will wait in {owner}'s trash. Only {owner} can put it back.", "{n} items will wait in {owner}'s trash. Only {owner} can put it back.", &[("name", &first), ("owner", &owner)])),
+                        None => body(ui, &tnf(n, "\"{name}\" will wait in the trash, from where you can put it back.", "{n} items will wait in the trash, from where you can put it back.", &[("name", &first)])),
                     }
                     // (Moving to the trash stays what Enter does; deleting for good is the quiet choice on
                     // the left, and asks once more.)
@@ -1322,10 +1326,10 @@ impl FileflopApp {
                     ui.add_space(12.0);
                     button_row(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ok = soft_button(ui, "Move to the trash", None, &pal, true).clicked();
-                        cancel = soft_button(ui, "Cancel", None, &pal, false).clicked();
+                        ok = soft_button(ui, t("Move to the trash"), None, &pal, true).clicked();
+                        cancel = soft_button(ui, t("Cancel"), None, &pal, false).clicked();
                         if offer {
-                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| for_good = quiet_link(ui, "Delete for good…", pal.danger).clicked());
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| for_good = quiet_link(ui, t("Delete for good…"), pal.danger).clicked());
                         }
                     });
                     if ok || enter {
@@ -1338,11 +1342,11 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::DeleteForGood { paths } => {
-                    let what = if paths.len() == 1 { format!("\"{}\"", paths[0].file_name().unwrap_or_default().to_string_lossy()) } else { crate::app::count_words(paths.len()) };
-                    title(ui, "Delete for good?");
-                    body(ui, &format!("{what} will be gone. This can't be undone."));
+                    let (n, first) = (paths.len(), paths.first().map(|p| p.file_name().unwrap_or_default().to_string_lossy().to_string()).unwrap_or_default());
+                    title(ui, t("Delete for good?"));
+                    body(ui, &tnf(n, "\"{name}\" will be gone. This can't be undone.", "{n} items will be gone. This can't be undone.", &[("name", &first)]));
                     // (Only the button does it: never Enter.)
-                    let (ok, cancel) = buttons(ui, "Delete for good", true);
+                    let (ok, cancel) = buttons(ui, t("Delete for good"), true);
                     if ok {
                         self.do_delete_for_good(paths.clone());
                         keep = false;
@@ -1350,9 +1354,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::EmptyTrash => {
-                    title(ui, "Empty the trash?");
-                    body(ui, &format!("{} will be deleted for good. This can't be undone.", crate::app::count_words(self.meta.trash.len())));
-                    let (ok, cancel) = buttons(ui, "Delete for good", true);
+                    title(ui, t("Empty the trash?"));
+                    body(ui, &tn(self.meta.trash.len(), "1 item will be deleted for good. This can't be undone.", "{n} items will be deleted for good. This can't be undone."));
+                    let (ok, cancel) = buttons(ui, t("Delete for good"), true);
                     if ok {
                         self.empty_trash();
                         keep = false;
@@ -1360,9 +1364,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::Purge { id, name } => {
-                    title(ui, "Delete for good?");
-                    body(ui, &format!("\"{name}\" will be gone. This can't be undone."));
-                    let (ok, cancel) = buttons(ui, "Delete for good", true);
+                    title(ui, t("Delete for good?"));
+                    body(ui, &tf("\"{name}\" will be gone. This can't be undone.", &[("name", &name)]));
+                    let (ok, cancel) = buttons(ui, t("Delete for good"), true);
                     if ok {
                         self.purge(id);
                         keep = false;
@@ -1370,8 +1374,8 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::Target { paths, copy, target } => {
-                    title(ui, if *copy { "Copy to…" } else { "Move to…" });
-                    body(ui, &format!("Choose the folder for {}.", crate::app::count_words(paths.len())));
+                    title(ui, if *copy { t("Copy to…") } else { t("Move to…") });
+                    body(ui, &tn(paths.len(), "Choose the folder for 1 item.", "Choose the folder for {n} items."));
                     ui.add_space(2.0);
                     let folders = self.target_folders(paths, *copy);
                     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(6)).show(ui, |ui| {
@@ -1399,7 +1403,7 @@ impl FileflopApp {
                             }
                         });
                     });
-                    let (ok, cancel) = buttons(ui, if *copy { "Copy here" } else { "Move here" }, false);
+                    let (ok, cancel) = buttons(ui, if *copy { t("Copy here") } else { t("Move here") }, false);
                     if ok {
                         self.do_target(paths.clone(), *copy, target.clone());
                         keep = false;
@@ -1407,34 +1411,36 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemoteNewFolder { name } => {
-                    title(ui, "New folder on the server");
+                    title(ui, t("New folder on the server"));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Make folder", false);
+                    let (ok, cancel) = buttons(ui, t("Make folder"), false);
                     if ok || enter {
                         keep = problem(ui, self.remote_new_folder(name));
                     }
                     keep &= !cancel;
                 }
                 Dialog::RemoteRename { from, name } => {
-                    title(ui, "Rename on the server");
+                    title(ui, t("Rename on the server"));
                     name_box(ui, name);
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Rename", false);
+                    let (ok, cancel) = buttons(ui, t("Rename"), false);
                     if ok || enter {
                         keep = problem(ui, self.remote_rename(from, name));
                     }
                     keep &= !cancel;
                 }
                 Dialog::RemoteDelete { name, is_dir } => {
-                    let there = match self.remote.as_ref().map(|r| r.mount.kind) {
-                        Some(fileflop_shared::api::MountKind::S3) => "the bucket",
-                        Some(fileflop_shared::api::MountKind::Smb) => "the share",
-                        _ => "the server",
-                    };
-                    title(ui, &format!("Remove from {there}?"));
-                    body(ui, &if *is_dir { format!("The folder \"{name}\" will be removed from {there}, if it is empty. This can't be undone.") } else { format!("\"{name}\" will be deleted in {there}. There is no trash there, so this can't be undone.") });
-                    let (ok, cancel) = buttons(ui, "Remove", true);
+                    let kind = self.remote.as_ref().map(|r| r.mount.kind).unwrap_or(fileflop_shared::api::MountKind::Ftp);
+                    use crate::admin::pick;
+                    title(ui, pick(kind, t("Remove from the bucket?"), t("Remove from the share?"), t("Remove from the server?")));
+                    let holes: [(&str, &dyn std::fmt::Display); 1] = [("name", name)];
+                    body(ui, &if *is_dir {
+                        pick(kind, tf("The folder \"{name}\" will be removed from the bucket, if it is empty. This can't be undone.", &holes), tf("The folder \"{name}\" will be removed from the share, if it is empty. This can't be undone.", &holes), tf("The folder \"{name}\" will be removed from the server, if it is empty. This can't be undone.", &holes))
+                    } else {
+                        pick(kind, tf("\"{name}\" will be deleted in the bucket. There is no trash there, so this can't be undone.", &holes), tf("\"{name}\" will be deleted in the share. There is no trash there, so this can't be undone.", &holes), tf("\"{name}\" will be deleted on the server. There is no trash there, so this can't be undone.", &holes))
+                    });
+                    let (ok, cancel) = buttons(ui, t("Remove"), true);
                     if ok {
                         self.remote_delete(name, *is_dir);
                         keep = false;
@@ -1442,9 +1448,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemoveUser { id, name } => {
-                    title(ui, "Delete this account?");
-                    body(ui, &format!("{name} can't sign in any more. Their files stay in their folder on the server; nothing is deleted."));
-                    let (ok, cancel) = buttons(ui, "Delete", true);
+                    title(ui, t("Delete this account?"));
+                    body(ui, &tf("{name} can't sign in any more. Their files stay in their folder on the server; nothing is deleted.", &[("name", &name)]));
+                    let (ok, cancel) = buttons(ui, t("Delete"), true);
                     if ok {
                         self.admin_op(fileflop_shared::api::AdminOp::RemoveUser { id: id.clone() }, |app, r| {
                             if let Err(e) = r {
@@ -1456,9 +1462,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemoveGroup { id, name } => {
-                    title(ui, "Delete this group?");
-                    body(ui, &format!("The people in \"{name}\" lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted."));
-                    let (ok, cancel) = buttons(ui, "Delete group", true);
+                    title(ui, t("Delete this group?"));
+                    body(ui, &tf("The people in \"{name}\" lose the shared sections and folders given to the group; a shared section only for groups stays closed to everyone else. No files are deleted.", &[("name", &name)]));
+                    let (ok, cancel) = buttons(ui, t("Delete group"), true);
                     if ok {
                         self.remove_group(id.clone());
                         keep = false;
@@ -1466,9 +1472,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemoveFieldSet { id, name } => {
-                    title(ui, "Delete this field set?");
-                    body(ui, &format!("\"{name}\" and its values go from every file, hidden fields too. This can't be undone."));
-                    let (ok, cancel) = buttons(ui, "Delete it and its values", true);
+                    title(ui, t("Delete this field set?"));
+                    body(ui, &tf("\"{name}\" and its values go from every file, hidden fields too. This can't be undone.", &[("name", &name)]));
+                    let (ok, cancel) = buttons(ui, t("Delete it and its values"), true);
                     if ok {
                         self.remove_field_set(id.clone());
                         keep = false;
@@ -1476,9 +1482,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::StartForEveryone => {
-                    title(ui, "Use these defaults for everyone now?");
-                    body(ui, "What people chose for the details panel, list or tiles, sorting, columns, hidden files and the sidebar is replaced, yours too. They can change it again. This can't be undone.");
-                    let (ok, cancel) = buttons(ui, "Use for everyone", true);
+                    title(ui, t("Use these defaults for everyone now?"));
+                    body(ui, t("What people chose for the details panel, list or tiles, sorting, columns, hidden files and the sidebar is replaced, yours too. They can change it again. This can't be undone."));
+                    let (ok, cancel) = buttons(ui, t("Use for everyone"), true);
                     if ok {
                         let start = self.server_settings().start;
                         self.set_start(start, true);
@@ -1487,9 +1493,9 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::RemovePlace { id, name, section } => {
-                    title(ui, if *section { "Remove this shared section?" } else { "Remove external storage?" });
-                    body(ui, &format!("\"{name}\" leaves the sidebar for everyone who saw it. Its files are kept."));
-                    let (ok, cancel) = buttons(ui, "Remove", true);
+                    title(ui, if *section { t("Remove this shared section?") } else { t("Remove external storage?") });
+                    body(ui, &tf("\"{name}\" leaves the sidebar for everyone who saw it. Its files are kept.", &[("name", &name)]));
+                    let (ok, cancel) = buttons(ui, t("Remove"), true);
                     if ok {
                         let (id, section) = (id.clone(), *section);
                         self.remove_place(&id, section);
@@ -1500,19 +1506,19 @@ impl FileflopApp {
                 Dialog::Share { rel, days } => {
                     let name = std::path::Path::new(rel.as_str()).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     let existing = self.meta.link_for(rel).cloned();
-                    title(ui, "Sharing link");
+                    title(ui, t("Sharing link"));
                     // (The server's number of days is one of the choices too, when it is another.)
-                    let own = self.link_days().filter(|d| ![1, 7, 30].contains(d)).map(|d| (d.to_string(), format!("{d} days")));
-                    let mut choices: Vec<(&str, &str)> = vec![("1", "1 day"), ("7", "7 days"), ("30", "30 days")];
+                    let own = self.link_days().filter(|d| ![1, 7, 30].contains(d)).map(|d| (d.to_string(), tn(d, "1 day", "{n} days")));
+                    let mut choices: Vec<(&str, &str)> = vec![("1", t("1 day")), ("7", t("7 days")), ("30", t("30 days"))];
                     if let Some((key, label)) = &own {
                         choices.push((key.as_str(), label.as_str()));
                     }
-                    choices.push(("0", "Never"));
+                    choices.push(("0", t("Never")));
                     let current = days.map(|d| d.to_string()).unwrap_or_else(|| "0".into());
                     match existing {
                         Some(link) => {
                             let address = self.link_address(&link.token);
-                            body(ui, &format!("Whoever has this link can download \"{name}\", without signing in."));
+                            body(ui, &tf("Whoever has this link can download \"{name}\", without signing in.", &[("name", &name)]));
                             ui.add_space(4.0);
                             Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
                                 ui.set_min_width(ui.available_width());
@@ -1520,13 +1526,13 @@ impl FileflopApp {
                             });
                             ui.add_space(4.0);
                             let ends = match link.expires {
-                                Some(t) if link.expired(model::now()) => format!("Ended {}", model::human_time(t)),
-                                Some(t) => format!("Ends {}", model::human_time(t)),
-                                None => "Never ends".to_string(),
+                                Some(at) if link.expired(model::now()) => tf("Ended {when}", &[("when", &model::human_time(at))]),
+                                Some(at) => tf("Ends {when}", &[("when", &model::human_time(at))]),
+                                None => t("Never ends").to_string(),
                             };
-                            ui.label(RichText::new(format!("{ends}  ·  {} so far", if link.downloads == 1 { "1 download".to_string() } else { format!("{} downloads", link.downloads) })).font(font(12.5)).color(pal.subtle));
+                            ui.label(RichText::new(format!("{ends}  ·  {}", tn(link.downloads, "1 download so far", "{n} downloads so far"))).font(font(12.5)).color(pal.subtle));
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Let it end after").font(font(12.5)).color(pal.faint));
+                            ui.label(RichText::new(t("Let it end after")).font(font(12.5)).color(pal.faint));
                             if let Some(pick) = segmented(ui, &choices, "", &pal) {
                                 let n: u64 = pick.parse().unwrap_or(0);
                                 *days = if n == 0 { None } else { Some(n) };
@@ -1534,20 +1540,20 @@ impl FileflopApp {
                             }
                             if !self.server_settings().sharing {
                                 ui.add_space(4.0);
-                                ui.label(RichText::new("Sharing is switched off, so this link doesn't work right now.").font(font(12.5)).color(pal.danger));
+                                ui.label(RichText::new(t("Sharing is switched off, so this link doesn't work right now.")).font(font(12.5)).color(pal.danger));
                             }
                             ui.add_space(12.0);
                             button_row(ui, |ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                if primary_button(ui, "Copy link", Some(Icon::Copy), None).clicked() {
+                                if primary_button(ui, t("Copy link"), Some(Icon::Copy), None).clicked() {
                                     ui.ctx().copy_text(address.clone());
-                                    self.toast("Link copied");
+                                    self.toast(t("Link copied"));
                                     keep = false;
                                 }
-                                if soft_button(ui, "Close", None, &pal, false).clicked() {
+                                if soft_button(ui, t("Close"), None, &pal, false).clicked() {
                                     keep = false;
                                 }
-                                if soft_button(ui, "Stop sharing", None, &pal, true).clicked() {
+                                if soft_button(ui, t("Stop sharing"), None, &pal, true).clicked() {
                                     self.actions.push(Action::StopLink(link.token.clone()));
                                     keep = false;
                                 }
@@ -1555,14 +1561,14 @@ impl FileflopApp {
                         }
                         None => {
                             let is_dir = self.known(&model::abs(&self.home, rel)).map(|e| e.is_dir).unwrap_or(false);
-                            body(ui, &format!("Make a link to \"{name}\". Whoever has it can download {}, without signing in.", if is_dir { "the files in this folder" } else { "this file" }));
+                            body(ui, &if is_dir { tf("Make a link to \"{name}\". Whoever has it can download the files in this folder, without signing in.", &[("name", &name)]) } else { tf("Make a link to \"{name}\". Whoever has it can download this file, without signing in.", &[("name", &name)]) });
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Let it end after").font(font(12.5)).color(pal.faint));
+                            ui.label(RichText::new(t("Let it end after")).font(font(12.5)).color(pal.faint));
                             if let Some(pick) = segmented(ui, &choices, &current, &pal) {
                                 let n: u64 = pick.parse().unwrap_or(0);
                                 *days = if n == 0 { None } else { Some(n) };
                             }
-                            let (ok, cancel) = buttons(ui, "Make link", false);
+                            let (ok, cancel) = buttons(ui, t("Make link"), false);
                             if ok || enter {
                                 self.make_link(rel, *days);
                             }
@@ -1572,8 +1578,8 @@ impl FileflopApp {
                 }
                 Dialog::ShareWith { rel, chosen, writable } => {
                     let name = std::path::Path::new(rel.as_str()).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    title(ui, "Share with people");
-                    body(ui, &format!("The people and groups you choose see \"{name}\" under \"Shared with me\". They can't share it on."));
+                    title(ui, t("Share with people"));
+                    body(ui, &tf("The people and groups you choose see \"{name}\" under \"Shared with me\". They can't share it on.", &[("name", &name)]));
                     ui.add_space(4.0);
                     let have: Vec<String> = self.shares_of(rel).iter().map(|s| self.share_key(s)).collect();
                     match (self.people.clone(), self.share_groups.clone()) {
@@ -1581,7 +1587,7 @@ impl FileflopApp {
                             ui.spinner();
                         }
                         (Some(people), Some(groups)) if people.is_empty() && groups.is_empty() => {
-                            body(ui, "There is nobody else here yet. An admin can add people in the control panel.");
+                            body(ui, t("There is nobody else here yet. An admin can add people in the control panel."));
                         }
                         (Some(people), Some(groups)) => {
                             // Groups first, then people: (key, shown, grey words at the end).
@@ -1597,8 +1603,9 @@ impl FileflopApp {
                                     for i in range {
                                         let (key, shown, extra) = &rows[i];
                                         let right = match (have.contains(key), extra.as_str()) {
-                                            (true, "group") => "group · has it".to_string(),
-                                            (true, _) => "has it".to_string(),
+                                            (true, "group") => t("group · has it").to_string(),
+                                            (true, _) => t("has it").to_string(),
+                                            (false, "group") => t("group").to_string(),
                                             (false, _) => extra.clone(),
                                         };
                                         if tick_row(ui, shown, &right, chosen.contains(key), &pal) && !chosen.remove(key) {
@@ -1610,16 +1617,16 @@ impl FileflopApp {
                         }
                     }
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Access").font(font(12.5)).color(pal.faint));
-                    if let Some(pick) = segmented(ui, &[("look", "Can view"), ("change", "Can edit")], if *writable { "change" } else { "look" }, &pal) {
+                    ui.label(RichText::new(t("Access")).font(font(12.5)).color(pal.faint));
+                    if let Some(pick) = segmented(ui, &[("look", t("Can view")), ("change", t("Can edit"))], if *writable { "change" } else { "look" }, &pal) {
                         *writable = pick == "change";
                     }
-                    ui.label(RichText::new(if *writable { "They can add, rename and remove things in it. What they remove goes to your trash." } else { "They can open and download what is in it, nothing more." }).font(font(12.5)).color(pal.subtle));
+                    ui.label(RichText::new(if *writable { t("They can add, rename and remove things in it. What they remove goes to your trash.") } else { t("They can open and download what is in it, nothing more.") }).font(font(12.5)).color(pal.subtle));
                     if have.iter().any(|n| !chosen.contains(n)) {
-                        ui.label(RichText::new("To stop sharing with someone, end it in \"Shared by me\".").font(font(12.5)).color(pal.subtle));
+                        ui.label(RichText::new(t("To stop sharing with someone, end it in \"Shared by me\".")).font(font(12.5)).color(pal.subtle));
                     }
                     show_error(ui);
-                    let (ok, cancel) = buttons(ui, "Share", false);
+                    let (ok, cancel) = buttons(ui, t("Share"), false);
                     if ok {
                         let names: Vec<String> = chosen.iter().cloned().collect();
                         keep = problem(ui, self.share_with(rel, names, *writable));
@@ -1627,8 +1634,8 @@ impl FileflopApp {
                     keep &= !cancel;
                 }
                 Dialog::PickFolder { section, list, error } => {
-                    title(ui, if *section { "The folder of the shared section" } else { "The folder for external storage" });
-                    body(ui, "The volumes given to the container (under /mnt, unless set otherwise).");
+                    title(ui, if *section { t("The folder of the shared section") } else { t("The folder for external storage") });
+                    body(ui, t("The volumes given to the container (under /mnt, unless set otherwise)."));
                     ui.add_space(2.0);
                     let mut open: Option<String> = None;
                     match list {
@@ -1644,14 +1651,14 @@ impl FileflopApp {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 let mut rows: Vec<(String, String, Icon)> = Vec::new();
                                 if let Some(parent) = &l.parent {
-                                    rows.push((parent.clone(), "Up one folder".into(), Icon::Up));
+                                    rows.push((parent.clone(), t("Up one folder").into(), Icon::Up));
                                 }
                                 for f in &l.folders {
                                     let full = if l.path.ends_with('/') { format!("{}{f}", l.path) } else { format!("{}/{f}", l.path) };
                                     rows.push((full, f.clone(), Icon::Folder));
                                 }
                                 if rows.is_empty() {
-                                    ui.label(RichText::new("No folders here. Give the container a volume under this folder, then look again.").font(font(13.0)).color(pal.subtle));
+                                    ui.label(RichText::new(t("No folders here. Give the container a volume under this folder, then look again.")).font(font(13.0)).color(pal.subtle));
                                 }
                                 ScrollArea::vertical().max_height(260.0).auto_shrink([false, false]).show_rows(ui, 30.0, rows.len(), |ui, range| {
                                     for i in range {
@@ -1674,7 +1681,7 @@ impl FileflopApp {
                     if let Some(e) = error {
                         ui.label(RichText::new(e.as_str()).font(font(12.5)).color(pal.danger));
                     }
-                    let (ok, cancel) = buttons(ui, "Choose this folder", false);
+                    let (ok, cancel) = buttons(ui, t("Choose this folder"), false);
                     if ok {
                         if let Some(l) = list {
                             if *section {
@@ -1747,7 +1754,7 @@ impl FileflopApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&text).font(font(13.5)).color(pal.text));
                     ui.add_space(8.0);
-                    undo = soft_button(ui, "Undo", Some(Icon::Restore), &pal, false).clicked();
+                    undo = soft_button(ui, t("Undo"), Some(Icon::Restore), &pal, false).clicked();
                 });
             });
         });
@@ -1772,7 +1779,7 @@ impl FileflopApp {
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop")));
         // (A light veil and a line at the bottom, so the folders stay visible to aim at.)
         p.rect_filled(screen, 0.0, Color32::from_black_alpha(50));
-        let text = if self.place == crate::app::Place::Pads { format!("Drop to keep it in \"{}\" and put its place in the pad", fileflop_shared::pad::PAD_FOLDER) } else { format!("Drop to add to \"{name}\"") };
+        let text = if self.place == crate::app::Place::Pads { tf("Drop to keep it in \"{folder}\" and put its place in the pad", &[("folder", &fileflop_shared::pad::PAD_FOLDER)]) } else { tf("Drop to add to \"{name}\"", &[("name", &name)]) };
         let w = (text_width(&p, &text, font(15.0)) + 76.0).min(screen.width() - 24.0);
         let box_ = Rect::from_center_size(egui::pos2(screen.center().x, screen.max.y - 56.0), egui::vec2(w, 52.0));
         p.rect(box_, CornerRadius::same(14), pal.raised, Stroke::new(2.0, pal.accent), StrokeKind::Inside);

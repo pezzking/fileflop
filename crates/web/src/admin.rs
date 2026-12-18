@@ -2,7 +2,7 @@
 
 use crate::app::{Dialog, FileflopApp};
 use crate::icons::{self, Icon};
-use crate::lang::{t, tf};
+use crate::lang::{t, tf, tn};
 use crate::model;
 use fileflop_shared::api::{MountKind, SignInFirst};
 use crate::theme::display;
@@ -215,12 +215,8 @@ impl FileflopApp {
         let Some(r) = &self.remote else { return };
         let (entries, loading, error, selected, writable, at_top) = (r.entries.clone(), r.loading, r.error.clone(), r.selected.clone(), r.mount.writable, r.path.is_empty());
         let chosen = selected.as_ref().and_then(|n| entries.iter().find(|e| &e.name == n)).cloned();
-        // (What it is called: an FTP server, a bucket, a share.)
-        let there = match r.mount.kind {
-            MountKind::S3 => "the bucket",
-            MountKind::Smb => "the share",
-            _ => "the server",
-        };
+        // (What it is called: an FTP server, a bucket, a share; each sentence is written for each.)
+        let kind = r.mount.kind;
 
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 40.0), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -228,17 +224,19 @@ impl FileflopApp {
                 None => {
                     ui.add_space(4.0);
                     let line = if loading {
-                        format!("Asking {there}…")
+                        pick(kind, t("Asking the bucket…"), t("Asking the share…"), t("Asking the server…")).to_string()
                     } else if error.is_some() {
                         String::new()
                     } else {
                         let folders = entries.iter().filter(|e| e.is_dir).count();
-                        format!("{} folders, {} files in {there}{}", folders, entries.len() - folders, if self.busy > 0 { "  ·  Working…" } else { "" })
+                        let holes: [(&str, &dyn std::fmt::Display); 2] = [("folders", &tn(folders, "1 folder", "{n} folders")), ("files", &tn(entries.len() - folders, "1 file", "{n} files"))];
+                        let line = pick(kind, tf("{folders}, {files} in the bucket", &holes), tf("{folders}, {files} in the share", &holes), tf("{folders}, {files} on the server", &holes));
+                        if self.busy > 0 { format!("{line}  ·  {}", t("Working…")) } else { line }
                     };
                     ui.label(RichText::new(line).font(font(13.0)).color(pal.subtle));
                 }
                 Some(e) => {
-                    if icon_button(ui, Icon::Close, "Clear the selection", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Close, t("Clear the selection"), &pal, false, true).clicked() {
                         if let Some(r) = &mut self.remote {
                             r.selected = None;
                         }
@@ -246,23 +244,23 @@ impl FileflopApp {
                     ui.label(RichText::new(&e.name).font(font(13.5)).color(pal.text));
                     ui.add_space(10.0);
                     if !e.is_dir {
-                        if icon_button(ui, Icon::Eye, "Open in a new tab", &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Eye, t("Open in a new tab"), &pal, false, true).clicked() {
                             self.remote_look(&e.name);
                         }
-                        if icon_button(ui, Icon::Download, "Download", &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Download, t("Download"), &pal, false, true).clicked() {
                             self.remote_fetch(&e.name, false);
                         }
                         // (Not for someone without My files: there is nowhere to copy it to.)
                         let home = self.roots.iter().any(|r| r.kind == fileflop_shared::api::RootKind::Home);
-                        if home && icon_button(ui, Icon::Home, "Copy to My files (to work on it there)", &pal, false, true).clicked() {
+                        if home && icon_button(ui, Icon::Home, t("Copy to My files (to work on it there)"), &pal, false, true).clicked() {
                             self.remote_fetch(&e.name, true);
                         }
                     }
                     if writable {
-                        if icon_button(ui, Icon::Pencil, "Rename…", &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Pencil, t("Rename…"), &pal, false, true).clicked() {
                             self.dialog = Some(Dialog::RemoteRename { from: e.name.clone(), name: e.name.clone() });
                         }
-                        if icon_button(ui, Icon::Trash, &format!("Remove from {there}…"), &pal, false, true).clicked() {
+                        if icon_button(ui, Icon::Trash, pick(kind, t("Remove from the bucket…"), t("Remove from the share…"), t("Remove from the server…")), &pal, false, true).clicked() {
                             self.dialog = Some(Dialog::RemoteDelete { name: e.name.clone(), is_dir: e.is_dir });
                         }
                     }
@@ -270,13 +268,13 @@ impl FileflopApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if soft_button(ui, "Ask again", Some(Icon::Restore), &pal, false).clicked() {
+                if soft_button(ui, t("Ask again"), Some(Icon::Restore), &pal, false).clicked() {
                     self.remote_list();
                 }
-                if writable && soft_button(ui, "New folder", Some(Icon::FolderPlus), &pal, false).clicked() {
-                    self.dialog = Some(Dialog::RemoteNewFolder { name: "New folder".into() });
+                if writable && soft_button(ui, t("New folder"), Some(Icon::FolderPlus), &pal, false).clicked() {
+                    self.dialog = Some(Dialog::RemoteNewFolder { name: t("New folder").into() });
                 }
-                if !at_top && soft_button(ui, "Up", Some(Icon::Up), &pal, false).clicked() {
+                if !at_top && soft_button(ui, t("Up"), Some(Icon::Up), &pal, false).clicked() {
                     let path = self.remote.as_ref().map(|r| r.path.clone()).unwrap_or_default();
                     let up = path.rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or_default();
                     self.remote_go(up);
@@ -289,7 +287,7 @@ impl FileflopApp {
             ui.vertical_centered(|ui| {
                 let (r, _) = ui.allocate_exact_size(egui::vec2(60.0, 60.0), Sense::hover());
                 icons::draw(ui.painter(), r.shrink(8.0), Icon::Server, pal.faint);
-                ui.label(RichText::new(format!("{} couldn't be asked", capital(there))).font(font(17.0)).color(pal.text));
+                ui.label(RichText::new(pick(kind, t("The bucket couldn't be asked"), t("The share couldn't be asked"), t("The server couldn't be asked"))).font(font(17.0)).color(pal.text));
                 ui.add(egui::Label::new(RichText::new(e).font(font(13.5)).color(pal.subtle)).wrap());
             });
             return;
@@ -297,9 +295,9 @@ impl FileflopApp {
         if entries.is_empty() && !loading {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(format!("This folder in {there} is empty")).font(font(16.0)).color(pal.text));
+                ui.label(RichText::new(pick(kind, t("This folder in the bucket is empty"), t("This folder in the share is empty"), t("This folder on the server is empty"))).font(font(16.0)).color(pal.text));
                 if writable {
-                    ui.label(RichText::new("Drop files onto the page to send them there.").font(font(13.0)).color(pal.subtle));
+                    ui.label(RichText::new(t("Drop files onto the page to send them there.")).font(font(13.0)).color(pal.subtle));
                 }
             });
             return;
@@ -348,8 +346,12 @@ impl FileflopApp {
     }
 }
 
-/// "the bucket" as "The bucket".
-fn capital(words: &str) -> String {
-    let mut c = words.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+/// One of three whole sentences, by what a mount is: a bucket (S3), a share (SMB), or a server (FTP and the
+/// rest). Each language says "the bucket" its own way, so the sentence is written three times, not glued.
+pub fn pick<T>(kind: MountKind, bucket: T, share: T, server: T) -> T {
+    match kind {
+        MountKind::S3 => bucket,
+        MountKind::Smb => share,
+        _ => server,
+    }
 }

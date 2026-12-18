@@ -4,6 +4,7 @@
 
 use crate::app::FileflopApp;
 use crate::icons::Icon;
+use crate::lang::{t, tf};
 use crate::model::Entry;
 use crate::theme::font;
 use crate::widgets::*;
@@ -49,8 +50,8 @@ impl FileflopApp {
                 if writable && has.contains_key(&s.id) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(8.0);
-                        let r = ui.add(egui::Label::new(RichText::new("Take off").font(font(11.5)).color(pal.faint)).sense(Sense::click()));
-                        if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Take this set and its values off the file").clicked() {
+                        let r = ui.add(egui::Label::new(RichText::new(t("Take off")).font(font(11.5)).color(pal.faint)).sense(Sense::click()));
+                        if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t("Take this set and its values off the file")).clicked() {
                             self.op(Op::Fields { path: e.path.clone(), set: s.id.clone(), values: BTreeMap::new(), remove: true }, |_, _| {});
                         }
                     });
@@ -79,7 +80,7 @@ impl FileflopApp {
         }
         let others: Vec<&FieldSet> = sets.iter().filter(|s| !shown.iter().any(|x| x.id == s.id)).collect();
         if writable && !others.is_empty() {
-            let b = soft_button(ui, "Add details", Some(Icon::Plus), &pal, false).on_hover_text("Give this file a set of fields");
+            let b = soft_button(ui, t("Add details"), Some(Icon::Plus), &pal, false).on_hover_text(t("Give this file a set of fields"));
             egui::Popup::menu(&b).show(|ui| {
                 ui.set_min_width(200.0);
                 ui.set_max_width(200.0);
@@ -102,10 +103,10 @@ impl FileflopApp {
         match f.kind {
             FieldKind::YesNo => {
                 let current = stored.to_string();
-                segmented(ui, &[("yes", "Yes"), ("no", "No")], &current, &pal).map(|v| if v == current { String::new() } else { v })
+                segmented(ui, &[("yes", t("Yes")), ("no", t("No"))], &current, &pal).map(|v| if v == current { String::new() } else { v })
             }
             FieldKind::Choice => {
-                let words = if stored.is_empty() { "Choose…" } else { stored };
+                let words = if stored.is_empty() { t("Choose…") } else { stored };
                 let b = soft_button(ui, words, Some(Icon::Down), &pal, false);
                 let mut picked = None;
                 egui::Popup::menu(&b).show(|ui| {
@@ -125,9 +126,9 @@ impl FileflopApp {
                 let key = format!("{rel}\n{}\n{}", s.id, f.id);
                 let mut text = self.own_fields.typing.get(&key).cloned().unwrap_or_else(|| stored.to_string());
                 let hint = match f.kind {
-                    FieldKind::Number => "Like 12.50",
-                    FieldKind::Date => "Like 2027-03-31",
-                    _ => "",
+                    FieldKind::Number => tf("Like {example}", &[("example", &"12.50")]),
+                    FieldKind::Date => tf("Like {example}", &[("example", &"2027-03-31")]),
+                    _ => String::new(),
                 };
                 let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text(RichText::new(hint).color(pal.faint)).desired_width(w).font(font(12.5)).margin(Margin::symmetric(8, 4)).char_limit(fields::MAX_VALUE));
                 if r.changed() {
@@ -172,7 +173,7 @@ impl FileflopApp {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            caption(ui, "Fields", &pal);
+            caption(ui, t("Fields"), &pal);
         });
         let mut changed = false;
         for s in &sets {
