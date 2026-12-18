@@ -77,6 +77,9 @@ pub const HOME_QUOTA_MB: &str = "FILEFLOP_HOME_QUOTA_MB";
 /// How many days a new sharing link works (0: new links don't end; at most 3650). Not set: the control panel's.
 pub const LINK_DAYS: &str = "FILEFLOP_LINK_DAYS";
 
+/// The browser-tab icon: orange, dark, white, plain, folder or logo (`meta::TAB_ICONS`). Not set: the control panel's.
+pub const TAB_ICON: &str = "FILEFLOP_TAB_ICON";
+
 /// The languages people can choose, by code ("en,nl,de"), and the default one ("nl") (plan 043).
 pub const LANGUAGES: &str = "FILEFLOP_LANGUAGES";
 pub const LANGUAGE: &str = "FILEFLOP_LANGUAGE";

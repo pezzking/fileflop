@@ -200,7 +200,7 @@ fn end_link(app: &App, id: &str) -> Result<(), Answer> {
 
 // ───────────────────────── name and looks ─────────────────────────
 
-fn picture_path() -> PathBuf {
+pub(crate) fn picture_path() -> PathBuf {
     store::config_dir().join("picture.png")
 }
 
@@ -274,7 +274,17 @@ pub fn looks(app: &App) -> Looks {
     looks.auto_light = light.clone();
     looks.auto_dark = dark.clone();
     looks.sign_in_background = sign_in_background().to_string();
+    looks.tab_icon = tab_icon(app).to_string();
     looks
+}
+
+/// The browser-tab icon handed out now (plan 050): `FILEFLOP_TAB_ICON`, else the control panel's; the logo only
+/// while there is one, else the orange tile.
+pub fn tab_icon(app: &App) -> &'static str {
+    // (One lock at a time.)
+    let from_env = app.accounts.lock().unwrap().env.tab_icon.clone();
+    let s = app.settings.lock().unwrap();
+    fileflop_shared::meta::tab_icon_now(from_env.as_deref(), &s.tab_icon, s.picture > 0)
 }
 
 /// `FILEFLOP_SIGN_IN_BACKGROUND`: `solid` (the theme's plain colour, also when not set) or `scenic` (a painted
@@ -394,6 +404,16 @@ pub fn admin_op(app: &App, user: &User, op: &AdminOp) -> Option<Result<(), Answe
             }
             change_settings(app, |s| s.link_days = *days)
         }),
+        AdminOp::SetTabIcon { icon } => only_admin().and_then(|_| {
+            crate::env::not_set_by_it(&app.accounts.lock().unwrap(), fileflop_shared::env::TAB_ICON).map_err(|e| problem(400, &e))?;
+            if !fileflop_shared::meta::TAB_ICONS.contains(&icon.as_str()) {
+                return Err(problem(400, "That isn't one of the tab icons."));
+            }
+            if icon == "logo" && app.settings.lock().unwrap().picture == 0 {
+                return Err(problem(400, "Upload a logo first: there is none to use as the tab icon."));
+            }
+            change_settings(app, |s| s.tab_icon = icon.clone())
+        }),
         _ => return None,
     };
     Some(r)
@@ -436,6 +456,7 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SetLinkDays { days: 0 } => e.detail = "New sharing links don't end".into(),
         AdminOp::SetLinkDays { days: 1 } => e.detail = "New sharing links work for 1 day".into(),
         AdminOp::SetLinkDays { days } => e.detail = format!("New sharing links work for {days} days"),
+        AdminOp::SetTabIcon { icon } => e.detail = format!("Set the tab icon to {}", if fileflop_shared::meta::TAB_ICONS.contains(&icon.as_str()) { icon.as_str() } else { "another" }),
         AdminOp::EndLink { id } => {
             e.kind = LogKind::LinkEnded;
             e.detail = "in the control panel".into();
@@ -550,6 +571,14 @@ pub(crate) mod tests {
         let s = store::load_settings();
         assert!(s.sharing && s.pads && s.comments && s.folder_uploads && s.editing && s.updates);
         assert_eq!((s.shown_name(), s.theme.as_str(), s.picture), ("Fileflop", "", 0));
+        // Kept before the tab icon could be chosen (plan 050): the orange tile.
+        assert_eq!(fileflop_shared::meta::tab_icon_shown(&s.tab_icon, false), "orange");
+        assert_eq!(Looks::of(&s).tab_icon, "orange");
+        // A choice is kept; a page from before it never hears of it, and one that hears of nothing takes "".
+        std::fs::write(store::settings_path(), r#"{"sharing":true,"tab_icon":"white"}"#).unwrap();
+        assert_eq!(store::load_settings().tab_icon, "white");
+        let old_looks: Looks = serde_json::from_str(r#"{"name":"x","picture":0,"theme":"","auto_light":"","auto_dark":"","languages":["en"],"language":"en"}"#).unwrap();
+        assert_eq!(old_looks.tab_icon, "");
         // The first themes from the environment: a theme's id, however it is written; anything else is said.
         assert_eq!(first_theme("FILEFLOP_THEME_DARK", " Indigo "), Ok("indigo".to_string()));
         assert_eq!(first_theme("FILEFLOP_THEME_LIGHT", ""), Ok(String::new()));
@@ -594,7 +623,7 @@ pub(crate) mod tests {
         let v = looks();
         let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["auto_dark", "auto_light", "language", "languages", "name", "picture", "sign_in_background", "theme"]);
+        assert_eq!(keys, ["auto_dark", "auto_light", "language", "languages", "name", "picture", "sign_in_background", "tab_icon", "theme"]);
         assert_eq!((v["name"].as_str(), v["theme"].as_str(), v["picture"].as_u64()), (Some("<b>Team</b> files"), Some("moss"), Some(0)));
         let out: State = serde_json::from_slice(&ask(port, "GET", "/api/state", &[], b"").2).unwrap();
         assert_eq!(out.looks.name, "<b>Team</b> files", "the sign-in page knows the name");

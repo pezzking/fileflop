@@ -1,0 +1,44 @@
+{
+  "Tab icon": {
+    "nl": "Tabbladpictogram",
+    "de": "Tab-Symbol",
+    "fr": "Icône d'onglet",
+    "es": "Icono de pestaña"
+  },
+  "Favicon": {
+    "nl": "Favicon",
+    "de": "Favicon",
+    "fr": "Favicon",
+    "es": "Favicon"
+  },
+  "Shown in the browser's tab and bookmarks, also on the sign-in page.": {
+    "nl": "Getoond in het tabblad en de bladwijzers van de browser, ook op de inlogpagina.",
+    "de": "Im Tab und in den Lesezeichen des Browsers zu sehen, auch auf der Anmeldeseite.",
+    "fr": "Affichée dans l'onglet et les favoris du navigateur, aussi sur la page de connexion.",
+    "es": "Se muestra en la pestaña y los marcadores del navegador, también en la página de acceso."
+  },
+  "Tab icon saved": {
+    "nl": "Tabbladpictogram opgeslagen",
+    "de": "Tab-Symbol gespeichert",
+    "fr": "Icône d'onglet enregistrée",
+    "es": "Icono de pestaña guardado"
+  },
+  "White": {
+    "nl": "Wit",
+    "de": "Weiß",
+    "fr": "Blanc",
+    "es": "Blanco"
+  },
+  "No tile": {
+    "nl": "Zonder tegel",
+    "de": "Ohne Kachel",
+    "fr": "Sans fond",
+    "es": "Sin fondo"
+  },
+  "Classic": {
+    "nl": "Klassiek",
+    "de": "Klassisch",
+    "fr": "Classique",
+    "es": "Clásico"
+  }
+}

@@ -32,6 +32,7 @@
 //! as columns.
 //! FILEFLOP_SHOT_LINKS=1: the admin makes two sharing links first (for panel:links).
 //! FILEFLOP_SHOT_LOOKS=1: this Fileflop is called "Team files" and has a made-up picture of its own.
+//! FILEFLOP_SHOT_TAB_ICON=<orange|dark|white|plain|folder|logo>: that tab icon chosen (logo: with FILEFLOP_SHOT_LOOKS).
 //! FILEFLOP_SHOT_FEATURES=off: sharing links, the Scratchpad, comments and folder uploads are switched off.
 //! FILEFLOP_SHOT_FIELDS=1: two made-up sets of fields ("Invoice", tied to pdf, with one field taken out;
 //! "Photo"), with values on "Invoice 0042.pdf" and "Dunes.jpg" (and, as a member, on a pdf of riley's own);
@@ -553,6 +554,10 @@ fn sample_control_panel() -> Result<(), String> {
         let mut bytes = Vec::new();
         img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).map_err(|e| e.to_string())?;
         ask("/api/admin", &AdminOp::SetPicture { bytes })?;
+    }
+    // A tab icon chosen (after the made-up picture, so "logo" can be).
+    if let Ok(icon) = std::env::var("FILEFLOP_SHOT_TAB_ICON") {
+        ask("/api/admin", &AdminOp::SetTabIcon { icon })?;
     }
     if std::env::var("FILEFLOP_SHOT_FEATURES").as_deref() == Ok("off") {
         ask("/api/admin", &AdminOp::SetFeatures(Features { sharing: false, pads: false, comments: false, folder_uploads: false, editing: false, updates: false }))?;

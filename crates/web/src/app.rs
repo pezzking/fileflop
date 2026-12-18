@@ -1398,7 +1398,11 @@ impl FileflopApp {
     pub fn follow_looks(&mut self) {
         let ctx = self.ctx.clone();
         self.apply_theme(&ctx);
-        let want = self.site_looks().picture;
+        let looks = self.site_looks();
+        if self.state.is_some() {
+            net::tab_icon(&looks.tab_icon_mark(), looks.tab_icon == "logo");
+        }
+        let want = looks.picture;
         if want == self.logo_for {
             return;
         }

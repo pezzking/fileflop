@@ -484,9 +484,18 @@ const EDIT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'sel
 
 /// The framing page, its script and styles named with a mark of what is in them, so one kept from an older
 /// version (by the browser, or a proxy such as Cloudflare) is never used with this page.
-fn edit_html() -> String {
+fn edit_html(app: &App) -> String {
     use sha2::Digest;
     let mut html = EDIT_HTML.to_string();
+    // The tab icon as chosen, named in its address so a change shows at once (as the page does; tab_icon.rs).
+    let looks = crate::control::looks(app);
+    for address in ["/favicon.svg", "/favicon.ico"] {
+        html = html.replace(&format!("\"{address}\""), &format!("\"{address}?v={}\"", looks.tab_icon_mark()));
+    }
+    if looks.tab_icon == "logo" {
+        // (The logo is a PNG at both addresses.)
+        html = html.replace(r#"type="image/svg+xml""#, r#"type="image/png""#);
+    }
     for (address, body) in [("/edit/edit.js", EDIT_JS), ("/edit/edit.css", EDIT_CSS)] {
         let mark: String = sha2::Sha256::digest(body).iter().take(8).map(|b| format!("{b:02x}")).collect();
         html = html.replace(&format!("\"{address}\""), &format!("\"{address}?v={mark}\""));
@@ -500,7 +509,7 @@ pub fn page(req: Request, app: &App, path: &str) {
         return http::respond(req, a.with_header(header("Content-Security-Policy", EDIT_POLICY)));
     }
     let (body, kind, cache) = match path {
-        "/edit" => (edit_html(), "text/html; charset=utf-8", "no-cache"),
+        "/edit" => (edit_html(app), "text/html; charset=utf-8", "no-cache"),
         "/edit/edit.js" => (EDIT_JS.to_string(), "text/javascript; charset=utf-8", "no-cache"),
         "/edit/edit.css" => (EDIT_CSS.to_string(), "text/css; charset=utf-8", "no-cache"),
         _ => (theme_css(app, &req), "text/css; charset=utf-8", "no-store"),

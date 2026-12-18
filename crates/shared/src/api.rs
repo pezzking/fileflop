@@ -778,6 +778,8 @@ pub enum AdminOp {
     /// How many days new sharing links work (0: they don't end; at most `meta::MOST_LINK_DAYS`). Links
     /// made before keep their own last day.
     SetLinkDays { days: u64 },
+    /// The browser-tab icon: one of `meta::TAB_ICONS` ("logo" only while there is a logo).
+    SetTabIcon { icon: String },
     /// A set of fields of one's own, new (`id` empty) or changed. Fields left out are kept, taken out.
     SaveFieldSet(crate::fields::FieldSet),
     /// Removes the set, and the values files have of it.
@@ -1557,18 +1559,31 @@ pub struct Looks {
     /// one, for people who haven't chosen and for the sign-in screen (plan 043).
     pub languages: Vec<String>,
     pub language: String,
+    /// The browser-tab icon handed out now (one of `meta::TAB_ICONS`, never "logo" without a logo; plan 050).
+    #[serde(default)]
+    pub tab_icon: String,
 }
 
 impl Default for Looks {
     fn default() -> Self {
         let (languages, language) = crate::words::settle(&[], "");
-        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new(), languages, language }
+        Looks { name: crate::meta::DEFAULT_NAME.into(), picture: 0, theme: String::new(), auto_light: String::new(), auto_dark: String::new(), sign_in_background: String::new(), languages, language, tab_icon: crate::meta::TAB_ICONS[0].into() }
     }
 }
 
 impl Looks {
     pub fn of(s: &ServerSettings) -> Looks {
-        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), ..Looks::default() }
+        Looks { name: s.shown_name().to_string(), picture: s.picture, theme: s.theme.clone(), tab_icon: crate::meta::tab_icon_shown(&s.tab_icon, s.picture > 0).into(), ..Looks::default() }
+    }
+
+    /// What the page puts after the tab icon's address (`/favicon.svg?v=…`), so a new choice, or a new logo
+    /// chosen as the icon, is fetched at once.
+    pub fn tab_icon_mark(&self) -> String {
+        if self.tab_icon == "logo" {
+            format!("logo-{}", self.picture)
+        } else {
+            self.tab_icon.clone()
+        }
     }
 }
 

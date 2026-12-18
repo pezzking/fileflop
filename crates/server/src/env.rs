@@ -16,7 +16,7 @@
 use crate::accounts::{Accounts, Mount, MountKind, Provider, Section};
 use fileflop_shared::api::SectionGroup;
 use fileflop_shared::env::*;
-use fileflop_shared::meta::MOST_LINK_DAYS;
+use fileflop_shared::meta::{MOST_LINK_DAYS, TAB_ICONS};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -164,6 +164,9 @@ pub struct State {
     /// How many days new sharing links work (`FILEFLOP_LINK_DAYS`): it stands over the control panel's, which
     /// is kept in the server's settings as it was.
     pub link_days: Option<u64>,
+    /// The browser-tab icon (`FILEFLOP_TAB_ICON`, one of `meta::TAB_ICONS`): it stands over the control panel's,
+    /// which is kept in the server's settings as it was.
+    pub tab_icon: Option<String>,
     /// The languages and the default one as the accounts file has them (the same).
     file_languages: Vec<String>,
     file_language: String,
@@ -487,6 +490,19 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             used.push("the days new links work");
         }
         Ok(Some(Err(()))) => out.push(format!("{LINK_DAYS} is a number of days from 0 (links don't end) to {MOST_LINK_DAYS}; the control panel's is used.")),
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
+    // The browser-tab icon: one word.
+    match env.value(TAB_ICON) {
+        Ok(Some(v)) => match TAB_ICONS.iter().find(|i| v.trim().eq_ignore_ascii_case(i)) {
+            Some(i) => {
+                state.tab_icon = Some(i.to_string());
+                state.set.push(TAB_ICON.to_string());
+                used.push("the tab icon");
+            }
+            None => out.push(format!("{TAB_ICON} is one of {}; the control panel's is used.", TAB_ICONS.join(", "))),
+        },
         Ok(None) => {}
         Err(e) => out.push(e),
     }
@@ -1140,6 +1156,33 @@ mod tests {
         let r = apply(&mut a, &Env::of(&[]));
         assert!(a.env.link_days.is_none() && !joined(&r).contains("LINK_DAYS"));
         store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn the_tab_icon_is_a_locked_word() {
+        let mut a = Accounts::default();
+        let r = apply(&mut a, &Env::of(&[(TAB_ICON, " Plain ")]));
+        assert_eq!(a.env.tab_icon.as_deref(), Some("plain"), "{}", joined(&r));
+        assert!(a.env.view().locked(TAB_ICON) && joined(&r).contains("the tab icon"));
+        assert!(not_set_by_it(&a, TAB_ICON).unwrap_err().contains(TAB_ICON));
+        // It stands over the control panel's choice, which is kept as it was.
+        let chosen = fileflop_shared::meta::ServerSettings { tab_icon: "white".into(), ..Default::default() };
+        assert_eq!(crate::export::tab_icon(&a, &chosen), "plain");
+        for wrong in ["pink", "orange tile", "logo.png"] {
+            let r = apply(&mut a, &Env::of(&[(TAB_ICON, wrong)]));
+            assert_eq!(a.env.tab_icon, None, "{wrong}");
+            assert!(joined(&r).contains("FILEFLOP_TAB_ICON is one of orange, dark, white, plain, folder, logo") && !a.env.view().locked(TAB_ICON), "{wrong}: {}", joined(&r));
+        }
+        let r = apply(&mut a, &Env::of(&[]));
+        assert!(a.env.tab_icon.is_none() && !joined(&r).contains("TAB_ICON"));
+        assert_eq!(crate::export::tab_icon(&a, &chosen), "white", "without it, the control panel's");
+        // The environment's "logo" while there is none: the orange tile.
+        apply(&mut a, &Env::of(&[(TAB_ICON, "logo")]));
+        assert_eq!(crate::export::tab_icon(&a, &chosen), "orange");
+        // What is handed out: the environment's word, the logo only while there is one.
+        assert_eq!(fileflop_shared::meta::tab_icon_shown("logo", true), "logo");
+        assert_eq!(fileflop_shared::meta::tab_icon_shown("logo", false), "orange");
+        assert_eq!(fileflop_shared::meta::tab_icon_shown("", false), "orange");
     }
 
     #[test]

@@ -111,6 +111,11 @@ fn no_login(address: &str) -> String {
 }
 
 /// The days new sharing links work: the environment's, else the control panel's.
+/// The browser-tab icon as it is handed out now (the environment's, else the control panel's; plan 050).
+pub(crate) fn tab_icon(a: &Accounts, s: &ServerSettings) -> &'static str {
+    fileflop_shared::meta::tab_icon_now(a.env.tab_icon.as_deref(), &s.tab_icon, s.picture > 0)
+}
+
 fn link_days(a: &Accounts, s: &ServerSettings) -> u64 {
     a.env.link_days.unwrap_or(s.link_days).min(fileflop_shared::meta::MOST_LINK_DAYS)
 }
@@ -363,9 +368,8 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
             g.var(name, v.trim(), true);
         }
     }
-    if g.items.is_empty() {
-        g.note("Nothing set: Sand and Ember, a plain sign-in screen. (The name, picture and default theme have no variable.)");
-    }
+    g.var(fileflop_shared::env::TAB_ICON, tab_icon(a, s), env(fileflop_shared::env::TAB_ICON));
+    g.note("The name, picture and default theme have no variable.");
     groups.push(g);
 
     // The languages of the page.
@@ -650,6 +654,8 @@ struct ServerOut {
     name: String,
     default_theme: String,
     own_picture: bool,
+    /// The browser-tab icon handed out (orange, dark, white, plain, folder, logo).
+    tab_icon: String,
     public_url: String,
 }
 
@@ -926,7 +932,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
         version: VERSION,
         fileflop: env!("CARGO_PKG_VERSION").into(),
         about: "The settings of a Fileflop's control panel. Passwords and keys are not included, nor files, people's own choices, links, shares, pads or the log.",
-        server: ServerOut { name: s.name.clone(), default_theme: s.theme.clone(), own_picture: s.picture != 0, public_url: outside.get("FILEFLOP_PUBLIC_URL").map(no_login).unwrap_or_default() },
+        server: ServerOut { name: s.name.clone(), default_theme: s.theme.clone(), own_picture: s.picture != 0, tab_icon: tab_icon(a, s).to_string(), public_url: outside.get("FILEFLOP_PUBLIC_URL").map(no_login).unwrap_or_default() },
         languages: {
             let (available, default) = a.languages_now();
             LanguagesOut { available, default }

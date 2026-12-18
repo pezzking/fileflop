@@ -277,6 +277,22 @@ mod browser {
         }
     }
 
+    /// Names the tab icon as chosen in the page's icon links (`/favicon.svg?v=orange`), so the browser fetches a
+    /// new choice at once instead of keeping the one it has (plan 050). The logo is a PNG at both addresses.
+    pub fn tab_icon(mark: &str, png: bool) {
+        let Some(doc) = window().and_then(|w| w.document()) else { return };
+        for (selector, address) in [("link[rel='icon']", "/favicon.svg"), ("link[rel='alternate icon']", "/favicon.ico")] {
+            let Ok(Some(link)) = doc.query_selector(selector) else { continue };
+            let href = format!("{address}?v={mark}");
+            if link.get_attribute("href").as_deref() != Some(href.as_str()) {
+                let _ = link.set_attribute("href", &href);
+                if address == "/favicon.svg" {
+                    let _ = link.set_attribute("type", if png { "image/png" } else { "image/svg+xml" });
+                }
+            }
+        }
+    }
+
     /// Lets the browser save what the address hands out.
     pub fn download(address: &str) {
         let Some(doc) = window().and_then(|w| w.document()) else { return };
@@ -670,6 +686,7 @@ mod local {
     pub fn holds_open(_said: &str) {}
     pub fn takes_paste(_on: bool) {}
     pub fn download(_address: &str) {}
+    pub fn tab_icon(_mark: &str, _png: bool) {}
     pub fn download_text(_name: &str, _text: &str) {}
     pub fn open_tab(_address: &str) {}
     pub fn copy_soon() -> bool {

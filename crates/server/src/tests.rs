@@ -2261,6 +2261,8 @@ fn the_server_lets_in_only_who_signed_in() {
 
     crate::control::tests::the_control_panel_holds(port, home_id, &session, &member);
 
+    crate::tab_icon::tests::the_tab_icon_holds(port, &session, &member);
+
     own_fields_hold(port, home_id, &session, &member);
 
     crate::pad_share::tests::pads_are_shared_only_with_whom_they_are_given(port, &root, &session);
