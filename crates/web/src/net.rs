@@ -616,6 +616,21 @@ mod local {
         fetch_with_type(method, url, body)
     }
 
+    /// Sends a file that isn't text (a made-up one, for a picture) and waits for the answer's status.
+    #[cfg_attr(not(feature = "picture"), allow(dead_code))]
+    pub fn send_bytes_now(url: &str, bytes: &[u8]) -> Result<u16, String> {
+        let (server, session) = SERVER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut request = ureq::AgentBuilder::new().timeout(TIME_LIMIT).redirects(0).build().post(&format!("{server}{url}")).set(CHANGE_HEADER, &page_name());
+        if let Some(session) = &session {
+            request = request.set("Cookie", session);
+        }
+        match request.send_bytes(bytes) {
+            Ok(a) => Ok(a.status()),
+            Err(ureq::Error::Status(status, _)) => Ok(status),
+            Err(_) => Err(crate::lang::look(UNREACHABLE).into()),
+        }
+    }
+
     /// Sends a request and waits for the answer: its status and body.
     pub fn fetch_now(method: &str, url: &str, body: Body) -> Result<(u16, Vec<u8>), String> {
         fetch_with_type(method, url, body).map(|(status, _, bytes)| (status, bytes))

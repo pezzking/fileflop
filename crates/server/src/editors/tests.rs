@@ -94,9 +94,38 @@ fn an_own_build_wins_over_the_image() {
     std::fs::remove_dir_all(own.join("samplecraft")).unwrap();
     std::os::unix::fs::symlink(image.join("samplecraft"), own.join("samplecraft")).unwrap();
     assert_eq!(home_of(e).unwrap().0, EditorFrom::Image, "a link in the own folder isn't an own build");
-    assert!(infos().iter().any(|i| i.folder == "samplecraft" && i.found && i.from == EditorFrom::Image));
+    assert!(infos(true).iter().any(|i| i.folder == "samplecraft" && i.found && i.from == EditorFrom::Image));
     crate::store::TEST_IMAGE_EDITORS.with(|r| *r.borrow_mut() = None);
     assert_eq!(home_of(e).map(|(f, _)| f), None, "no image folder: only the own one");
+    crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+}
+
+/// Plan 054: a .pptm is handed to DeckCraft as a .pptx of the same name, an .odp too after LibreOffice made
+/// it one; without LibreOffice no editor opens an .odp, and the page isn't told DeckCraft takes it.
+#[test]
+fn slides_of_other_kinds_are_handed_to_deckcraft_as_pptx() {
+    let d = scratch("editors-handed");
+    crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+    let image = d.join("image");
+    crate::store::TEST_IMAGE_EDITORS.with(|r| *r.borrow_mut() = Some(image.clone()));
+    std::fs::create_dir_all(image.join("deckcraft")).unwrap();
+    std::fs::write(image.join("deckcraft/index.html"), b"DECK").unwrap();
+    assert_eq!(handed_name("Talk.pptm"), "Talk.pptx");
+    assert_eq!(handed_name("Old talk.ODP"), "Old talk.pptx");
+    assert_eq!(handed_name("Talk.pptx"), "Talk.pptx");
+    assert_eq!(handed_name("a.b.pptm"), "a.b.pptx");
+    assert!(handed_note("Talk.pptm").contains("Macros") && handed_note("Talk.pptx").is_empty());
+    assert!(handed_note("Talk.odp").contains(".pptx beside"));
+    for lo in [true, false] {
+        assert_eq!(for_name("Talk.pptm", lo).map(|e| e.folder), Some("deckcraft"), "{lo}");
+        assert_eq!(for_name("Talk.pptx", lo).map(|e| e.folder), Some("deckcraft"), "{lo}");
+    }
+    assert_eq!(for_name("Talk.odp", true).map(|e| e.folder), Some("deckcraft"));
+    assert!(for_name("Talk.odp", false).is_none(), "no LibreOffice: no editor for .odp");
+    let deck = |lo: bool| infos(lo).into_iter().find(|i| i.folder == "deckcraft").unwrap().endings;
+    assert!(deck(true).contains(&"odp".to_string()) && deck(true).contains(&"pptm".to_string()));
+    assert!(!deck(false).contains(&"odp".to_string()) && deck(false).contains(&"pptm".to_string()));
+    crate::store::TEST_IMAGE_EDITORS.with(|r| *r.borrow_mut() = None);
     crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
 }
 

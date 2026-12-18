@@ -92,6 +92,14 @@ curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/file" --data-urlencode "root
 curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/file" --data-urlencode "root=$ROOT" --data-urlencode "path=/Reports" -d mode=download -o Reports.zip
 ```
 
+**All the pages of a Pages, Numbers or Keynote file as a PDF**, made by LibreOffice on the server (where it is
+installed and on). While it is being made the answer is 503 with `Retry-After`: ask again; `&ask=1` only says where it
+is (`{"state":"ready"}`, `"making"`, or `"failed"` with a `why`).
+
+```sh
+curl -s -H "Authorization: Bearer $KEY" -G "$FF/api/as-pdf" --data-urlencode "root=$ROOT" --data-urlencode "path=/Reports/talk.key" --retry 30 --retry-delay 2 -o talk.pdf
+```
+
 **Search** by name: `index` gives every file and folder of a place (up to 300,000), and the script picks:
 
 ```sh

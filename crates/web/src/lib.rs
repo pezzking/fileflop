@@ -8,6 +8,7 @@ mod admin;
 // Plan 052: every place has an address.
 mod address;
 mod app;
+mod as_pdf;
 mod brand;
 mod charts;
 mod collections;

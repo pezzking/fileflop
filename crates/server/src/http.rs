@@ -196,7 +196,7 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
         if n > 0 {
             eprintln!("fileflop: Encryption: {n} of Fileflop's own files (accounts, settings, notes, pads) were readable and are encrypted now.");
         }
-        let later: Vec<PathBuf> = store::cache_path().into_iter().chain([store::index_dir()]).collect();
+        let later: Vec<PathBuf> = store::cache_path().into_iter().chain([store::index_dir(), crate::converted::dir()]).collect();
         std::thread::spawn(move || {
             crate::sealed::seal_own(&[], &later);
         });

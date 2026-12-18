@@ -59,15 +59,53 @@ impl FileflopApp {
                     });
                 });
             }
-            // What no editor opens, by the table of endings, so the list above isn't read as more than it is.
-            let without = fileflop_shared::endings::listed(&fileflop_shared::endings::office_without_editor());
-            ui.add_space(6.0);
-            small(ui, &tf("No editor here opens {kinds} files: they show a picture of their first page when one can be made, and can be downloaded.", &[("kinds", &without)]), &pal);
+            // What the other office files do, by the table of endings and whether LibreOffice can be used (plan
+            // 054), so the list above isn't read as more than it is.
+            self.office_ways_lines(ui, editors);
             ui.add_space(10.0);
             if soft_button(ui, t("Check again"), None, &pal, false).on_hover_text(t("After putting an editor's files in place")).clicked() {
                 *again = true;
             }
         });
+    }
+
+    /// Which office files an editor opens as a copy, which are shown in full as a PDF, and which only show a
+    /// picture: each line only when it names something.
+    fn office_ways_lines(&self, ui: &mut Ui, editors: &[EditorInfo]) {
+        use fileflop_shared::endings::{self, Handed};
+        let pal = self.pal;
+        let libreoffice = self.libreoffice_on();
+        let ways = endings::office_ways(libreoffice);
+        // Files an editor opens under another kind's name, by editor and kind: "DeckCraft opens .odp and .pptm
+        // files as a copy".
+        let mut copies: Vec<(&str, &str, Vec<&str>)> = Vec::new();
+        for ext in &ways.editor {
+            let x = endings::of_ext(ext);
+            let (Some(folder), Handed::Named(to) | Handed::Made(to)) = (x.editor, x.handed) else { continue };
+            if !editors.iter().any(|e| e.folder == folder && e.found) {
+                continue;
+            }
+            match copies.iter_mut().find(|c| c.0 == folder && c.1 == to) {
+                Some(c) => c.2.push(ext),
+                None => copies.push((folder, to, vec![ext])),
+            }
+        }
+        for (folder, to, kinds) in copies {
+            let name = editors.iter().find(|e| e.folder == folder).map(|e| e.name.as_str()).unwrap_or(folder);
+            ui.add_space(6.0);
+            small(ui, &tf("{editor} opens {kinds} files as a copy: saving writes a .{to} beside the original, which stays as it is.", &[("editor", &name), ("kinds", &endings::listed(&kinds)), ("to", &to)]), &pal);
+        }
+        if !ways.as_pdf.is_empty() {
+            ui.add_space(6.0);
+            small(ui, &tf("{kinds} files are shown in full, as a PDF that LibreOffice makes of them.", &[("kinds", &endings::listed(&ways.as_pdf))]), &pal);
+        }
+        if !ways.picture.is_empty() {
+            ui.add_space(6.0);
+            small(ui, &tf("{kinds} files only show a picture of their first page when one can be made, and can be downloaded.", &[("kinds", &endings::listed(&ways.picture))]), &pal);
+            if !libreoffice {
+                small(ui, t("With LibreOffice installed and on, more of them open in full."), &pal);
+            }
+        }
     }
 
     /// How to use another build of an editor, and what that means.

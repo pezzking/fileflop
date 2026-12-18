@@ -59,7 +59,10 @@
 //! stopped by Cancel, and two batches at once.
 //! FILEFLOP_SHOT_PLACE=look:<path> or edit:<path>: a file looked at, or open in the text editor. Made-up text
 //! files are put in "Notes" first for this: "Markdown sample.md" (every kind of block), "settings.json",
-//! "broken.json" (with a mistake), "feed.xml". FILEFLOP_SHOT_MD=text: Markdown shown as its text.
+//! "broken.json" (with a mistake), "feed.xml", and a Keynote file "Spring talk.key" (only its first page's
+//! picture). FILEFLOP_SHOT_MD=text: Markdown shown as its text. FILEFLOP_SHOT_AS_PDF=on: the page is told
+//! LibreOffice is there and on (Previews and editors); =ready|making|big|slow|failed: also that state of the PDF
+//! of all pages of the file looked at.
 //! FILEFLOP_SHOT_PROGRAMS=1: made-up programs, an installer, a disk image, a "Makefile" and "seeds.dat" in
 //! "Installers" (FILEFLOP_SHOT_PLACE=folder:/Installers), to see how each opens.
 //! FILEFLOP_SHOT_STALE=1: once the editor has the file, the file is changed behind it (as from another
@@ -591,6 +594,106 @@ fn sample_made_here() -> Result<(), String> {
     }
 }
 
+/// FILEFLOP_SHOT_AS_PDF=on|ready|making|big|slow|failed: the page is told LibreOffice is there and on (the
+/// picture's server has none); with a state, the file looked at has that state of its PDF of all pages
+/// (`as_pdf.rs`), as the server would answer. Told again every frame, over what the server says.
+fn shot_as_pdf(app: &mut crate::app::FileflopApp, how: &str) {
+    use crate::as_pdf::Made;
+    if let Some(s) = app.state.as_mut() {
+        for h in s.helpers.iter_mut().filter(|h| h.key == "soffice") {
+            h.found = true;
+        }
+        s.server.helpers.insert("soffice".into(), true);
+        // (DeckCraft as the image has it, with what the server lists for it once LibreOffice is there.)
+        for e in s.editors.iter_mut().filter(|e| e.folder == "deckcraft") {
+            e.found = true;
+            if !e.endings.iter().any(|x| x == "odp") {
+                e.endings.push("odp".into());
+            }
+        }
+    }
+    let made = match how {
+        "ready" => Made::Ready,
+        "making" => Made::Asking,
+        "big" | "slow" | "failed" => Made::Failed(how.into()),
+        _ => return,
+    };
+    if let Some(v) = &app.viewer {
+        app.as_pdf = Some((v.entry.path.clone(), made));
+    }
+}
+
+/// A made-up Keynote file: a zip holding only the picture Apple's files carry of their first page
+/// ("preview.jpg", a slide drawn here), which is what Fileflop shows of it without LibreOffice.
+fn made_up_keynote() -> Vec<u8> {
+    let (w, h) = (800u32, 600u32);
+    let slide = image::RgbImage::from_fn(w, h, |x, y| {
+        let band = y < 120;
+        let block = (80..720).contains(&x) && ((200..230).contains(&y) || (270..300).contains(&y) || (340..370).contains(&y)) && x < 720 - (y % 3) * 60;
+        if band {
+            image::Rgb([38, 70, 140])
+        } else if block {
+            image::Rgb([200, 206, 218])
+        } else {
+            image::Rgb([250, 250, 252])
+        }
+    });
+    let mut jpeg = Vec::new();
+    let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&slide);
+    stored_zip(&[("preview.jpg", &jpeg), ("Index/Document.iwa", b"\0")])
+}
+
+/// A zip file of these files, stored as they are.
+fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for b in bytes {
+            c ^= *b as u32;
+            for _ in 0..8 {
+                c = if c & 1 == 1 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 };
+            }
+        }
+        !c
+    }
+    let (mut out, mut central) = (Vec::new(), Vec::new());
+    for (name, bytes) in files {
+        let (crc, size, at) = (crc32(bytes), bytes.len() as u32, out.len() as u32);
+        let head = |sig: u32, central: bool| {
+            let mut v = sig.to_le_bytes().to_vec();
+            if central {
+                v.extend(20u16.to_le_bytes());
+            }
+            v.extend(20u16.to_le_bytes());
+            v.extend([0u8; 6]); // flags, method (stored), time
+            v.extend(0x21u16.to_le_bytes()); // date
+            v.extend(crc.to_le_bytes());
+            v.extend(size.to_le_bytes());
+            v.extend(size.to_le_bytes());
+            v.extend((name.len() as u16).to_le_bytes());
+            v.extend(0u16.to_le_bytes());
+            if central {
+                v.extend([0u8; 10]); // comment, disk, attributes
+                v.extend(at.to_le_bytes());
+            }
+            v.extend(name.as_bytes());
+            v
+        };
+        out.extend(head(0x0403_4b50, false));
+        out.extend_from_slice(bytes);
+        central.extend(head(0x0201_4b50, true));
+    }
+    let (at, len) = (out.len() as u32, central.len() as u32);
+    out.extend(central);
+    out.extend(0x0605_4b50u32.to_le_bytes());
+    out.extend([0u8; 4]);
+    out.extend((files.len() as u16).to_le_bytes());
+    out.extend((files.len() as u16).to_le_bytes());
+    out.extend(len.to_le_bytes());
+    out.extend(at.to_le_bytes());
+    out.extend(0u16.to_le_bytes());
+    out
+}
+
 /// Made-up text files in "Notes", for the viewer and the text editor.
 fn sample_texts() -> Result<(), String> {
     use fileflop_shared::api::{RootKind, State};
@@ -626,6 +729,12 @@ Use `rake --light` before sowing.\n\n## This week\n\n- [x] Order seeds\n- [x] Cl
             (200..=299, _) => {}
             (status, bytes) => return Err(format!("The server refused {name} ({status}): {}", String::from_utf8_lossy(&bytes).trim())),
         }
+    }
+    // (And a made-up Keynote file, for the viewer of a file shown in full as a PDF.)
+    let url = net::url("/api/upload", &[("root", &home), ("dir", "/"), ("name", "Spring talk.key"), ("sub", "Notes")]);
+    match net::send_bytes_now(&url, &made_up_keynote())? {
+        200..=299 => {}
+        status => return Err(format!("The server refused the Keynote file ({status})")),
     }
     Ok(())
 }
@@ -1298,6 +1407,9 @@ impl eframe::App for Taker {
                     return;
                 }
             }
+        }
+        if let Ok(how) = std::env::var("FILEFLOP_SHOT_AS_PDF") {
+            shot_as_pdf(&mut self.app, &how);
         }
         self.app.ui(ui, frame);
         // What the page copied is written out instead of put on this computer's clipboard (plan 053).

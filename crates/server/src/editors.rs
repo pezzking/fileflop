@@ -66,9 +66,13 @@ fn all() -> impl Iterator<Item = &'static Editor> {
     crate::editor_names::EDITORS.iter().chain(STAND_IN.iter())
 }
 
-/// The editor a file is opened in: by its ending, only when that editor's files are there.
-fn for_name(name: &str) -> Option<&'static Editor> {
+/// The editor a file is opened in: by its ending, only when that editor's files are there, and LibreOffice
+/// when the file is made into another kind for it first (`endings::Handed::Made`, plan 054).
+fn for_name(name: &str, libreoffice: bool) -> Option<&'static Editor> {
     let ext = model::ext_of(name);
+    if !libreoffice && fileflop_shared::endings::of_ext(&ext).needs_libreoffice() {
+        return None;
+    }
     all().find(|e| e.endings.contains(&ext.as_str()) && found(e))
 }
 
@@ -78,12 +82,14 @@ fn found(e: &Editor) -> bool {
 }
 
 /// The editors for the page: the table's always (the control panel says which are missing), the stand-in
-/// only when it is there.
-pub fn infos() -> Vec<EditorInfo> {
+/// only when it is there. Without LibreOffice (`libreoffice`: there and allowed) an ending that must be made
+/// into another kind first isn't listed.
+pub fn infos(libreoffice: bool) -> Vec<EditorInfo> {
     all()
         .map(|e| {
             let from = home_of(e).map(|(from, _)| from).unwrap_or(EditorFrom::Missing);
-            EditorInfo { folder: e.folder.into(), name: e.name.into(), endings: e.endings.iter().map(|x| x.to_string()).collect(), found: from != EditorFrom::Missing, from }
+            let endings = e.endings.iter().filter(|x| libreoffice || !fileflop_shared::endings::of_ext(x).needs_libreoffice()).map(|x| x.to_string()).collect();
+            EditorInfo { folder: e.folder.into(), name: e.name.into(), endings, found: from != EditorFrom::Missing, from }
         })
         .filter(|i| i.found || crate::editor_names::EDITORS.iter().any(|e| e.folder == i.folder))
         .collect()
@@ -640,6 +646,13 @@ struct EditInfo {
     why: String,
     /// The person, for notes and comments made in the editor.
     author: String,
+    /// The name the editor is handed the file under (plan 054: "Talk.pptx" for "Talk.pptm" or "Talk.odp");
+    /// its saves of that name go beside the file, never over it.
+    handed: String,
+    /// The editor is handed a copy LibreOffice made (`GET /api/edit/made`), not the file itself.
+    made: bool,
+    /// A line to show once the file is open (what isn't kept), or empty.
+    note: String,
 }
 
 /// `GET /api/edit?root=&path=`: which editor opens this file, and what may be done with it.
@@ -656,7 +669,7 @@ pub fn info(req: Request, app: &App, user: &User) {
             return Err(problem(400, "Only files can be opened in an editor."));
         }
         let name = model::shown_name(&real);
-        let editor = for_name(&name).ok_or_else(|| problem(404, &format!("No editor for {} files is set up here. An admin can add one in the control panel, under Editors.", ending_words(&name))))?;
+        let editor = for_name(&name, app.helpers().soffice.is_some()).ok_or_else(|| problem(404, &format!("No editor for {} files is set up here. An admin can add one in the control panel, under Editors.", ending_words(&name))))?;
         let rights = api::rights(app, user);
         let may_save = p.root.writable && rights.upload;
         // (A copy goes into the person's own files: not for someone who has none now.)
@@ -671,6 +684,7 @@ pub fn info(req: Request, app: &App, user: &User) {
         };
         let path = p.virt(&real);
         let dir = path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
+        let (handed, made, note) = (handed_name(&name), fileflop_shared::endings::of(&name).needs_libreoffice(), handed_note(&name));
         Ok(EditInfo {
             editor: editor.folder.into(),
             editor_name: editor.name.into(),
@@ -686,11 +700,63 @@ pub fn info(req: Request, app: &App, user: &User) {
             copies,
             why,
             author: user.shown_name().to_string(),
+            handed,
+            made,
+            note,
         })
     })();
     match r {
         Ok(i) => http::respond(req, json(&i)),
         Err(a) => http::respond(req, a),
+    }
+}
+
+/// `GET /api/edit/made?root=&path=`: the file made into the kind its editor reads, by LibreOffice (an `.odp`
+/// as a `.pptx`, plan 054; converted.rs), checked as `GET /api/edit` checks it. 503 while it is being made
+/// (ask again), 422 with a plain sentence when it can't be.
+pub fn made(req: Request, app: &App, user: &User) {
+    use crate::converted::{State, To};
+    let r = (|| {
+        let root = http::query(&req, "root").unwrap_or_default();
+        if root.starts_with(fileflop_shared::collections::ROOT_MARK) {
+            return Err(problem(400, "Open it from the folder it is in."));
+        }
+        let p = place(app, user, &root)?;
+        let real = p.find(&http::query(&req, "path").unwrap_or_default())?;
+        let name = model::shown_name(&real);
+        let soffice = app.helpers().soffice;
+        if !fileflop_shared::endings::of(&name).needs_libreoffice() || !real.is_file() || for_name(&name, soffice.is_some()).is_none() {
+            return Err(problem(400, "This file is opened in its editor as it is."));
+        }
+        Ok(crate::converted::ask(&real, To::Pptx, soffice.as_deref(), crate::converted::ASK_WAIT))
+    })();
+    match r {
+        Ok(State::Ready(kept)) => match crate::sealed::own_open(&kept) {
+            Ok((f, len)) => crate::parts::send(req, f, len, None, vec![header("Content-Type", "application/octet-stream"), header("Cache-Control", "private, no-cache")]),
+            Err(_) => http::respond(req, problem(422, "The copy made for the editor can't be read. Download the original instead.")),
+        },
+        Ok(State::Making) => http::respond(req, problem(503, "The copy for the editor is being made. Try again in a moment.").with_header(header("Retry-After", "2"))),
+        Ok(State::Failed(why)) => http::respond(req, problem(422, crate::converted::why_text(why))),
+        Err(a) => http::respond(req, a),
+    }
+}
+
+/// The name an editor is handed a file under: its own, or with the ending the table says (plan 054).
+fn handed_name(name: &str) -> String {
+    use fileflop_shared::endings::Handed;
+    match fileflop_shared::endings::of(name).handed {
+        Handed::AsIs => name.to_string(),
+        Handed::Named(to) | Handed::Made(to) => format!("{}.{to}", name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name)),
+    }
+}
+
+/// What the person is told once a file handed under another name is open.
+fn handed_note(name: &str) -> String {
+    use fileflop_shared::endings::Handed;
+    match fileflop_shared::endings::of(name).handed {
+        Handed::AsIs => String::new(),
+        Handed::Named(_) => "Macros in this file don't run here and aren't kept in the copy you save.".into(),
+        Handed::Made(to) => format!("This is a copy made for this editor. Saving writes a .{to} beside the file; the original stays as it is."),
     }
 }
 
