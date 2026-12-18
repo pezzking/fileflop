@@ -342,10 +342,10 @@
     "es": "Pequeño"
   },
   "Find in this pad": {
-    "nl": "Zoeken in deze notitie",
-    "de": "In dieser Notiz suchen",
-    "fr": "Rechercher dans cette note",
-    "es": "Buscar en esta nota"
+    "nl": "Zoek in notitie",
+    "de": "In Notiz suchen",
+    "fr": "Dans cette note",
+    "es": "En esta nota"
   },
   "Find in this pad (Ctrl+F). Enter: the next one. Esc: stop looking.": {
     "nl": "Zoeken in deze notitie (Ctrl+F). Enter: de volgende. Esc: stoppen met zoeken.",

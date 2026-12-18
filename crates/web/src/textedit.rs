@@ -415,11 +415,14 @@ impl FileflopApp {
             let (tiny, narrow) = (width < 480.0, width < 700.0);
             let find_tight = width < 950.0;
             let squeezed = (narrow && ed.find.open) || (tiny && ed.find.wanted(ui.ctx(), "edit"));
+            // (The Save button is 76 wide, and wider where the word needs it.)
+            let save_wide = (text_width(ui.painter(), t("Save"), font(14.5)) + 32.0).max(76.0);
+            let save_extra = save_wide - 76.0;
             let find_room = if tiny && !squeezed { 44.0 } else { ed.find.inline_width(find_tight) };
             let buttons = if squeezed {
-                (if tiny { 20.0 } else { 104.0 }) + find_room
+                (if tiny { 20.0 } else { 104.0 + save_extra }) + find_room
             } else {
-                104.0 + find_room + if narrow { 0.0 } else { 44.0 } + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
+                104.0 + save_extra + find_room + if narrow { 0.0 } else { 44.0 } + if syntax::format(&ed.ext, "").is_some() { 96.0 } else { 0.0 } + 110.0
             };
             let room = (ui.available_width() - buttons).max(if squeezed { 36.0 } else { 60.0 });
             let g = elided(ui.painter(), &ed.entry.name, font(16.0), pal.text, room);
@@ -442,7 +445,7 @@ impl FileflopApp {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if ed.may_save && !(squeezed && tiny) {
                     let on = changed && !ed.saving;
-                    let r = ui.add_enabled_ui(on, |ui| primary_button(ui, t("Save"), None, Some(76.0))).inner;
+                    let r = ui.add_enabled_ui(on, |ui| primary_button(ui, t("Save"), None, Some(save_wide))).inner;
                     if r.on_hover_text(if on { t("Save (Ctrl+S)") } else { t("Nothing to save") }).clicked() && on {
                         save = true;
                     }
