@@ -4,7 +4,7 @@
 //! from the server (`thumbs::Helpers::list`); which endings an editor opens, from the table of endings
 //! (`fileflop_shared::endings`, plan 042).
 
-use crate::lang::tl;
+use crate::lang::{t, tl};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -15,9 +15,9 @@ pub const PAGE: super::Page = super::Page {
     id: "files", title: tl("Previews and editors"), line: tl("Programs in the image that draw previews and edit office files."), icon: Icon::Picture, draw: FileflopApp::files_page,
     kind: super::Kind::Cards,
     words: &[
-        ("Previews", &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", "Installed", "Thumbnails", "Office files"]),
-        ("Office editors", &["Editing in the browser", "Edit in", "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", "Check again", "No editor here opens"]),
-        ("Custom builds", &[]),
+        (tl("Previews"), &["vips", "ImageMagick", "FFmpeg", "LibreOffice", "Ghostscript", "Quick Look", tl("Installed"), tl("Thumbnails"), tl("Office files")]),
+        (tl("Office editors"), &[tl("Editing in the browser"), tl("Edit in"), "WordCraft", "GridCraft", "DeckCraft", "PdfCraft", tl("Check again"), tl("No editor here opens")]),
+        (tl("Custom builds"), &[]),
     ],
     env: &[],
     tag: None,
@@ -52,9 +52,9 @@ impl FileflopApp {
         let helpers = self.state.as_ref().map(|s| s.helpers.clone()).unwrap_or_default();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Previews", &pal);
+            caption(ui, t("Previews"), &pal);
             ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new("Fileflop draws photos and 3D models itself, and an office file that carries a small picture of itself shows that one. For the rest, and to read the words of PDFs and old office files for search, the server uses these programs when they are installed and on:").font(font(12.5)).color(pal.subtle)).wrap());
+            ui.add(egui::Label::new(RichText::new(t("Fileflop draws photos and 3D models itself, and an office file that carries a small picture of itself shows that one. For the rest, and to read the words of PDFs and old office files for search, the server uses these programs when they are installed and on:")).font(font(12.5)).color(pal.subtle)).wrap());
             ui.add_space(6.0);
             let mut changed = None;
             // (The name's column narrower in a small window, so what it is for still has room.)
@@ -76,15 +76,15 @@ impl FileflopApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let on = server.helper_allowed(&h.key) && h.found;
                         if !h.found {
-                            status_tag(ui, "Not installed", false, &pal);
+                            status_tag(ui, t("Not installed"), false, &pal);
                         } else if admin {
-                            if let Some(pick) = ui.push_id(("helper", &h.key), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if on { "on" } else { "off" }, &pal)).inner {
+                            if let Some(pick) = ui.push_id(("helper", &h.key), |ui| segmented_line(ui, &[("off", t("Off")), ("on", t("On"))], if on { "on" } else { "off" }, &pal)).inner {
                                 if (pick == "on") != on {
                                     changed = Some((h.key.clone(), pick == "on"));
                                 }
                             }
                         } else {
-                            ui.label(RichText::new(if on { "On" } else { "Off" }).font(font(13.5)).color(pal.text));
+                            ui.label(RichText::new(if on { t("On") } else { t("Off") }).font(font(13.5)).color(pal.text));
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             // (Wrapped, not cut: what a helper is for is the point of the row.)
@@ -94,7 +94,7 @@ impl FileflopApp {
                 });
             }
             if !admin {
-                ui.label(RichText::new("An admin chooses which of them are used.").font(font(12.5)).color(pal.faint));
+                ui.label(RichText::new(t("An admin chooses which of them are used.")).font(font(12.5)).color(pal.faint));
             }
             if let Some((key, on)) = changed {
                 let mut s = server.clone();

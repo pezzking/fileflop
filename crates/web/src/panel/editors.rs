@@ -2,6 +2,7 @@
 //! they come from (with Fileflop, or an admin's own build), how to use another build, and what that means.
 
 use crate::app::FileflopApp;
+use crate::lang::{t, tf};
 use crate::icons::{self, Icon};
 use crate::theme::font;
 use crate::widgets::*;
@@ -23,11 +24,11 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Office editors", &pal);
+            caption(ui, t("Office editors"), &pal);
             ui.add_space(4.0);
             self.feature_switch(ui, super::features::EDITING, false);
             ui.add_space(4.0);
-            small(ui, "Supported files get \"Edit in\" in their menu. The editor opens in a new tab and saves back here.", &pal);
+            small(ui, t("Supported files get \"Edit in\" in their menu. The editor opens in a new tab and saves back here."), &pal);
             ui.add_space(6.0);
             for e in editors {
                 ui.horizontal(|ui| {
@@ -40,16 +41,16 @@ impl FileflopApp {
                     let endings = e.endings.iter().map(|x| format!(".{x}")).collect::<Vec<_>>().join(" ");
                     // Where it comes from, in a column of its own at the right; an own build says where on hover.
                     let (words, good) = match e.from {
-                        EditorFrom::Image => ("Built in", true),
-                        EditorFrom::Own => ("Custom build", true),
+                        EditorFrom::Image => (t("Built in"), true),
+                        EditorFrom::Own => (t("Custom build"), true),
                         // (A server older than plan 026 says only whether it was found.)
-                        EditorFrom::Missing if e.found => ("Installed", true),
-                        EditorFrom::Missing => ("Not installed", false),
+                        EditorFrom::Missing if e.found => (t("Installed"), true),
+                        EditorFrom::Missing => (t("Not installed"), false),
                     };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let t = status_tag(ui, words, good, &pal);
+                        let shown = status_tag(ui, words, good, &pal);
                         if e.from == EditorFrom::Own {
-                            t.on_hover_text(format!("{data}/editors/{}", e.folder));
+                            shown.on_hover_text(format!("{data}/editors/{}", e.folder));
                         }
                         ui.add_space(8.0);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -61,9 +62,9 @@ impl FileflopApp {
             // What no editor opens, by the table of endings, so the list above isn't read as more than it is.
             let without = fileflop_shared::endings::listed(&fileflop_shared::endings::office_without_editor());
             ui.add_space(6.0);
-            small(ui, &format!("No editor here opens {without} files: they show a picture of their first page when one can be made, and can be downloaded."), &pal);
+            small(ui, &tf("No editor here opens {kinds} files: they show a picture of their first page when one can be made, and can be downloaded.", &[("kinds", &without)]), &pal);
             ui.add_space(10.0);
-            if soft_button(ui, "Check again", None, &pal, false).on_hover_text("After putting an editor's files in place").clicked() {
+            if soft_button(ui, t("Check again"), None, &pal, false).on_hover_text(t("After putting an editor's files in place")).clicked() {
                 *again = true;
             }
         });
@@ -74,20 +75,20 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Custom builds", &pal);
+            caption(ui, t("Custom builds"), &pal);
             ui.add_space(4.0);
             // (The folders by their names, as the server looks for them: lower case.)
             let folders = editors.iter().map(|e| e.folder.as_str()).collect::<Vec<_>>();
             let folders = match folders.split_last() {
-                Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+                Some((last, rest)) if !rest.is_empty() => tf("{others} or {last}", &[("others", &rest.join(", ")), ("last", last)]),
                 _ => folders.join(""),
             };
-            small(ui, &format!("To use another build of an editor, unpack its web zip into its folder in {data}/editors ({folders}), so that its index.html is right there. Check again, and it is used instead of the one that comes with Fileflop."), &pal);
+            small(ui, &tf("To use another build of an editor, unpack its web zip into its folder in {data}/editors ({folders}), so that its index.html is right there. Check again, and it is used instead of the one that comes with Fileflop.", &[("data", &data), ("folders", &folders)]), &pal);
             ui.add_space(8.0);
             ui.horizontal_top(|ui| {
                 let (cell, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), Sense::hover());
                 icons::draw(ui.painter(), Rect::from_min_size(cell.min, egui::vec2(16.0, 16.0)), Icon::Lock, pal.subtle);
-                ui.add(egui::Label::new(RichText::new(format!("An editor runs on Fileflop's own address with the rights of whoever uses it, so put only builds you trust in {data}/editors: whoever can write there can act as anyone signed in.")).font(font(12.5)).color(pal.subtle)).wrap());
+                ui.add(egui::Label::new(RichText::new(tf("An editor runs on Fileflop's own address with the rights of whoever uses it, so put only builds you trust in {data}/editors: whoever can write there can act as anyone signed in.", &[("data", &data)])).font(font(12.5)).color(pal.subtle)).wrap());
             });
         });
     }

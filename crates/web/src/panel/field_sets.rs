@@ -2,7 +2,7 @@
 //! adding one, and the form of one set: its name, the file endings it is offered on, its fields, the fields
 //! taken out). The server checks and keeps them (`crates/server/src/fields.rs`).
 
-use crate::lang::tl;
+use crate::lang::{t, tf, tl, tn};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -14,7 +14,7 @@ use fileflop_shared::fields::{Field, FieldKind, FieldSet};
 pub const PAGE: super::Page = super::Page {
     id: "fields", title: tl("Fields on files"), line: tl("Fields people fill in on files, such as an invoice's number, date and amount."), icon: Icon::List, draw: FileflopApp::field_sets_page,
     kind: super::Kind::List,
-    words: &[("", &["New field set", "Field set"])],
+    words: &[("", &[tl("New field set"), tl("Field set")])],
     env: &[],
     tag: None,
     unsaved: None,
@@ -67,13 +67,15 @@ impl Draft {
 /// A set in a few words: "4 fields · offered on pdf".
 fn set_words(s: &FieldSet) -> String {
     let n = s.shown().count();
-    let mut w = if n == 1 { "1 field".to_string() } else { format!("{n} fields") };
+    let mut w = tn(n, "1 field", "{n} fields");
     if !s.endings.is_empty() {
-        w.push_str(&format!(" · offered on {}", s.endings.join(", ")));
+        w.push_str(" · ");
+        w.push_str(&tf("offered on {endings}", &[("endings", &s.endings.join(", "))]));
     }
     let out = s.fields.len() - n;
     if out > 0 {
-        w.push_str(&format!(" · {out} hidden"));
+        w.push_str(" · ");
+        w.push_str(&tf("{n} hidden", &[("n", &out)]));
     }
     w
 }
@@ -90,11 +92,11 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             if sets.is_empty() {
-                new = empty_state(ui, PAGE.icon, "No field sets yet", "A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.", Some("New field set"), &pal);
+                new = empty_state(ui, PAGE.icon, t("No field sets yet"), t("A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list."), Some(t("New field set")), &pal);
                 return;
             }
             let n = sets.len();
-            new = list_head(ui, &if n == 1 { "1 field set".to_string() } else { format!("{n} field sets") }, Some("New field set"), &pal);
+            new = list_head(ui, &tn(n, "1 field set", "{n} field sets"), Some(t("New field set")), &pal);
             let fit = fit_table(ui.available_width(), 40.0, 36.0, 200.0, &[], &[]);
             ui.spacing_mut().item_spacing.y = 2.0;
             for s in &sets {
@@ -115,10 +117,10 @@ impl FileflopApp {
         let pal = self.pal;
         let esc = self.esc_goes_back();
         let (title, line) = match self.forms.field_sets.open.as_ref() {
-            Some(d) if !d.set.id.is_empty() => (self.field_sets().iter().find(|s| s.id == d.set.id).map(|s| s.name.clone()).unwrap_or_else(|| d.set.name.clone()), "Fields people fill in on files of these types."),
-            _ => ("New field set".to_string(), "Fields people fill in on files, such as an invoice's number, date and amount."),
+            Some(d) if !d.set.id.is_empty() => (self.field_sets().iter().find(|s| s.id == d.set.id).map(|s| s.name.clone()).unwrap_or_else(|| d.set.name.clone()), t("Fields people fill in on files of these types.")),
+            _ => (t("New field set").to_string(), t("Fields people fill in on files, such as an invoice's number, date and amount.")),
         };
-        if view_head(ui, "Fields on files", &title, &[], line, None, esc, &pal) {
+        if view_head(ui, t("Fields on files"), &title, &[], line, None, esc, &pal) {
             self.forms.field_sets = FieldSetsForm::default();
             return;
         }
@@ -129,12 +131,12 @@ impl FileflopApp {
         let mut remove = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            field(ui, "Name", &mut d.set.name, false, "For example Invoice", &pal);
+            field(ui, t("Name"), &mut d.set.name, false, t("For example Invoice"), &pal);
             ui.add_space(6.0);
-            field(ui, "File types", &mut d.endings, false, "For example pdf, jpg", &pal);
-            small(ui, "Offered by itself on files of these types. Left empty, it is added to a file by hand, with Add details.", &pal);
+            field(ui, t("File types"), &mut d.endings, false, t("For example pdf, jpg"), &pal);
+            small(ui, t("Offered by itself on files of these types. Left empty, it is added to a file by hand, with Add details."), &pal);
             ui.add_space(10.0);
-            caption(ui, "Fields", &pal);
+            caption(ui, t("Fields"), &pal);
             let mut drop = None;
             for i in 0..d.set.fields.len() {
                 if d.set.fields[i].removed {
@@ -144,7 +146,7 @@ impl FileflopApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                     let f = &mut d.set.fields[i];
-                    ui.add(egui::TextEdit::singleline(&mut f.name).hint_text("Its name").desired_width(190.0).font(font(13.5)).margin(egui::Margin::symmetric(8, 5)));
+                    ui.add(egui::TextEdit::singleline(&mut f.name).hint_text(t("Its name")).desired_width(190.0).font(font(13.5)).margin(egui::Margin::symmetric(8, 5)));
                     if f.id.is_empty() {
                         // A new field: its kind can be chosen (afterwards it stays).
                         let b = soft_button(ui, f.kind.label(), Some(Icon::Down), &pal, false);
@@ -162,12 +164,12 @@ impl FileflopApp {
                     } else {
                         tag(ui, f.kind.label(), &pal);
                     }
-                    if icon_button(ui, Icon::Close, "Hide this field", &pal, false, true).clicked() {
+                    if icon_button(ui, Icon::Close, t("Hide this field"), &pal, false, true).clicked() {
                         drop = Some(i);
                     }
                 });
                 if d.set.fields[i].kind == FieldKind::Choice {
-                    ui.add(egui::TextEdit::singleline(&mut d.choices[i]).hint_text("The choices, with commas: Open, Paid, Late").desired_width(f32::INFINITY).font(font(13.0)).margin(egui::Margin::symmetric(8, 5)));
+                    ui.add(egui::TextEdit::singleline(&mut d.choices[i]).hint_text(t("The choices, with commas: Open, Paid, Late")).desired_width(f32::INFINITY).font(font(13.0)).margin(egui::Margin::symmetric(8, 5)));
                 }
             }
             if let Some(i) = drop {
@@ -179,28 +181,28 @@ impl FileflopApp {
                 }
             }
             ui.add_space(6.0);
-            if soft_button(ui, "Add a field", Some(Icon::Plus), &pal, false).clicked() {
+            if soft_button(ui, t("Add a field"), Some(Icon::Plus), &pal, false).clicked() {
                 d.add_field();
             }
             // Taken out: hidden on files, their values kept.
             let out: Vec<usize> = (0..d.set.fields.len()).filter(|i| d.set.fields[*i].removed).collect();
             if !out.is_empty() {
                 ui.add_space(10.0);
-                caption(ui, "Hidden fields", &pal);
-                small(ui, "Files keep their values, unseen, until the field set is deleted. Show one again to see them.", &pal);
+                caption(ui, t("Hidden fields"), &pal);
+                small(ui, t("Files keep their values, unseen, until the field set is deleted. Show one again to see them."), &pal);
                 for i in out {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                         let f = &d.set.fields[i];
                         ui.label(RichText::new(format!("{} ({})", f.name, f.kind.label().to_lowercase())).font(font(13.5)).color(pal.subtle));
-                        if soft_button(ui, "Show again", Some(Icon::Restore), &pal, false).clicked() {
+                        if soft_button(ui, t("Show again"), Some(Icon::Restore), &pal, false).clicked() {
                             d.set.fields[i].removed = false;
                         }
                     });
                 }
             }
             if !is_new {
-                small(ui, "Saved changes count from now on. A hidden field's values stay.", &pal);
+                small(ui, t("Saved changes count from now on. A hidden field's values stay."), &pal);
             }
             if let Some(e) = &form.error {
                 note(ui, e, true, &pal);
@@ -210,12 +212,12 @@ impl FileflopApp {
             if is_new && enter_submits(ui) {
                 save = true;
             }
-            if primary_button(ui, if is_new { "Create field set" } else { "Save" }, None, None).clicked() {
+            if primary_button(ui, if is_new { t("Create field set") } else { t("Save") }, None, None).clicked() {
                 save = true;
             }
         });
         // (Last, alone at the right under a line; what it means is asked in a dialog.)
-        if !is_new && view_end(ui, "Delete field set", None, &pal) {
+        if !is_new && view_end(ui, t("Delete field set"), None, &pal) {
             remove = true;
         }
         let done = |app: &mut FileflopApp, r: Result<(), String>| match r {

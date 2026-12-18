@@ -217,7 +217,8 @@ impl FileflopApp {
     /// Opens a page; `caption`: the card brought into view there (a setting found).
     pub(super) fn panel_page(&mut self, id: &'static str, caption: Option<&'static str>) {
         self.panel.page = id;
-        seek_caption(caption.filter(|c| !c.is_empty()));
+        // (The card is found by the words it is drawn with: those of the language shown.)
+        seek_caption(caption.filter(|c| !c.is_empty()).map(look));
         // (A setting of a "New …" form found: the form opens.)
         match (id, caption) {
             ("sections", Some(sections::NEW_SECTION)) => self.forms.adding = Some("sections"),

@@ -2,7 +2,7 @@
 //! it met, and "Rebuild index".
 
 use super::draft::Draft;
-use crate::lang::tl;
+use crate::lang::{t, tf, tl, tn};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -18,10 +18,10 @@ pub const PAGE: super::Page = super::Page {
     id: "search", title: tl("Search"), line: tl("Find words inside files, and files by what they are about."), icon: Icon::Search, draw: FileflopApp::search_page,
     kind: super::Kind::Cards,
     words: &[
-        ("", &["Full-text search", "Rebuild index"]),
-        ("Search by meaning", &["Address of the embedding server", "Model", "Before a question", "Before a text", "CA certificate, a file in the data folder (empty: the one for sign-in, if any)", "Also what is kept encrypted"]),
+        ("", &[tl("Full-text search"), tl("Rebuild index")]),
+        (tl("Search by meaning"), &[tl("Address of the embedding server"), tl("Model"), tl("Before a question"), tl("Before a text"), tl("CA certificate, a file in the data folder (empty: the one for sign-in, if any)"), tl("Also what is kept encrypted")]),
     ],
-    env: &[("Search by meaning", EMBEDDINGS)],
+    env: &[(tl("Search by meaning"), EMBEDDINGS)],
     tag: None,
     unsaved: Some(super::Unsaved { dirty: |app| app.forms.meaning.dirty(), failed: |app| app.forms.meaning.failed(), save: |app| app.forms.meaning.press = true, discard: |app| app.forms.meaning.throw_away() }),
 };
@@ -39,14 +39,6 @@ struct SearchView {
 
 fn kept(ui: &Ui) -> Arc<Mutex<SearchView>> {
     ui.ctx().data_mut(|d| d.get_temp_mut_or_insert_with(egui::Id::unique("search-view"), || Arc::new(Mutex::new(SearchView::default()))).clone())
-}
-
-fn count(n: u64, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
-    }
 }
 
 impl FileflopApp {
@@ -89,21 +81,21 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             let Some(i) = info else {
-                small(ui, "Asking the server…", &pal);
+                small(ui, t("Asking the server…"), &pal);
                 return;
             };
-            *switch = switch_row(ui, "Full-text search", i.on, &pal);
+            *switch = switch_row(ui, t("Full-text search"), i.on, &pal);
             ui.add_space(4.0);
-            small(ui, "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.", &pal);
+            small(ui, t("The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped."), &pal);
             if !i.on {
-                off_line(ui, "Off: only names and tags are searched. Nothing of the files' text is kept.", &pal);
+                off_line(ui, t("Off: only names and tags are searched. Nothing of the files' text is kept."), &pal);
                 return;
             }
             ui.add_space(10.0);
-            let state = if i.ready { "Index up to date." } else { "Indexing files… The first time can take a while." };
+            let state = if i.ready { t("Index up to date.") } else { t("Indexing files… The first time can take a while.") };
             ui.label(RichText::new(state).font(font(13.5)).color(pal.text));
             ui.add_space(2.0);
-            small(ui, &format!("{} indexed, with {} of text (limit {}). The index takes {} on the server's disk.", count(i.files, "file", "files"), human_size(i.text_bytes), human_size(i.most_bytes), human_size(i.disk_bytes)), &pal);
+            small(ui, &tf("{files} indexed, with {text} of text (limit {limit}). The index takes {disk} on the server's disk.", &[("files", &tn(i.files, "1 file", "{n} files")), ("text", &human_size(i.text_bytes)), ("limit", &human_size(i.most_bytes)), ("disk", &human_size(i.disk_bytes))]), &pal);
             for n in &i.notes {
                 ui.add_space(4.0);
                 small(ui, n, &pal);
@@ -111,10 +103,10 @@ impl FileflopApp {
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if soft_button(ui, "Rebuild index", Some(Icon::Restore), &pal, false).clicked() {
+                if soft_button(ui, t("Rebuild index"), Some(Icon::Restore), &pal, false).clicked() {
                     *again = true;
                 }
-                small(ui, "Reads every file again. Results are incomplete until it is done.", &pal);
+                small(ui, t("Reads every file again. Results are incomplete until it is done."), &pal);
             });
         });
     }
@@ -157,7 +149,7 @@ impl FileflopApp {
             self.admin_op(AdminOp::SetSearch { on }, move |app, r| match r {
                 Ok(()) => {
                     v.lock().unwrap().at = None;
-                    app.toast(if on { "Full-text search is on" } else { "Full-text search is off" });
+                    app.toast(if on { t("Full-text search is on") } else { t("Full-text search is off") });
                 }
                 Err(e) => app.oops(e),
             });
@@ -167,7 +159,7 @@ impl FileflopApp {
             self.admin_op(AdminOp::RebuildSearch, move |app, r| match r {
                 Ok(()) => {
                     v.lock().unwrap().at = None;
-                    app.toast("Rebuilding the index");
+                    app.toast(t("Rebuilding the index"));
                 }
                 Err(e) => app.oops(e),
             });

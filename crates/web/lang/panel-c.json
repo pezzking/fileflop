@@ -1,2 +1,1322 @@
 {
+  "Details panel": {
+    "nl": "Detailpaneel",
+    "de": "Detailbereich",
+    "fr": "Panneau de détails",
+    "es": "Panel de detalles"
+  },
+  "Show files as": {
+    "nl": "Bestanden tonen als",
+    "de": "Dateien anzeigen als",
+    "fr": "Afficher les fichiers en",
+    "es": "Mostrar archivos como"
+  },
+  "Sort by": {
+    "nl": "Sorteren op",
+    "de": "Sortieren nach",
+    "fr": "Trier par",
+    "es": "Ordenar por"
+  },
+  "Columns of the list": {
+    "nl": "Kolommen van de lijst",
+    "de": "Spalten der Liste",
+    "fr": "Colonnes de la liste",
+    "es": "Columnas de la lista"
+  },
+  "Hidden files": {
+    "nl": "Verborgen bestanden",
+    "de": "Versteckte Dateien",
+    "fr": "Fichiers cachés",
+    "es": "Archivos ocultos"
+  },
+  "Sidebar": {
+    "nl": "Zijbalk",
+    "de": "Seitenleiste",
+    "fr": "Barre latérale",
+    "es": "Barra lateral"
+  },
+  "Side list": {
+    "nl": "Zijlijst",
+    "de": "Seitenliste",
+    "fr": "Liste latérale",
+    "es": "Lista lateral"
+  },
+  "Who follows these": {
+    "nl": "Wie dit volgt",
+    "de": "Wer diese übernimmt",
+    "fr": "Qui les suit",
+    "es": "Quién las sigue"
+  },
+  "Use for everyone now…": {
+    "nl": "Nu voor iedereen gebruiken…",
+    "de": "Jetzt für alle verwenden…",
+    "fr": "Appliquer à tous maintenant…",
+    "es": "Usar ahora para todos…"
+  },
+  "Always shown": {
+    "nl": "Altijd getoond",
+    "de": "Immer sichtbar",
+    "fr": "Toujours affiché",
+    "es": "Siempre visible"
+  },
+  "When something is selected": {
+    "nl": "Als iets is geselecteerd",
+    "de": "Wenn etwas ausgewählt ist",
+    "fr": "Quand un élément est sélectionné",
+    "es": "Cuando hay algo seleccionado"
+  },
+  "Hidden": {
+    "nl": "Verborgen",
+    "de": "Ausgeblendet",
+    "fr": "Masqué",
+    "es": "Oculto"
+  },
+  "Size": {
+    "nl": "Grootte",
+    "de": "Größe",
+    "fr": "Taille",
+    "es": "Tamaño"
+  },
+  "Changed": {
+    "nl": "Gewijzigd",
+    "de": "Geändert",
+    "fr": "Modifié",
+    "es": "Modificado"
+  },
+  "Type": {
+    "nl": "Soort",
+    "de": "Art",
+    "fr": "Type",
+    "es": "Tipo"
+  },
+  "Ending": {
+    "nl": "Extensie",
+    "de": "Endung",
+    "fr": "Extension",
+    "es": "Extensión"
+  },
+  "Rating": {
+    "nl": "Beoordeling",
+    "de": "Bewertung",
+    "fr": "Note",
+    "es": "Valoración"
+  },
+  "Created": {
+    "nl": "Gemaakt",
+    "de": "Erstellt",
+    "fr": "Créé",
+    "es": "Creado"
+  },
+  "Created by": {
+    "nl": "Gemaakt door",
+    "de": "Erstellt von",
+    "fr": "Créé par",
+    "es": "Creado por"
+  },
+  "Changed by": {
+    "nl": "Gewijzigd door",
+    "de": "Geändert von",
+    "fr": "Modifié par",
+    "es": "Modificado por"
+  },
+  "Tags": {
+    "nl": "Labels",
+    "de": "Tags",
+    "fr": "Étiquettes",
+    "es": "Etiquetas"
+  },
+  "Files whose names start with a dot.": {
+    "nl": "Bestanden waarvan de naam met een punt begint.",
+    "de": "Dateien, deren Name mit einem Punkt beginnt.",
+    "fr": "Fichiers dont le nom commence par un point.",
+    "es": "Archivos cuyo nombre empieza con un punto."
+  },
+  "New people, and everyone who hasn't changed that setting themselves. Someone who hides the details panel keeps it hidden, and still follows the other defaults.": {
+    "nl": "Nieuwe mensen, en iedereen die die instelling niet zelf heeft gewijzigd. Wie het detailpaneel verbergt, houdt het verborgen en volgt nog steeds de andere standaarden.",
+    "de": "Neue Personen und alle, die diese Einstellung nicht selbst geändert haben. Wer den Detailbereich ausblendet, behält ihn ausgeblendet und folgt weiterhin den anderen Standardwerten.",
+    "fr": "Les nouveaux arrivants, et tous ceux qui n'ont pas changé ce paramètre eux-mêmes. Qui masque le panneau de détails le garde masqué, et suit toujours les autres valeurs par défaut.",
+    "es": "Las personas nuevas, y todas las que no han cambiado ese ajuste por sí mismas. Quien oculta el panel de detalles lo mantiene oculto y sigue el resto de los valores predeterminados."
+  },
+  "You can also put everyone on these defaults at once, you too. They can still change them afterwards.": {
+    "nl": "Je kunt ook iedereen in één keer op deze standaarden zetten, jezelf ook. Daarna kunnen ze die nog steeds wijzigen.",
+    "de": "Sie können auch alle auf einmal auf diese Standardwerte setzen, sich selbst ebenfalls. Danach können sie sie weiterhin ändern.",
+    "fr": "Vous pouvez aussi appliquer ces valeurs par défaut à tout le monde d'un coup, vous compris. Chacun peut ensuite les modifier.",
+    "es": "También puede poner a todos en estos valores a la vez, usted incluido. Después pueden volver a cambiarlos."
+  },
+  "The default theme is on the Branding page.": {
+    "nl": "Het standaardthema staat op de pagina Huisstijl.",
+    "de": "Das Standarddesign finden Sie auf der Seite Erscheinungsbild.",
+    "fr": "Le thème par défaut se trouve sur la page Identité visuelle.",
+    "es": "El tema predeterminado está en la página Imagen de marca."
+  },
+  "Everyone follows the defaults now": {
+    "nl": "Iedereen volgt nu de standaarden",
+    "de": "Alle folgen jetzt den Standardwerten",
+    "fr": "Tout le monde suit maintenant les valeurs par défaut",
+    "es": "Todos siguen ahora los valores predeterminados"
+  },
+  "Default saved": {
+    "nl": "Standaard opgeslagen",
+    "de": "Standard gespeichert",
+    "fr": "Valeur par défaut enregistrée",
+    "es": "Valor predeterminado guardado"
+  },
+  "For everyone": {
+    "nl": "Voor iedereen",
+    "de": "Für alle",
+    "fr": "Pour tout le monde",
+    "es": "Para todos"
+  },
+  "For members": {
+    "nl": "Voor leden",
+    "de": "Für Mitglieder",
+    "fr": "Pour les membres",
+    "es": "Para miembros"
+  },
+  "Folder upload": {
+    "nl": "Mappen uploaden",
+    "de": "Ordner hochladen",
+    "fr": "Envoi de dossiers",
+    "es": "Subida de carpetas"
+  },
+  "Editing in the browser": {
+    "nl": "Bewerken in de browser",
+    "de": "Bearbeiten im Browser",
+    "fr": "Modification dans le navigateur",
+    "es": "Edición en el navegador"
+  },
+  "Update check": {
+    "nl": "Controle op updates",
+    "de": "Update-Prüfung",
+    "fr": "Recherche de mises à jour",
+    "es": "Búsqueda de actualizaciones"
+  },
+  "My files for members": {
+    "nl": "Mijn bestanden voor leden",
+    "de": "Meine Dateien für Mitglieder",
+    "fr": "Mes fichiers pour les membres",
+    "es": "Mis archivos para miembros"
+  },
+  "Members may add external storage": {
+    "nl": "Leden mogen externe opslag toevoegen",
+    "de": "Mitglieder dürfen externen Speicher hinzufügen",
+    "fr": "Les membres peuvent ajouter un stockage externe",
+    "es": "Los miembros pueden añadir almacenamiento externo"
+  },
+  "Links anyone can use to download a file or folder, without signing in.": {
+    "nl": "Links waarmee iedereen een bestand of map kan downloaden, zonder in te loggen.",
+    "de": "Links, mit denen jeder eine Datei oder einen Ordner herunterladen kann, ohne sich anzumelden.",
+    "fr": "Liens que tout le monde peut utiliser pour télécharger un fichier ou un dossier, sans se connecter.",
+    "es": "Enlaces que cualquiera puede usar para descargar un archivo o una carpeta, sin iniciar sesión."
+  },
+  "Off: no new links are made, and the links there are stop working. None is deleted: they work again when it is on.": {
+    "nl": "Uit: er worden geen nieuwe links gemaakt en de bestaande links werken niet meer. Er wordt er geen verwijderd: ze werken weer zodra het aan staat.",
+    "de": "Aus: Es werden keine neuen Links erstellt, und die vorhandenen Links funktionieren nicht mehr. Keiner wird gelöscht: Sie funktionieren wieder, sobald es eingeschaltet ist.",
+    "fr": "Désactivé : aucun nouveau lien n'est créé et les liens existants ne fonctionnent plus. Aucun n'est supprimé : ils refonctionnent dès la réactivation.",
+    "es": "Desactivado: no se crean enlaces nuevos y los existentes dejan de funcionar. No se elimina ninguno: vuelven a funcionar al activarlo."
+  },
+  "Notes people keep and edit in Fileflop, with their history.": {
+    "nl": "Notities die mensen in Fileflop bewaren en bewerken, met hun geschiedenis.",
+    "de": "Notizen, die Personen in Fileflop aufbewahren und bearbeiten, samt Verlauf.",
+    "fr": "Notes que les gens gardent et modifient dans Fileflop, avec leur historique.",
+    "es": "Notas que las personas guardan y editan en Fileflop, con su historial."
+  },
+  "Off: nobody can open or make pads. The pads are kept.": {
+    "nl": "Uit: niemand kan notities openen of maken. De notities blijven bewaard.",
+    "de": "Aus: Niemand kann Notizen öffnen oder erstellen. Die Notizen bleiben erhalten.",
+    "fr": "Désactivé : personne ne peut ouvrir ou créer de notes. Les notes sont conservées.",
+    "es": "Desactivado: nadie puede abrir ni crear notas. Las notas se conservan."
+  },
+  "What people write about files and folders.": {
+    "nl": "Wat mensen schrijven over bestanden en mappen.",
+    "de": "Was Personen zu Dateien und Ordnern schreiben.",
+    "fr": "Ce que les gens écrivent sur les fichiers et les dossiers.",
+    "es": "Lo que las personas escriben sobre archivos y carpetas."
+  },
+  "Off: comments are neither shown nor written. They are kept.": {
+    "nl": "Uit: opmerkingen worden niet getoond en niet geschreven. Ze blijven bewaard.",
+    "de": "Aus: Kommentare werden weder angezeigt noch geschrieben. Sie bleiben erhalten.",
+    "fr": "Désactivé : les commentaires ne sont ni affichés ni écrits. Ils sont conservés.",
+    "es": "Desactivado: los comentarios ni se muestran ni se escriben. Se conservan."
+  },
+  "Choosing a whole folder on the computer and uploading it with what is inside.": {
+    "nl": "Een hele map op de computer kiezen en uploaden met alles wat erin zit.",
+    "de": "Einen ganzen Ordner auf dem Computer auswählen und samt Inhalt hochladen.",
+    "fr": "Choisir un dossier entier sur l'ordinateur et l'envoyer avec son contenu.",
+    "es": "Elegir una carpeta entera del ordenador y subirla con su contenido."
+  },
+  "Off: files can still be uploaded, one or many at a time.": {
+    "nl": "Uit: bestanden kunnen nog steeds worden geüpload, een of meer tegelijk.",
+    "de": "Aus: Dateien lassen sich weiterhin hochladen, einzeln oder mehrere auf einmal.",
+    "fr": "Désactivé : les fichiers peuvent toujours être envoyés, un ou plusieurs à la fois.",
+    "es": "Desactivado: se pueden seguir subiendo archivos, uno o varios a la vez."
+  },
+  "\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop.": {
+    "nl": "“Bewerken in …” voor kantoorbestanden en pdf's, in de editors die bij Fileflop horen.",
+    "de": "„Bearbeiten in …“ für Office-Dateien und PDFs, in den Editoren, die zu Fileflop gehören.",
+    "fr": "« Modifier dans … » pour les fichiers bureautiques et les PDF, dans les éditeurs fournis avec Fileflop.",
+    "es": "«Editar en …» para archivos de oficina y PDF, en los editores que vienen con Fileflop."
+  },
+  "Off: files can't be opened in an editor here. Downloading them still works.": {
+    "nl": "Uit: bestanden kunnen hier niet in een editor worden geopend. Downloaden werkt nog.",
+    "de": "Aus: Dateien lassen sich hier nicht in einem Editor öffnen. Das Herunterladen funktioniert weiterhin.",
+    "fr": "Désactivé : les fichiers ne peuvent pas être ouverts dans un éditeur ici. Le téléchargement fonctionne toujours.",
+    "es": "Desactivado: aquí no se pueden abrir archivos en un editor. Descargarlos sigue funcionando."
+  },
+  "Once a day Fileflop asks ghcr.io for the newest version. Nothing about this Fileflop is sent.": {
+    "nl": "Eén keer per dag vraagt Fileflop ghcr.io om de nieuwste versie. Er wordt niets over deze Fileflop verstuurd.",
+    "de": "Einmal am Tag fragt Fileflop bei ghcr.io nach der neuesten Version. Über dieses Fileflop wird nichts gesendet.",
+    "fr": "Une fois par jour, Fileflop demande à ghcr.io la version la plus récente. Rien sur ce Fileflop n'est envoyé.",
+    "es": "Una vez al día Fileflop consulta a ghcr.io cuál es la versión más reciente. No se envía nada de este Fileflop."
+  },
+  "Off: nothing is asked, and the newest version is not known.": {
+    "nl": "Uit: er wordt niets gevraagd en de nieuwste versie is onbekend.",
+    "de": "Aus: Es wird nichts abgefragt, und die neueste Version ist unbekannt.",
+    "fr": "Désactivé : rien n'est demandé et la version la plus récente est inconnue.",
+    "es": "Desactivado: no se consulta nada y se desconoce la versión más reciente."
+  },
+  "Sharing links are on": {
+    "nl": "Deellinks staan aan",
+    "de": "Freigabelinks sind eingeschaltet",
+    "fr": "Les liens de partage sont activés",
+    "es": "Los enlaces compartidos están activados"
+  },
+  "Sharing links are off": {
+    "nl": "Deellinks staan uit",
+    "de": "Freigabelinks sind ausgeschaltet",
+    "fr": "Les liens de partage sont désactivés",
+    "es": "Los enlaces compartidos están desactivados"
+  },
+  "The Scratchpad is on": {
+    "nl": "Het Kladblok staat aan",
+    "de": "Der Notizblock ist eingeschaltet",
+    "fr": "Le Bloc-notes est activé",
+    "es": "El Bloc de notas está activado"
+  },
+  "The Scratchpad is off": {
+    "nl": "Het Kladblok staat uit",
+    "de": "Der Notizblock ist ausgeschaltet",
+    "fr": "Le Bloc-notes est désactivé",
+    "es": "El Bloc de notas está desactivado"
+  },
+  "Comments are on": {
+    "nl": "Opmerkingen staan aan",
+    "de": "Kommentare sind eingeschaltet",
+    "fr": "Les commentaires sont activés",
+    "es": "Los comentarios están activados"
+  },
+  "Comments are off": {
+    "nl": "Opmerkingen staan uit",
+    "de": "Kommentare sind ausgeschaltet",
+    "fr": "Les commentaires sont désactivés",
+    "es": "Los comentarios están desactivados"
+  },
+  "Folder upload is on": {
+    "nl": "Mappen uploaden staat aan",
+    "de": "Ordner-Upload ist eingeschaltet",
+    "fr": "L'envoi de dossiers est activé",
+    "es": "La subida de carpetas está activada"
+  },
+  "Folder upload is off": {
+    "nl": "Mappen uploaden staat uit",
+    "de": "Ordner-Upload ist ausgeschaltet",
+    "fr": "L'envoi de dossiers est désactivé",
+    "es": "La subida de carpetas está desactivada"
+  },
+  "Editing in the browser is on": {
+    "nl": "Bewerken in de browser staat aan",
+    "de": "Bearbeiten im Browser ist eingeschaltet",
+    "fr": "La modification dans le navigateur est activée",
+    "es": "La edición en el navegador está activada"
+  },
+  "Editing in the browser is off": {
+    "nl": "Bewerken in de browser staat uit",
+    "de": "Bearbeiten im Browser ist ausgeschaltet",
+    "fr": "La modification dans le navigateur est désactivée",
+    "es": "La edición en el navegador está desactivada"
+  },
+  "Update check is on": {
+    "nl": "Controle op updates staat aan",
+    "de": "Update-Prüfung ist eingeschaltet",
+    "fr": "La recherche de mises à jour est activée",
+    "es": "La búsqueda de actualizaciones está activada"
+  },
+  "Update check is off": {
+    "nl": "Controle op updates staat uit",
+    "de": "Update-Prüfung ist ausgeschaltet",
+    "fr": "La recherche de mises à jour est désactivée",
+    "es": "La búsqueda de actualizaciones está desactivada"
+  },
+  "While off, Fileflop refuses it and hides its buttons.": {
+    "nl": "Zolang het uit staat, weigert Fileflop het en verbergt de knoppen ervan.",
+    "de": "Solange es ausgeschaltet ist, lehnt Fileflop es ab und blendet seine Schaltflächen aus.",
+    "fr": "Tant que c'est désactivé, Fileflop le refuse et masque ses boutons.",
+    "es": "Mientras está desactivado, Fileflop lo rechaza y oculta sus botones."
+  },
+  "1 download": {
+    "nl": "1 download",
+    "de": "1 Download",
+    "fr": "1 téléchargement",
+    "es": "1 descarga"
+  },
+  "{n} downloads": {
+    "nl": "{n} downloads",
+    "de": "{n} Downloads",
+    "fr": "{n} téléchargements",
+    "es": "{n} descargas"
+  },
+  "In": {
+    "nl": "In",
+    "de": "In",
+    "fr": "Dans",
+    "es": "En"
+  },
+  "By": {
+    "nl": "Door",
+    "de": "Von",
+    "fr": "Par",
+    "es": "Por"
+  },
+  "Made": {
+    "nl": "Gemaakt",
+    "de": "Erstellt",
+    "fr": "Créé",
+    "es": "Creado"
+  },
+  "Expires": {
+    "nl": "Verloopt",
+    "de": "Läuft ab",
+    "fr": "Expire",
+    "es": "Caduca"
+  },
+  "Downloads": {
+    "nl": "Downloads",
+    "de": "Downloads",
+    "fr": "Téléchargements",
+    "es": "Descargas"
+  },
+  "Starts": {
+    "nl": "Begint met",
+    "de": "Beginnt mit",
+    "fr": "Commence par",
+    "es": "Empieza por"
+  },
+  "expired": {
+    "nl": "verlopen",
+    "de": "abgelaufen",
+    "fr": "expiré",
+    "es": "caducado"
+  },
+  "never": {
+    "nl": "nooit",
+    "de": "nie",
+    "fr": "jamais",
+    "es": "nunca"
+  },
+  "in {place}": {
+    "nl": "in {place}",
+    "de": "in {place}",
+    "fr": "dans {place}",
+    "es": "en {place}"
+  },
+  "not known": {
+    "nl": "onbekend",
+    "de": "unbekannt",
+    "fr": "inconnu",
+    "es": "desconocido"
+  },
+  "by: not known": {
+    "nl": "door: onbekend",
+    "de": "von: unbekannt",
+    "fr": "par : inconnu",
+    "es": "por: desconocido"
+  },
+  "by {name}": {
+    "nl": "door {name}",
+    "de": "von {name}",
+    "fr": "par {name}",
+    "es": "por {name}"
+  },
+  "made {when}": {
+    "nl": "gemaakt {when}",
+    "de": "erstellt {when}",
+    "fr": "créé {when}",
+    "es": "creado {when}"
+  },
+  "never expires": {
+    "nl": "verloopt nooit",
+    "de": "läuft nie ab",
+    "fr": "n'expire jamais",
+    "es": "no caduca"
+  },
+  "expires {when}": {
+    "nl": "verloopt {when}",
+    "de": "läuft ab {when}",
+    "fr": "expire {when}",
+    "es": "caduca {when}"
+  },
+  "New links work for": {
+    "nl": "Nieuwe links werken",
+    "de": "Neue Links gelten",
+    "fr": "Les nouveaux liens fonctionnent",
+    "es": "Los enlaces nuevos funcionan"
+  },
+  "Never end": {
+    "nl": "Nooit eindigen",
+    "de": "Nie enden",
+    "fr": "Sans fin",
+    "es": "Sin fin"
+  },
+  "1 day": {
+    "nl": "1 dag",
+    "de": "1 Tag",
+    "fr": "1 jour",
+    "es": "1 día"
+  },
+  "{n} days": {
+    "nl": "{n} dagen",
+    "de": "{n} Tage",
+    "fr": "{n} jours",
+    "es": "{n} días"
+  },
+  "7 days": {
+    "nl": "7 dagen",
+    "de": "7 Tage",
+    "fr": "7 jours",
+    "es": "7 días"
+  },
+  "30 days": {
+    "nl": "30 dagen",
+    "de": "30 Tage",
+    "fr": "30 jours",
+    "es": "30 días"
+  },
+  "90 days": {
+    "nl": "90 dagen",
+    "de": "90 Tage",
+    "fr": "90 jours",
+    "es": "90 días"
+  },
+  "1 year": {
+    "nl": "1 jaar",
+    "de": "1 Jahr",
+    "fr": "1 an",
+    "es": "1 año"
+  },
+  "New links don't end.": {
+    "nl": "Nieuwe links eindigen niet.",
+    "de": "Neue Links enden nie.",
+    "fr": "Les nouveaux liens n'ont pas de fin.",
+    "es": "Los enlaces nuevos no caducan."
+  },
+  "New links work for 1 day.": {
+    "nl": "Nieuwe links werken 1 dag.",
+    "de": "Neue Links gelten 1 Tag.",
+    "fr": "Les nouveaux liens fonctionnent 1 jour.",
+    "es": "Los enlaces nuevos funcionan 1 día."
+  },
+  "New links work for {n} days.": {
+    "nl": "Nieuwe links werken {n} dagen.",
+    "de": "Neue Links gelten {n} Tage.",
+    "fr": "Les nouveaux liens fonctionnent {n} jours.",
+    "es": "Los enlaces nuevos funcionan {n} días."
+  },
+  "Days a link works when it is made, also in the Share dialog. Links made before keep their own last day.": {
+    "nl": "Dagen dat een link werkt als hij wordt gemaakt, ook in het venster Delen. Eerder gemaakte links houden hun eigen laatste dag.",
+    "de": "Tage, die ein Link gilt, wenn er erstellt wird, auch im Teilen-Dialog. Früher erstellte Links behalten ihren eigenen letzten Tag.",
+    "fr": "Nombre de jours pendant lesquels un lien fonctionne à sa création, aussi dans la fenêtre Partager. Les liens créés avant gardent leur propre dernier jour.",
+    "es": "Días que funciona un enlace al crearlo, también en el cuadro Compartir. Los enlaces creados antes conservan su propio último día."
+  },
+  "Links have no passwords. Only the first characters of each link are shown.": {
+    "nl": "Links hebben geen wachtwoorden. Van elke link worden alleen de eerste tekens getoond.",
+    "de": "Links haben keine Passwörter. Von jedem Link werden nur die ersten Zeichen angezeigt.",
+    "fr": "Les liens n'ont pas de mot de passe. Seuls les premiers caractères de chaque lien sont affichés.",
+    "es": "Los enlaces no tienen contraseña. De cada enlace solo se muestran los primeros caracteres."
+  },
+  "No sharing links yet": {
+    "nl": "Nog geen deellinks",
+    "de": "Noch keine Freigabelinks",
+    "fr": "Aucun lien de partage pour l'instant",
+    "es": "Aún no hay enlaces compartidos"
+  },
+  "People make them from a file's or folder's menu, with Share.": {
+    "nl": "Mensen maken ze via het menu van een bestand of map, met Delen.",
+    "de": "Personen erstellen sie im Menü einer Datei oder eines Ordners mit Teilen.",
+    "fr": "Les gens les créent depuis le menu d'un fichier ou d'un dossier, avec Partager.",
+    "es": "Las personas los crean desde el menú de un archivo o carpeta, con Compartir."
+  },
+  "Asking the server…": {
+    "nl": "De server wordt gevraagd…",
+    "de": "Der Server wird gefragt …",
+    "fr": "Interrogation du serveur…",
+    "es": "Consultando al servidor…"
+  },
+  "1 link": {
+    "nl": "1 link",
+    "de": "1 Link",
+    "fr": "1 lien",
+    "es": "1 enlace"
+  },
+  "{n} links": {
+    "nl": "{n} links",
+    "de": "{n} Links",
+    "fr": "{n} liens",
+    "es": "{n} enlaces"
+  },
+  "Find a link, person or folder": {
+    "nl": "Zoek een link, persoon of map",
+    "de": "Link, Person oder Ordner suchen",
+    "fr": "Chercher un lien, une personne ou un dossier",
+    "es": "Buscar un enlace, persona o carpeta"
+  },
+  "No link matches that.": {
+    "nl": "Geen enkele link komt hiermee overeen.",
+    "de": "Kein Link passt dazu.",
+    "fr": "Aucun lien ne correspond.",
+    "es": "Ningún enlace coincide."
+  },
+  "What": {
+    "nl": "Wat",
+    "de": "Was",
+    "fr": "Quoi",
+    "es": "Qué"
+  },
+  "Revoke": {
+    "nl": "Intrekken",
+    "de": "Widerrufen",
+    "fr": "Révoquer",
+    "es": "Revocar"
+  },
+  "Revoke the link": {
+    "nl": "De link intrekken",
+    "de": "Den Link widerrufen",
+    "fr": "Révoquer le lien",
+    "es": "Revocar el enlace"
+  },
+  "It stops working at once. This can't be undone.": {
+    "nl": "Hij werkt meteen niet meer. Dit kan niet ongedaan worden gemaakt.",
+    "de": "Er funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
+    "fr": "Il cesse de fonctionner immédiatement. Cette action est irréversible.",
+    "es": "Deja de funcionar al instante. Esto no se puede deshacer."
+  },
+  "Link revoked": {
+    "nl": "Link ingetrokken",
+    "de": "Link widerrufen",
+    "fr": "Lien révoqué",
+    "es": "Enlace revocado"
+  },
+  "1 pad": {
+    "nl": "1 notitie",
+    "de": "1 Notiz",
+    "fr": "1 note",
+    "es": "1 nota"
+  },
+  "{n} pads": {
+    "nl": "{n} notities",
+    "de": "{n} Notizen",
+    "fr": "{n} notes",
+    "es": "{n} notas"
+  },
+  "{files} and {pads}": {
+    "nl": "{files} en {pads}",
+    "de": "{files} und {pads}",
+    "fr": "{files} et {pads}",
+    "es": "{files} y {pads}"
+  },
+  "Needs full-text search": {
+    "nl": "Heeft zoeken in tekst nodig",
+    "de": "Braucht die Volltextsuche",
+    "fr": "Nécessite la recherche plein texte",
+    "es": "Necesita la búsqueda de texto completo"
+  },
+  "Failing": {
+    "nl": "Mislukt",
+    "de": "Fehlerhaft",
+    "fr": "En échec",
+    "es": "Con fallos"
+  },
+  "Search by meaning": {
+    "nl": "Zoeken op betekenis",
+    "de": "Suche nach Bedeutung",
+    "fr": "Recherche par sens",
+    "es": "Búsqueda por significado"
+  },
+  "Finds files and pads about the same thing, also when they use other words or another language. It needs an embedding server: your own (Text Embeddings Inference, Ollama, vLLM) or a service that works like OpenAI's.": {
+    "nl": "Vindt bestanden en notities over hetzelfde onderwerp, ook als ze andere woorden of een andere taal gebruiken. Er is een embedding-server voor nodig: je eigen (Text Embeddings Inference, Ollama, vLLM) of een dienst die werkt als die van OpenAI.",
+    "de": "Findet Dateien und Notizen zum selben Thema, auch wenn sie andere Wörter oder eine andere Sprache verwenden. Dafür ist ein Embedding-Server nötig: Ihr eigener (Text Embeddings Inference, Ollama, vLLM) oder ein Dienst, der wie der von OpenAI arbeitet.",
+    "fr": "Trouve les fichiers et les notes qui parlent de la même chose, même avec d'autres mots ou une autre langue. Il faut un serveur d'embeddings : le vôtre (Text Embeddings Inference, Ollama, vLLM) ou un service qui fonctionne comme celui d'OpenAI.",
+    "es": "Encuentra archivos y notas sobre lo mismo, aunque usen otras palabras u otro idioma. Necesita un servidor de embeddings: uno propio (Text Embeddings Inference, Ollama, vLLM) o un servicio que funcione como el de OpenAI."
+  },
+  "It needs full-text search, which is off.": {
+    "nl": "Het heeft zoeken in tekst nodig, en dat staat uit.",
+    "de": "Sie braucht die Volltextsuche, und die ist ausgeschaltet.",
+    "fr": "Elle nécessite la recherche plein texte, qui est désactivée.",
+    "es": "Necesita la búsqueda de texto completo, que está desactivada."
+  },
+  "{trouble} Search by meaning stays off until that is fixed.": {
+    "nl": "{trouble} Zoeken op betekenis blijft uit tot dit is opgelost.",
+    "de": "{trouble} Die Suche nach Bedeutung bleibt ausgeschaltet, bis das behoben ist.",
+    "fr": "{trouble} La recherche par sens reste désactivée tant que ce n'est pas corrigé.",
+    "es": "{trouble} La búsqueda por significado seguirá desactivada hasta que se arregle."
+  },
+  "Nothing yet": {
+    "nl": "Nog niets",
+    "de": "Noch nichts",
+    "fr": "Rien pour l'instant",
+    "es": "Todavía nada"
+  },
+  "{have} done, {n} to go.": {
+    "nl": "{have} klaar, nog {n} te gaan.",
+    "de": "{have} fertig, noch {n} offen.",
+    "fr": "{have} traités, encore {n} à faire.",
+    "es": "{have} hechos, faltan {n}."
+  },
+  "Up to date: {have}.": {
+    "nl": "Bijgewerkt: {have}.",
+    "de": "Auf dem neuesten Stand: {have}.",
+    "fr": "À jour : {have}.",
+    "es": "Al día: {have}."
+  },
+  "{trouble} Fileflop tries again by itself.": {
+    "nl": "{trouble} Fileflop probeert het zelf opnieuw.",
+    "de": "{trouble} Fileflop versucht es von selbst erneut.",
+    "fr": "{trouble} Fileflop réessaie tout seul.",
+    "es": "{trouble} Fileflop lo intentará de nuevo por sí mismo."
+  },
+  "Left out because it is kept encrypted: {left}.": {
+    "nl": "Overgeslagen omdat het versleuteld bewaard wordt: {left}.",
+    "de": "Ausgelassen, weil es verschlüsselt aufbewahrt wird: {left}.",
+    "fr": "Laissé de côté car il est conservé chiffré : {left}.",
+    "es": "Omitido porque se guarda cifrado: {left}."
+  },
+  "Left out because they are kept encrypted: {left}.": {
+    "nl": "Overgeslagen omdat ze versleuteld bewaard worden: {left}.",
+    "de": "Ausgelassen, weil sie verschlüsselt aufbewahrt werden: {left}.",
+    "fr": "Laissés de côté car ils sont conservés chiffrés : {left}.",
+    "es": "Omitidos porque se guardan cifrados: {left}."
+  },
+  "What is kept for it takes {size}.": {
+    "nl": "Wat ervoor bewaard wordt, neemt {size} in beslag.",
+    "de": "Was dafür gespeichert wird, belegt {size}.",
+    "fr": "Ce qui est conservé pour elle occupe {size}.",
+    "es": "Lo que se guarda para ella ocupa {size}."
+  },
+  "Saved. Type to replace it.": {
+    "nl": "Opgeslagen. Typ om het te vervangen.",
+    "de": "Gespeichert. Tippen Sie, um ihn zu ersetzen.",
+    "fr": "Enregistrée. Saisissez pour la remplacer.",
+    "es": "Guardada. Escriba para reemplazarla."
+  },
+  "Only if the server asks for one": {
+    "nl": "Alleen als de server erom vraagt",
+    "de": "Nur wenn der Server einen verlangt",
+    "fr": "Seulement si le serveur en demande une",
+    "es": "Solo si el servidor la pide"
+  },
+  "Address of the embedding server": {
+    "nl": "Adres van de embedding-server",
+    "de": "Adresse des Embedding-Servers",
+    "fr": "Adresse du serveur d'embeddings",
+    "es": "Dirección del servidor de embeddings"
+  },
+  "This address has no TLS (http), so text goes over the network readable. Fine inside your own cluster, not over the internet.": {
+    "nl": "Dit adres heeft geen TLS (http), dus tekst gaat leesbaar over het netwerk. Prima binnen je eigen cluster, niet over internet.",
+    "de": "Diese Adresse hat kein TLS (http), daher geht Text lesbar über das Netzwerk. In Ihrem eigenen Cluster in Ordnung, nicht über das Internet.",
+    "fr": "Cette adresse n'a pas de TLS (http) : le texte circule en clair sur le réseau. Acceptable dans votre propre cluster, pas sur Internet.",
+    "es": "Esta dirección no tiene TLS (http), así que el texto viaja legible por la red. Está bien dentro de su propio clúster, no por internet."
+  },
+  "Model": {
+    "nl": "Model",
+    "de": "Modell",
+    "fr": "Modèle",
+    "es": "Modelo"
+  },
+  "Key": {
+    "nl": "Sleutel",
+    "de": "Schlüssel",
+    "fr": "Clé",
+    "es": "Clave"
+  },
+  "Before a question": {
+    "nl": "Vóór een vraag",
+    "de": "Vor einer Frage",
+    "fr": "Avant une question",
+    "es": "Antes de una pregunta"
+  },
+  "Before a text": {
+    "nl": "Vóór een tekst",
+    "de": "Vor einem Text",
+    "fr": "Avant un texte",
+    "es": "Antes de un texto"
+  },
+  "Some models want words in front, as their page says: E5 models \"query:\" and \"passage:\". Empty for the others.": {
+    "nl": "Sommige modellen willen woorden vooraf, zoals hun pagina zegt: E5-modellen “query:” en “passage:”. Leeg voor de andere.",
+    "de": "Manche Modelle wollen Wörter davor, wie ihre Seite sagt: E5-Modelle „query:“ und „passage:“. Leer für die anderen.",
+    "fr": "Certains modèles veulent des mots devant, comme l'indique leur page : les modèles E5 « query: » et « passage: ». Vide pour les autres.",
+    "es": "Algunos modelos quieren palabras delante, como dice su página: los modelos E5 «query:» y «passage:». Vacío para los demás."
+  },
+  "CA certificate, a file in the data folder (empty: the one for sign-in, if any)": {
+    "nl": "CA-certificaat, een bestand in de datamap (leeg: dat van het inloggen, als dat er is)",
+    "de": "CA-Zertifikat, eine Datei im Datenordner (leer: das der Anmeldung, falls vorhanden)",
+    "fr": "Certificat d'AC, un fichier du dossier de données (vide : celui de la connexion, s'il y en a un)",
+    "es": "Certificado de CA, un archivo de la carpeta de datos (vacío: el del inicio de sesión, si lo hay)"
+  },
+  "Also what is kept encrypted": {
+    "nl": "Ook wat versleuteld bewaard wordt",
+    "de": "Auch das, was verschlüsselt aufbewahrt wird",
+    "fr": "Aussi ce qui est conservé chiffré",
+    "es": "También lo que se guarda cifrado"
+  },
+  "Encrypted places, and pads when this server has an encryption key. Their text then goes to the embedding server readable.": {
+    "nl": "Versleutelde plekken, en notities als deze server een versleutelingssleutel heeft. Hun tekst gaat dan leesbaar naar de embedding-server.",
+    "de": "Verschlüsselte Orte und Notizen, wenn dieser Server einen Schlüssel zur Verschlüsselung hat. Ihr Text geht dann lesbar an den Embedding-Server.",
+    "fr": "Les emplacements chiffrés, et les notes quand ce serveur a une clé de chiffrement. Leur texte part alors en clair vers le serveur d'embeddings.",
+    "es": "Las ubicaciones cifradas, y las notas cuando este servidor tiene una clave de cifrado. Su texto va entonces legible al servidor de embeddings."
+  },
+  "The text of files and pads, and what people search for, is sent to that server. Fileflop keeps only numbers made from it.": {
+    "nl": "De tekst van bestanden en notities, en wat mensen zoeken, wordt naar die server gestuurd. Fileflop bewaart alleen getallen die daaruit zijn gemaakt.",
+    "de": "Der Text von Dateien und Notizen sowie die Suchanfragen werden an diesen Server gesendet. Fileflop speichert nur daraus gebildete Zahlen.",
+    "fr": "Le texte des fichiers et des notes, et ce que les gens cherchent, est envoyé à ce serveur. Fileflop ne garde que des nombres qui en sont tirés.",
+    "es": "El texto de archivos y notas, y lo que las personas buscan, se envía a ese servidor. Fileflop solo guarda números obtenidos de él."
+  },
+  "Switched off, what was made for search by meaning is removed. Switched on again later, all text is sent again.": {
+    "nl": "Als dit wordt uitgezet, wordt wat voor zoeken op betekenis is gemaakt verwijderd. Later weer aangezet, wordt alle tekst opnieuw verstuurd.",
+    "de": "Beim Ausschalten wird entfernt, was für die Suche nach Bedeutung erstellt wurde. Beim späteren Wiedereinschalten wird der gesamte Text erneut gesendet.",
+    "fr": "Une fois désactivée, ce qui a été préparé pour la recherche par sens est supprimé. Réactivée plus tard, tout le texte est renvoyé.",
+    "es": "Al desactivarla, se elimina lo que se creó para la búsqueda por significado. Si se vuelve a activar, todo el texto se envía de nuevo."
+  },
+  "With another model or other words before a text, everything is made anew: all text is sent again. Until then fewer files are found by meaning.": {
+    "nl": "Met een ander model of andere woorden vóór een tekst wordt alles opnieuw gemaakt: alle tekst wordt opnieuw verstuurd. Tot dan worden minder bestanden op betekenis gevonden.",
+    "de": "Bei einem anderen Modell oder anderen Wörtern vor einem Text wird alles neu erstellt: Der gesamte Text wird erneut gesendet. Bis dahin werden weniger Dateien nach Bedeutung gefunden.",
+    "fr": "Avec un autre modèle ou d'autres mots avant un texte, tout est refait : tout le texte est renvoyé. D'ici là, moins de fichiers sont trouvés par sens.",
+    "es": "Con otro modelo u otras palabras antes de un texto, todo se rehace: todo el texto se envía de nuevo. Hasta entonces se encuentran menos archivos por significado."
+  },
+  "Switch off": {
+    "nl": "Uitzetten",
+    "de": "Ausschalten",
+    "fr": "Désactiver",
+    "es": "Desactivar"
+  },
+  "Make anew": {
+    "nl": "Opnieuw maken",
+    "de": "Neu erstellen",
+    "fr": "Refaire",
+    "es": "Rehacer"
+  },
+  "Save": {
+    "nl": "Opslaan",
+    "de": "Speichern",
+    "fr": "Enregistrer",
+    "es": "Guardar"
+  },
+  "Test": {
+    "nl": "Testen",
+    "de": "Testen",
+    "fr": "Tester",
+    "es": "Probar"
+  },
+  "Asks the embedding server with what is typed here, saved or not": {
+    "nl": "Vraagt de embedding-server met wat hier is getypt, opgeslagen of niet",
+    "de": "Fragt den Embedding-Server mit dem hier Eingegebenen ab, gespeichert oder nicht",
+    "fr": "Interroge le serveur d'embeddings avec ce qui est saisi ici, enregistré ou non",
+    "es": "Consulta al servidor de embeddings con lo escrito aquí, guardado o no"
+  },
+  "Saved": {
+    "nl": "Opgeslagen",
+    "de": "Gespeichert",
+    "fr": "Enregistré",
+    "es": "Guardado"
+  },
+  "New field set": {
+    "nl": "Nieuwe veldenset",
+    "de": "Neuer Feldsatz",
+    "fr": "Nouveau jeu de champs",
+    "es": "Nuevo conjunto de campos"
+  },
+  "Field set": {
+    "nl": "Veldenset",
+    "de": "Feldsatz",
+    "fr": "Jeu de champs",
+    "es": "Conjunto de campos"
+  },
+  "1 field": {
+    "nl": "1 veld",
+    "de": "1 Feld",
+    "fr": "1 champ",
+    "es": "1 campo"
+  },
+  "{n} fields": {
+    "nl": "{n} velden",
+    "de": "{n} Felder",
+    "fr": "{n} champs",
+    "es": "{n} campos"
+  },
+  "offered on {endings}": {
+    "nl": "aangeboden bij {endings}",
+    "de": "angeboten bei {endings}",
+    "fr": "proposé pour {endings}",
+    "es": "ofrecido en {endings}"
+  },
+  "{n} hidden": {
+    "nl": "{n} verborgen",
+    "de": "{n} ausgeblendet",
+    "fr": "{n} masqués",
+    "es": "{n} ocultos"
+  },
+  "No field sets yet": {
+    "nl": "Nog geen veldensets",
+    "de": "Noch keine Feldsätze",
+    "fr": "Aucun jeu de champs pour l'instant",
+    "es": "Aún no hay conjuntos de campos"
+  },
+  "A field set is filled in from a file's details, can be searched (number:2026-014) and shown as columns of the list.": {
+    "nl": "Een veldenset vul je in vanuit de details van een bestand, je kunt erin zoeken (number:2026-014) en hij kan als kolommen van de lijst worden getoond.",
+    "de": "Ein Feldsatz wird in den Details einer Datei ausgefüllt, ist durchsuchbar (number:2026-014) und kann als Spalten der Liste angezeigt werden.",
+    "fr": "Un jeu de champs se remplit depuis les détails d'un fichier, peut être recherché (number:2026-014) et affiché en colonnes de la liste.",
+    "es": "Un conjunto de campos se rellena desde los detalles de un archivo, se puede buscar (number:2026-014) y mostrar como columnas de la lista."
+  },
+  "1 field set": {
+    "nl": "1 veldenset",
+    "de": "1 Feldsatz",
+    "fr": "1 jeu de champs",
+    "es": "1 conjunto de campos"
+  },
+  "{n} field sets": {
+    "nl": "{n} veldensets",
+    "de": "{n} Feldsätze",
+    "fr": "{n} jeux de champs",
+    "es": "{n} conjuntos de campos"
+  },
+  "Fields people fill in on files of these types.": {
+    "nl": "Velden die mensen invullen bij bestanden van deze soorten.",
+    "de": "Felder, die Personen bei Dateien dieser Arten ausfüllen.",
+    "fr": "Champs que les gens remplissent sur les fichiers de ces types.",
+    "es": "Campos que las personas rellenan en archivos de estos tipos."
+  },
+  "For example Invoice": {
+    "nl": "Bijvoorbeeld Factuur",
+    "de": "Zum Beispiel Rechnung",
+    "fr": "Par exemple Facture",
+    "es": "Por ejemplo Factura"
+  },
+  "File types": {
+    "nl": "Bestandssoorten",
+    "de": "Dateiarten",
+    "fr": "Types de fichiers",
+    "es": "Tipos de archivo"
+  },
+  "For example pdf, jpg": {
+    "nl": "Bijvoorbeeld pdf, jpg",
+    "de": "Zum Beispiel pdf, jpg",
+    "fr": "Par exemple pdf, jpg",
+    "es": "Por ejemplo pdf, jpg"
+  },
+  "Offered by itself on files of these types. Left empty, it is added to a file by hand, with Add details.": {
+    "nl": "Wordt vanzelf aangeboden bij bestanden van deze soorten. Leeg gelaten voeg je het met de hand aan een bestand toe, met Details toevoegen.",
+    "de": "Wird bei Dateien dieser Arten von selbst angeboten. Bleibt es leer, wird es von Hand zu einer Datei hinzugefügt, mit Details hinzufügen.",
+    "fr": "Proposé automatiquement sur les fichiers de ces types. Laissé vide, il s'ajoute à la main sur un fichier, avec Ajouter des détails.",
+    "es": "Se ofrece solo en archivos de estos tipos. Si se deja vacío, se añade a mano a un archivo, con Añadir detalles."
+  },
+  "Fields": {
+    "nl": "Velden",
+    "de": "Felder",
+    "fr": "Champs",
+    "es": "Campos"
+  },
+  "Its name": {
+    "nl": "Naam ervan",
+    "de": "Name des Felds",
+    "fr": "Son nom",
+    "es": "Su nombre"
+  },
+  "Hide this field": {
+    "nl": "Dit veld verbergen",
+    "de": "Dieses Feld ausblenden",
+    "fr": "Masquer ce champ",
+    "es": "Ocultar este campo"
+  },
+  "The choices, with commas: Open, Paid, Late": {
+    "nl": "De keuzes, met komma's: Open, Betaald, Te laat",
+    "de": "Die Auswahl, mit Kommas: Offen, Bezahlt, Überfällig",
+    "fr": "Les choix, avec des virgules : Ouvert, Payé, En retard",
+    "es": "Las opciones, con comas: Abierto, Pagado, Tarde"
+  },
+  "Add a field": {
+    "nl": "Een veld toevoegen",
+    "de": "Ein Feld hinzufügen",
+    "fr": "Ajouter un champ",
+    "es": "Añadir un campo"
+  },
+  "Hidden fields": {
+    "nl": "Verborgen velden",
+    "de": "Ausgeblendete Felder",
+    "fr": "Champs masqués",
+    "es": "Campos ocultos"
+  },
+  "Files keep their values, unseen, until the field set is deleted. Show one again to see them.": {
+    "nl": "Bestanden houden hun waarden, ongezien, tot de veldenset wordt verwijderd. Toon een veld weer om ze te zien.",
+    "de": "Dateien behalten ihre Werte, unsichtbar, bis der Feldsatz gelöscht wird. Zeigen Sie ein Feld wieder an, um sie zu sehen.",
+    "fr": "Les fichiers gardent leurs valeurs, invisibles, jusqu'à la suppression du jeu de champs. Réaffichez un champ pour les voir.",
+    "es": "Los archivos conservan sus valores, sin verse, hasta que se elimine el conjunto de campos. Muestre un campo de nuevo para verlos."
+  },
+  "Show again": {
+    "nl": "Weer tonen",
+    "de": "Wieder anzeigen",
+    "fr": "Afficher à nouveau",
+    "es": "Mostrar de nuevo"
+  },
+  "Saved changes count from now on. A hidden field's values stay.": {
+    "nl": "Opgeslagen wijzigingen gelden vanaf nu. De waarden van een verborgen veld blijven.",
+    "de": "Gespeicherte Änderungen gelten ab jetzt. Die Werte eines ausgeblendeten Felds bleiben erhalten.",
+    "fr": "Les modifications enregistrées comptent à partir de maintenant. Les valeurs d'un champ masqué restent.",
+    "es": "Los cambios guardados cuentan desde ahora. Los valores de un campo oculto se conservan."
+  },
+  "Create field set": {
+    "nl": "Veldenset maken",
+    "de": "Feldsatz erstellen",
+    "fr": "Créer le jeu de champs",
+    "es": "Crear conjunto de campos"
+  },
+  "Delete field set": {
+    "nl": "Veldenset verwijderen",
+    "de": "Feldsatz löschen",
+    "fr": "Supprimer le jeu de champs",
+    "es": "Eliminar conjunto de campos"
+  },
+  "Previews": {
+    "nl": "Voorbeelden",
+    "de": "Vorschauen",
+    "fr": "Aperçus",
+    "es": "Vistas previas"
+  },
+  "Installed": {
+    "nl": "Geïnstalleerd",
+    "de": "Installiert",
+    "fr": "Installé",
+    "es": "Instalado"
+  },
+  "Thumbnails": {
+    "nl": "Miniaturen",
+    "de": "Vorschaubilder",
+    "fr": "Miniatures",
+    "es": "Miniaturas"
+  },
+  "Office files": {
+    "nl": "Kantoorbestanden",
+    "de": "Office-Dateien",
+    "fr": "Fichiers bureautiques",
+    "es": "Archivos de oficina"
+  },
+  "Office editors": {
+    "nl": "Kantoor-editors",
+    "de": "Office-Editoren",
+    "fr": "Éditeurs bureautiques",
+    "es": "Editores de oficina"
+  },
+  "Edit in": {
+    "nl": "Bewerken in",
+    "de": "Bearbeiten in",
+    "fr": "Modifier dans",
+    "es": "Editar en"
+  },
+  "Check again": {
+    "nl": "Opnieuw controleren",
+    "de": "Erneut prüfen",
+    "fr": "Vérifier à nouveau",
+    "es": "Comprobar de nuevo"
+  },
+  "No editor here opens": {
+    "nl": "Geen editor hier opent",
+    "de": "Kein Editor hier öffnet",
+    "fr": "Aucun éditeur ici n'ouvre",
+    "es": "Ningún editor de aquí abre"
+  },
+  "Custom builds": {
+    "nl": "Eigen builds",
+    "de": "Eigene Builds",
+    "fr": "Versions personnalisées",
+    "es": "Compilaciones propias"
+  },
+  "Fileflop draws photos and 3D models itself, and an office file that carries a small picture of itself shows that one. For the rest, and to read the words of PDFs and old office files for search, the server uses these programs when they are installed and on:": {
+    "nl": "Fileflop tekent foto's en 3D-modellen zelf, en een kantoorbestand dat een klein plaatje van zichzelf bevat, toont dat plaatje. Voor de rest, en om de woorden van pdf's en oude kantoorbestanden voor zoeken te lezen, gebruikt de server deze programma's wanneer ze geïnstalleerd en aan zijn:",
+    "de": "Fileflop zeichnet Fotos und 3D-Modelle selbst, und eine Office-Datei mit einem kleinen eingebetteten Bild zeigt dieses an. Für alles andere und um die Wörter von PDFs und alten Office-Dateien für die Suche zu lesen, nutzt der Server diese Programme, wenn sie installiert und eingeschaltet sind:",
+    "fr": "Fileflop dessine lui-même les photos et les modèles 3D, et un fichier bureautique qui contient une petite image de lui-même affiche celle-ci. Pour le reste, et pour lire le texte des PDF et des anciens fichiers bureautiques pour la recherche, le serveur utilise ces programmes lorsqu'ils sont installés et activés :",
+    "es": "Fileflop dibuja por sí mismo las fotos y los modelos 3D, y un archivo de oficina que lleva una pequeña imagen de sí mismo muestra esa. Para el resto, y para leer el texto de los PDF y de los archivos de oficina antiguos para la búsqueda, el servidor usa estos programas cuando están instalados y activados:"
+  },
+  "Not installed": {
+    "nl": "Niet geïnstalleerd",
+    "de": "Nicht installiert",
+    "fr": "Non installé",
+    "es": "No instalado"
+  },
+  "An admin chooses which of them are used.": {
+    "nl": "Een beheerder kiest welke ervan worden gebruikt.",
+    "de": "Ein Administrator wählt, welche davon verwendet werden.",
+    "fr": "Un administrateur choisit lesquels sont utilisés.",
+    "es": "Un administrador elige cuáles se usan."
+  },
+  "Supported files get \"Edit in\" in their menu. The editor opens in a new tab and saves back here.": {
+    "nl": "Ondersteunde bestanden krijgen “Bewerken in” in hun menu. De editor opent in een nieuw tabblad en slaat hier terug op.",
+    "de": "Unterstützte Dateien erhalten „Bearbeiten in“ in ihrem Menü. Der Editor öffnet sich in einem neuen Tab und speichert hierhin zurück.",
+    "fr": "Les fichiers pris en charge ont « Modifier dans » dans leur menu. L'éditeur s'ouvre dans un nouvel onglet et enregistre ici.",
+    "es": "Los archivos compatibles tienen «Editar en» en su menú. El editor se abre en una pestaña nueva y guarda aquí."
+  },
+  "Built in": {
+    "nl": "Ingebouwd",
+    "de": "Eingebaut",
+    "fr": "Intégré",
+    "es": "Integrado"
+  },
+  "Custom build": {
+    "nl": "Eigen build",
+    "de": "Eigener Build",
+    "fr": "Version personnalisée",
+    "es": "Compilación propia"
+  },
+  "No editor here opens {kinds} files: they show a picture of their first page when one can be made, and can be downloaded.": {
+    "nl": "Geen editor hier opent {kinds}-bestanden: ze tonen een plaatje van hun eerste pagina als dat gemaakt kan worden, en kunnen worden gedownload.",
+    "de": "Kein Editor hier öffnet {kinds}-Dateien: Sie zeigen ein Bild ihrer ersten Seite, wenn eines erstellt werden kann, und lassen sich herunterladen.",
+    "fr": "Aucun éditeur ici n'ouvre les fichiers {kinds} : ils montrent une image de leur première page quand elle peut être créée, et peuvent être téléchargés.",
+    "es": "Ningún editor de aquí abre archivos {kinds}: muestran una imagen de su primera página cuando se puede crear, y se pueden descargar."
+  },
+  "After putting an editor's files in place": {
+    "nl": "Nadat de bestanden van een editor op hun plek staan",
+    "de": "Nachdem die Dateien eines Editors bereitgestellt wurden",
+    "fr": "Après avoir placé les fichiers d'un éditeur",
+    "es": "Después de colocar los archivos de un editor"
+  },
+  "{others} or {last}": {
+    "nl": "{others} of {last}",
+    "de": "{others} oder {last}",
+    "fr": "{others} ou {last}",
+    "es": "{others} o {last}"
+  },
+  "To use another build of an editor, unpack its web zip into its folder in {data}/editors ({folders}), so that its index.html is right there. Check again, and it is used instead of the one that comes with Fileflop.": {
+    "nl": "Om een andere build van een editor te gebruiken, pak je de web-zip ervan uit in zijn map in {data}/editors ({folders}), zodat index.html er direct staat. Controleer opnieuw, en die wordt gebruikt in plaats van die van Fileflop.",
+    "de": "Um einen anderen Build eines Editors zu verwenden, entpacken Sie dessen Web-ZIP in seinen Ordner in {data}/editors ({folders}), sodass index.html direkt dort liegt. Prüfen Sie erneut, dann wird er statt des mitgelieferten Builds von Fileflop verwendet.",
+    "fr": "Pour utiliser une autre version d'un éditeur, extrayez son zip web dans son dossier de {data}/editors ({folders}), de sorte que son index.html s'y trouve directement. Vérifiez à nouveau, et elle sera utilisée à la place de celle fournie avec Fileflop.",
+    "es": "Para usar otra compilación de un editor, extraiga su ZIP web en su carpeta de {data}/editors ({folders}), de modo que su index.html esté justo ahí. Compruebe de nuevo y se usará en lugar de la que viene con Fileflop."
+  },
+  "An editor runs on Fileflop's own address with the rights of whoever uses it, so put only builds you trust in {data}/editors: whoever can write there can act as anyone signed in.": {
+    "nl": "Een editor draait op het eigen adres van Fileflop met de rechten van wie hem gebruikt, dus zet alleen builds die je vertrouwt in {data}/editors: wie daar kan schrijven, kan handelen als iedereen die is ingelogd.",
+    "de": "Ein Editor läuft unter Fileflops eigener Adresse mit den Rechten dessen, der ihn verwendet. Legen Sie daher nur vertrauenswürdige Builds in {data}/editors ab: Wer dort schreiben kann, kann als jede angemeldete Person handeln.",
+    "fr": "Un éditeur s'exécute sur l'adresse propre de Fileflop avec les droits de celui qui l'utilise : ne mettez donc dans {data}/editors que des versions de confiance. Qui peut y écrire peut agir comme n'importe quelle personne connectée.",
+    "es": "Un editor se ejecuta en la dirección propia de Fileflop con los derechos de quien lo usa, así que ponga en {data}/editors solo compilaciones de confianza: quien pueda escribir ahí puede actuar como cualquier persona con sesión iniciada."
+  },
+  "Full-text search": {
+    "nl": "Zoeken in tekst",
+    "de": "Volltextsuche",
+    "fr": "Recherche plein texte",
+    "es": "Búsqueda de texto completo"
+  },
+  "Rebuild index": {
+    "nl": "Index opnieuw opbouwen",
+    "de": "Index neu aufbauen",
+    "fr": "Reconstruire l'index",
+    "es": "Reconstruir el índice"
+  },
+  "The server reads the text of files (plain text, code, PDFs, Word, Excel and PowerPoint files) and keeps an index in its data folder, so the search box finds words inside them. Each person finds only what they may open. Hidden files and the trash are skipped.": {
+    "nl": "De server leest de tekst van bestanden (platte tekst, code, pdf's, Word-, Excel- en PowerPoint-bestanden) en houdt een index bij in zijn datamap, zodat het zoekveld woorden erin vindt. Iedereen vindt alleen wat hij of zij mag openen. Verborgen bestanden en de prullenbak worden overgeslagen.",
+    "de": "Der Server liest den Text von Dateien (reiner Text, Code, PDFs, Word-, Excel- und PowerPoint-Dateien) und führt in seinem Datenordner einen Index, damit das Suchfeld Wörter darin findet. Jede Person findet nur, was sie öffnen darf. Versteckte Dateien und der Papierkorb werden übersprungen.",
+    "fr": "Le serveur lit le texte des fichiers (texte brut, code, PDF, fichiers Word, Excel et PowerPoint) et garde un index dans son dossier de données, pour que la zone de recherche trouve les mots qu'ils contiennent. Chacun ne trouve que ce qu'il peut ouvrir. Les fichiers cachés et la corbeille sont ignorés.",
+    "es": "El servidor lee el texto de los archivos (texto plano, código, PDF, archivos de Word, Excel y PowerPoint) y guarda un índice en su carpeta de datos, para que el cuadro de búsqueda encuentre palabras dentro de ellos. Cada persona encuentra solo lo que puede abrir. Los archivos ocultos y la papelera se omiten."
+  },
+  "Off: only names and tags are searched. Nothing of the files' text is kept.": {
+    "nl": "Uit: alleen namen en labels worden doorzocht. Van de tekst van bestanden wordt niets bewaard.",
+    "de": "Aus: Es werden nur Namen und Tags durchsucht. Vom Text der Dateien wird nichts gespeichert.",
+    "fr": "Désactivé : seuls les noms et les étiquettes sont recherchés. Rien du texte des fichiers n'est conservé.",
+    "es": "Desactivado: solo se buscan nombres y etiquetas. No se guarda nada del texto de los archivos."
+  },
+  "Index up to date.": {
+    "nl": "Index is bijgewerkt.",
+    "de": "Index ist aktuell.",
+    "fr": "Index à jour.",
+    "es": "Índice al día."
+  },
+  "Indexing files… The first time can take a while.": {
+    "nl": "Bestanden indexeren… De eerste keer kan even duren.",
+    "de": "Dateien werden indexiert … Beim ersten Mal kann das eine Weile dauern.",
+    "fr": "Indexation des fichiers… La première fois peut prendre du temps.",
+    "es": "Indexando archivos… La primera vez puede tardar un rato."
+  },
+  "{files} indexed, with {text} of text (limit {limit}). The index takes {disk} on the server's disk.": {
+    "nl": "{files} geïndexeerd, met {text} aan tekst (limiet {limit}). De index neemt {disk} in op de schijf van de server.",
+    "de": "{files} indexiert, mit {text} Text (Grenze {limit}). Der Index belegt {disk} auf dem Datenträger des Servers.",
+    "fr": "{files} indexés, avec {text} de texte (limite {limit}). L'index occupe {disk} sur le disque du serveur.",
+    "es": "{files} indexados, con {text} de texto (límite {limit}). El índice ocupa {disk} en el disco del servidor."
+  },
+  "Reads every file again. Results are incomplete until it is done.": {
+    "nl": "Leest elk bestand opnieuw. Resultaten zijn onvolledig tot het klaar is.",
+    "de": "Liest jede Datei erneut. Die Ergebnisse sind unvollständig, bis es fertig ist.",
+    "fr": "Relit chaque fichier. Les résultats sont incomplets tant que ce n'est pas terminé.",
+    "es": "Vuelve a leer cada archivo. Los resultados estarán incompletos hasta que termine."
+  },
+  "Full-text search is on": {
+    "nl": "Zoeken in tekst staat aan",
+    "de": "Die Volltextsuche ist eingeschaltet",
+    "fr": "La recherche plein texte est activée",
+    "es": "La búsqueda de texto completo está activada"
+  },
+  "Full-text search is off": {
+    "nl": "Zoeken in tekst staat uit",
+    "de": "Die Volltextsuche ist ausgeschaltet",
+    "fr": "La recherche plein texte est désactivée",
+    "es": "La búsqueda de texto completo está desactivada"
+  },
+  "Rebuilding the index": {
+    "nl": "Index wordt opnieuw opgebouwd",
+    "de": "Der Index wird neu aufgebaut",
+    "fr": "Reconstruction de l'index",
+    "es": "Reconstruyendo el índice"
+  },
+  "Reset to default": {
+    "nl": "Standaard herstellen",
+    "de": "Auf Standard zurücksetzen",
+    "fr": "Rétablir la valeur par défaut",
+    "es": "Restablecer el valor predeterminado"
+  },
+  "Upload logo…": {
+    "nl": "Logo uploaden…",
+    "de": "Logo hochladen …",
+    "fr": "Importer un logo…",
+    "es": "Subir logo…"
+  },
+  "Logo": {
+    "nl": "Logo",
+    "de": "Logo",
+    "fr": "Logo",
+    "es": "Logo"
+  },
+  "Default theme": {
+    "nl": "Standaardthema",
+    "de": "Standarddesign",
+    "fr": "Thème par défaut",
+    "es": "Tema predeterminado"
+  },
+  "Shown on the sign-in page and at the top of the sidebar. Plain text, 1 to {most} characters.": {
+    "nl": "Getoond op de inlogpagina en bovenaan de zijbalk. Platte tekst, 1 tot {most} tekens.",
+    "de": "Wird auf der Anmeldeseite und oben in der Seitenleiste angezeigt. Reiner Text, 1 bis {most} Zeichen.",
+    "fr": "Affiché sur la page de connexion et en haut de la barre latérale. Texte brut, de 1 à {most} caractères.",
+    "es": "Se muestra en la página de inicio de sesión y arriba en la barra lateral. Texto plano, de 1 a {most} caracteres."
+  },
+  "Name saved": {
+    "nl": "Naam opgeslagen",
+    "de": "Name gespeichert",
+    "fr": "Nom enregistré",
+    "es": "Nombre guardado"
+  },
+  "Name reset": {
+    "nl": "Naam hersteld",
+    "de": "Name zurückgesetzt",
+    "fr": "Nom rétabli",
+    "es": "Nombre restablecido"
+  },
+  "Shown beside the name. PNG or JPEG, at most {kb} KB; scaled to at most 256 pixels wide and high.": {
+    "nl": "Getoond naast de naam. PNG of JPEG, hooguit {kb} KB; geschaald tot hooguit 256 pixels breed en hoog.",
+    "de": "Wird neben dem Namen angezeigt. PNG oder JPEG, höchstens {kb} KB; wird auf höchstens 256 Pixel Breite und Höhe skaliert.",
+    "fr": "Affiché à côté du nom. PNG ou JPEG, {kb} Ko au plus ; réduit à 256 pixels de large et de haut au maximum.",
+    "es": "Se muestra junto al nombre. PNG o JPEG, como máximo {kb} KB; se reduce a 256 píxeles de ancho y alto como máximo."
+  },
+  "Custom logo": {
+    "nl": "Eigen logo",
+    "de": "Eigenes Logo",
+    "fr": "Logo personnalisé",
+    "es": "Logo propio"
+  },
+  "Default logo": {
+    "nl": "Standaardlogo",
+    "de": "Standardlogo",
+    "fr": "Logo par défaut",
+    "es": "Logo predeterminado"
+  },
+  "Logo reset": {
+    "nl": "Logo hersteld",
+    "de": "Logo zurückgesetzt",
+    "fr": "Logo rétabli",
+    "es": "Logo restablecido"
+  },
+  "Used on the sign-in page and by people who haven't chosen a theme in My settings. Anyone can still choose their own.": {
+    "nl": "Gebruikt op de inlogpagina en door mensen die geen thema hebben gekozen in Instellingen. Iedereen kan nog steeds een eigen thema kiezen.",
+    "de": "Wird auf der Anmeldeseite und von Personen verwendet, die in den Einstellungen kein Design gewählt haben. Jeder kann weiterhin ein eigenes wählen.",
+    "fr": "Utilisé sur la page de connexion et par les personnes qui n'ont pas choisi de thème dans Paramètres. Chacun peut toujours choisir le sien.",
+    "es": "Se usa en la página de inicio de sesión y por quienes no han elegido un tema en Ajustes. Cualquiera puede elegir el suyo."
+  },
+  "Theme saved": {
+    "nl": "Thema opgeslagen",
+    "de": "Design gespeichert",
+    "fr": "Thème enregistré",
+    "es": "Tema guardado"
+  },
+  "Variables for the configuration": {
+    "nl": "Variabelen voor de configuratie",
+    "de": "Variablen für die Konfiguration",
+    "fr": "Variables pour la configuration",
+    "es": "Variables para la configuración"
+  },
+  "Copy": {
+    "nl": "Kopiëren",
+    "de": "Kopieren",
+    "fr": "Copier",
+    "es": "Copiar"
+  },
+  "Download": {
+    "nl": "Downloaden",
+    "de": "Herunterladen",
+    "fr": "Télécharger",
+    "es": "Descargar"
+  },
+  "All settings, readable": {
+    "nl": "Alle instellingen, leesbaar",
+    "de": "Alle Einstellungen, lesbar",
+    "fr": "Tous les paramètres, lisibles",
+    "es": "Todos los ajustes, legibles"
+  },
+  "Left out of both: passwords and keys, files, people's own choices, sharing links, shares, pads, the audit log, API keys, and external storage members added themselves.": {
+    "nl": "Uit beide weggelaten: wachtwoorden en sleutels, bestanden, de eigen keuzes van mensen, deellinks, gedeelde items, notities, het logboek, API-sleutels en externe opslag die leden zelf hebben toegevoegd.",
+    "de": "In beiden nicht enthalten: Passwörter und Schlüssel, Dateien, persönliche Einstellungen, Freigabelinks, Freigaben, Notizen, das Protokoll, API-Schlüssel und externer Speicher, den Mitglieder selbst hinzugefügt haben.",
+    "fr": "Absents des deux : mots de passe et clés, fichiers, choix personnels, liens de partage, partages, notes, journal d'activité, clés d'API et stockage externe ajouté par les membres eux-mêmes.",
+    "es": "Excluidos de ambos: contraseñas y claves, archivos, elecciones propias de las personas, enlaces compartidos, elementos compartidos, notas, el registro de actividad, claves de API y almacenamiento externo que los miembros añadieron por sí mismos."
+  },
+  "Nothing is read back from these files here. Each download is noted in the audit log.": {
+    "nl": "Uit deze bestanden wordt hier niets teruggelezen. Elke download wordt vermeld in het logboek.",
+    "de": "Aus diesen Dateien wird hier nichts zurückgelesen. Jeder Download wird im Protokoll vermerkt.",
+    "fr": "Rien n'est relu depuis ces fichiers ici. Chaque téléchargement est noté dans le journal d'activité.",
+    "es": "Aquí no se vuelve a leer nada de estos archivos. Cada descarga queda anotada en el registro de actividad."
+  },
+  "fileflop-settings.env: every setting that has a variable, as FILEFLOP_… lines for a config.properties or env file. A password or key that is set is only a line naming its _FILE variable.": {
+    "nl": "fileflop-settings.env: elke instelling met een variabele, als FILEFLOP_…-regels voor een config.properties- of env-bestand. Van een wachtwoord of sleutel die is ingesteld staat alleen een regel met de naam van de _FILE-variabele.",
+    "de": "fileflop-settings.env: jede Einstellung mit einer Variablen, als FILEFLOP_…-Zeilen für eine config.properties- oder env-Datei. Von einem gesetzten Passwort oder Schlüssel steht nur eine Zeile mit dem Namen seiner _FILE-Variablen darin.",
+    "fr": "fileflop-settings.env : chaque paramètre qui a une variable, sous forme de lignes FILEFLOP_… pour un fichier config.properties ou env. Pour un mot de passe ou une clé définis, il n'y a qu'une ligne qui nomme sa variable _FILE.",
+    "es": "fileflop-settings.env: cada ajuste que tiene variable, como líneas FILEFLOP_… para un archivo config.properties o env. De una contraseña o clave definida solo hay una línea con el nombre de su variable _FILE."
+  },
+  "Copied. Paste it into your config.properties or env file.": {
+    "nl": "Gekopieerd. Plak het in je config.properties- of env-bestand.",
+    "de": "Kopiert. Fügen Sie es in Ihre config.properties- oder env-Datei ein.",
+    "fr": "Copié. Collez-le dans votre fichier config.properties ou env.",
+    "es": "Copiado. Péguelo en su archivo config.properties o env."
+  },
+  "fileflop-settings.json: everything set here, also what has no variable: features, fields, view defaults, groups, every account's sign-in name, full name, role and rights, and the people named under Who may sign in.": {
+    "nl": "fileflop-settings.json: alles wat hier is ingesteld, ook wat geen variabele heeft: functies, velden, standaardweergaven, groepen, van elk account de inlognaam, volledige naam, rol en rechten, en de mensen die onder Wie mag inloggen staan.",
+    "de": "fileflop-settings.json: alles, was hier eingestellt ist, auch was keine Variable hat: Funktionen, Felder, Standardansichten, Gruppen, von jedem Konto Anmeldename, vollständiger Name, Rolle und Rechte sowie die unter Wer sich anmelden darf genannten Personen.",
+    "fr": "fileflop-settings.json : tout ce qui est défini ici, y compris ce qui n'a pas de variable : fonctions, champs, affichages par défaut, groupes, et pour chaque compte l'identifiant, le nom complet, le rôle et les droits, ainsi que les personnes nommées sous Qui peut se connecter.",
+    "es": "fileflop-settings.json: todo lo definido aquí, también lo que no tiene variable: funciones, campos, vistas predeterminadas, grupos, y de cada cuenta el nombre de inicio de sesión, el nombre completo, el rol y los permisos, y las personas nombradas en Quién puede iniciar sesión."
+  },
+  "Comments": {
+    "nl": "Opmerkingen",
+    "de": "Kommentare",
+    "fr": "Commentaires",
+    "es": "Comentarios"
+  },
+  "Links have no passwords": {
+    "nl": "Links hebben geen wachtwoorden",
+    "de": "Links haben keine Passwörter",
+    "fr": "Les liens n'ont pas de mot de passe",
+    "es": "Los enlaces no tienen contraseña"
+  },
+  "Days a link works": {
+    "nl": "Dagen dat een link werkt",
+    "de": "Tage, die ein Link gilt",
+    "fr": "Jours de validité d'un lien",
+    "es": "Días que funciona un enlace"
+  }
 }
