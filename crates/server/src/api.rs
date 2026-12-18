@@ -205,7 +205,7 @@ pub(crate) fn reply<T: serde::Serialize>(req: Request, result: Result<T, Answer>
     }
 }
 
-fn q(req: &Request, name: &str) -> String {
+pub(crate) fn q(req: &Request, name: &str) -> String {
     http::query(req, name).unwrap_or_default()
 }
 
@@ -372,15 +372,15 @@ pub(crate) fn place_and_path(app: &App, user: &User, root: &str, path: &str) -> 
     Ok((p, real))
 }
 
-fn item_of(req: &Request, app: &App, user: &User) -> Result<(Place, PathBuf), Answer> {
+pub(crate) fn item_of(req: &Request, app: &App, user: &User) -> Result<(Place, PathBuf), Answer> {
     place_and_path(app, user, &q(req, "root"), &q(req, "path"))
 }
 
 /// A scratch folder of its own under `work`, removed when dropped.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Result<Scratch, Answer> {
+    pub(crate) fn new() -> Result<Scratch, Answer> {
         let dir = store::work_dir().join(accounts::new_id("w"));
         std::fs::create_dir_all(&dir).map_err(|_| problem(500, "The server has no room to work."))?;
         Ok(Scratch(dir))
@@ -817,7 +817,7 @@ fn file_name(p: &Path) -> String {
 }
 
 /// Why a file couldn't be read, as an answer.
-fn unread(e: sealed::NotOpened) -> Answer {
+pub(crate) fn unread(e: sealed::NotOpened) -> Answer {
     match e {
         sealed::NotOpened::Unreadable | sealed::NotOpened::Plain => gone(),
         e => problem(409, e.sentence()),
@@ -2387,6 +2387,10 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("text/open", false) => crate::editors::open_text(req, app, &user),
         ("text/save", true) => crate::editors::save_text(req, app, &user),
         ("zip", false) => zip_list(req, app, &user),
+        // A mail file looked at, and its attachments (mail_file.rs, plan 056).
+        ("mail-file", false) => crate::mail_file::show(req, app, &user),
+        ("mail-file/part", false) => crate::mail_file::part(req, app, &user),
+        ("mail-file/save", true) => crate::mail_file::save(req, app, &user),
         ("file", false) => file(req, app, &user),
         ("op", true) => op(req, app, &user),
         ("upload", true) => upload(req, app, &user),

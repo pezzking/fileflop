@@ -52,6 +52,7 @@ mod theme;
 mod tracked;
 mod themes;
 mod uploads;
+mod view_mail;
 mod view_table;
 mod view_tree;
 mod views;

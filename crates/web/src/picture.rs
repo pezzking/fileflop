@@ -645,7 +645,8 @@ fn more_samples() -> Vec<(&'static str, String)> {
         csv.push_str(&format!("{},{},{},{}.{},2026-03-{:02},{}\n", beds[i % 4], plants[(i * 3) % 10], 2 + i % 9, 3 + (i * 7) % 40, i % 10, 1 + i % 28, note));
     }
     let yaml = "# made-up settings\nname: Garden\nseason: 2026\nbeds:\n  - name: North\n    rows: 4\n    sun: half\n  - name: South\n    rows: 6\n    sun: full\nwater:\n  early: true\n  litres: 12.5\n  days: [mon, wed, fri]\nnotes: null\n".to_string();
-    vec![("Harvest.csv", csv), ("garden.yaml", yaml)]
+    let eml = "From: =?utf-8?Q?Alice_M=C3=BCller?= <alice@example.com>\r\nTo: Bob <bob@example.com>\r\nCc: carol@example.com\r\nDate: Thu, 17 Dec 2026 09:12:00 +0100\r\nSubject: =?utf-8?B?UGxhbnMgZsO8ciBkZW4gR2FydGVu?=\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Bob,\r\n\r\nthe beds are ready. The plan for the spring is attached, with the list of=\r\n seeds to order.\r\n\r\nWater early in the morning, never at noon.\r\n\r\nAlice\r\n--b1\r\nContent-Type: application/pdf; name=\"Spring plan.pdf\"\r\nContent-Disposition: attachment; filename=\"Spring plan.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQKJSBtYWRlLXVwCg==\r\n--b1\r\nContent-Type: text/csv; name=\"Seeds.csv\"\r\nContent-Disposition: attachment; filename=\"Seeds.csv\"\r\n\r\nPlant,Packets\r\nBeans,4\r\nPeas,2\r\n--b1--\r\n".to_string();
+    vec![("Harvest.csv", csv), ("garden.yaml", yaml), ("Garden plans.eml", eml)]
 }
 
 /// FILEFLOP_SHOT_PROGRAMS: made-up programs, an installer, a disk image and files of no known kind, in

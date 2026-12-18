@@ -39,6 +39,8 @@ mod live;
 mod ldap;
 mod log;
 mod mail;
+// Mail files (.eml) read for the viewer (plan 056).
+mod mail_file;
 mod mcp;
 mod mount_edit;
 mod meaning;

@@ -10,6 +10,7 @@ pub mod endings;
 pub mod env;
 pub mod fields;
 pub mod logo;
+pub mod mailfile;
 pub mod meta;
 pub mod model;
 pub mod opening;

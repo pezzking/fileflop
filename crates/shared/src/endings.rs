@@ -115,6 +115,7 @@ pub const ENDINGS: &[Ending] = &[
     e("docx", K::Doc, P::Office, W::Zipped, WORD, None),
     e("dotm", K::Doc, P::Office, W::Zipped, WORD, None),
     e("dotx", K::Doc, P::Office, W::Zipped, WORD, None),
+    e("eml", K::Text, P::None, W::Plain, None, None),
     e("env", K::Text, P::None, W::Plain, None, None),
     e("exe", K::Program, P::None, W::None, None, None),
     e("exr", K::ImageExtra, P::Rare, W::None, None, None),

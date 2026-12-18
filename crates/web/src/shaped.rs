@@ -16,12 +16,14 @@ use eframe::egui::{self, CornerRadius, Pos2, Rect, Ui};
 pub enum Shape {
     Table,
     Tree,
+    Mail,
 }
 
 pub fn shape_of(name: &str) -> Option<Shape> {
     match model::ext_of(name).as_str() {
         "csv" | "tsv" => Some(Shape::Table),
         "json" | "jsonl" | "ndjson" | "geojson" | "yaml" | "yml" | "toml" | "xml" => Some(Shape::Tree),
+        "eml" => Some(Shape::Mail),
         _ => None,
     }
 }
@@ -31,6 +33,7 @@ pub enum State {
     Waiting,
     Table(Box<crate::view_table::Table>),
     Tree(Box<crate::view_tree::Tree>),
+    Mail(Box<fileflop_shared::mailfile::MailShown>),
     /// It doesn't read (said above the text), or is too long to be read whole.
     Broken(String),
     /// Nothing to show beside the text (not a kind with a shape, empty, or it couldn't be fetched).
@@ -53,7 +56,7 @@ impl Default for Slot {
 impl Slot {
     /// There is a shape to switch to.
     pub fn ready(&self) -> bool {
-        matches!(self.state, State::Table(_) | State::Tree(_))
+        matches!(self.state, State::Table(_) | State::Tree(_) | State::Mail(_))
     }
 
     /// The shape is drawn instead of the text now.
@@ -86,6 +89,7 @@ pub fn shaped(name: &str, text: &str, cut: bool) -> State {
                 State::Table(Box::new(crate::view_table::Table::new(grid)))
             }
         }
+        Some(Shape::Mail) => State::No,
         Some(Shape::Tree) if cut => State::Broken(t("Too long to show as a tree: only its start was read.").into()),
         Some(Shape::Tree) => match crate::view_tree::read(&ext, text) {
             Some(Ok(r)) if r.nodes.is_empty() => State::No,
@@ -110,6 +114,19 @@ impl FileflopApp {
         slot.state = State::Waiting;
         let (root, p) = self.read_at(&e.path);
         let (path, name) = (e.path.clone(), e.name.clone());
+        if shape_of(&e.name) == Some(Shape::Mail) {
+            // (A mail is read on the server: its parts decoded, its attachments counted.)
+            self.get(net::url("/api/mail-file", &[("root", &root), ("path", &p)]), move |app, r: Result<fileflop_shared::mailfile::MailShown, String>| {
+                let state = match r {
+                    Ok(m) => State::Mail(Box::new(m)),
+                    Err(e) => State::Broken(e),
+                };
+                if let Some(v) = app.viewer.as_mut().filter(|v| v.entry.path == path) {
+                    v.shaped.state = state;
+                }
+            });
+            return;
+        }
         self.get(net::url("/api/text", &[("root", &root), ("path", &p), ("tabs", "1")]), move |app, r: Result<Text, String>| {
             let state = match r {
                 Ok(text) => shaped(&name, &text.text, text.cut),
@@ -126,6 +143,7 @@ impl FileflopApp {
         let pal = self.pal;
         let shape = match slot.state {
             State::Table(_) => t("Table"),
+            State::Mail(_) => t("Mail"),
             _ => t("Tree"),
         };
         let current = if slot.as_text || find.open { "text" } else { "shape" };
@@ -138,8 +156,11 @@ impl FileflopApp {
     }
 
     /// Draws the shape in `area`.
-    pub fn shape_show(&mut self, ui: &mut Ui, area: Rect, slot: &mut Slot) {
+    pub fn shape_show(&mut self, ui: &mut Ui, area: Rect, slot: &mut Slot, e: &Entry) {
         let pal = self.pal;
+        if let State::Mail(m) = &slot.state {
+            return self.mail_show(ui, area, m, e);
+        }
         let copied = match &mut slot.state {
             State::Table(table) => crate::view_table::show(ui, area, table, &pal),
             State::Tree(tree) => crate::view_tree::show(ui, area, tree, &pal).map(|crate::view_tree::Did::Copied(s)| s),

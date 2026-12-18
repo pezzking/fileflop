@@ -818,7 +818,7 @@ impl FileflopApp {
                     p.text(area.center_bottom() - egui::vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("{:.0}%  ·  {}", v.zoom * 100.0, t("double-click to fit")), font(12.0), pal.subtle);
                 }
             }
-            ViewContent::Text { .. } if v.shaped.shown(v.find.open) => self.shape_show(ui, area, &mut v.shaped),
+            ViewContent::Text { .. } if v.shaped.shown(v.find.open) => self.shape_show(ui, area, &mut v.shaped, &e),
             ViewContent::Text { text, cut, md: Some(blocks) } if !as_text => {
                 let wide = self.settings.text_wide;
                 let width = if wide { area.width() } else { area.width().min(940.0) };
