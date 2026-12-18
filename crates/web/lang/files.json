@@ -276,16 +276,16 @@
     "es": "Creado"
   },
   "Created by": {
-    "nl": "Gemaakt door",
-    "de": "Erstellt von",
+    "nl": "Maker",
+    "de": "Ersteller",
     "fr": "Créé par",
     "es": "Creado por"
   },
   "Changed by": {
-    "nl": "Gewijzigd door",
-    "de": "Geändert von",
+    "nl": "Bewerker",
+    "de": "Bearbeiter",
     "fr": "Modifié par",
-    "es": "Modificado por"
+    "es": "Editado por"
   },
   "Tags": {
     "nl": "Labels",
