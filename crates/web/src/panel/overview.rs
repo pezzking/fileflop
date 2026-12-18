@@ -527,7 +527,8 @@ impl FileflopApp {
             }
             ui.add_space(12.0);
             if let Some(Ok(u)) = usage.as_ref().filter(|r| matches!(r, Ok(u) if u.ago.is_some())) {
-                let [kinds, people, places] = usage_slices(u);
+                let disk = shown_disk(self.admin.disk, Some(u));
+                let [kinds, people, places] = usage_slices(u, disk);
                 let more = u.cut.then(|| t("more than"));
                 let room = ui.available_width();
                 let gap = 28.0;
@@ -535,6 +536,8 @@ impl FileflopApp {
                 let w = if three { ((room - 2.0 * gap) / 3.0).floor() } else { room };
                 let charts = [(t("By kind of file"), kinds, "kinds"), (t("By person"), people, "people"), (t("By place"), places, "places")];
                 let draw = |ui: &mut Ui, (title, slices, id): &(&str, Vec<Slice>, &str)| {
+                    // (By place, the ring is the whole disk, whose size is known.)
+                    let more = if *id == "places" && disk.is_some() { None } else { more };
                     charts::donut(ui, egui::Id::unique(("usage-chart", *id)), w, title, slices, more, t("Nothing here yet"), &pal);
                 };
                 if three {
@@ -603,8 +606,9 @@ pub fn kind_words(k: UsageKind) -> &'static str {
 }
 
 /// The three charts' slices: by kind (at most eight), by person (the six biggest and the others), by place
-/// (everyone's own files, the sections, the trash, and what is free on the disk).
-pub fn usage_slices(u: &Usage) -> [Vec<Slice>; 3] {
+/// (everyone's own files, the sections, the trash, and with the disk known: everything else on it and what is free,
+/// so that ring is the whole disk).
+pub fn usage_slices(u: &Usage, disk: Option<Disk>) -> [Vec<Slice>; 3] {
     let other = t("Other");
     let kinds = u.kinds.iter().map(|k| if k.kind == UsageKind::Other { Slice::quiet(other, k.bytes) } else { Slice::new(kind_words(k.kind), k.bytes) }).collect();
     let kinds = charts::fold(kinds, 8, other);
@@ -616,7 +620,9 @@ pub fn usage_slices(u: &Usage) -> [Vec<Slice>; 3] {
     }
     places.extend(sections);
     places.push(Slice::new(t("Trash"), u.trash));
-    if let Some(d) = u.disk {
+    if let Some(d) = disk {
+        let counted: u64 = places.iter().map(|s| s.bytes).sum();
+        places.push(Slice::quiet(t("Everything else"), d.total.saturating_sub(d.free).saturating_sub(counted)));
         places.push(Slice::quiet(t("Free"), d.free));
     }
     places.retain(|s| s.bytes > 0);
@@ -656,8 +662,8 @@ fn made_up_or(r: Result<Usage, String>) -> Result<Usage, String> {
         ago: Some(2 * 3600 + 300),
         counting: false,
         cut: false,
-        kinds: vec![kind(UsageKind::Video, 182 * gb), kind(UsageKind::Pictures, 121 * gb), kind(UsageKind::Archives, 64 * gb), kind(UsageKind::Documents, 38 * gb), kind(UsageKind::Pdfs, 21 * gb), kind(UsageKind::Audio, 14 * gb), kind(UsageKind::Spreadsheets, 6 * gb), kind(UsageKind::Slides, 4 * gb), kind(UsageKind::Text, 900 * mb), kind(UsageKind::Other, 3 * gb)],
-        people: vec![part("Alice Example", 141 * gb), part("bob", 98 * gb), part("Carol Example", 61 * gb), part("dave", 44 * gb), part("erin", 27 * gb), part("frank", 12 * gb), part("grace", 9 * gb), part("heidi", 5 * gb), part("ivan", 120 * mb)],
+        kinds: vec![kind(UsageKind::Video, 182 * gb), kind(UsageKind::Pictures, 121 * gb), kind(UsageKind::Archives, 64 * gb), kind(UsageKind::Documents, 38 * gb), kind(UsageKind::Pdfs, 21 * gb), kind(UsageKind::Audio, 14 * gb), kind(UsageKind::Spreadsheets, 6 * gb), kind(UsageKind::Slides, 4 * gb), kind(UsageKind::Text, 900 * mb), kind(UsageKind::Other, 4_400 * mb)],
+        people: vec![part("Alice Example", 141 * gb), part("bob", 98 * gb), part("Carol Example", 61 * gb), part("dave", 44 * gb), part("erin", 20 * gb), part("frank", 8 * gb), part("grace", 4 * gb), part("heidi", 2_180 * mb), part("ivan", 120 * mb)],
         homes: 372 * gb,
         sections: vec![part("Team", 54 * gb), part("Design", 21 * gb), part("Finance", 2 * gb)],
         trash: 6 * gb + 300 * mb,
@@ -668,7 +674,7 @@ fn made_up_or(r: Result<Usage, String>) -> Result<Usage, String> {
         "again" => Usage { counting: true, ..full },
         "empty" => Usage { ago: Some(40), kinds: vec![], people: vec![], homes: 0, sections: vec![], trash: 0, ..full },
         "cut" => Usage { cut: true, ago: Some(26 * 3600), ..full },
-        "few" => Usage { people: vec![part("alice", 12 * gb)], kinds: vec![kind(UsageKind::Pictures, 9 * gb), kind(UsageKind::Documents, 3 * gb), kind(UsageKind::Text, 2 * mb)], homes: 12 * gb, sections: vec![], trash: 0, ..full },
+        "few" => Usage { people: vec![part("alice", 12 * gb)], kinds: vec![kind(UsageKind::Pictures, 9 * gb), kind(UsageKind::Documents, 3 * gb - 2 * mb), kind(UsageKind::Text, 2 * mb)], homes: 12 * gb, sections: vec![], trash: 0, ..full },
         _ => full,
     })
 }
@@ -880,17 +886,18 @@ mod tests {
         let people = (1..=9).map(|i| part(&format!("p{i}"), 100 * i)).collect();
         let sections = (1..=6).map(|i| part(&format!("s{i}"), 10 * i)).collect();
         let u = Usage { kinds, people, homes: 4500, sections, trash: 7, disk: Some(Disk { free: 900, total: 10_000 }), ..Default::default() };
-        let [k, p, pl] = usage_slices(&u);
+        let [k, p, pl] = usage_slices(&u, u.disk);
         assert_eq!(k.len(), 8, "at most eight kinds");
         assert_eq!((k[0].name.as_str(), k[7].name.as_str(), k[7].quiet), ("Documents", "Other", true));
         assert_eq!(k.iter().map(|s| s.bytes).sum::<u64>(), u.kinds.iter().map(|k| k.bytes).sum::<u64>());
         assert_eq!(p.len(), 7, "six people and the others");
         assert_eq!((p[0].name.as_str(), p[6].name.as_str(), p[6].bytes), ("p9", "Others", 100 + 200 + 300));
         let names: Vec<&str> = pl.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["Everyone's own files", "s6", "s5", "s4", "Other sections", "Trash", "Free"]);
-        assert!(pl[4].bytes == 10 + 20 + 30 && !pl[4].quiet && pl[6].quiet);
+        assert_eq!(names, ["Everyone's own files", "s6", "s5", "s4", "Other sections", "Trash", "Everything else", "Free"]);
+        assert!(pl[4].bytes == 10 + 20 + 30 && !pl[4].quiet && pl[6].quiet && pl[7].quiet);
+        assert_eq!(pl.iter().map(|s| s.bytes).sum::<u64>(), 10_000, "the ring is the whole disk");
         // Nothing counted: no slices.
-        let none = usage_slices(&Usage::default());
+        let none = usage_slices(&Usage::default(), None);
         assert!(none.iter().all(|c| c.is_empty()));
         assert_eq!((counted_words(5), counted_words(150), counted_words(7300), counted_words(90_000)), ("Counted just now".to_string(), "Counted 2 minutes ago".to_string(), "Counted 2 hours ago".to_string(), "Counted 1 day ago".to_string()));
     }

@@ -116,8 +116,8 @@ pub struct Place {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Whose {
-    /// A person's own files, by the name shown for them.
-    Person(String),
+    /// A person's own files: their id, and the name shown for them.
+    Person(String, String),
     Section(String),
 }
 
@@ -132,7 +132,7 @@ pub fn places_of(a: &Accounts) -> Vec<Place> {
             continue;
         }
         let name = if u.display.trim().is_empty() { u.name.clone() } else { u.display.clone() };
-        out.push(Place { whose: Whose::Person(name), folder: u.home.clone() });
+        out.push(Place { whose: Whose::Person(u.id.clone(), name), folder: u.home.clone() });
     }
     for s in &a.sections {
         out.push(Place { whose: Whose::Section(s.name.clone()), folder: s.folder.clone() });
@@ -199,7 +199,8 @@ fn walk(top: &Path, budget: &mut Budget, seen: &mut HashSet<(u64, u64)>, kinds: 
 pub fn count(places: &[Place], names: usize, time: Duration) -> Usage {
     let mut seen = HashSet::new();
     let mut kinds: BTreeMap<UsageKind, Sum> = BTreeMap::new();
-    let mut people: BTreeMap<String, Sum> = BTreeMap::new();
+    // (By id: two people may be shown by one name.)
+    let mut people: BTreeMap<String, (String, Sum)> = BTreeMap::new();
     let mut sections: Vec<UsagePart> = Vec::new();
     let (mut homes, mut trash, mut cut) = (0u64, 0u64, false);
     for p in places {
@@ -212,16 +213,16 @@ pub fn count(places: &[Place], names: usize, time: Duration) -> Usage {
         cut |= !whole;
         trash += thrown.bytes;
         match &p.whose {
-            Whose::Person(name) => {
+            Whose::Person(id, name) => {
                 homes += files.bytes;
-                let s = people.entry(name.clone()).or_default();
+                let (_, s) = people.entry(id.clone()).or_insert_with(|| (name.clone(), Sum::default()));
                 s.bytes += files.bytes + thrown.bytes;
                 s.files += files.files + thrown.files;
             }
             Whose::Section(name) => sections.push(UsagePart { name: name.clone(), bytes: files.bytes, files: files.files }),
         }
     }
-    let mut people: Vec<UsagePart> = people.into_iter().map(|(name, s)| UsagePart { name, bytes: s.bytes, files: s.files }).collect();
+    let mut people: Vec<UsagePart> = people.into_values().map(|(name, s)| UsagePart { name, bytes: s.bytes, files: s.files }).collect();
     people.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.name.cmp(&b.name)));
     sections.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.name.cmp(&b.name)));
     let mut kinds: Vec<UsageKindPart> = kinds.into_iter().filter(|(_, s)| s.files > 0).map(|(kind, s)| UsageKindPart { kind, bytes: s.bytes, files: s.files }).collect();
@@ -241,7 +242,7 @@ pub(crate) mod tests {
     }
 
     fn person(name: &str, folder: &Path) -> Place {
-        Place { whose: Whose::Person(name.into()), folder: folder.to_path_buf() }
+        Place { whose: Whose::Person(name.to_lowercase(), name.into()), folder: folder.to_path_buf() }
     }
 
     #[test]
@@ -285,6 +286,9 @@ pub(crate) mod tests {
         assert_eq!((u.homes, u.trash), (8310 + 3000, 7400 + 20));
         assert_eq!(u.sections.iter().map(|s| (s.name.as_str(), s.bytes, s.files)).collect::<Vec<_>>(), vec![("Team", 1450, 3)]);
         assert_eq!(u.homes + u.trash + u.sections[0].bytes, all, "the three charts hold the same");
+        // Two people shown by one name stay two.
+        let twins = [Place { whose: Whose::Person("a1".into(), "Sam".into()), folder: bob.clone() }, Place { whose: Whose::Person("a2".into(), "Sam".into()), folder: team.clone() }];
+        assert_eq!(count(&twins, MOST_NAMES, PLACE_TIME).people.len(), 2);
         // Only sums: no name of a file or folder in the answer.
         let text = serde_json::to_string(&u).unwrap();
         for word in ["Report", "beach", "Photos", "alice", "/", "notes", "trash-going"] {
@@ -342,7 +346,8 @@ pub(crate) mod tests {
         a.sections = vec![serde_json::from_value::<Section>(serde_json::json!({"id": "s1", "name": "Team", "folder": "/srv/team", "writable": true})).unwrap()];
         let p = places_of(&a);
         let whose: Vec<Whose> = p.iter().map(|p| p.whose.clone()).collect();
-        assert_eq!(whose, vec![Whose::Person("Alice Example".into()), Whose::Person("bob".into()), Whose::Person("dave".into()), Whose::Section("Team".into())]);
+        let p = |id: &str, name: &str| Whose::Person(id.into(), name.into());
+        assert_eq!(whose, vec![p("alice", "Alice Example"), p("bob", "bob"), p("dave", "dave"), Whose::Section("Team".into())]);
     }
 
     /// From the whole-server test: the routes are an admin's only, never a key's, and "Count again" counts.

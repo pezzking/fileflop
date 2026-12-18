@@ -137,14 +137,20 @@ fn apart(a: Color32, b: Color32) -> f32 {
     (d(a.r(), b.r()) + d(a.g(), b.g()) + d(a.b(), b.b())).sqrt()
 }
 
-/// The colours of `slices`, in order.
+/// The colours of `slices`, in order: the quiet ones faint, a second quiet one ("Free" after "Everything else")
+/// fainter still.
 pub fn colours(slices: &[Slice], pal: &Pal) -> Vec<Color32> {
-    let mut n = 0;
+    let (mut n, mut quiet) = (0, 0);
     slices
         .iter()
         .map(|s| {
             if s.quiet {
-                pal.faint
+                quiet += 1;
+                if quiet == 1 {
+                    pal.faint
+                } else {
+                    mix(pal.faint, pal.card, 0.55)
+                }
             } else {
                 n += 1;
                 series(pal, n - 1)

@@ -190,5 +190,11 @@
     "de": "Frei",
     "fr": "Libre",
     "es": "Libre"
+  },
+  "Everything else": {
+    "nl": "Al het andere",
+    "de": "Alles andere",
+    "fr": "Tout le reste",
+    "es": "Todo lo demás"
   }
 }

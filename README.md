@@ -226,9 +226,9 @@ Fileflop's own two. Admins set up users, sign-in, shared sections, external stor
 of the sidebar; everyone's own password (changed by typing the current one too) and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
 **What takes the room.** The control panel's Overview shows the disk of the server in three rings: by kind of file,
-by person (the six biggest, then the others) and by place (everyone's own files, each shared section, the trash, and
-what is free). Fileflop counts this by itself in the background, a little after it starts and every six hours, or
-when an admin presses "Count again"; it never walks the folders while the page is open. External storage is not
+by person (the six biggest, then the others) and by place (everyone's own files, each shared section, the trash,
+everything else on the disk, and what is free). Fileflop counts this by itself in the background, a little after it
+starts and every six hours, or when an admin presses "Count again"; opening the page never starts a count. External storage is not
 counted (FTP, S3, SMB and network folders, also people's files kept in one). A place with more than 2 million names,
 or one that takes over ten minutes, is counted that far, and the sizes then say "more than".
 
