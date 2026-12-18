@@ -237,7 +237,7 @@ server then connects to the addresses they type, but only outside your network: 
 link-local, unique-local or shared (CGNAT) address, checked on the address it really connects to. To let members reach
 storage inside your network too, set `FILEFLOP_MEMBERS_STORAGE_PRIVATE=1` (only if you trust them). What admins add,
 and what the environment sets, can be anywhere. Switched off, what a member added before keeps working for them (so the server still connects there) and they can
-still remove it; they can't add another. An admin can remove it on External storage.
+still remove it, but not add or edit any. An admin can remove it on External storage, not edit it.
 
 **Encrypted files.** Fileflop can encrypt the files it keeps, with one key for the whole server: whoever reads the
 disk or the storage directly sees names and folders, not what is in the files. Give the server a key
@@ -327,7 +327,10 @@ click on a group, section or storage opens its own page: who sees it (with Save)
 Remove (asked first). A pencil beside the name renames it. One set in the environment (`FILEFLOP_SECTION_<n>_…`,
 `FILEFLOP_MOUNT_<n>_…`) opens read-only and names its variables. A key or link is revoked from its row, with a second
 press to be sure. "New user", "New group", "New shared section" and "New external storage" open a form of their own;
-once added, a new user's or group's page opens.
+once added, a new user's or group's page opens. External storage made in the control panel has **Edit** on its page:
+the same form, filled in (the kind stays; passwords and secret keys are never shown, and an empty field keeps the one
+saved). An admin edits what admins added, a member their own (while members may add storage). **Try it**, in the
+new and the edit form, connects with what is typed and counts what is in the top folder, changing nothing.
 
 **Who may sign in, and the login screen** (Sign-in page). "Login screen" chooses what people see first when a provider
 (SSO) is set up: both ways side by side, SSO in the middle, or the name and password in the middle; the other way is

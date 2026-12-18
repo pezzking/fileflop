@@ -76,7 +76,7 @@
 //! how its text is shown; FILEFLOP_SHOT_PAD_FILTER=<words>: the list filtered by them.
 //! FILEFLOP_SHOT_STORAGE=on: members may add external storage of their own (with FILEFLOP_SHOT_ENV=1 the
 //! environment says so, locked on panel:features); =earlier: riley added an FTP server of their own ("Riley's
-//! FTP", made up) while that was allowed, and it was switched off again. A member's External storage tab in My
+//! FTP", made up) while that was allowed, and it was switched off again; =own: the same, still allowed. A member's External storage tab in My
 //! settings: FILEFLOP_SHOT_AS=member, FILEFLOP_SHOT_PLACE=settings and a click on the tab.
 //! FILEFLOP_SHOT_PADS=pasted: as =shared, and two made-up "pictures" put into the pad that opens, as a paste does.
 //! FILEFLOP_SHOT_PADS=shared: shared pads in the Scratchpad (the admin's "Trip plans", shared with riley and the
@@ -193,11 +193,11 @@ pub fn take(picture: Picture) -> Result<(), String> {
         sample_nowhere()?;
     }
     let storage = std::env::var("FILEFLOP_SHOT_STORAGE").unwrap_or_default();
-    if (storage == "on" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || storage == "earlier" {
+    if (storage == "on" && std::env::var("FILEFLOP_SHOT_ENV").is_err()) || storage == "earlier" || storage == "own" {
         ask("/api/admin", &fileflop_shared::api::AdminOp::SetMembersAddStorage { on: true })?;
     }
-    if member && storage == "earlier" {
-        sample_own_storage(&picture, &password)?;
+    if member && (storage == "earlier" || storage == "own") {
+        sample_own_storage(&picture, &password, storage == "earlier")?;
     }
     if member && std::env::var("FILEFLOP_SHOT_RIGHTS").as_deref() == Ok("off") {
         use fileflop_shared::api::{AdminOp, Rights};
@@ -298,7 +298,8 @@ pub fn take(picture: Picture) -> Result<(), String> {
     // FILEFLOP_SHOT_LANG=nl: the page in that language: this Fileflop's default (the sign-in screen, a member) and the admin's own.
     let lang = std::env::var("FILEFLOP_SHOT_LANG").unwrap_or_default();
     // (With FILEFLOP_SHOT_ENV=1 the environment sets the languages, locked.)
-    if !lang.is_empty() && std::env::var("FILEFLOP_SHOT_ENV").is_err() {
+    // (Signed in as the member by now: their own choice only.)
+    if !lang.is_empty() && std::env::var("FILEFLOP_SHOT_ENV").is_err() && !member {
         let all = fileflop_shared::words::LANGS.iter().map(|(c, _)| c.to_string()).collect();
         ask("/api/admin", &fileflop_shared::api::AdminOp::SetLanguages { languages: all, default: lang.clone() })?;
     }
@@ -340,7 +341,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
         Box::new(move |cc| {
             // Nothing may still be fading in when the picture is taken.
             cc.egui_ctx.all_styles_mut(|s| s.animation_time = 0.0);
-            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None, pasted: false, walk: None }))
+            Ok(Box::new(Taker { app: FileflopApp::new(&cc.egui_ctx), frames: 0, started: Instant::now(), asked: false, file, outcome: seen, clicks: clicks(), place_set: false, staled: false, dialog_at: None, pasted: false, walk: None, mount_edit: std::env::var("FILEFLOP_SHOT_EDIT_MOUNT").ok() }))
         }),
     )
     .map_err(|e| format!("The window for the picture couldn't be opened: {e}"))?;
@@ -469,13 +470,16 @@ fn sample_comments(picture: &Picture, password: &str, add_riley: bool) -> Result
 }
 
 /// FILEFLOP_SHOT_STORAGE=earlier: riley adds an FTP server of their own (at a made-up address) while members
-/// may, and the admin then switches that off.
-fn sample_own_storage(picture: &Picture, password: &str) -> Result<(), String> {
+/// may, and the admin then switches that off (`switch_off`; =own: it stays on).
+fn sample_own_storage(picture: &Picture, password: &str, switch_off: bool) -> Result<(), String> {
     use fileflop_shared::api::{AdminOp, MountKind, NewMount};
     ask("/api/sign-in", &serde_json::json!({ "name": "riley", "password": password }))?;
     let ftp = NewMount { name: "Riley's FTP".into(), kind: MountKind::Ftp, folder: String::new(), nfs_source: String::new(), ftp_host: "192.0.2.10".into(), ftp_port: String::new(), ftp_user: "riley".into(), ftp_password: "made-up".into(), ftp_dir: String::new(), s3: Default::default(), smb: Default::default(), encrypt: false, writable: true, everyone: false, for_groups: false, groups: Vec::new() };
     ask("/api/admin", &AdminOp::AddMount(ftp))?;
     ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    if !switch_off {
+        return Ok(());
+    }
     ask("/api/admin", &AdminOp::SetMembersAddStorage { on: false })
 }
 
@@ -756,7 +760,7 @@ fn sample_groups(picture: &Picture, share: bool) -> Result<(), String> {
     };
     let for_groups = vec![SectionGroup { id: designers.clone(), writable: false }, SectionGroup { id: staff.clone(), writable: true }];
     ask("/api/admin", &AdminOp::AddMount(mount("Drawings", fileflop_shared::api::MountKind::Folder, drawings.to_string_lossy().to_string(), "", false, for_groups)))?;
-    ask("/api/admin", &AdminOp::AddMount(mount("Old server", fileflop_shared::api::MountKind::Ftp, String::new(), "files.example.org", true, Vec::new())))?;
+    ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { ftp_user: "alice".into(), ftp_password: "made-up".into(), ftp_dir: "/pub".into(), ..mount("Old server", fileflop_shared::api::MountKind::Ftp, String::new(), "files.example.org", true, Vec::new()) }))?;
     let s3 = fileflop_shared::api::S3Form { endpoint: "https://s3.example.org".into(), bucket: "team-files".into(), prefix: "office".into(), access_key: "made-up".into(), secret_key: "made-up".into(), path_style: true, ..Default::default() };
     ask("/api/admin", &AdminOp::AddMount(fileflop_shared::api::NewMount { s3, encrypt: std::env::var("FILEFLOP_SHOT_SEALED").is_ok(), ..mount("Bucket", fileflop_shared::api::MountKind::S3, String::new(), "", true, Vec::new()) }))?;
     let smb = fileflop_shared::api::SmbForm { server: "files.example.org".into(), share: "team".into(), user: "alice".into(), password: "made-up".into(), ..Default::default() };
@@ -979,6 +983,9 @@ struct Taker {
     pasted: bool,
     /// FILEFLOP_SHOT_PLACE=collection:lent:<name>: the folder of the open collection to walk into, once it is listed.
     walk: Option<String>,
+    /// FILEFLOP_SHOT_EDIT_MOUNT=<name> (with FILEFLOP_SHOT_PLACE=panel:mounts): that storage's form to change it,
+    /// opened once it is listed; "page:<name>": only its page.
+    mount_edit: Option<String>,
 }
 
 /// A dialog for FILEFLOP_SHOT_DIALOG, by its name.
@@ -1201,6 +1208,21 @@ impl eframe::App for Taker {
             self.app.dialog = std::env::var("FILEFLOP_SHOT_DIALOG").ok().and_then(|d| shot_dialog(&self.app, &d));
             if matches!(self.app.dialog, Some(crate::app::Dialog::PadShare(_)) | Some(crate::app::Dialog::Collection(_))) && self.app.people.is_none() {
                 self.app.load_people();
+            }
+        }
+        if let Some(name) = self.mount_edit.clone() {
+            let (page_only, name) = match name.strip_prefix("page:") {
+                Some(n) => (true, n.to_string()),
+                None => (false, name),
+            };
+            if let Some(m) = self.app.admin.mounts.iter().find(|m| m.name == name).cloned() {
+                self.mount_edit = None;
+                self.app.forms.place_open = Some(m.id.clone());
+                self.app.forms.mount_edit = if page_only { None } else { crate::panel::MountEdit::of(&m) };
+                // A made-up answer of "Try it" (nothing is connected for a picture): =works or =failed.
+                if let (Some(e), Ok(how)) = (self.app.forms.mount_edit.as_mut(), std::env::var("FILEFLOP_SHOT_MOUNT_TRIED")) {
+                    e.fields.tried = Some(if how == "failed" { ("The SMB server refused the user name or password.".into(), true) } else { (crate::lang::tn(12, "Works: 1 thing in the top folder.", "Works: {n} things in the top folder."), false) });
+                }
             }
         }
         if let Some(name) = self.walk.clone() {

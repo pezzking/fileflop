@@ -64,5 +64,17 @@
     "de": "Nur die Person, die ihn hinzugefügt hat, kann ändern, wo er liegt.",
     "fr": "Seule la personne qui l'a ajouté peut changer où il se trouve.",
     "es": "Solo quien lo añadió puede cambiar dónde está."
+  },
+  "Share name": {
+    "nl": "Sharenaam",
+    "de": "Freigabename",
+    "fr": "Nom du partage",
+    "es": "Nombre del recurso compartido"
+  },
+  "Where it is and how Fileflop signs in there.": {
+    "nl": "Waar het staat en hoe Fileflop daar inlogt.",
+    "de": "Wo er liegt und wie Fileflop sich dort anmeldet.",
+    "fr": "Où il se trouve et comment Fileflop s'y connecte.",
+    "es": "Dónde está y cómo inicia sesión Fileflop allí."
   }
 }

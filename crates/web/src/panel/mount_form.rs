@@ -204,7 +204,7 @@ fn draw_fields(ui: &mut Ui, f: &mut MountFields, admin: bool, kept: Option<bool>
         }
         MountKind::Ftp => {
             field_pair(ui, |ui| _ = field(ui, t("Server"), &mut f.ftp_host, false, "files.example.org", pal), |ui| _ = field(ui, t("Port"), &mut f.ftp_port, false, "21", pal));
-            field_pair(ui, |ui| _ = field(ui, t("Username"), &mut f.ftp_user, false, t("empty: anonymous"), pal), |ui| _ = field(ui, t("Password"), &mut f.ftp_password, true, secret_hint, pal));
+            pair_fitting(ui, secret_hint, |ui| _ = field(ui, t("Username"), &mut f.ftp_user, false, t("empty: anonymous"), pal), |ui| _ = field(ui, t("Password"), &mut f.ftp_password, true, secret_hint, pal));
             field(ui, t("Folder on the server (optional)"), &mut f.ftp_dir, false, "/office", pal);
             note(ui, t("FTP sends the username and password unencrypted. Use it only on a network you trust."), true, pal);
         }
@@ -212,7 +212,7 @@ fn draw_fields(ui: &mut Ui, f: &mut MountFields, admin: bool, kept: Option<bool>
             let s = &mut f.s3;
             field_pair(ui, |ui| _ = field(ui, t("Address of the store"), &mut s.endpoint, false, t("empty: AWS"), pal), |ui| _ = field(ui, t("Region"), &mut s.region, false, "us-east-1", pal));
             field_pair(ui, |ui| _ = field(ui, t("Bucket"), &mut s.bucket, false, "team-files", pal), |ui| _ = field(ui, t("Folder in it (optional)"), &mut s.prefix, false, "office", pal));
-            field_pair(ui, |ui| _ = field(ui, t("Access key"), &mut s.access_key, false, "", pal), |ui| _ = field(ui, t("Secret key"), &mut s.secret_key, true, secret_hint, pal));
+            pair_fitting(ui, secret_hint, |ui| _ = field(ui, t("Access key"), &mut s.access_key, false, "", pal), |ui| _ = field(ui, t("Secret key"), &mut s.secret_key, true, secret_hint, pal));
             if !s.endpoint.trim().is_empty() {
                 ui.checkbox(&mut s.path_style, t("Bucket name in the path (most stores other than AWS)"));
             }
@@ -221,12 +221,23 @@ fn draw_fields(ui: &mut Ui, f: &mut MountFields, admin: bool, kept: Option<bool>
         MountKind::Smb => {
             let s = &mut f.smb;
             field_pair(ui, |ui| _ = field(ui, t("Server"), &mut s.server, false, "files.example.org", pal), |ui| _ = field(ui, t("Port"), &mut s.port, false, "445", pal));
-            field_pair(ui, |ui| _ = field(ui, t("Share"), &mut s.share, false, "team", pal), |ui| _ = field(ui, t("Folder in it (optional)"), &mut s.dir, false, "office", pal));
-            field_pair(ui, |ui| _ = field(ui, t("Username"), &mut s.user, false, "alice", pal), |ui| _ = field(ui, t("Password"), &mut s.password, true, secret_hint, pal));
+            field_pair(ui, |ui| _ = field(ui, t("Share name"), &mut s.share, false, "team", pal), |ui| _ = field(ui, t("Folder in it (optional)"), &mut s.dir, false, "office", pal));
+            pair_fitting(ui, secret_hint, |ui| _ = field(ui, t("Username"), &mut s.user, false, "alice", pal), |ui| _ = field(ui, t("Password"), &mut s.password, true, secret_hint, pal));
             field(ui, t("Domain or workgroup (optional)"), &mut s.domain, false, "EXAMPLE", pal);
         }
     }
     choose
+}
+
+/// Two fields side by side while the right one's hint fits in its half, else one under the other.
+fn pair_fitting(ui: &mut Ui, hint: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    let need = text_width(ui.painter(), hint, font(14.0)) + 28.0;
+    if (ui.available_width() - 12.0) / 2.0 < need {
+        left(ui);
+        right(ui);
+    } else {
+        field_pair(ui, left, right);
+    }
 }
 
 /// The buttons under the form: the main one, Cancel, and "Try it" at the right; then what trying said.
@@ -367,7 +378,10 @@ impl FileflopApp {
         let pal = self.pal;
         let esc = self.esc_goes_back();
         let back = m.name.clone();
-        if view_head(ui, &back, t("Edit external storage"), &[], t("Where it is and how Fileflop signs in there. Who sees it is set on its page."), None, esc, &pal) {
+        // (Someone's own storage: whether it may be changed is in the form; shared storage's access is on its page.)
+        let own = self.forms.mount_edit.as_ref().is_some_and(|e| e.own);
+        let line = if own { t("Where it is and how Fileflop signs in there.") } else { t("Where it is and how Fileflop signs in there. Who sees it is set on its page.") };
+        if view_head(ui, &back, t("Edit external storage"), &[], line, None, esc, &pal) {
             self.stop_mount_edit();
             return;
         }

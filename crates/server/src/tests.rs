@@ -2850,7 +2850,9 @@ fn external_storage_is_changed_in_place(port: u16, session: &str, member: &str) 
 
     // "Try it": with the kept password, then with a wrong one typed; nothing is written there, nothing is
     // kept, and no answer holds a password.
-    let before = get_as(session, "/api/admin").2;
+    // (The storage as the page has it; the rest of the view holds things that change by themselves, as the disk's room.)
+    let mounts_now = || serde_json::to_string(&view_of(session).mounts).unwrap();
+    let before = mounts_now();
     let answer = try_it(&admin, &id, &changed);
     assert_eq!(tried(&answer), MountTried { works: true, things: 2, problem: String::new() });
     let wrong = NewMount { ftp_password: "a-wrong-typed-one".into(), ..changed.clone() };
@@ -2859,7 +2861,7 @@ fn external_storage_is_changed_in_place(port: u16, session: &str, member: &str) 
     assert!(!t.works && !t.problem.is_empty() && !answer.1.contains("a-wrong-typed-one") && !answer.1.contains(StandIn::PASSWORD), "{answer:?}");
     let new = try_it(&admin, "", &typed);
     assert!(tried(&new).works && tried(&new).things == 2 && !new.1.contains(StandIn::PASSWORD));
-    assert_eq!(get_as(session, "/api/admin").2, before, "nothing changed");
+    assert_eq!(mounts_now(), before, "nothing changed");
     let writes = ["STOR", "DELE", "MKD", "RMD", "RNFR", "RNTO", "APPE"];
     assert!(ftp.commands().iter().all(|c| !writes.contains(&c.as_str())), "{:?}", ftp.commands());
     assert!(ftp.dir().join("a.txt").is_file() && ftp.dir().join("b").is_dir());
