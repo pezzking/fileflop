@@ -38,6 +38,7 @@ pub const PARTS: &[(&str, &str)] = &[
     ("plan-049.json", include_str!("../lang/plan-049.json")),
     ("plan-050.json", include_str!("../lang/plan-050.json")),
     ("plan-047.json", include_str!("../lang/plan-047.json")),
+    ("plan-048.json", include_str!("../lang/plan-048.json")),
 ];
 
 /// One part read: every English text with its translations by language code.

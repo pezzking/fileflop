@@ -5,7 +5,7 @@ use crate::accounts::{self, Mount, MountKind as AMount, Role, Root, Section, Use
 use crate::http::{self, json, problem, read_json, respond, signed_in, Answer, App};
 use crate::model::{self, Entry, Kind, OWN_DIR};
 use crate::share::{header, inside, send_file, url_encode};
-use crate::{ftp, nfs, ops, remote, s3, sealed, smb, store, thumbs};
+use crate::{nfs, ops, remote, sealed, store, thumbs};
 use fileflop_shared::api::*;
 use fileflop_shared::pad::{PadFile, PadNew, PadPin, PadRef, PadRename, PadSend};
 use fileflop_shared::meta::{Link, Meta, Prefs, ServerSettings};
@@ -30,7 +30,7 @@ pub(crate) const NO_UPLOAD: &str = "You may not upload or add new files and fold
 pub(crate) const NO_DOWNLOAD: &str = "You may not download files. You can still look at them. Ask an admin.";
 const NO_LINKS: &str = "You may not make sharing links. Ask an admin.";
 const NO_PAD: &str = "You may not use the Scratchpad. Ask an admin.";
-const NO_ADD_STORAGE: &str = "Only admins add external storage here. Ask an admin to connect it for you.";
+pub(crate) const NO_ADD_STORAGE: &str = "Only admins add external storage here. Ask an admin to connect it for you.";
 pub(crate) const NO_HOME: &str = "My files is switched off here: work in the shared places you were given. Ask an admin if you need your own files.";
 const NO_PURGE: &str = "You may not empty the trash or delete things for good. Ask an admin.";
 const GONE: &str = "That isn't there any more.";
@@ -1642,7 +1642,7 @@ fn remote_upload(mut req: Request, app: &App, user: &User) {
 
 // ───────────────────────── people and places ─────────────────────────
 
-fn shared_kind(kind: AMount) -> MountKind {
+pub(crate) fn shared_kind(kind: AMount) -> MountKind {
     match kind {
         AMount::Folder => MountKind::Folder,
         AMount::Nfs => MountKind::Nfs,
@@ -1671,6 +1671,8 @@ fn mount_view(m: &Mount, owner: String) -> MountView {
         connected: managed && nfs::is_connected(&m.folder),
         encrypt: m.encrypt,
         opens_encrypted: m.sealed && !m.encrypt,
+        form: None,
+        has_secret: false,
     }
 }
 
@@ -1726,13 +1728,17 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
             .iter()
             .filter_map(|m| {
                 let owner = if m.everyone || m.owner.is_empty() { String::new() } else { owner_name(&m.owner) };
+                // What is kept, to change it: only to someone who may (never a secret).
+                let form = crate::mount_edit::may_edit(&a, m, user).is_ok().then(|| crate::mount_edit::form_of(m));
+                let has_secret = form.is_some() && crate::mount_edit::has_secret(m);
                 if admin {
-                    return Some(mount_view(m, owner));
+                    return Some(MountView { form, has_secret, ..mount_view(m, owner) });
                 }
                 let writable = a.mount_for(m, user)?;
                 let mut v = mount_view(m, owner);
                 v.writable = writable;
                 v.groups = Vec::new();
+                (v.form, v.has_secret) = (form, has_secret);
                 Some(v)
             })
             .collect(),
@@ -1994,7 +2000,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 let id = accounts::new_id("m");
                 // An admin's mount for everyone or for chosen groups is of no one person; else it is the adder's own.
                 let for_groups = admin && !n.everyone && n.for_groups;
-                let groups = if for_groups { section_groups(&a, n.groups)? } else { Vec::new() };
+                let groups = if for_groups { section_groups(&a, n.groups.clone())? } else { Vec::new() };
                 let owner = if for_groups { String::new() } else { user.id.clone() };
                 let mut m = Mount { id: id.clone(), name, kind: AMount::Folder, folder: PathBuf::new(), nfs_source: String::new(), ftp: Default::default(), s3: Default::default(), smb: Default::default(), encrypt: false, sealed: false, writable: n.writable, everyone: admin && n.everyone, owner, groups };
                 if n.encrypt {
@@ -2003,41 +2009,11 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                     app.keys.for_sealing().map_err(bad)?;
                     (m.encrypt, m.sealed) = (true, true);
                 }
-                match n.kind {
-                    MountKind::Folder => {
-                        // A folder of the server: only an admin decides who sees which of those.
-                        only_admin()?;
-                        m.folder = free_folder(&a, &n.folder).map_err(bad)?;
-                    }
-                    MountKind::Nfs => {
-                        only_admin()?;
-                        m.kind = AMount::Nfs;
-                        if !n.folder.trim().is_empty() {
-                            m.folder = free_folder(&a, &n.folder).map_err(bad)?;
-                        } else {
-                            nfs::valid_source(n.nfs_source.trim()).map_err(bad)?;
-                            m.nfs_source = n.nfs_source.trim().to_string();
-                            m.folder = store::data_dir().join("mounts").join(&id);
-                        }
-                    }
-                    MountKind::Ftp => {
-                        m.kind = AMount::Ftp;
-                        let host = n.ftp_host.trim();
-                        ftp::check_host(host).map_err(bad)?;
-                        let port = ftp::port_of(&n.ftp_port).map_err(bad)?;
-                        m.ftp = ftp::Target { host: host.to_string(), port, user: n.ftp_user.trim().to_string(), password: n.ftp_password, dir: n.ftp_dir.trim().to_string(), outside_only: false };
-                    }
-                    MountKind::S3 => {
-                        m.kind = AMount::S3;
-                        m.s3 = s3::Target::from_form(&n.s3).map_err(bad)?;
-                    }
-                    MountKind::Smb => {
-                        m.kind = AMount::Smb;
-                        m.smb = smb::Target::from_form(&n.smb).map_err(bad)?;
-                    }
-                }
+                // (Where it is and how it is reached: checked as a change is, mount_edit.rs.)
+                crate::mount_edit::connection(&a, &mut m, &n, admin)?;
                 a.mounts.push(m);
             }
+            AdminOp::EditMount { id, mount } => crate::mount_edit::edit(&mut a, user, &id, mount)?,
             AdminOp::RemovePlace { id, section } => {
                 if section {
                     only_admin()?;
@@ -2304,6 +2280,12 @@ fn ldap_try(mut req: Request, app: &App, user: &User) {
     reply(req, r);
 }
 
+/// "Try it" of the form of external storage (admins, and members while they may add storage): mount_edit.rs.
+fn mount_try(mut req: Request, app: &App, user: &User) {
+    let r = read_json::<fileflop_shared::api::MountTry>(&mut req).and_then(|t| crate::mount_edit::try_it(app, user, t));
+    reply(req, r);
+}
+
 /// "Send a test mail" (admins only): the settings as typed, to the admin's own address; a sentence.
 fn mail_try(mut req: Request, app: &App, user: &User) {
     if !user.is_admin() {
@@ -2449,6 +2431,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("pad/to-file", true) => pad_to_file(req, app, &user),
         ("pad/from-file", true) => pad_from_file(req, app, &user),
         ("ldap-try", true) => ldap_try(req, app, &user),
+        ("mount-try", true) => mount_try(req, app, &user),
         ("mail-try", true) => mail_try(req, app, &user),
         ("meaning-try", true) => meaning_try(req, app, &user),
         ("mail-log", false) if user.is_admin() => reply(req, Ok(crate::mail::log_for_admin(app))),

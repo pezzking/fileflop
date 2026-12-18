@@ -40,6 +40,7 @@ mod ldap;
 mod log;
 mod mail;
 mod mcp;
+mod mount_edit;
 mod meaning;
 mod newer;
 mod nfs;

@@ -1,0 +1,80 @@
+{
+  "The kind can't be changed: add new storage of the other kind, then remove this one.": {
+    "nl": "De soort kan niet worden gewijzigd: voeg nieuwe opslag van de andere soort toe en verwijder dan deze.",
+    "de": "Die Art lässt sich nicht ändern: Fügen Sie neuen Speicher der anderen Art hinzu und entfernen Sie dann diesen.",
+    "fr": "Le type ne peut pas être changé : ajoutez un nouveau stockage de l'autre type, puis retirez celui-ci.",
+    "es": "El tipo no se puede cambiar: añada almacenamiento nuevo del otro tipo y luego quite este."
+  },
+  "Try it": {
+    "nl": "Proberen",
+    "de": "Ausprobieren",
+    "fr": "Essayer",
+    "es": "Probar"
+  },
+  "Works: the top folder is empty.": {
+    "nl": "Werkt: de bovenste map is leeg.",
+    "de": "Funktioniert: Der oberste Ordner ist leer.",
+    "fr": "Fonctionne : le dossier du haut est vide.",
+    "es": "Funciona: la carpeta superior está vacía."
+  },
+  "Works: 1 thing in the top folder.": {
+    "nl": "Werkt: 1 item in de bovenste map.",
+    "de": "Funktioniert: 1 Eintrag im obersten Ordner.",
+    "fr": "Fonctionne : 1 élément dans le dossier du haut.",
+    "es": "Funciona: 1 elemento en la carpeta superior."
+  },
+  "Works: {n} things in the top folder.": {
+    "nl": "Werkt: {n} items in de bovenste map.",
+    "de": "Funktioniert: {n} Einträge im obersten Ordner.",
+    "fr": "Fonctionne : {n} éléments dans le dossier du haut.",
+    "es": "Funciona: {n} elementos en la carpeta superior."
+  },
+  "Edit external storage": {
+    "nl": "Externe opslag bewerken",
+    "de": "Externen Speicher bearbeiten",
+    "fr": "Modifier le stockage externe",
+    "es": "Editar almacenamiento externo"
+  },
+  "Where it is and how Fileflop signs in there. Who sees it is set on its page.": {
+    "nl": "Waar het staat en hoe Fileflop daar inlogt. Wie het ziet, stelt u in op de eigen pagina.",
+    "de": "Wo er liegt und wie Fileflop sich dort anmeldet. Wer ihn sieht, legen Sie auf seiner Seite fest.",
+    "fr": "Où il se trouve et comment Fileflop s'y connecte. Qui le voit se règle sur sa page.",
+    "es": "Dónde está y cómo inicia sesión Fileflop allí. Quién lo ve se ajusta en su página."
+  },
+  "Save changes": {
+    "nl": "Wijzigingen opslaan",
+    "de": "Änderungen speichern",
+    "fr": "Enregistrer les modifications",
+    "es": "Guardar cambios"
+  },
+  "{name} saved": {
+    "nl": "{name} opgeslagen",
+    "de": "{name} gespeichert",
+    "fr": "{name} enregistré",
+    "es": "{name} guardado"
+  },
+  "Only the person who added it can change where it is.": {
+    "nl": "Alleen wie het heeft toegevoegd, kan wijzigen waar het staat.",
+    "de": "Nur die Person, die ihn hinzugefügt hat, kann ändern, wo er liegt.",
+    "fr": "Seule la personne qui l'a ajouté peut changer où il se trouve.",
+    "es": "Solo quien lo añadió puede cambiar dónde está."
+  },
+  "Share name": {
+    "nl": "Sharenaam",
+    "de": "Freigabename",
+    "fr": "Nom du partage",
+    "es": "Nombre del recurso compartido"
+  },
+  "Where it is and how Fileflop signs in there.": {
+    "nl": "Waar het staat en hoe Fileflop daar inlogt.",
+    "de": "Wo er liegt und wie Fileflop sich dort anmeldet.",
+    "fr": "Où il se trouve et comment Fileflop s'y connecte.",
+    "es": "Dónde está y cómo inicia sesión Fileflop allí."
+  },
+  "Not changed here: files already there are stored one way. The Encryption page switches it.": {
+    "nl": "Hier niet te wijzigen: wat er al staat, is op één manier opgeslagen. De pagina Versleuteling zet het aan of uit.",
+    "de": "Hier nicht änderbar: Vorhandene Dateien sind auf eine Art gespeichert. Die Seite Verschlüsselung schaltet es um.",
+    "fr": "Non modifiable ici : les fichiers déjà présents sont stockés d'une seule façon. La page Chiffrement le change.",
+    "es": "No se cambia aquí: los archivos que ya hay se guardan de una sola forma. La página Cifrado lo cambia."
+  }
+}

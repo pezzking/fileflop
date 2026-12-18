@@ -494,6 +494,13 @@ pub struct MountView {
     /// Not encrypting any more, but what was encrypted there is still opened.
     #[serde(default)]
     pub opens_encrypted: bool,
+    /// Only to someone who may change it (`AdminOp::EditMount`): what is kept, to fill the form with. Never a
+    /// password or a secret key: those fields are empty.
+    #[serde(default)]
+    pub form: Option<NewMount>,
+    /// A password or a secret key is kept for it (an empty field on saving keeps it).
+    #[serde(default)]
+    pub has_secret: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -740,6 +747,25 @@ pub struct NewMount {
     pub groups: Vec<SectionGroup>,
 }
 
+/// `POST /api/mount-try`, the "Try it" button of the form of external storage: connects, signs in and lists
+/// the top folder with what is typed, changing nothing. `id`: the storage being changed (its kept password or
+/// secret key is used when the field is empty); empty for new storage.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MountTry {
+    #[serde(default)]
+    pub id: String,
+    pub mount: NewMount,
+}
+
+/// What "Try it" found: it works, with so many things in the top folder; or what went wrong, in a sentence.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MountTried {
+    pub works: bool,
+    pub things: u64,
+    pub problem: String,
+}
+
 /// An S3 bucket (AWS or any S3-compatible store), as typed in the form for new external storage.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -798,6 +824,9 @@ pub enum AdminOp {
         groups: Vec<SectionGroup>,
     },
     AddMount(NewMount),
+    /// Changes external storage made in the control panel: the same form as adding; it keeps its id, who sees
+    /// it and whether it is encrypted. An empty password or secret key keeps the one there is.
+    EditMount { id: String, mount: NewMount },
     RemovePlace { id: String, section: bool },
     /// Another name for a shared section or a mount; its folder, files and who sees it stay as they are.
     RenamePlace { id: String, section: bool, name: String },
