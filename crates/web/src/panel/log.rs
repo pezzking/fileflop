@@ -2,7 +2,7 @@
 //! and changes to people and settings, newest first, filtered by person, kind and day. Also the short list
 //! of a person's own sign-ins in Settings.
 
-use crate::lang::tl;
+use crate::lang::{t, tf, tl};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::net;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "log", title: tl("Audit log"), line: tl("Sign-ins and changes to files, links, people and settings."), icon: Icon::Clock, draw: FileflopApp::log_page,
     kind: super::Kind::List,
-    words: &[("", &["Find in the log", "Load older"])],
+    words: &[("", &[tl("Find in the log"), tl("Load older")])],
     env: &[],
     tag: None,
     unsaved: None,
@@ -70,9 +70,9 @@ fn who_of(e: &LogEvent) -> String {
     if !e.who.is_empty() {
         e.who_shown().to_string()
     } else if e.kind == LogKind::LinkUsed {
-        "Someone with the link".into()
+        t("Someone with the link").into()
     } else {
-        "Someone".into()
+        t("Someone").into()
     }
 }
 
@@ -142,7 +142,7 @@ impl FileflopApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
             let mut v = view.lock().unwrap();
-            let field = ui.add(egui::TextEdit::singleline(&mut v.typed).hint_text("Find in the log").char_limit(FIND_MOST).desired_width(260.0_f32.min(ui.available_width())).font(font(13.5)).margin(egui::Margin::symmetric(10, 6)));
+            let field = ui.add(egui::TextEdit::singleline(&mut v.typed).hint_text(t("Find in the log")).char_limit(FIND_MOST).desired_width(260.0_f32.min(ui.available_width())).font(font(13.5)).margin(egui::Margin::symmetric(10, 6)));
             if field.changed() {
                 v.typed_at = now;
             }
@@ -153,12 +153,12 @@ impl FileflopApp {
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FIND_PAUSE));
             }
             let people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), if u.display.trim().is_empty() { u.name.clone() } else { u.display.trim().to_string() })).collect();
-            let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| "All people".into());
+            let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| t("All people").into());
             let b = soft_button(ui, &who, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width(230.0);
-                if menu_check(ui, v.who.is_empty(), "All people", &pal) {
+                if menu_check(ui, v.who.is_empty(), t("All people"), &pal) {
                     v.who.clear();
                 }
                 for (id, name) in &people {
@@ -167,12 +167,12 @@ impl FileflopApp {
                     }
                 }
             });
-            let kind = LogGroup::from_key(&v.kind).map(|g| g.label()).unwrap_or("All events");
+            let kind = LogGroup::from_key(&v.kind).map(|g| g.label()).unwrap_or(t("All events"));
             let b = soft_button(ui, kind, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width(230.0);
-                if menu_check(ui, v.kind.is_empty(), "All events", &pal) {
+                if menu_check(ui, v.kind.is_empty(), t("All events"), &pal) {
                     v.kind.clear();
                 }
                 for g in LogGroup::ALL {
@@ -181,13 +181,13 @@ impl FileflopApp {
                     }
                 }
             });
-            let day = v.day.map(|d| log_day(d).0).unwrap_or_else(|| "All dates".into());
+            let day = v.day.map(|d| log_day(d).0).unwrap_or_else(|| t("All dates").into());
             let b = soft_button(ui, &day, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.set_max_width(230.0);
                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    if menu_check(ui, v.day.is_none(), "All dates", &pal) {
+                    if menu_check(ui, v.day.is_none(), t("All dates"), &pal) {
                         v.day = None;
                     }
                     for d in 0..DAYS_OFFERED {
@@ -198,7 +198,7 @@ impl FileflopApp {
                 });
             });
             let filtered = !v.who.is_empty() || !v.kind.is_empty() || v.day.is_some() || !v.typed.is_empty();
-            if filtered && soft_button(ui, "Show all", None, &pal, false).clicked() {
+            if filtered && soft_button(ui, t("Show all"), None, &pal, false).clicked() {
                 (v.who, v.kind, v.day) = (String::new(), String::new(), None);
                 v.typed.clear();
                 v.words.clear();
@@ -215,11 +215,11 @@ impl FileflopApp {
             if let Some(e) = &error {
                 note(ui, e, true, &pal);
             } else if events.is_empty() && loading {
-                small(ui, "Loading…", &pal);
+                small(ui, t("Loading…"), &pal);
             } else if events.is_empty() && !words.is_empty() {
-                small(ui, &format!("Nothing in the log has \"{words}\". Try fewer words, or another person, kind or date."), &pal);
+                small(ui, &tf("Nothing in the log has \"{words}\". Try fewer words, or another person, kind or date.", &[("words", &words)]), &pal);
             } else if events.is_empty() {
-                small(ui, "No matching events. Choose another person, kind or date.", &pal);
+                small(ui, t("No matching events. Choose another person, kind or date."), &pal);
             }
             // In a wide page: one line an event, in columns, so the eye runs down "when", "who" or "what".
             let columns = ui.available_width() >= 560.0;
@@ -239,12 +239,12 @@ impl FileflopApp {
         });
         if more {
             ui.add_space(10.0);
-            if soft_button(ui, if loading { "Loading…" } else { "Load older" }, None, &pal, false).clicked() && !loading {
+            if soft_button(ui, if loading { t("Loading…") } else { t("Load older") }, None, &pal, false).clicked() && !loading {
                 self.ask_log(&view, true);
             }
         }
         ui.add_space(8.0);
-        small(ui, "Kept on the server in the data folder, one file a day. Passwords, tokens and what is in files are never written there.", &pal);
+        small(ui, t("Kept on the server in the data folder, one file a day. Passwords, tokens and what is in files are never written there."), &pal);
     }
 
     /// Settings: the person's own last sign-ins, and refused ones with their name.
@@ -325,7 +325,7 @@ fn event_line(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
     at(rect.min.x, elided(p, &time, font(12.5), pal.subtle, 112.0), pal.subtle);
     let who = who_of(e);
     at(rect.min.x + 122.0, elided(p, &who, font(13.0), pal.text, 112.0), pal.text);
-    let from = if e.from.is_empty() { String::new() } else { format!("from {}", e.from) };
+    let from = if e.from.is_empty() { String::new() } else { tf("from {address}", &[("address", &e.from)]) };
     let from_width = if from.is_empty() { 0.0 } else { text_width(p, &from, font(12.5)) + 14.0 };
     if !from.is_empty() {
         p.text(egui::Pos2::new(rect.max.x, y), egui::Align2::RIGHT_CENTER, &from, font(12.5), pal.faint);
@@ -374,7 +374,8 @@ fn event_row(ui: &mut Ui, e: &LogEvent, pal: &Pal) {
     });
     let mut below = e.object();
     if !e.from.is_empty() {
-        below = if below.is_empty() { format!("from {}", e.from) } else { format!("{below}  ·  from {}", e.from) };
+        let from = tf("from {address}", &[("address", &e.from)]);
+        below = if below.is_empty() { from } else { format!("{below}  ·  {from}") };
     }
     if !below.is_empty() {
         ui.add(egui::Label::new(RichText::new(below).font(font(12.5)).color(pal.subtle)).wrap());
