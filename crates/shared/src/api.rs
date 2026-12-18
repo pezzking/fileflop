@@ -602,6 +602,88 @@ impl Disk {
 /// The most a storage quota may be, in MB (a million GB).
 pub const MOST_QUOTA_MB: u64 = 1_000_000_000;
 
+/// `GET /api/admin/usage` (admins only): what takes the room on the server's own disk, by kind of file, by
+/// person and by place. Counted in the background (the server's `usage.rs`), never when asked; only sums, never a
+/// file's name or path.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Usage {
+    /// Seconds since the last count ended; None: not counted yet.
+    pub ago: Option<u64>,
+    /// A count is going on now.
+    pub counting: bool,
+    /// Some place held more than a count looks at (its time or its number of names ran out): the sums are
+    /// "more than".
+    pub cut: bool,
+    /// By kind of file, each kind at most once (`UsageKind`), biggest first.
+    pub kinds: Vec<UsageKindPart>,
+    /// By person: their files and their trash, biggest first. `name` is the display name when there is one.
+    pub people: Vec<UsagePart>,
+    /// Everyone's own files together (without their trash).
+    pub homes: u64,
+    /// Each shared section (without its trash), biggest first.
+    pub sections: Vec<UsagePart>,
+    /// The trash of everyone and of every section.
+    pub trash: u64,
+    /// The disk of the data folder; None: not known.
+    pub disk: Option<Disk>,
+}
+
+/// One named part of `Usage`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsagePart {
+    pub name: String,
+    pub bytes: u64,
+    pub files: u64,
+}
+
+/// One kind of file of `Usage`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UsageKindPart {
+    pub kind: UsageKind,
+    pub bytes: u64,
+    pub files: u64,
+}
+
+/// The kinds of file the overview's chart tells apart (from `model::Kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageKind {
+    Documents,
+    Spreadsheets,
+    Slides,
+    Pdfs,
+    Pictures,
+    Video,
+    Audio,
+    Archives,
+    Text,
+    Other,
+}
+
+impl UsageKind {
+    pub const ALL: [UsageKind; 10] = [UsageKind::Documents, UsageKind::Spreadsheets, UsageKind::Slides, UsageKind::Pdfs, UsageKind::Pictures, UsageKind::Video, UsageKind::Audio, UsageKind::Archives, UsageKind::Text, UsageKind::Other];
+
+    /// The kind a file of this name is counted under (a sealed file by its name without `.ffenc`).
+    pub fn of_name(name: &str) -> UsageKind {
+        use crate::model::Kind;
+        let name = name.strip_suffix(crate::model::SEALED_ENDING).unwrap_or(name);
+        match crate::model::kind_of(name, false) {
+            Kind::Doc => UsageKind::Documents,
+            Kind::Sheet => UsageKind::Spreadsheets,
+            Kind::Slides => UsageKind::Slides,
+            Kind::Pdf => UsageKind::Pdfs,
+            Kind::Image | Kind::ImageExtra => UsageKind::Pictures,
+            Kind::Video => UsageKind::Video,
+            Kind::Audio => UsageKind::Audio,
+            Kind::Archive => UsageKind::Archives,
+            Kind::Text | Kind::Code => UsageKind::Text,
+            Kind::Folder | Kind::Model3d | Kind::Program | Kind::Other => UsageKind::Other,
+        }
+    }
+}
+
 /// `GET /api/room?root=`: how full a place of the person is, and whether new files there are encrypted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

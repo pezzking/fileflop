@@ -93,6 +93,8 @@
 //! FILEFLOP_SHOT_ROOM=10|95|counting|disk|disk-full: made-up figures at the foot of the side list (10 % or 95 % of a
 //! 50 GB quota, a quota not counted yet, a disk with no quota, nearly full); with ",sealed" or ",open" the lock says
 //! encrypted or not, with ",converting" that what was there before is being encrypted now (room.rs).
+//! FILEFLOP_SHOT_USAGE=full|counting|again|empty|cut|few (with FILEFLOP_SHOT_PLACE=panel:start): made-up figures on the
+//! Overview's "What takes the room" (panel/overview.rs).
 
 use crate::app::FileflopApp;
 use crate::net::{self, Body};

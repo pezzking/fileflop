@@ -65,6 +65,7 @@ mod stop;
 mod store;
 mod sync;
 mod thumbs;
+mod usage;
 mod users;
 
 #[cfg(test)]

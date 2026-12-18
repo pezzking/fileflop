@@ -7,6 +7,7 @@
 mod admin;
 mod app;
 mod brand;
+mod charts;
 mod collections;
 mod columns;
 mod compare;

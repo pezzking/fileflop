@@ -1,0 +1,194 @@
+{
+  "What takes the room": {
+    "nl": "Wat neemt de ruimte in",
+    "de": "Was den Platz belegt",
+    "fr": "Ce qui occupe l'espace",
+    "es": "Qué ocupa el espacio"
+  },
+  "Count again": {
+    "nl": "Opnieuw tellen",
+    "de": "Neu zählen",
+    "fr": "Recompter",
+    "es": "Volver a contar"
+  },
+  "Not known: the server didn't answer.": {
+    "nl": "Onbekend: de server antwoordde niet.",
+    "de": "Unbekannt: Der Server hat nicht geantwortet.",
+    "fr": "Inconnu : le serveur n'a pas répondu.",
+    "es": "Desconocido: el servidor no respondió."
+  },
+  "Counting again…": {
+    "nl": "Opnieuw aan het tellen…",
+    "de": "Wird neu gezählt…",
+    "fr": "Nouveau comptage…",
+    "es": "Contando de nuevo…"
+  },
+  "Counting…": {
+    "nl": "Aan het tellen…",
+    "de": "Wird gezählt…",
+    "fr": "Comptage…",
+    "es": "Contando…"
+  },
+  "more than": {
+    "nl": "meer dan",
+    "de": "mehr als",
+    "fr": "plus de",
+    "es": "más de"
+  },
+  "By kind of file": {
+    "nl": "Per soort bestand",
+    "de": "Nach Dateiart",
+    "fr": "Par type de fichier",
+    "es": "Por tipo de archivo"
+  },
+  "By person": {
+    "nl": "Per persoon",
+    "de": "Nach Person",
+    "fr": "Par personne",
+    "es": "Por persona"
+  },
+  "By place": {
+    "nl": "Per plek",
+    "de": "Nach Ort",
+    "fr": "Par emplacement",
+    "es": "Por ubicación"
+  },
+  "Nothing here yet": {
+    "nl": "Nog niets",
+    "de": "Noch nichts",
+    "fr": "Rien pour l'instant",
+    "es": "Nada todavía"
+  },
+  "A place held more than one count looks at, so the sizes are at least these.": {
+    "nl": "Een plek bevatte meer dan één telling bekijkt, dus de groottes zijn minstens deze.",
+    "de": "Ein Ort enthielt mehr, als eine Zählung ansieht: Die Größen sind also mindestens diese.",
+    "fr": "Un emplacement contenait plus qu'un comptage n'examine : les tailles sont donc au moins celles-ci.",
+    "es": "Una ubicación contenía más de lo que mira un recuento, así que los tamaños son como mínimo estos."
+  },
+  "Counted just now": {
+    "nl": "Zojuist geteld",
+    "de": "Gerade gezählt",
+    "fr": "Compté à l'instant",
+    "es": "Contado ahora mismo"
+  },
+  "Counted 1 minute ago": {
+    "nl": "1 minuut geleden geteld",
+    "de": "Vor 1 Minute gezählt",
+    "fr": "Compté il y a 1 minute",
+    "es": "Contado hace 1 minuto"
+  },
+  "Counted {n} minutes ago": {
+    "nl": "{n} minuten geleden geteld",
+    "de": "Vor {n} Minuten gezählt",
+    "fr": "Compté il y a {n} minutes",
+    "es": "Contado hace {n} minutos"
+  },
+  "Counted 1 hour ago": {
+    "nl": "1 uur geleden geteld",
+    "de": "Vor 1 Stunde gezählt",
+    "fr": "Compté il y a 1 heure",
+    "es": "Contado hace 1 hora"
+  },
+  "Counted {n} hours ago": {
+    "nl": "{n} uur geleden geteld",
+    "de": "Vor {n} Stunden gezählt",
+    "fr": "Compté il y a {n} heures",
+    "es": "Contado hace {n} horas"
+  },
+  "Counted 1 day ago": {
+    "nl": "1 dag geleden geteld",
+    "de": "Vor 1 Tag gezählt",
+    "fr": "Compté il y a 1 jour",
+    "es": "Contado hace 1 día"
+  },
+  "Counted {n} days ago": {
+    "nl": "{n} dagen geleden geteld",
+    "de": "Vor {n} Tagen gezählt",
+    "fr": "Compté il y a {n} jours",
+    "es": "Contado hace {n} días"
+  },
+  "Documents": {
+    "nl": "Documenten",
+    "de": "Dokumente",
+    "fr": "Documents",
+    "es": "Documentos"
+  },
+  "Spreadsheets": {
+    "nl": "Rekenbladen",
+    "de": "Tabellen",
+    "fr": "Tableurs",
+    "es": "Hojas de cálculo"
+  },
+  "Slides": {
+    "nl": "Presentaties",
+    "de": "Präsentationen",
+    "fr": "Présentations",
+    "es": "Presentaciones"
+  },
+  "PDFs": {
+    "nl": "PDF's",
+    "de": "PDFs",
+    "fr": "PDF",
+    "es": "PDF"
+  },
+  "Pictures": {
+    "nl": "Afbeeldingen",
+    "de": "Bilder",
+    "fr": "Images",
+    "es": "Imágenes"
+  },
+  "Video": {
+    "nl": "Video",
+    "de": "Video",
+    "fr": "Vidéo",
+    "es": "Vídeo"
+  },
+  "Audio": {
+    "nl": "Audio",
+    "de": "Audio",
+    "fr": "Audio",
+    "es": "Audio"
+  },
+  "Archives": {
+    "nl": "Archieven",
+    "de": "Archive",
+    "fr": "Archives",
+    "es": "Archivos comprimidos"
+  },
+  "Code and text": {
+    "nl": "Code en tekst",
+    "de": "Code und Text",
+    "fr": "Code et texte",
+    "es": "Código y texto"
+  },
+  "Other": {
+    "nl": "Overig",
+    "de": "Sonstiges",
+    "fr": "Autre",
+    "es": "Otros"
+  },
+  "Others": {
+    "nl": "Anderen",
+    "de": "Andere",
+    "fr": "Autres",
+    "es": "Otros"
+  },
+  "Everyone's own files": {
+    "nl": "Ieders eigen bestanden",
+    "de": "Eigene Dateien aller",
+    "fr": "Fichiers de chacun",
+    "es": "Archivos de cada uno"
+  },
+  "Other sections": {
+    "nl": "Andere ruimtes",
+    "de": "Andere Bereiche",
+    "fr": "Autres espaces",
+    "es": "Otros espacios"
+  },
+  "Free": {
+    "nl": "Vrij",
+    "de": "Frei",
+    "fr": "Libre",
+    "es": "Libre"
+  }
+}
