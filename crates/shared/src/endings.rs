@@ -105,6 +105,8 @@ pub const ENDINGS: &[Ending] = &[
     e("csv", K::Text, P::None, W::Plain, GRID, None),
     e("dart", K::Code, P::None, W::Plain, None, None),
     e("deb", K::Program, P::None, W::None, None, None),
+    // (What DeckCraft saves when the file it opened was an old `.ppt`: its own kind, opened by it again.)
+    e("deckcraft", K::Slides, P::Office, W::None, DECK, None),
     e("dll", K::Program, P::None, W::None, None, None),
     e("dmg", K::Archive, P::None, W::None, None, None),
     e("dng", K::ImageExtra, P::Rare, W::None, None, None),
@@ -328,7 +330,7 @@ mod tests {
         // What the four editors in the image open (their own lists, plan 042), and that CSV stays text.
         assert_eq!(of_editor("wordcraft"), ["doc", "docm", "docx", "dotm", "dotx", "fodt", "odt", "ott", "rtf"]);
         assert_eq!(of_editor("gridcraft"), ["csv", "ods", "tsv", "xls", "xlsb", "xlsm", "xlsx"]);
-        assert_eq!(of_editor("deckcraft"), ["pot", "potx", "pps", "ppsx", "ppt", "pptx"]);
+        assert_eq!(of_editor("deckcraft"), ["deckcraft", "pot", "potx", "pps", "ppsx", "ppt", "pptx"]);
         assert_eq!(of_editor("pdfcraft"), ["pdf"]);
         assert!(of("prices.csv").as_text && of("prices.csv").editor == Some("gridcraft"));
         assert_eq!(office_without_editor(), ["key", "numbers", "odp", "pages", "pptm"]);

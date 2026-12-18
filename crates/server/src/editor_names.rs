@@ -10,7 +10,7 @@ use crate::editors::Editor;
 pub const EDITORS: &[Editor] = &[
     Editor { folder: "wordcraft", name: "WordCraft", prefix: "wordcraft", endings: &["docx", "docm", "dotx", "dotm", "doc", "odt", "ott", "fodt", "rtf"] },
     Editor { folder: "gridcraft", name: "GridCraft", prefix: "gridcraft", endings: &["xlsx", "xlsm", "xlsb", "xls", "ods", "csv", "tsv"] },
-    Editor { folder: "deckcraft", name: "DeckCraft", prefix: "deckcraft", endings: &["pptx", "potx", "ppsx", "ppt", "pot", "pps"] },
+    Editor { folder: "deckcraft", name: "DeckCraft", prefix: "deckcraft", endings: &["pptx", "potx", "ppsx", "ppt", "pot", "pps", "deckcraft"] },
     Editor { folder: "pdfcraft", name: "PdfCraft", prefix: "pdfcraft", endings: &["pdf"] },
 ];
 

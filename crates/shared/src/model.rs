@@ -163,7 +163,7 @@ pub fn kind_of(name: &str, is_dir: bool) -> Kind {
         "pdf" => Kind::Pdf,
         "doc" | "docx" | "odt" | "rtf" | "pages" | "docm" | "dotx" | "dotm" | "ott" | "fodt" => Kind::Doc,
         "xls" | "xlsx" | "ods" | "numbers" | "xlsm" | "xlsb" => Kind::Sheet,
-        "ppt" | "pptx" | "odp" | "key" | "pptm" | "potx" | "ppsx" | "pot" | "pps" => Kind::Slides,
+        "ppt" | "pptx" | "odp" | "key" | "pptm" | "potx" | "ppsx" | "pot" | "pps" | "deckcraft" => Kind::Slides,
         "txt" | "md" | "markdown" | "csv" | "tsv" | "log" | "ini" | "cfg" | "conf" | "env" | "srt" => Kind::Text,
         "rs" | "py" | "js" | "ts" | "jsx" | "tsx" | "html" | "htm" | "css" | "scss" | "json" | "yaml" | "yml" | "toml" | "xml" | "sh" | "bash" | "zsh"
         | "c" | "h" | "cpp" | "hpp" | "java" | "kt" | "go" | "rb" | "php" | "swift" | "sql" | "lua" | "cs" | "dart" | "gradle" | "bat" | "ps1" => Kind::Code,

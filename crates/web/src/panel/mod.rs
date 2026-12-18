@@ -486,12 +486,19 @@ impl FileflopApp {
                     // Which label holds what was typed, then its card: a cut takes the card's end, never the word.
                     let (w, caption) = (look(w), look(hit.caption));
                     let words = if caption.is_empty() || caption == w { w.to_string() } else { format!("{w} · {caption}") };
-                    ui.horizontal(|ui| {
-                        ui.add_space(38.0);
-                        let g = elided(ui.painter(), &words, font(11.5), pal.faint, ui.available_width() - 8.0);
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), g.size().y), egui::Sense::hover());
-                        ui.painter().galley(r.min, g, pal.faint);
-                    });
+                    // (The line under a found page opens it too: it is what the person was looking for.)
+                    let under = ui
+                        .horizontal(|ui| {
+                            ui.add_space(38.0);
+                            let g = elided(ui.painter(), &words, font(11.5), pal.faint, ui.available_width() - 8.0);
+                            let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), g.size().y), egui::Sense::click());
+                            ui.painter().galley(r.min, g, if resp.hovered() { pal.subtle } else { pal.faint });
+                            resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                        })
+                        .inner;
+                    if under {
+                        open = Some((page.id, Some(hit.caption)));
+                    }
                     ui.add_space(2.0);
                 }
                 n += 1;
