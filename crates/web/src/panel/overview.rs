@@ -1,7 +1,7 @@
 //! The control panel's start page: does anything need the admin, how each area stands in a line, and the
 //! three things most often made. It holds no settings; each line comes from what the pages ask the server anyway.
 
-use crate::lang::tl;
+use crate::lang::{look, t, tf, tl, tn, tnf};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::{font, Pal};
@@ -84,14 +84,6 @@ pub struct Line {
     pub open: &'static str,
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
-    }
-}
-
 /// What needs the admin: problems first, then notices. Nothing is claimed of what isn't known.
 pub fn needs(f: &Facts) -> Vec<Line> {
     let mut out = Vec::new();
@@ -99,90 +91,90 @@ pub fn needs(f: &Facts) -> Vec<Line> {
     let notice = |text: String, page, open| Line { problem: false, text, page, open };
     let mut silent: Vec<&str> = Vec::new();
     if let Some(d) = f.admin.disk.filter(|d| d.almost_full()) {
-        out.push(problem(format!("The disk of the data folder is almost full: {} free of {}.", human_size(d.free), human_size(d.total)), "start", ""));
+        out.push(problem(tf("The disk of the data folder is almost full: {free} free of {total}.", &[("free", &human_size(d.free)), ("total", &human_size(d.total))]), "start", ""));
     }
     match &f.encryption {
         Known::Got(e) => {
             if e.key == KeyState::Wrong {
-                out.push(problem("The encryption key given isn't the one files were encrypted with.".into(), "encryption", "Open encryption"));
+                out.push(problem(t("The encryption key given isn't the one files were encrypted with.").into(), "encryption", t("Open encryption")));
             }
             if e.earlier_missing {
-                out.push(problem("Files of the earlier encryption key can't be opened: that key isn't given.".into(), "encryption", "Open encryption"));
+                out.push(problem(t("Files of the earlier encryption key can't be opened: that key isn't given.").into(), "encryption", t("Open encryption")));
             }
             let stuck: u64 = e.places.iter().filter_map(|p| p.counts.as_ref()).map(|c| c.stuck).sum::<u64>() + e.own.as_ref().map(|c| c.stuck).unwrap_or(0);
             if stuck > 0 {
-                out.push(problem(format!("{} can't be opened.", plural(stuck as usize, "file", "files")), "encryption", "Open encryption"));
+                out.push(problem(tn(stuck, "1 file can't be opened.", "{n} files can't be opened."), "encryption", t("Open encryption")));
             }
             for p in e.places.iter().filter(|p| p.away) {
                 let page = if p.kind == "Section" { "sections" } else { "mounts" };
-                out.push(problem(format!("\"{}\" can't be reached now.", p.name), page, if page == "sections" { "Open sections" } else { "Open storage" }));
+                out.push(problem(tf("\"{name}\" can't be reached now.", &[("name", &p.name)]), page, if page == "sections" { t("Open sections") } else { t("Open storage") }));
             }
         }
-        Known::Failed => silent.push("Encryption"),
+        Known::Failed => silent.push(t("Encryption")),
         Known::Waiting => {}
     }
     match &f.users {
         Known::Got(v) => {
             let away = v.homes.iter().filter(|h| !h.away.is_empty()).count();
             if away > 0 {
-                out.push(problem(format!("{} files can't be reached now.", if away == 1 { "1 person's".to_string() } else { format!("{away} people's") }), "people", "Open users"));
+                out.push(problem(tn(away, "1 person's files can't be reached now.", "{n} people's files can't be reached now."), "people", t("Open users")));
             }
             if !v.sync_warning.is_empty() {
-                out.push(problem(v.sync_warning.clone(), "people", "Open users"));
+                out.push(problem(v.sync_warning.clone(), "people", t("Open users")));
             }
             if let Some(err) = v.last_sync.as_ref().map(|s| s.error.as_str()).filter(|e| !e.is_empty()) {
-                out.push(problem(format!("The last sync failed: {err}"), "people", "Open users"));
+                out.push(problem(tf("The last sync failed: {err}", &[("err", &err)]), "people", t("Open users")));
             }
             let d = &v.default_home;
             if let Some(m) = v.mounts.iter().find(|m| m.id == d.mount && m.members_see) {
-                out.push(problem(format!("Members see the whole of \"{}\", so everyone's folders in it.", m.name), "people", "Open users"));
+                out.push(problem(tf("Members see the whole of \"{name}\", so everyone's folders in it.", &[("name", &m.name)]), "people", t("Open users")));
             }
         }
-        Known::Failed => silent.push("Users"),
+        Known::Failed => silent.push(t("Users")),
         Known::Waiting => {}
     }
     match &f.mail_log {
         Known::Got(log) => {
             if let Some(e) = log.first().filter(|e| f.admin.mail.settings.enabled && !e.sent) {
-                let why = if e.why.is_empty() { "no reason given".to_string() } else { e.why.clone() };
-                out.push(problem(format!("The last mail failed: {why}."), "mail", "Open e-mail"));
+                let why = if e.why.is_empty() { t("no reason given").to_string() } else { e.why.clone() };
+                out.push(problem(tf("The last mail failed: {why}.", &[("why", &why)]), "mail", t("Open e-mail")));
             }
         }
-        Known::Failed => silent.push("E-mail"),
+        Known::Failed => silent.push(t("E-mail")),
         Known::Waiting => {}
     }
     match &f.search {
         Known::Got(s) => {
             if s.meaning.on && !s.meaning.trouble.is_empty() {
-                out.push(problem(format!("Search by meaning: {}", s.meaning.trouble), "search", "Open search"));
+                out.push(problem(tf("Search by meaning: {trouble}", &[("trouble", &s.meaning.trouble)]), "search", t("Open search")));
             }
         }
-        Known::Failed => silent.push("Search"),
+        Known::Failed => silent.push(t("Search")),
         Known::Waiting => {}
     }
     if let Known::Failed = f.links {
-        silent.push("Sharing links");
+        silent.push(t("Sharing links"));
     }
     // Notices.
     if let Some(n) = f.newest.filter(|n| *n != f.version) {
-        out.push(notice(format!("Version {n} is out."), "settings", "Open My settings"));
+        out.push(notice(tf("Version {n} is out.", &[("n", &n)]), "settings", t("Open My settings")));
     }
     let ending = f.admin.users.iter().filter(|u| !u.ended && !u.ends_on.is_empty() && u.ends_on.as_str() >= f.today.as_str() && u.ends_on.as_str() <= f.week.as_str()).count();
     if ending > 0 {
-        out.push(notice(format!("{} within a week.", if ending == 1 { "1 account ends".to_string() } else { format!("{ending} accounts end") }), "people", "Open users"));
+        out.push(notice(tn(ending, "1 account ends within a week.", "{n} accounts end within a week."), "people", t("Open users")));
     }
     if let Known::Got(e) = &f.encryption {
         if e.earlier_needed && !e.earlier_missing {
-            out.push(notice("Some files still use the earlier key.".into(), "encryption", "Open encryption"));
+            out.push(notice(t("Some files still use the earlier key.").into(), "encryption", t("Open encryption")));
         }
     }
     if let Known::Got(v) = &f.users {
         if !v.to_apply.is_empty() {
-            out.push(notice(format!("{} the default place for new users would now put elsewhere.", plural(v.to_apply.len(), "person has files", "people have files")), "people", "Open users"));
+            out.push(notice(tn(v.to_apply.len(), "1 person has files the default place for new users would now put elsewhere.", "{n} people have files the default place for new users would now put elsewhere."), "people", t("Open users")));
         }
     }
     if !silent.is_empty() {
-        out.push(notice(format!("Some states are not known: {} didn't answer.", silent.join(", ")), "start", ""));
+        out.push(notice(tf("Some states are not known: {list} didn't answer.", &[("list", &silent.join(", "))]), "start", ""));
     }
     out.sort_by_key(|l| !l.problem);
     out
@@ -200,135 +192,135 @@ pub struct Tile {
 /// The nine tiles, each a line or two of how an area stands.
 pub fn tiles(f: &Facts) -> Vec<Tile> {
     let a = f.admin;
-    let not_known = || "not known".to_string();
+    let not_known = || t("not known").to_string();
     let mut out = Vec::new();
     // Users.
     let admins = a.users.iter().filter(|u| u.admin).count();
     let off = a.users.iter().filter(|u| u.disabled).count();
     let ended = a.users.iter().filter(|u| u.ended).count();
-    let mut small = vec![plural(admins, "admin", "admins")];
+    let mut small = vec![tn(admins, "1 admin", "{n} admins")];
     if off > 0 {
-        small.push(format!("{off} disabled"));
+        small.push(tf("{n} disabled", &[("n", &off)]));
     }
     if ended > 0 {
-        small.push(format!("{ended} expired"));
+        small.push(tf("{n} expired", &[("n", &ended)]));
     }
-    out.push(Tile { page: "people", caption: "Users", big: plural(a.users.len(), "user", "users"), small: small.join(" · "), dot: None });
+    out.push(Tile { page: "people", caption: t("Users"), big: tn(a.users.len(), "1 user", "{n} users"), small: small.join(" · "), dot: None });
     // Sign-in.
-    let ways: Vec<&str> = [(true, "Password"), (a.provider.enabled, "OIDC"), (a.directory.settings.enabled, "LDAP")].iter().filter(|w| w.0).map(|w| w.1).collect();
+    let ways: Vec<&str> = [(true, t("Password")), (a.provider.enabled, "OIDC"), (a.directory.settings.enabled, "LDAP")].iter().filter(|w| w.0).map(|w| w.1).collect();
     let big = match ways.as_slice() {
-        [one] => format!("{one} only"),
-        [a, b] => format!("{a} and {b}"),
+        [one] => tf("{way} only", &[("way", one)]),
+        [a, b] => tf("{a} and {b}", &[("a", a), ("b", b)]),
         more => more.join(", "),
     };
     let mut small = Vec::new();
     if !a.provider.enabled {
-        small.push("OIDC off".to_string());
+        small.push(t("OIDC off").to_string());
     }
     if !a.directory.settings.enabled {
-        small.push("LDAP off".to_string());
+        small.push(t("LDAP off").to_string());
     }
     if (a.provider.enabled && a.provider.create_accounts) || (a.directory.settings.enabled && a.directory.settings.create_accounts) {
-        small.push("accounts made at first sign-in".to_string());
+        small.push(t("accounts made at first sign-in").to_string());
     }
-    out.push(Tile { page: "sign-in", caption: "Sign-in", big, small: small.join(" · "), dot: None });
+    out.push(Tile { page: "sign-in", caption: t("Sign-in"), big, small: small.join(" · "), dot: None });
     // Shared sections.
     let only = a.sections.iter().filter(|s| !s.everyone).count();
     let enc = a.sections.iter().filter(|s| s.encrypt).count();
     let mut small = Vec::new();
     if only > 0 {
-        small.push(format!("{only} only for groups"));
+        small.push(tf("{n} only for groups", &[("n", &only)]));
     }
     if enc > 0 {
-        small.push(format!("{enc} encrypted"));
+        small.push(tf("{n} encrypted", &[("n", &enc)]));
     }
-    out.push(Tile { page: "sections", caption: "Shared sections", big: plural(a.sections.len(), "section", "sections"), small: small.join(" · "), dot: None });
+    out.push(Tile { page: "sections", caption: t("Shared sections"), big: tn(a.sections.len(), "1 section", "{n} sections"), small: small.join(" · "), dot: None });
     // External storage.
     let (small, dot) = match &f.encryption {
         Known::Got(e) => {
             let away = e.places.iter().filter(|p| p.away && p.kind != "Section").count();
             if away > 0 {
-                (format!("{away} can't be reached"), Some(true))
+                (tf("{n} can't be reached", &[("n", &away)]), Some(true))
             } else {
-                ("All can be reached".to_string(), None)
+                (t("All can be reached").to_string(), None)
             }
         }
         _ => (String::new(), None),
     };
     let small = if a.mounts.is_empty() { String::new() } else { small };
-    out.push(Tile { page: "mounts", caption: "External storage", big: plural(a.mounts.len(), "connection", "connections"), small, dot });
+    out.push(Tile { page: "mounts", caption: t("External storage"), big: tn(a.mounts.len(), "1 connection", "{n} connections"), small, dot });
     // Sharing links.
     let (big, small) = match &f.links {
         Known::Got(l) => {
             let live = l.iter().filter(|l| !l.ended).count();
             let never = l.iter().filter(|l| !l.ended && l.ends.is_none()).count();
-            let big = if f.sharing { format!("On · {}", plural(live, "link", "links")) } else { "Off".to_string() };
-            (big, if never > 0 { format!("{never} never expire{}", if never == 1 { "s" } else { "" }) } else { String::new() })
+            let big = if f.sharing { tn(live, "On · 1 link", "On · {n} links") } else { t("Off").to_string() };
+            (big, if never > 0 { tn(never, "1 never expires", "{n} never expire") } else { String::new() })
         }
-        _ => (if f.sharing { "On".to_string() } else { "Off".to_string() }, String::new()),
+        _ => (if f.sharing { t("On").to_string() } else { t("Off").to_string() }, String::new()),
     };
-    out.push(Tile { page: "links", caption: "Sharing links", big, small, dot: None });
+    out.push(Tile { page: "links", caption: t("Sharing links"), big, small, dot: None });
     // Encryption.
     let (big, small, dot) = match &f.encryption {
         Known::Got(e) => {
             let (big, dot) = match e.key {
-                KeyState::Given => ("Key given", Some(false)),
-                KeyState::None => ("No key", None),
-                KeyState::Wrong => ("Wrong key", Some(true)),
+                KeyState::Given => (t("Key given"), Some(false)),
+                KeyState::None => (t("No key"), None),
+                KeyState::Wrong => (t("Wrong key"), Some(true)),
             };
             let on = e.places.iter().filter(|p| p.encrypt).count();
-            (big.to_string(), format!("{on} of {} encrypted", plural(e.places.len(), "place", "places")), dot)
+            (big.to_string(), tnf(e.places.len(), "{on} of 1 place encrypted", "{on} of {n} places encrypted", &[("on", &on)]), dot)
         }
         Known::Failed => (not_known(), String::new(), None),
         Known::Waiting => ("…".to_string(), String::new(), None),
     };
-    out.push(Tile { page: "encryption", caption: "Encryption", big, small, dot });
+    out.push(Tile { page: "encryption", caption: t("Encryption"), big, small, dot });
     // Search.
     let (big, small, dot) = match &f.search {
         Known::Got(s) => {
-            let big = if !s.on { "Full-text off" } else if s.ready { "Full-text on" } else { "Full-text on, indexing" };
+            let big = if !s.on { t("Full-text off") } else if s.ready { t("Full-text on") } else { t("Full-text on, indexing") };
             let trouble = s.meaning.on && !s.meaning.trouble.is_empty();
-            let small = if trouble { "By meaning failing" } else if s.meaning.on { "By meaning on" } else { "By meaning off" };
+            let small = if trouble { t("By meaning failing") } else if s.meaning.on { t("By meaning on") } else { t("By meaning off") };
             (big.to_string(), small.to_string(), trouble.then_some(true))
         }
         Known::Failed => (not_known(), String::new(), None),
         Known::Waiting => ("…".to_string(), String::new(), None),
     };
-    out.push(Tile { page: "search", caption: "Search", big, small, dot });
+    out.push(Tile { page: "search", caption: t("Search"), big, small, dot });
     // E-mail.
     let on = a.mail.settings.enabled;
     let failed = f.mail_log.got().is_some_and(|l| l.first().is_some_and(|e| !e.sent)) && on;
     let small = match &f.mail_log {
         Known::Got(l) => match l.first() {
-            Some(e) if !e.sent => "Last mail failed".to_string(),
-            Some(_) => "Last mail sent".to_string(),
-            None => "Nothing sent yet".to_string(),
+            Some(e) if !e.sent => t("Last mail failed").to_string(),
+            Some(_) => t("Last mail sent").to_string(),
+            None => t("Nothing sent yet").to_string(),
         },
         _ => String::new(),
     };
-    out.push(Tile { page: "mail", caption: "E-mail", big: if on { "On".into() } else { "Off".into() }, small: if on { small } else { String::new() }, dot: if failed { Some(true) } else { on.then_some(false) } });
+    out.push(Tile { page: "mail", caption: t("E-mail"), big: if on { t("On").into() } else { t("Off").into() }, small: if on { small } else { String::new() }, dot: if failed { Some(true) } else { on.then_some(false) } });
     // Features.
     let n_on = f.features.iter().filter(|x| x.1).count();
-    let offs: Vec<String> = f.features.iter().filter(|x| !x.1).map(|x| format!("{} off", x.0)).collect();
+    let offs: Vec<String> = f.features.iter().filter(|x| !x.1).map(|x| tf("{name} off", &[("name", &look(x.0))])).collect();
     let mut small = offs.join(" · ");
     if a.no_member_homes {
-        small = if small.is_empty() { "No own files for members".into() } else { format!("{small} · no own files for members") };
+        small = if small.is_empty() { t("No own files for members").into() } else { tf("{list} · no own files for members", &[("list", &small)]) };
     }
-    out.push(Tile { page: "features", caption: "Features", big: format!("{n_on} of {} on", f.features.len()), small, dot: None });
+    out.push(Tile { page: "features", caption: t("Features"), big: tf("{on} of {all} on", &[("on", &n_on), ("all", &f.features.len())]), small, dot: None });
     out
 }
 
 /// The line under the title: the version, the newest, and how many settings the environment gives.
 pub fn head_line(f: &Facts) -> String {
     let newest = match f.newest {
-        None => "newest version not known".to_string(),
-        Some(n) if n == f.version => format!("newest {n}"),
-        Some(n) => format!("{n} is out"),
+        None => t("newest version not known").to_string(),
+        Some(n) if n == f.version => tf("newest {version}", &[("version", &n)]),
+        Some(n) => tf("{version} is out", &[("version", &n)]),
     };
-    let mut s = format!("Fileflop {} · {newest}", f.version);
+    let mut s = tf("Fileflop {version} · {newest}", &[("version", &f.version), ("newest", &newest)]);
     let env = f.admin.env.set.len() + f.admin.env.places.len();
     if env > 0 {
-        s.push_str(&format!(" · {}", if env == 1 { "1 setting comes from the environment".to_string() } else { format!("{env} settings come from the environment") }));
+        s.push_str(&format!(" · {}", tn(env, "1 setting comes from the environment", "{n} settings come from the environment")));
     }
     s
 }
@@ -407,9 +399,9 @@ impl FileflopApp {
         let lines = self.with_facts(ui, true, needs);
         let problems = lines.iter().filter(|l| l.problem).count();
         Some(match lines.len() {
-            0 => ("All well", pal.good),
-            1 => ("1 needs you", if problems > 0 { pal.danger } else { pal.subtle }),
-            n => (if n == 2 { "2 need you" } else if n == 3 { "3 need you" } else { "Several need you" }, if problems > 0 { pal.danger } else { pal.subtle }),
+            0 => (t("All well"), pal.good),
+            1 => (t("1 needs you"), if problems > 0 { pal.danger } else { pal.subtle }),
+            n => (if n == 2 { t("2 need you") } else if n == 3 { t("3 need you") } else { t("Several need you") }, if problems > 0 { pal.danger } else { pal.subtle }),
         })
     }
 
@@ -423,7 +415,7 @@ impl FileflopApp {
         let mut go: Option<(&'static str, Option<&'static str>)> = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-            for (words, page, adding) in [("New user", "people", "people"), ("New shared section", "sections", "sections"), ("New external storage", "mounts", "mounts")] {
+            for (words, page, adding) in [(t("New user"), "people", "people"), (t("New shared section"), "sections", "sections"), (t("New external storage"), "mounts", "mounts")] {
                 if soft_button(ui, words, Some(Icon::Plus), &pal, false).clicked() {
                     go = Some((page, Some(adding)));
                 }
@@ -433,7 +425,7 @@ impl FileflopApp {
         if !lines.is_empty() {
             card(ui, &pal, |ui| {
                 ui.set_min_width(ui.available_width());
-                caption(ui, "Needs you", &pal);
+                caption(ui, t("Needs you"), &pal);
                 ui.add_space(6.0);
                 let narrow = ui.available_width() < 520.0;
                 for (n, l) in lines.iter().enumerate() {
@@ -493,9 +485,9 @@ impl FileflopApp {
 fn disk_card(ui: &mut Ui, d: Disk, pal: &Pal) {
     card(ui, pal, |ui| {
         ui.set_min_width(ui.available_width());
-        caption(ui, "Disk of the data folder", pal);
+        caption(ui, t("Disk of the data folder"), pal);
         ui.add_space(4.0);
-        ui.label(RichText::new(format!("{} free of {}", human_size(d.free), human_size(d.total))).font(font(15.5)).color(pal.text));
+        ui.label(RichText::new(tf("{free} free of {total}", &[("free", &human_size(d.free)), ("total", &human_size(d.total))])).font(font(15.5)).color(pal.text));
         ui.add_space(6.0);
         let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::hover());
         let used = (1.0 - d.free as f32 / d.total.max(1) as f32).clamp(0.0, 1.0);

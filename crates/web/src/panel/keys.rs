@@ -2,7 +2,7 @@
 //! what to copy) and "API keys" (for scripts), and the control panel's page of everyone's keys. A key itself is
 //! only ever in the box right after it was made, and is forgotten when the box is closed.
 
-use crate::lang::tl;
+use crate::lang::{t, tf, tl, tn};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::{font, mono, Pal};
@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "keys", title: tl("API keys"), line: tl("Keys people made for scripts and other programs. Revoke one to shut its program out."), icon: Icon::Key, draw: FileflopApp::keys_page,
     kind: super::Kind::List,
-    words: &[("", &["Revoke the key", "My settings", "Find a key or person", "Last used", "Expires"])],
+    words: &[("", &[tl("Revoke the key"), tl("My settings"), tl("Find a key or person"), tl("Last used"), tl("Expires")])],
     env: &[],
     tag: None,
     unsaved: None,
@@ -30,7 +30,7 @@ const AGAIN_WAITING: f64 = 5.0;
 /// Frames a card that was just turned is brought into sight in.
 const COME: u8 = 3;
 /// Beside a command with the real key in it.
-const IN_YOUR_TERMINAL: &str = "Run this in your own terminal. Don't paste it into a chat with an agent: the key then stays in the chat history.";
+const IN_YOUR_TERMINAL: &str = tl("Run this in your own terminal. Don't paste it into a chat with an agent: the key then stays in the chat history.");
 
 /// Which agent is being connected: each has its own way to be told of a server.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -42,7 +42,7 @@ enum Agent {
 }
 
 impl Agent {
-    const ALL: [(&'static str, &'static str); 3] = [("claude", "Claude Code"), ("codex", "Codex"), ("other", "Another agent")];
+    const ALL: [(&'static str, &'static str); 3] = [("claude", "Claude Code"), ("codex", "Codex"), ("other", tl("Another agent"))];
 
     fn id(self) -> &'static str {
         Self::ALL[self as usize].0
@@ -123,13 +123,13 @@ struct Looking {
 fn sees(l: &KeyLimit, change: bool) -> String {
     let mut v: Vec<String> = Vec::new();
     if l.pads {
-        v.push("the Scratchpad".into());
+        v.push(t("the Scratchpad").into());
     }
     v.extend(l.places.iter().map(|p| if p.path == "/" { p.name.clone() } else { format!("{} {}", p.name, p.path) }));
     if l.mixed(change) {
-        v = v.into_iter().zip(l.writes(change)).map(|(name, writes)| format!("{name} ({})", if writes { "read and write" } else { "read" })).collect();
+        v = v.into_iter().zip(l.writes(change)).map(|(name, writes)| tf("{name} ({access})", &[("name", &name), ("access", &if writes { t("read and write") } else { t("read") })])).collect();
     }
-    format!("Sees only: {}", v.join(", "))
+    tf("Sees only: {list}", &[("list", &v.join(", "))])
 }
 
 /// The command that connects Claude Code to this Fileflop, in all of the person's projects. Every place that shows
@@ -202,19 +202,19 @@ fn kept(ui: &Ui, key: &str, who: &str) -> Arc<Mutex<KeysView>> {
 
 /// "Made 3 days ago  ·  last used 2 hours ago  ·  works until 2027-03-31  ·  ffk_3fa9…"
 fn line_of(k: &KeyInfo) -> String {
-    let used = if k.last_used == 0 { "never used".to_string() } else { format!("last used {}", human_time(k.last_used)) };
-    let until = if k.last_day.is_empty() { "never expires".to_string() } else { format!("expires {}", k.last_day) };
-    format!("Made {}  ·  {used}  ·  {until}  ·  {}…", human_time(k.made), k.start)
+    let used = if k.last_used == 0 { t("never used").to_string() } else { tf("last used {when}", &[("when", &human_time(k.last_used))]) };
+    let until = if k.last_day.is_empty() { t("never expires").to_string() } else { tf("expires {day}", &[("day", &k.last_day)]) };
+    tf("Made {made}  ·  {used}  ·  {until}  ·  {start}…", &[("made", &human_time(k.made)), ("used", &used), ("until", &until), ("start", &k.start)])
 }
 
 /// The columns of the control panel's table of keys, and which go first when the room is short.
 const KEY_COLS: [TableCol; 6] = [
-    TableCol { label: "Person", width: 110.0, grow: false },
-    TableCol { label: "Can", width: 110.0, grow: false },
-    TableCol { label: "Last used", width: 110.0, grow: false },
-    TableCol { label: "Expires", width: 100.0, grow: false },
-    TableCol { label: "Made", width: 100.0, grow: false },
-    TableCol { label: "Starts", width: 80.0, grow: false },
+    TableCol { label: tl("Person"), width: 110.0, grow: false },
+    TableCol { label: tl("Can"), width: 110.0, grow: false },
+    TableCol { label: tl("Last used"), width: 110.0, grow: false },
+    TableCol { label: tl("Expires"), width: 100.0, grow: false },
+    TableCol { label: tl("Made"), width: 100.0, grow: false },
+    TableCol { label: tl("Starts"), width: 80.0, grow: false },
 ];
 const KEY_DROP: [usize; 6] = [5, 4, 3, 1, 2, 0];
 
@@ -223,7 +223,7 @@ fn cell_value(i: usize, k: &KeyInfo) -> String {
     match i {
         0 => k.owner.clone(),
         1 => kind_of(k).to_string(),
-        2 => if k.last_used == 0 { "never".to_string() } else { human_time(k.last_used) },
+        2 => if k.last_used == 0 { t("never").to_string() } else { human_time(k.last_used) },
         3 => if k.last_day.is_empty() { "—".to_string() } else { k.last_day.clone() },
         4 => human_time(k.made),
         _ => format!("{}…", k.start),
@@ -232,11 +232,11 @@ fn cell_value(i: usize, k: &KeyInfo) -> String {
 
 fn kind_of(k: &KeyInfo) -> &'static str {
     if k.limit.as_ref().is_some_and(|l| l.mixed(k.change)) {
-        "mixed access"
+        t("mixed access")
     } else if k.change {
-        "read and write"
+        t("read and write")
     } else {
-        "read only"
+        t("read only")
     }
 }
 
@@ -256,14 +256,14 @@ fn key_row(ui: &mut Ui, k: &KeyInfo, view: &mut KeysView, pal: &Pal) -> bool {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         if view.ending.as_deref() == Some(k.id.as_str()) {
-            if soft_button(ui, "Revoke the key", Some(Icon::Trash), pal, true).clicked() {
+            if soft_button(ui, t("Revoke the key"), Some(Icon::Trash), pal, true).clicked() {
                 end = true;
             }
-            if soft_button(ui, "Cancel", None, pal, false).clicked() {
+            if soft_button(ui, t("Cancel"), None, pal, false).clicked() {
                 view.ending = None;
             }
-            small(ui, "A program using it is refused from then on. This can't be undone.", pal);
-        } else if soft_button(ui, "Revoke", None, pal, true).clicked() {
+            small(ui, t("A program using it is refused from then on. This can't be undone."), pal);
+        } else if soft_button(ui, t("Revoke"), None, pal, true).clicked() {
             view.ending = Some(k.id.clone());
         }
     });
@@ -294,11 +294,11 @@ enum RowButton {
 fn access_row(ui: &mut Ui, id: &str, icon: Icon, name: &str, now: Option<bool>, writable: bool, button: RowButton, pal: &Pal) -> (Option<Option<bool>>, bool) {
     let mut choices: Vec<(&str, &str)> = Vec::new();
     if button != RowButton::Away {
-        choices.push(("no", "No access"));
+        choices.push(("no", t("No access")));
     }
-    choices.push(("read", "Read"));
+    choices.push(("read", t("Read")));
     if writable {
-        choices.push(("write", "Read and write"));
+        choices.push(("write", t("Read and write")));
     }
     let current = match now {
         None => "no",
@@ -321,8 +321,8 @@ fn access_row(ui: &mut Ui, id: &str, icon: Icon, name: &str, now: Option<bool>, 
         let choose = |ui: &mut Ui| segmented_line(ui, &choices, current, pal);
         let press = |ui: &mut Ui| match button {
             RowButton::None => false,
-            RowButton::Folder => soft_button(ui, "Folder…", Some(Icon::Plus), pal, false).on_hover_text("Choose a folder in it, with its own access").clicked(),
-            RowButton::Away => action_button(ui, Icon::Close, "Take this folder out of the key", pal).clicked(),
+            RowButton::Folder => soft_button(ui, t("Folder…"), Some(Icon::Plus), pal, false).on_hover_text(t("Choose a folder in it, with its own access")).clicked(),
+            RowButton::Away => action_button(ui, Icon::Close, t("Take this folder out of the key"), pal).clicked(),
         };
         let room = ui.available_width();
         if room >= 520.0 {
@@ -373,12 +373,12 @@ fn set_access(l: &mut KeyLimit, root: &str, name: &str, path: &str, to: Option<b
 
 /// What an agent's key may do with the Scratchpad, each place, and folders chosen in a place.
 fn limit_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look: &mut Option<(String, String)>, pal: &Pal) {
-    small(ui, "Each thing has its own access. A folder you add keeps its own, whatever its place has.", pal);
+    small(ui, t("Each thing has its own access. A folder you add keeps its own, whatever its place has."), pal);
     ui.add_space(4.0);
     ui.spacing_mut().item_spacing.y = 4.0;
     if may_pad {
         let now = v.limit.pads.then(|| v.limit.pads_change.unwrap_or(false));
-        if let (Some(to), _) = access_row(ui, "pads", Icon::Pencil, "Scratchpad", now, true, RowButton::None, pal) {
+        if let (Some(to), _) = access_row(ui, "pads", Icon::Pencil, t("Scratchpad"), now, true, RowButton::None, pal) {
             v.limit.pads = to.is_some();
             v.limit.pads_change = to;
         }
@@ -430,11 +430,11 @@ fn choose_folder(ui: &mut Ui, v: &mut KeysView, o: &Offer, look: &mut Option<(St
     let mut done = false;
     Frame::new().fill(pal.card).stroke(Stroke::new(1.0, pal.border)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(8)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.add(egui::Label::new(RichText::new(if path == "/" { "Open the folder to add".to_string() } else { path.clone() }).font(font(13.0)).color(pal.text)).wrap());
+        ui.add(egui::Label::new(RichText::new(if path == "/" { t("Open the folder to add").to_string() } else { path.clone() }).font(font(13.0)).color(pal.text)).wrap());
         match (&l.folders, &l.error) {
             (_, Some(e)) => note(ui, e, true, pal),
-            (None, None) => small(ui, "Reading…", pal),
-            (Some(f), None) if f.is_empty() => small(ui, "No folders in here.", pal),
+            (None, None) => small(ui, t("Reading…"), pal),
+            (Some(f), None) if f.is_empty() => small(ui, t("No folders in here."), pal),
             (Some(f), None) => {
                 egui::ScrollArea::vertical().id_salt("key-folders").max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
                     for name in f {
@@ -449,19 +449,19 @@ fn choose_folder(ui: &mut Ui, v: &mut KeysView, o: &Offer, look: &mut Option<(St
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if path != "/" {
-                if primary_button(ui, "Add this folder", Some(Icon::Check), None).clicked() {
+                if primary_button(ui, t("Add this folder"), Some(Icon::Check), None).clicked() {
                     // (It starts as read only; one that was there keeps what it has.)
                     if !v.limit.places.iter().any(|p| p.root == o.id && p.path == path) {
                         set_access(&mut v.limit, &o.id, &o.name, &path, Some(false));
                     }
                     done = true;
                 }
-                if soft_button(ui, "Up", Some(Icon::Up), pal, false).clicked() {
+                if soft_button(ui, t("Up"), Some(Icon::Up), pal, false).clicked() {
                     let up = path.rsplit_once('/').map(|(p, _)| p).filter(|p| !p.is_empty()).unwrap_or("/");
                     *look = Some((root.clone(), up.to_string()));
                 }
             }
-            if soft_button(ui, "Cancel", None, pal, false).clicked() {
+            if soft_button(ui, t("Cancel"), None, pal, false).clicked() {
                 done = true;
             }
         });
@@ -516,16 +516,16 @@ impl KeysView {
 
 /// The form of a new key: an agent's (what it may see, each thing with its own access) or a script's.
 fn key_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look: &mut Option<(String, String)>, ops: &mut Vec<KeyOp>, pal: &Pal) {
-    ui.label(RichText::new(if v.script { "New API key" } else { "Connect an agent" }).font(font(16.0)).color(pal.text));
-    small(ui, if v.script { "For a script or program. For an AI agent, use \"Connect an agent\" instead." } else { "It can't delete, move or share anything. Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses." }, pal);
+    ui.label(RichText::new(if v.script { t("New API key") } else { t("Connect an agent") }).font(font(16.0)).color(pal.text));
+    small(ui, if v.script { t("For a script or program. For an AI agent, use \"Connect an agent\" instead.") } else { t("It can't delete, move or share anything. Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses.") }, pal);
     ui.add_space(8.0);
     if let Some(e) = &v.error {
         note(ui, e, true, pal);
         ui.add_space(4.0);
     }
     if !v.script {
-        ui.label(RichText::new("Which agent").font(font(12.5)).color(pal.subtle));
-        if let Some(pick) = segmented(ui, &Agent::ALL, v.agent.id(), pal) {
+        ui.label(RichText::new(t("Which agent")).font(font(12.5)).color(pal.subtle));
+        if let Some(pick) = segmented(ui, &Agent::ALL.map(|(i, n)| (i, crate::lang::look(n))), v.agent.id(), pal) {
             // (A name the person typed stays.)
             let untouched = v.name.trim().is_empty() || v.name == free_name(v.agent, &v.keys);
             v.agent = Agent::from_id(&pick);
@@ -535,30 +535,30 @@ fn key_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look
         }
         ui.add_space(6.0);
     }
-    field(ui, "Name", &mut v.name, false, if v.script { "Backup script" } else { v.agent.key_name() }, pal);
+    field(ui, t("Name"), &mut v.name, false, if v.script { t("Backup script") } else { v.agent.key_name() }, pal);
     ui.add_space(6.0);
-    ui.label(RichText::new(if v.script { "What it may do" } else { "What it may see and do" }).font(font(12.5)).color(pal.subtle));
+    ui.label(RichText::new(if v.script { t("What it may do") } else { t("What it may see and do") }).font(font(12.5)).color(pal.subtle));
     if v.script {
         let current = if v.change { "change" } else { "look" };
-        if let Some(pick) = segmented(ui, &[("look", "Read"), ("change", "Read and write")], current, pal) {
+        if let Some(pick) = segmented(ui, &[("look", t("Read")), ("change", t("Read and write"))], current, pal) {
             v.change = pick == "change";
         }
-        small(ui, "With everything you see.", pal);
+        small(ui, t("With everything you see."), pal);
     } else {
         limit_form(ui, v, places, may_pad, look, pal);
     }
     ui.add_space(6.0);
-    date_field(ui, "Expires", &mut v.last_day, "Never", pal);
+    date_field(ui, t("Expires"), &mut v.last_day, t("Never"), pal);
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         // (Not while a folder is being chosen: the key would be without it.)
         if !v.script && v.looking.is_some() {
-            small(ui, "Choose the folder first, or cancel that.", pal);
-        } else if primary_button(ui, if v.script { "Make the key" } else { "Continue" }, None, None).clicked() {
+            small(ui, t("Choose the folder first, or cancel that."), pal);
+        } else if primary_button(ui, if v.script { t("Make the key") } else { t("Continue") }, None, None).clicked() {
             ops.push(KeyOp::Make { name: v.name.clone(), change: v.script && v.change, last_day: v.last_day.clone(), limit: (!v.script).then(|| v.limit.clone()) });
         }
-        if soft_button(ui, "Cancel", None, pal, false).clicked() {
+        if soft_button(ui, t("Cancel"), None, pal, false).clicked() {
             v.making = false;
             v.looking = None;
             v.error = None;
@@ -569,7 +569,7 @@ fn key_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look
 /// How a script uses a key: the header, and a few requests to start from.
 fn script_help(ui: &mut Ui, v: &mut KeysView, base: &str, pal: &Pal) {
     ui.add_space(10.0);
-    if soft_button(ui, if v.help { "Hide how to use a key" } else { "How to use a key" }, if v.help { None } else { Some(Icon::Down) }, pal, false).clicked() {
+    if soft_button(ui, if v.help { t("Hide how to use a key") } else { t("How to use a key") }, if v.help { None } else { Some(Icon::Down) }, pal, false).clicked() {
         v.help = !v.help;
     }
     if !v.help {
@@ -581,15 +581,15 @@ fn script_help(ui: &mut Ui, v: &mut KeysView, base: &str, pal: &Pal) {
         ui.add_space(4.0);
         code_lines(ui, lines, pal);
     };
-    part(ui, "A script sends the key in one header with every request. This lists your places:", &[format!("curl -H \"Authorization: Bearer ffk_…\" {base}/api/state")]);
-    part(ui, "What is in a folder, and a file itself (the place is an id from the answer above):", &[format!("{base}/api/list?root=<place>&path=/"), format!("{base}/api/file?root=<place>&path=/notes.txt&mode=download")]);
+    part(ui, t("A script sends the key in one header with every request. This lists your places:"), &[format!("curl -H \"Authorization: Bearer ffk_…\" {base}/api/state")]);
+    part(ui, t("What is in a folder, and a file itself (the place is an id from the answer above):"), &[format!("{base}/api/list?root=<place>&path=/"), format!("{base}/api/file?root=<place>&path=/notes.txt&mode=download")]);
     part(
         ui,
-        "A change is a POST that also carries the header X-Fileflop: 1, and needs a key that may change things. This uploads a file:",
+        t("A change is a POST that also carries the header X-Fileflop: 1, and needs a key that may change things. This uploads a file:"),
         &[format!("curl -X POST -H \"Authorization: Bearer ffk_…\" -H \"X-Fileflop: 1\" --data-binary @notes.txt \"{base}/api/upload?root=<place>&dir=/&name=notes.txt\"")],
     );
     ui.add_space(8.0);
-    small(ui, "Every request is described in docs/API.md, which comes with Fileflop.", pal);
+    small(ui, t("Every request is described in docs/API.md, which comes with Fileflop."), pal);
 }
 
 impl FileflopApp {
@@ -651,7 +651,7 @@ impl FileflopApp {
                 }
             };
             if ended {
-                app.toast("Key revoked");
+                app.toast(t("Key revoked"));
             }
             if all {
                 app.ask_keys(&v, true, now);
@@ -693,7 +693,7 @@ impl FileflopApp {
         let places: Vec<Offer> = self
             .state
             .as_ref()
-            .map(|s| s.roots.iter().map(|r| Offer { id: r.id.clone(), name: if r.owner.is_empty() { r.name.clone() } else { format!("{} ({}'s)", r.name, r.owner) }, writable: r.writable && may_write }).collect())
+            .map(|s| s.roots.iter().map(|r| Offer { id: r.id.clone(), name: if r.owner.is_empty() { r.name.clone() } else { tf("{place} ({owner}'s)", &[("place", &r.name), ("owner", &r.owner)]) }, writable: r.writable && may_write }).collect())
             .unwrap_or_default();
         let may_pad = self.may().pad;
         let base = self.own_address();
@@ -803,12 +803,12 @@ impl FileflopApp {
     fn new_agent_key(&mut self, ui: &mut Ui, v: &mut KeysView, base: &str, key: &str) {
         let pal = self.pal;
         let info = v.keys.iter().find(|k| key.starts_with(&k.start)).cloned();
-        let name = info.as_ref().map(|k| k.name.clone()).unwrap_or_else(|| "the agent".into());
+        let name = info.as_ref().map(|k| k.name.clone()).unwrap_or_else(|| t("the agent").into());
         let come = info.is_some_and(|k| k.last_used != 0);
-        ui.add(egui::Label::new(RichText::new(if come { format!("{name} is connected") } else { format!("Connect {name}") }).font(font(16.0)).color(pal.text)).wrap());
-        small(ui, if come { "It has used its key. You can close this." } else { "Its key is made. It is shown only now, so copy what you need before you close this." }, &pal);
+        ui.add(egui::Label::new(RichText::new(if come { tf("{name} is connected", &[("name", &name)]) } else { tf("Connect {name}", &[("name", &name)]) }).font(font(16.0)).color(pal.text)).wrap());
+        small(ui, if come { t("It has used its key. You can close this.") } else { t("Its key is made. It is shown only now, so copy what you need before you close this.") }, &pal);
         ui.add_space(10.0);
-        if let Some(pick) = segmented(ui, &Agent::ALL, v.agent.id(), &pal) {
+        if let Some(pick) = segmented(ui, &Agent::ALL.map(|(i, n)| (i, crate::lang::look(n))), v.agent.id(), &pal) {
             v.agent = Agent::from_id(&pick);
         }
         ui.add_space(6.0);
@@ -817,33 +817,33 @@ impl FileflopApp {
             if let Some(command) = v.agent.command(base, key) {
                 code_lines(ui, std::slice::from_ref(&command), &pal);
                 ui.add_space(6.0);
-                small(ui, IN_YOUR_TERMINAL, &pal);
+                small(ui, crate::lang::look(IN_YOUR_TERMINAL), &pal);
                 ui.add_space(6.0);
-                if primary_button(ui, "Copy the command", Some(Icon::Copy), None).clicked() {
+                if primary_button(ui, t("Copy the command"), Some(Icon::Copy), None).clicked() {
                     ui.ctx().copy_text(command);
-                    self.toast("Command copied. Run it in your own terminal.");
+                    self.toast(t("Command copied. Run it in your own terminal."));
                 }
                 ui.add_space(6.0);
                 small(
                     ui,
                     if v.agent == Agent::Codex {
-                        "Then start Codex, again if it is open, and ask: \"list my Fileflop pads\". The command is for macOS and Linux; on Windows choose \"Another agent\"."
+                        t("Then start Codex, again if it is open, and ask: \"list my Fileflop pads\". The command is for macOS and Linux; on Windows choose \"Another agent\".")
                     } else {
-                        "Then start Claude Code and ask: \"list my Fileflop pads\". If it is already open, use /mcp in it, or start it again."
+                        t("Then start Claude Code and ask: \"list my Fileflop pads\". If it is already open, use /mcp in it, or start it again.")
                     },
                     &pal,
                 );
                 return;
             }
-            small(ui, "Paste this setup in your agent's chat: it connects itself. The key is in it and stays in that chat, also with the company whose model the agent uses.", &pal);
+            small(ui, t("Paste this setup in your agent's chat: it connects itself. The key is in it and stays in that chat, also with the company whose model the agent uses."), &pal);
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-                if primary_button(ui, "Copy the setup with the key", Some(Icon::Copy), None).clicked() {
+                if primary_button(ui, t("Copy the setup with the key"), Some(Icon::Copy), None).clicked() {
                     ui.ctx().copy_text(setup_text(base, key));
-                    self.toast("Setup copied, with the key in it. Paste it in your agent.");
+                    self.toast(t("Setup copied, with the key in it. Paste it in your agent."));
                 }
-                if soft_button(ui, if v.setup { "Hide the setup" } else { "Read it first" }, if v.setup { None } else { Some(Icon::Down) }, &pal, false).clicked() {
+                if soft_button(ui, if v.setup { t("Hide the setup") } else { t("Read it first") }, if v.setup { None } else { Some(Icon::Down) }, &pal, false).clicked() {
                     v.setup = !v.setup;
                 }
             });
@@ -854,21 +854,21 @@ impl FileflopApp {
         });
         ui.add_space(12.0);
 
-        ui.label(RichText::new("By hand").font(font(14.0)).color(pal.text));
-        small(ui, &format!("The address is {base}/mcp. The key goes in the header \"Authorization: Bearer …\"."), &pal);
+        ui.label(RichText::new(t("By hand")).font(font(14.0)).color(pal.text));
+        small(ui, &tf("The address is {base}/mcp. The key goes in the header \"Authorization: Bearer …\".", &[("base", &base)]), &pal);
         ui.add_space(6.0);
-        if soft_button(ui, "Copy the API key", Some(Icon::Copy), &pal, false).clicked() {
+        if soft_button(ui, t("Copy the API key"), Some(Icon::Copy), &pal, false).clicked() {
             ui.ctx().copy_text(key.to_string());
-            self.toast("Key copied");
+            self.toast(t("Key copied"));
         }
         ui.add_space(14.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            if soft_button(ui, "Done", Some(Icon::Check), &pal, false).clicked() {
+            if soft_button(ui, t("Done"), Some(Icon::Check), &pal, false).clicked() {
                 v.shown[0] = None;
             }
             if !come {
-                small(ui, "Not used yet. This page says so when the agent has connected.", &pal);
+                small(ui, t("Not used yet. This page says so when the agent has connected."), &pal);
             }
         });
     }
@@ -878,19 +878,19 @@ impl FileflopApp {
         let pal = self.pal;
         Frame::new().fill(pal.raised).stroke(Stroke::new(1.0, pal.accent)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Your new key").font(font(14.0)).color(pal.text));
+            ui.label(RichText::new(t("Your new key")).font(font(14.0)).color(pal.text));
             ui.add_space(4.0);
             ui.add(egui::Label::new(RichText::new(key).font(mono(13.0)).color(pal.accent)).wrap());
             ui.add_space(6.0);
-            small(ui, "Copy it now: it won't be shown again. Keep it as you would a password.", &pal);
+            small(ui, t("Copy it now: it won't be shown again. Keep it as you would a password."), &pal);
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if primary_button(ui, "Copy the API key", Some(Icon::Copy), None).clicked() {
+                if primary_button(ui, t("Copy the API key"), Some(Icon::Copy), None).clicked() {
                     ui.ctx().copy_text(key.to_string());
-                    self.toast("Key copied");
+                    self.toast(t("Key copied"));
                 }
-                if soft_button(ui, "Done", None, &pal, false).clicked() {
+                if soft_button(ui, t("Done"), None, &pal, false).clicked() {
                     v.shown[1] = None;
                 }
             });
@@ -915,15 +915,15 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             if v.keys.is_empty() {
-                empty_state(ui, PAGE.icon, "No API keys yet", "People make their own in My settings, under Agents and API keys.", None, &pal);
+                empty_state(ui, PAGE.icon, t("No API keys yet"), t("People make their own in My settings, under Agents and API keys."), None, &pal);
                 return;
             }
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 let n = v.keys.len();
-                let words = if n == 1 { "1 key".to_string() } else { format!("{n} keys") };
+                let words = tn(n, "1 key", "{n} keys");
                 let room = ui.available_width() - text_width(ui.painter(), &words, font(12.5)) - 20.0;
-                find_field(ui, &mut v.find, "Find a key or person", room);
+                find_field(ui, &mut v.find, t("Find a key or person"), room);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(words).font(font(12.5)).color(pal.subtle));
                 });
@@ -932,23 +932,22 @@ impl FileflopApp {
             let q = v.find.trim().to_lowercase();
             let keys: Vec<KeyInfo> = v.keys.iter().filter(|k| q.is_empty() || k.name.to_lowercase().contains(&q) || k.owner.to_lowercase().contains(&q)).cloned().collect();
             if keys.is_empty() {
-                small(ui, "No key matches that.", &pal);
+                small(ui, t("No key matches that."), &pal);
                 return;
             }
             let fit = fit_table(ui.available_width(), 40.0, 100.0, 180.0, &KEY_COLS, &KEY_DROP);
-            table_head(ui, &fit, "Key", &KEY_COLS, &pal);
+            let cols = KEY_COLS.map(|c| TableCol { label: crate::lang::look(c.label), width: c.width, grow: c.grow });
+            table_head(ui, &fit, t("Key"), &cols, &pal);
             ui.spacing_mut().item_spacing.y = 2.0;
             for k in &keys {
-                let tags: Vec<(String, egui::Color32)> = if k.limit.is_some() { vec![("agent".into(), pal.subtle)] } else { Vec::new() };
+                let tags: Vec<(String, egui::Color32)> = if k.limit.is_some() { vec![(t("agent").into(), pal.subtle)] } else { Vec::new() };
                 let second = k.limit.as_ref().map(|l| sees(l, k.change)).unwrap_or_default();
-                let used = if k.last_used == 0 { "never".to_string() } else { human_time(k.last_used) };
-                let until = if k.last_day.is_empty() { "—".to_string() } else { k.last_day.clone() };
                 let cells = [
                     (k.owner.clone(), pal.text, false),
                     (kind_of(k).to_string(), pal.subtle, false),
-                    (if k.last_used == 0 { "never used".to_string() } else { format!("used {used}") }, pal.subtle, false),
-                    (if k.last_day.is_empty() { "never expires".to_string() } else { format!("expires {until}") }, pal.subtle, false),
-                    (format!("made {}", human_time(k.made)), pal.subtle, false),
+                    (if k.last_used == 0 { t("never used").to_string() } else { tf("used {when}", &[("when", &human_time(k.last_used))]) }, pal.subtle, false),
+                    (if k.last_day.is_empty() { t("never expires").to_string() } else { tf("expires {day}", &[("day", &k.last_day)]) }, pal.subtle, false),
+                    (tf("made {when}", &[("when", &human_time(k.made))]), pal.subtle, false),
                     (format!("{}…", k.start), pal.faint, false),
                 ];
                 // (In the table the head names each column: the cells say only the value.)
@@ -960,11 +959,11 @@ impl FileflopApp {
                 let row = RowLook { mark: RowMark::Icon(Icon::Key), name: &k.name, off: false, tags: &tags, second: &second, cells: &shown };
                 let r = list_row(ui, &fit, &row, false, &pal);
                 let asking = v.ending.as_deref() == Some(k.id.as_str());
-                if !asking && row_action(ui, r.rect, &fit, "Revoke", &pal) {
+                if !asking && row_action(ui, r.rect, &fit, t("Revoke"), &pal) {
                     v.ending = Some(k.id.clone());
                 }
                 if asking {
-                    match revoke_step(ui, "Revoke the key", "A program using it is refused from then on. This can't be undone.", &pal) {
+                    match revoke_step(ui, t("Revoke the key"), t("A program using it is refused from then on. This can't be undone."), &pal) {
                         Some(true) => end = Some(k.id.clone()),
                         Some(false) => v.ending = None,
                         None => {}
@@ -974,7 +973,7 @@ impl FileflopApp {
         });
         if !v.keys.is_empty() {
             ui.add_space(8.0);
-            small(ui, "A key can do what its person may, and no more; a disabled person's keys stop working too. People make their own keys in My settings.", &pal);
+            small(ui, t("A key can do what its person may, and no more; a disabled person's keys stop working too. People make their own keys in My settings."), &pal);
         }
         drop(v);
         if let Some(id) = end {

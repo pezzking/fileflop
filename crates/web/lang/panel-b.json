@@ -1,2 +1,1904 @@
 {
+  "Expires": {
+    "nl": "Verloopt",
+    "de": "Läuft ab",
+    "fr": "Expire",
+    "es": "Caduca"
+  },
+  "Find a key or person": {
+    "nl": "Een sleutel of persoon zoeken",
+    "de": "Schlüssel oder Person suchen",
+    "fr": "Chercher une clé ou une personne",
+    "es": "Buscar una clave o una persona"
+  },
+  "Last used": {
+    "nl": "Laatst gebruikt",
+    "de": "Zuletzt verwendet",
+    "fr": "Dernière utilisation",
+    "es": "Último uso"
+  },
+  "Revoke the key": {
+    "nl": "De sleutel intrekken",
+    "de": "Schlüssel widerrufen",
+    "fr": "Révoquer la clé",
+    "es": "Revocar la clave"
+  },
+  "Run this in your own terminal. Don't paste it into a chat with an agent: the key then stays in the chat history.": {
+    "nl": "Voer dit uit in je eigen terminal. Plak het niet in een chat met een agent: dan blijft de sleutel in de chatgeschiedenis staan.",
+    "de": "Führen Sie dies in Ihrem eigenen Terminal aus. Fügen Sie es nicht in einen Chat mit einem Agenten ein: Der Schlüssel bliebe dann im Chatverlauf.",
+    "fr": "Exécutez ceci dans votre propre terminal. Ne le collez pas dans une conversation avec un agent : la clé resterait alors dans l'historique.",
+    "es": "Ejecute esto en su propio terminal. No lo pegue en un chat con un agente: la clave quedaría en el historial del chat."
+  },
+  "Another agent": {
+    "nl": "Een andere agent",
+    "de": "Ein anderer Agent",
+    "fr": "Un autre agent",
+    "es": "Otro agente"
+  },
+  "the Scratchpad": {
+    "nl": "het Kladblok",
+    "de": "der Notizblock",
+    "fr": "le Bloc-notes",
+    "es": "el Bloc de notas"
+  },
+  "read and write": {
+    "nl": "lezen/schrijven",
+    "de": "lesen/schreiben",
+    "fr": "lecture/écriture",
+    "es": "lectura/escritura"
+  },
+  "read": {
+    "nl": "lezen",
+    "de": "lesen",
+    "fr": "lecture",
+    "es": "lectura"
+  },
+  "{name} ({access})": {
+    "nl": "{name} ({access})",
+    "de": "{name} ({access})",
+    "fr": "{name} ({access})",
+    "es": "{name} ({access})"
+  },
+  "Sees only: {list}": {
+    "nl": "Ziet alleen: {list}",
+    "de": "Sieht nur: {list}",
+    "fr": "Voit uniquement : {list}",
+    "es": "Solo ve: {list}"
+  },
+  "last used {when}": {
+    "nl": "laatst gebruikt {when}",
+    "de": "zuletzt verwendet {when}",
+    "fr": "dernière utilisation {when}",
+    "es": "último uso {when}"
+  },
+  "never used": {
+    "nl": "nooit gebruikt",
+    "de": "nie verwendet",
+    "fr": "jamais utilisée",
+    "es": "nunca usada"
+  },
+  "expires {day}": {
+    "nl": "verloopt {day}",
+    "de": "läuft ab {day}",
+    "fr": "expire {day}",
+    "es": "caduca {day}"
+  },
+  "never expires": {
+    "nl": "verloopt nooit",
+    "de": "läuft nie ab",
+    "fr": "n'expire jamais",
+    "es": "no caduca nunca"
+  },
+  "Made {made}  ·  {used}  ·  {until}  ·  {start}…": {
+    "nl": "Gemaakt {made}  ·  {used}  ·  {until}  ·  {start}…",
+    "de": "Erstellt {made}  ·  {used}  ·  {until}  ·  {start}…",
+    "fr": "Créée {made}  ·  {used}  ·  {until}  ·  {start}…",
+    "es": "Creada {made}  ·  {used}  ·  {until}  ·  {start}…"
+  },
+  "Person": {
+    "nl": "Persoon",
+    "de": "Person",
+    "fr": "Personne",
+    "es": "Persona"
+  },
+  "Can": {
+    "nl": "Mag",
+    "de": "Darf",
+    "fr": "Peut",
+    "es": "Puede"
+  },
+  "Made": {
+    "nl": "Gemaakt",
+    "de": "Erstellt",
+    "fr": "Créée",
+    "es": "Creada"
+  },
+  "Starts": {
+    "nl": "Begint",
+    "de": "Beginnt",
+    "fr": "Début",
+    "es": "Inicio"
+  },
+  "never": {
+    "nl": "nooit",
+    "de": "nie",
+    "fr": "jamais",
+    "es": "nunca"
+  },
+  "mixed access": {
+    "nl": "gemengd",
+    "de": "gemischt",
+    "fr": "mixte",
+    "es": "mixto"
+  },
+  "read only": {
+    "nl": "alleen lezen",
+    "de": "nur lesen",
+    "fr": "lecture seule",
+    "es": "solo lectura"
+  },
+  "A program using it is refused from then on. This can't be undone.": {
+    "nl": "Een programma dat hem gebruikt, wordt vanaf dan geweigerd. Dit kan niet ongedaan worden gemaakt.",
+    "de": "Ein Programm, das ihn verwendet, wird ab dann abgewiesen. Das lässt sich nicht rückgängig machen.",
+    "fr": "Un programme qui l'utilise est refusé à partir de là. Cette action est irréversible.",
+    "es": "Un programa que la use será rechazado desde entonces. Esto no se puede deshacer."
+  },
+  "Revoke": {
+    "nl": "Intrekken",
+    "de": "Widerrufen",
+    "fr": "Révoquer",
+    "es": "Revocar"
+  },
+  "No access": {
+    "nl": "Geen toegang",
+    "de": "Kein Zugriff",
+    "fr": "Aucun accès",
+    "es": "Sin acceso"
+  },
+  "Read": {
+    "nl": "Lezen",
+    "de": "Lesen",
+    "fr": "Lecture",
+    "es": "Lectura"
+  },
+  "Read and write": {
+    "nl": "Lezen en schrijven",
+    "de": "Lesen und Schreiben",
+    "fr": "Lecture et écriture",
+    "es": "Lectura y escritura"
+  },
+  "Choose a folder in it, with its own access": {
+    "nl": "Kies een map erin, met eigen toegang",
+    "de": "Einen Ordner darin wählen, mit eigenem Zugriff",
+    "fr": "Choisir un dossier dedans, avec son propre accès",
+    "es": "Elegir una carpeta dentro, con su propio acceso"
+  },
+  "Folder…": {
+    "nl": "Map…",
+    "de": "Ordner…",
+    "fr": "Dossier…",
+    "es": "Carpeta…"
+  },
+  "Take this folder out of the key": {
+    "nl": "Deze map uit de sleutel halen",
+    "de": "Diesen Ordner aus dem Schlüssel entfernen",
+    "fr": "Retirer ce dossier de la clé",
+    "es": "Quitar esta carpeta de la clave"
+  },
+  "Each thing has its own access. A folder you add keeps its own, whatever its place has.": {
+    "nl": "Elk onderdeel heeft eigen toegang. Een map die je toevoegt, houdt de zijne, wat de plek ook heeft.",
+    "de": "Jedes hat seinen eigenen Zugriff. Ein Ordner, den Sie hinzufügen, behält seinen eigenen, was immer sein Ort hat.",
+    "fr": "Chaque élément a son propre accès. Un dossier que vous ajoutez garde le sien, quel que soit celui de son emplacement.",
+    "es": "Cada elemento tiene su propio acceso. Una carpeta que añada conserva el suyo, sea cual sea el de su ubicación."
+  },
+  "Open the folder to add": {
+    "nl": "Open de map die je wilt toevoegen",
+    "de": "Öffnen Sie den Ordner, der hinzugefügt werden soll",
+    "fr": "Ouvrez le dossier à ajouter",
+    "es": "Abra la carpeta que desea añadir"
+  },
+  "Reading…": {
+    "nl": "Lezen…",
+    "de": "Wird gelesen…",
+    "fr": "Lecture…",
+    "es": "Leyendo…"
+  },
+  "No folders in here.": {
+    "nl": "Geen mappen hierin.",
+    "de": "Keine Ordner hier drin.",
+    "fr": "Aucun dossier ici.",
+    "es": "No hay carpetas aquí."
+  },
+  "Add this folder": {
+    "nl": "Deze map toevoegen",
+    "de": "Diesen Ordner hinzufügen",
+    "fr": "Ajouter ce dossier",
+    "es": "Añadir esta carpeta"
+  },
+  "Up": {
+    "nl": "Omhoog",
+    "de": "Nach oben",
+    "fr": "Monter",
+    "es": "Subir"
+  },
+  "For a script or program. For an AI agent, use \"Connect an agent\" instead.": {
+    "nl": "Voor een script of programma. Gebruik voor een AI-agent in plaats daarvan \"Een agent koppelen\".",
+    "de": "Für ein Skript oder Programm. Für einen KI-Agenten verwenden Sie stattdessen „Agenten verbinden“.",
+    "fr": "Pour un script ou un programme. Pour un agent d'IA, utilisez plutôt « Connecter un agent ».",
+    "es": "Para un script o programa. Para un agente de IA, use en su lugar «Conectar un agente»."
+  },
+  "It can't delete, move or share anything. Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses.": {
+    "nl": "Het kan niets verwijderen, verplaatsen of delen. Laat het alleen schrijven waar dat nodig is: notities en bestanden van anderen kunnen tekst bevatten die het wil misleiden. Wat het leest, gaat naar het bedrijf van het model dat het gebruikt.",
+    "de": "Er kann nichts löschen, verschieben oder teilen. Lassen Sie ihn nur dort schreiben, wo Sie das brauchen: Notizen und Dateien anderer können Text enthalten, der ihn in die Irre führen soll. Was er liest, geht an das Unternehmen, dessen Modell er nutzt.",
+    "fr": "Il ne peut rien supprimer, déplacer ni partager. Ne le laissez écrire que là où c'est nécessaire : les notes et fichiers d'autres personnes peuvent contenir du texte destiné à le tromper. Ce qu'il lit est transmis à l'entreprise dont il utilise le modèle.",
+    "es": "No puede eliminar, mover ni compartir nada. Déjelo escribir solo donde lo necesite: las notas y archivos de otras personas pueden contener texto pensado para engañarlo. Lo que lee va a la empresa cuyo modelo usa."
+  },
+  "Which agent": {
+    "nl": "Welke agent",
+    "de": "Welcher Agent",
+    "fr": "Quel agent",
+    "es": "Qué agente"
+  },
+  "Backup script": {
+    "nl": "Back-upscript",
+    "de": "Backup-Skript",
+    "fr": "Script de sauvegarde",
+    "es": "Script de copia de seguridad"
+  },
+  "What it may do": {
+    "nl": "Wat het mag doen",
+    "de": "Was er tun darf",
+    "fr": "Ce qu'elle peut faire",
+    "es": "Lo que puede hacer"
+  },
+  "What it may see and do": {
+    "nl": "Wat het mag zien en doen",
+    "de": "Was er sehen und tun darf",
+    "fr": "Ce qu'il peut voir et faire",
+    "es": "Lo que puede ver y hacer"
+  },
+  "With everything you see.": {
+    "nl": "Met alles wat je ziet.",
+    "de": "Mit allem, was Sie sehen.",
+    "fr": "Avec tout ce que vous voyez.",
+    "es": "Con todo lo que usted ve."
+  },
+  "Never": {
+    "nl": "Nooit",
+    "de": "Nie",
+    "fr": "Jamais",
+    "es": "Nunca"
+  },
+  "Choose the folder first, or cancel that.": {
+    "nl": "Kies eerst de map, of annuleer dat.",
+    "de": "Wählen Sie zuerst den Ordner oder brechen Sie das ab.",
+    "fr": "Choisissez d'abord le dossier, ou annulez.",
+    "es": "Elija primero la carpeta, o cancele eso."
+  },
+  "Continue": {
+    "nl": "Doorgaan",
+    "de": "Weiter",
+    "fr": "Continuer",
+    "es": "Continuar"
+  },
+  "Make the key": {
+    "nl": "De sleutel maken",
+    "de": "Schlüssel erstellen",
+    "fr": "Créer la clé",
+    "es": "Crear la clave"
+  },
+  "Hide how to use a key": {
+    "nl": "Verberg hoe je een sleutel gebruikt",
+    "de": "Anleitung zum Schlüssel ausblenden",
+    "fr": "Masquer l'utilisation d'une clé",
+    "es": "Ocultar cómo usar una clave"
+  },
+  "How to use a key": {
+    "nl": "Hoe je een sleutel gebruikt",
+    "de": "So verwenden Sie einen Schlüssel",
+    "fr": "Comment utiliser une clé",
+    "es": "Cómo usar una clave"
+  },
+  "A script sends the key in one header with every request. This lists your places:": {
+    "nl": "Een script stuurt de sleutel mee in één header bij elk verzoek. Dit toont je plekken:",
+    "de": "Ein Skript sendet den Schlüssel in einem Header mit jeder Anfrage. Dies listet Ihre Orte auf:",
+    "fr": "Un script envoie la clé dans un en-tête avec chaque requête. Ceci liste vos emplacements :",
+    "es": "Un script envía la clave en una cabecera con cada petición. Esto lista sus ubicaciones:"
+  },
+  "What is in a folder, and a file itself (the place is an id from the answer above):": {
+    "nl": "Wat er in een map staat, en een bestand zelf (de plek is een id uit het antwoord hierboven):",
+    "de": "Was in einem Ordner liegt, und eine Datei selbst (der Ort ist eine ID aus der Antwort oben):",
+    "fr": "Le contenu d'un dossier, et un fichier lui-même (l'emplacement est un identifiant de la réponse ci-dessus) :",
+    "es": "Lo que hay en una carpeta y un archivo en sí (la ubicación es un id de la respuesta anterior):"
+  },
+  "A change is a POST that also carries the header X-Fileflop: 1, and needs a key that may change things. This uploads a file:": {
+    "nl": "Een wijziging is een POST die ook de header X-Fileflop: 1 meestuurt en een sleutel nodig heeft die iets mag wijzigen. Dit uploadt een bestand:",
+    "de": "Eine Änderung ist ein POST, der auch den Header X-Fileflop: 1 trägt und einen Schlüssel braucht, der Änderungen vornehmen darf. Dies lädt eine Datei hoch:",
+    "fr": "Une modification est un POST qui porte aussi l'en-tête X-Fileflop: 1 et demande une clé autorisée à modifier. Ceci importe un fichier :",
+    "es": "Un cambio es un POST que lleva también la cabecera X-Fileflop: 1 y necesita una clave que pueda cambiar cosas. Esto sube un archivo:"
+  },
+  "Every request is described in docs/API.md, which comes with Fileflop.": {
+    "nl": "Elk verzoek wordt beschreven in docs/API.md, dat bij Fileflop zit.",
+    "de": "Jede Anfrage ist in docs/API.md beschrieben, die mit Fileflop mitgeliefert wird.",
+    "fr": "Chaque requête est décrite dans docs/API.md, fourni avec Fileflop.",
+    "es": "Cada petición se describe en docs/API.md, que viene con Fileflop."
+  },
+  "Key revoked": {
+    "nl": "Sleutel ingetrokken",
+    "de": "Schlüssel widerrufen",
+    "fr": "Clé révoquée",
+    "es": "Clave revocada"
+  },
+  "{place} ({owner}'s)": {
+    "nl": "{place} (van {owner})",
+    "de": "{place} ({owner})",
+    "fr": "{place} (de {owner})",
+    "es": "{place} (de {owner})"
+  },
+  "the agent": {
+    "nl": "de agent",
+    "de": "der Agent",
+    "fr": "l'agent",
+    "es": "el agente"
+  },
+  "Connect {name}": {
+    "nl": "{name} koppelen",
+    "de": "{name} verbinden",
+    "fr": "Connecter {name}",
+    "es": "Conectar {name}"
+  },
+  "{name} is connected": {
+    "nl": "{name} is gekoppeld",
+    "de": "{name} ist verbunden",
+    "fr": "{name} est connecté",
+    "es": "{name} está conectado"
+  },
+  "It has used its key. You can close this.": {
+    "nl": "Hij heeft zijn sleutel gebruikt. Je kunt dit sluiten.",
+    "de": "Er hat seinen Schlüssel verwendet. Sie können dies schließen.",
+    "fr": "Il a utilisé sa clé. Vous pouvez fermer ceci.",
+    "es": "Ha usado su clave. Puede cerrar esto."
+  },
+  "Its key is made. It is shown only now, so copy what you need before you close this.": {
+    "nl": "Zijn sleutel is gemaakt. Hij wordt alleen nu getoond, dus kopieer wat je nodig hebt voordat je dit sluit.",
+    "de": "Sein Schlüssel ist erstellt. Er wird nur jetzt angezeigt, kopieren Sie also, was Sie brauchen, bevor Sie dies schließen.",
+    "fr": "Sa clé est créée. Elle n'est affichée que maintenant : copiez ce dont vous avez besoin avant de fermer.",
+    "es": "Su clave está creada. Solo se muestra ahora, así que copie lo que necesite antes de cerrar esto."
+  },
+  "Copy the command": {
+    "nl": "Kopieer de opdracht",
+    "de": "Befehl kopieren",
+    "fr": "Copier la commande",
+    "es": "Copiar el comando"
+  },
+  "Command copied. Run it in your own terminal.": {
+    "nl": "Opdracht gekopieerd. Voer hem uit in je eigen terminal.",
+    "de": "Befehl kopiert. Führen Sie ihn in Ihrem eigenen Terminal aus.",
+    "fr": "Commande copiée. Exécutez-la dans votre propre terminal.",
+    "es": "Comando copiado. Ejecútelo en su propio terminal."
+  },
+  "Then start Codex, again if it is open, and ask: \"list my Fileflop pads\". The command is for macOS and Linux; on Windows choose \"Another agent\".": {
+    "nl": "Start dan Codex, opnieuw als het open is, en vraag: \"list my Fileflop pads\". De opdracht is voor macOS en Linux; kies op Windows \"Een andere agent\".",
+    "de": "Starten Sie dann Codex, erneut, falls es geöffnet ist, und fragen Sie: „list my Fileflop pads“. Der Befehl gilt für macOS und Linux; wählen Sie unter Windows „Ein anderer Agent“.",
+    "fr": "Lancez ensuite Codex, de nouveau s'il est ouvert, et demandez : « list my Fileflop pads ». La commande est pour macOS et Linux ; sous Windows, choisissez « Un autre agent ».",
+    "es": "Luego inicie Codex, de nuevo si está abierto, y pregunte: «list my Fileflop pads». El comando es para macOS y Linux; en Windows elija «Otro agente»."
+  },
+  "Then start Claude Code and ask: \"list my Fileflop pads\". If it is already open, use /mcp in it, or start it again.": {
+    "nl": "Start dan Claude Code en vraag: \"list my Fileflop pads\". Als het al open is, gebruik dan /mcp erin, of start het opnieuw.",
+    "de": "Starten Sie dann Claude Code und fragen Sie: „list my Fileflop pads“. Ist es schon geöffnet, verwenden Sie darin /mcp oder starten Sie es neu.",
+    "fr": "Lancez ensuite Claude Code et demandez : « list my Fileflop pads ». S'il est déjà ouvert, utilisez /mcp dedans, ou relancez-le.",
+    "es": "Luego inicie Claude Code y pregunte: «list my Fileflop pads». Si ya está abierto, use /mcp en él, o reinícielo."
+  },
+  "Paste this setup in your agent's chat: it connects itself. The key is in it and stays in that chat, also with the company whose model the agent uses.": {
+    "nl": "Plak deze instructie in de chat van je agent: hij koppelt zichzelf. De sleutel zit erin en blijft in die chat, ook bij het bedrijf van het model dat de agent gebruikt.",
+    "de": "Fügen Sie diese Einrichtung in den Chat Ihres Agenten ein: Er verbindet sich selbst. Der Schlüssel ist darin enthalten und bleibt in diesem Chat, auch bei dem Unternehmen, dessen Modell der Agent nutzt.",
+    "fr": "Collez cette configuration dans la conversation de votre agent : il se connecte lui-même. La clé y figure et reste dans cette conversation, y compris chez l'entreprise dont l'agent utilise le modèle.",
+    "es": "Pegue esta configuración en el chat de su agente: se conecta solo. La clave va incluida y queda en ese chat, también en la empresa cuyo modelo usa el agente."
+  },
+  "Copy the setup with the key": {
+    "nl": "Kopieer de instructie met de sleutel",
+    "de": "Einrichtung mit Schlüssel kopieren",
+    "fr": "Copier la configuration avec la clé",
+    "es": "Copiar la configuración con la clave"
+  },
+  "Setup copied, with the key in it. Paste it in your agent.": {
+    "nl": "Instructie gekopieerd, met de sleutel erin. Plak hem in je agent.",
+    "de": "Einrichtung kopiert, mit dem Schlüssel darin. Fügen Sie sie in Ihren Agenten ein.",
+    "fr": "Configuration copiée, avec la clé. Collez-la dans votre agent.",
+    "es": "Configuración copiada, con la clave incluida. Péguela en su agente."
+  },
+  "Hide the setup": {
+    "nl": "Verberg de instructie",
+    "de": "Einrichtung ausblenden",
+    "fr": "Masquer la configuration",
+    "es": "Ocultar la configuración"
+  },
+  "Read it first": {
+    "nl": "Eerst lezen",
+    "de": "Zuerst lesen",
+    "fr": "La lire d'abord",
+    "es": "Leerla primero"
+  },
+  "By hand": {
+    "nl": "Met de hand",
+    "de": "Von Hand",
+    "fr": "À la main",
+    "es": "A mano"
+  },
+  "The address is {base}/mcp. The key goes in the header \"Authorization: Bearer …\".": {
+    "nl": "Het adres is {base}/mcp. De sleutel gaat in de header \"Authorization: Bearer …\".",
+    "de": "Die Adresse ist {base}/mcp. Der Schlüssel kommt in den Header „Authorization: Bearer …“.",
+    "fr": "L'adresse est {base}/mcp. La clé va dans l'en-tête « Authorization: Bearer … ».",
+    "es": "La dirección es {base}/mcp. La clave va en la cabecera «Authorization: Bearer …»."
+  },
+  "Copy the API key": {
+    "nl": "Kopieer de API-sleutel",
+    "de": "API-Schlüssel kopieren",
+    "fr": "Copier la clé d'API",
+    "es": "Copiar la clave de API"
+  },
+  "Key copied": {
+    "nl": "Sleutel gekopieerd",
+    "de": "Schlüssel kopiert",
+    "fr": "Clé copiée",
+    "es": "Clave copiada"
+  },
+  "Done": {
+    "nl": "Klaar",
+    "de": "Fertig",
+    "fr": "Terminé",
+    "es": "Listo"
+  },
+  "Not used yet. This page says so when the agent has connected.": {
+    "nl": "Nog niet gebruikt. Deze pagina meldt het zodra de agent is gekoppeld.",
+    "de": "Noch nicht verwendet. Diese Seite sagt es, sobald der Agent verbunden ist.",
+    "fr": "Pas encore utilisée. Cette page l'indiquera quand l'agent sera connecté.",
+    "es": "Aún sin usar. Esta página lo dirá cuando el agente se haya conectado."
+  },
+  "Your new key": {
+    "nl": "Je nieuwe sleutel",
+    "de": "Ihr neuer Schlüssel",
+    "fr": "Votre nouvelle clé",
+    "es": "Su nueva clave"
+  },
+  "Copy it now: it won't be shown again. Keep it as you would a password.": {
+    "nl": "Kopieer hem nu: hij wordt niet meer getoond. Bewaar hem zoals een wachtwoord.",
+    "de": "Kopieren Sie ihn jetzt: Er wird nicht noch einmal angezeigt. Bewahren Sie ihn wie ein Passwort auf.",
+    "fr": "Copiez-la maintenant : elle ne sera plus affichée. Gardez-la comme un mot de passe.",
+    "es": "Cópiela ahora: no se mostrará de nuevo. Guárdela como una contraseña."
+  },
+  "No API keys yet": {
+    "nl": "Nog geen API-sleutels",
+    "de": "Noch keine API-Schlüssel",
+    "fr": "Pas encore de clés d'API",
+    "es": "Aún no hay claves de API"
+  },
+  "People make their own in My settings, under Agents and API keys.": {
+    "nl": "Mensen maken ze zelf in Instellingen, onder Agents en API-sleutels.",
+    "de": "Personen erstellen sie selbst unter Einstellungen, bei Agenten und API-Schlüsseln.",
+    "fr": "Chacun crée les siennes dans Paramètres, sous Agents et Clés d'API.",
+    "es": "Cada persona crea las suyas en Ajustes, en Agentes y Claves de API."
+  },
+  "1 key": {
+    "nl": "1 sleutel",
+    "de": "1 Schlüssel",
+    "fr": "1 clé",
+    "es": "1 clave"
+  },
+  "{n} keys": {
+    "nl": "{n} sleutels",
+    "de": "{n} Schlüssel",
+    "fr": "{n} clés",
+    "es": "{n} claves"
+  },
+  "No key matches that.": {
+    "nl": "Geen sleutel past hierbij.",
+    "de": "Kein Schlüssel passt dazu.",
+    "fr": "Aucune clé ne correspond.",
+    "es": "Ninguna clave coincide."
+  },
+  "Key": {
+    "nl": "Sleutel",
+    "de": "Schlüssel",
+    "fr": "Clé",
+    "es": "Clave"
+  },
+  "agent": {
+    "nl": "agent",
+    "de": "Agent",
+    "fr": "agent",
+    "es": "agente"
+  },
+  "used {when}": {
+    "nl": "gebruikt {when}",
+    "de": "verwendet {when}",
+    "fr": "utilisée {when}",
+    "es": "usada {when}"
+  },
+  "made {when}": {
+    "nl": "gemaakt {when}",
+    "de": "erstellt {when}",
+    "fr": "créée {when}",
+    "es": "creada {when}"
+  },
+  "A key can do what its person may, and no more; a disabled person's keys stop working too. People make their own keys in My settings.": {
+    "nl": "Een sleutel kan doen wat zijn persoon mag, en niet meer; de sleutels van een uitgeschakelde persoon werken ook niet meer. Mensen maken hun eigen sleutels in Instellingen.",
+    "de": "Ein Schlüssel kann tun, was seine Person darf, und nicht mehr; die Schlüssel einer deaktivierten Person funktionieren ebenfalls nicht mehr. Personen erstellen ihre eigenen Schlüssel unter Einstellungen.",
+    "fr": "Une clé peut faire ce que sa personne peut faire, et pas plus ; les clés d'une personne désactivée cessent aussi de fonctionner. Chacun crée ses clés dans Paramètres.",
+    "es": "Una clave puede hacer lo que su persona puede, y no más; las claves de una persona desactivada también dejan de funcionar. Cada persona crea sus claves en Ajustes."
+  },
+  "The disk of the data folder is almost full: {free} free of {total}.": {
+    "nl": "De schijf van de gegevensmap is bijna vol: {free} vrij van {total}.",
+    "de": "Der Datenträger des Datenordners ist fast voll: {free} frei von {total}.",
+    "fr": "Le disque du dossier de données est presque plein : {free} libres sur {total}.",
+    "es": "El disco de la carpeta de datos está casi lleno: {free} libres de {total}."
+  },
+  "Open encryption": {
+    "nl": "Versleuteling openen",
+    "de": "Verschlüsselung öffnen",
+    "fr": "Ouvrir le chiffrement",
+    "es": "Abrir cifrado"
+  },
+  "The encryption key given isn't the one files were encrypted with.": {
+    "nl": "De opgegeven versleutelingssleutel is niet de sleutel waarmee bestanden zijn versleuteld.",
+    "de": "Der angegebene Verschlüsselungsschlüssel ist nicht der, mit dem Dateien verschlüsselt wurden.",
+    "fr": "La clé de chiffrement fournie n'est pas celle avec laquelle les fichiers ont été chiffrés.",
+    "es": "La clave de cifrado indicada no es aquella con la que se cifraron los archivos."
+  },
+  "Files of the earlier encryption key can't be opened: that key isn't given.": {
+    "nl": "Bestanden van de vorige versleutelingssleutel kunnen niet worden geopend: die sleutel is niet opgegeven.",
+    "de": "Dateien des früheren Verschlüsselungsschlüssels lassen sich nicht öffnen: Dieser Schlüssel ist nicht angegeben.",
+    "fr": "Les fichiers de l'ancienne clé de chiffrement ne peuvent pas être ouverts : cette clé n'est pas fournie.",
+    "es": "Los archivos de la clave de cifrado anterior no se pueden abrir: esa clave no está indicada."
+  },
+  "1 file can't be opened.": {
+    "nl": "1 bestand kan niet worden geopend.",
+    "de": "1 Datei lässt sich nicht öffnen.",
+    "fr": "1 fichier ne peut pas être ouvert.",
+    "es": "1 archivo no se puede abrir."
+  },
+  "{n} files can't be opened.": {
+    "nl": "{n} bestanden kunnen niet worden geopend.",
+    "de": "{n} Dateien lassen sich nicht öffnen.",
+    "fr": "{n} fichiers ne peuvent pas être ouverts.",
+    "es": "{n} archivos no se pueden abrir."
+  },
+  "\"{name}\" can't be reached now.": {
+    "nl": "\"{name}\" is nu niet bereikbaar.",
+    "de": "„{name}“ ist gerade nicht erreichbar.",
+    "fr": "« {name} » est injoignable pour l'instant.",
+    "es": "«{name}» no se puede alcanzar ahora."
+  },
+  "Open sections": {
+    "nl": "Gedeelde ruimtes openen",
+    "de": "Gemeinsame Bereiche öffnen",
+    "fr": "Ouvrir les espaces partagés",
+    "es": "Abrir espacios compartidos"
+  },
+  "Open storage": {
+    "nl": "Opslag openen",
+    "de": "Speicher öffnen",
+    "fr": "Ouvrir le stockage",
+    "es": "Abrir almacenamiento"
+  },
+  "1 person's files can't be reached now.": {
+    "nl": "De bestanden van 1 persoon zijn nu niet bereikbaar.",
+    "de": "Die Dateien von 1 Person sind gerade nicht erreichbar.",
+    "fr": "Les fichiers d'1 personne sont injoignables pour l'instant.",
+    "es": "Los archivos de 1 persona no se pueden alcanzar ahora."
+  },
+  "Open users": {
+    "nl": "Gebruikers openen",
+    "de": "Benutzer öffnen",
+    "fr": "Ouvrir les utilisateurs",
+    "es": "Abrir usuarios"
+  },
+  "{n} people's files can't be reached now.": {
+    "nl": "De bestanden van {n} mensen zijn nu niet bereikbaar.",
+    "de": "Die Dateien von {n} Personen sind gerade nicht erreichbar.",
+    "fr": "Les fichiers de {n} personnes sont injoignables pour l'instant.",
+    "es": "Los archivos de {n} personas no se pueden alcanzar ahora."
+  },
+  "The last sync failed: {err}": {
+    "nl": "De laatste synchronisatie is mislukt: {err}",
+    "de": "Die letzte Synchronisierung ist fehlgeschlagen: {err}",
+    "fr": "La dernière synchronisation a échoué : {err}",
+    "es": "La última sincronización falló: {err}"
+  },
+  "Members see the whole of \"{name}\", so everyone's folders in it.": {
+    "nl": "Leden zien alles van \"{name}\", dus ieders mappen daarin.",
+    "de": "Mitglieder sehen ganz „{name}“, also die Ordner aller darin.",
+    "fr": "Les membres voient tout « {name} », donc les dossiers de chacun qui s'y trouvent.",
+    "es": "Los miembros ven todo «{name}», es decir, las carpetas de todos en él."
+  },
+  "no reason given": {
+    "nl": "geen reden opgegeven",
+    "de": "kein Grund angegeben",
+    "fr": "aucune raison donnée",
+    "es": "sin motivo indicado"
+  },
+  "Open e-mail": {
+    "nl": "E-mail openen",
+    "de": "E-Mail öffnen",
+    "fr": "Ouvrir l'e-mail",
+    "es": "Abrir correo"
+  },
+  "The last mail failed: {why}.": {
+    "nl": "De laatste mail is mislukt: {why}.",
+    "de": "Die letzte Mail ist fehlgeschlagen: {why}.",
+    "fr": "Le dernier e-mail a échoué : {why}.",
+    "es": "El último correo falló: {why}."
+  },
+  "Open search": {
+    "nl": "Zoeken openen",
+    "de": "Suche öffnen",
+    "fr": "Ouvrir la recherche",
+    "es": "Abrir búsqueda"
+  },
+  "Search by meaning: {trouble}": {
+    "nl": "Zoeken op betekenis: {trouble}",
+    "de": "Suche nach Bedeutung: {trouble}",
+    "fr": "Recherche par sens : {trouble}",
+    "es": "Búsqueda por significado: {trouble}"
+  },
+  "Open My settings": {
+    "nl": "Instellingen openen",
+    "de": "Einstellungen öffnen",
+    "fr": "Ouvrir les paramètres",
+    "es": "Abrir ajustes"
+  },
+  "Version {n} is out.": {
+    "nl": "Versie {n} is uit.",
+    "de": "Version {n} ist erschienen.",
+    "fr": "La version {n} est disponible.",
+    "es": "La versión {n} ya está disponible."
+  },
+  "1 account ends within a week.": {
+    "nl": "1 account loopt binnen een week af.",
+    "de": "1 Konto läuft innerhalb einer Woche ab.",
+    "fr": "1 compte expire d'ici une semaine.",
+    "es": "1 cuenta caduca en una semana."
+  },
+  "{n} accounts end within a week.": {
+    "nl": "{n} accounts lopen binnen een week af.",
+    "de": "{n} Konten laufen innerhalb einer Woche ab.",
+    "fr": "{n} comptes expirent d'ici une semaine.",
+    "es": "{n} cuentas caducan en una semana."
+  },
+  "Some files still use the earlier key.": {
+    "nl": "Sommige bestanden gebruiken nog de vorige sleutel.",
+    "de": "Einige Dateien verwenden noch den früheren Schlüssel.",
+    "fr": "Certains fichiers utilisent encore l'ancienne clé.",
+    "es": "Algunos archivos aún usan la clave anterior."
+  },
+  "1 person has files the default place for new users would now put elsewhere.": {
+    "nl": "1 persoon heeft bestanden die de standaardplek voor nieuwe gebruikers nu elders zou zetten.",
+    "de": "1 Person hat Dateien, die der Standardort für neue Benutzer jetzt woanders ablegen würde.",
+    "fr": "1 personne a des fichiers que l'emplacement par défaut des nouveaux utilisateurs mettrait désormais ailleurs.",
+    "es": "1 persona tiene archivos que la ubicación predeterminada para usuarios nuevos pondría ahora en otro sitio."
+  },
+  "{n} people have files the default place for new users would now put elsewhere.": {
+    "nl": "{n} mensen hebben bestanden die de standaardplek voor nieuwe gebruikers nu elders zou zetten.",
+    "de": "{n} Personen haben Dateien, die der Standardort für neue Benutzer jetzt woanders ablegen würde.",
+    "fr": "{n} personnes ont des fichiers que l'emplacement par défaut des nouveaux utilisateurs mettrait désormais ailleurs.",
+    "es": "{n} personas tienen archivos que la ubicación predeterminada para usuarios nuevos pondría ahora en otro sitio."
+  },
+  "Some states are not known: {list} didn't answer.": {
+    "nl": "Sommige toestanden zijn onbekend: {list} gaf geen antwoord.",
+    "de": "Einige Zustände sind unbekannt: {list} hat nicht geantwortet.",
+    "fr": "Certains états sont inconnus : {list} n'a pas répondu.",
+    "es": "Algunos estados no se conocen: {list} no respondió."
+  },
+  "not known": {
+    "nl": "onbekend",
+    "de": "unbekannt",
+    "fr": "inconnu",
+    "es": "desconocido"
+  },
+  "1 admin": {
+    "nl": "1 beheerder",
+    "de": "1 Administrator",
+    "fr": "1 administrateur",
+    "es": "1 administrador"
+  },
+  "{n} admins": {
+    "nl": "{n} beheerders",
+    "de": "{n} Administratoren",
+    "fr": "{n} administrateurs",
+    "es": "{n} administradores"
+  },
+  "{n} disabled": {
+    "nl": "{n} uitgeschakeld",
+    "de": "{n} deaktiviert",
+    "fr": "{n} désactivés",
+    "es": "{n} desactivados"
+  },
+  "{n} expired": {
+    "nl": "{n} verlopen",
+    "de": "{n} abgelaufen",
+    "fr": "{n} expirés",
+    "es": "{n} caducados"
+  },
+  "1 user": {
+    "nl": "1 gebruiker",
+    "de": "1 Benutzer",
+    "fr": "1 utilisateur",
+    "es": "1 usuario"
+  },
+  "{n} users": {
+    "nl": "{n} gebruikers",
+    "de": "{n} Benutzer",
+    "fr": "{n} utilisateurs",
+    "es": "{n} usuarios"
+  },
+  "{way} only": {
+    "nl": "Alleen {way}",
+    "de": "Nur {way}",
+    "fr": "{way} uniquement",
+    "es": "Solo {way}"
+  },
+  "{a} and {b}": {
+    "nl": "{a} en {b}",
+    "de": "{a} und {b}",
+    "fr": "{a} et {b}",
+    "es": "{a} y {b}"
+  },
+  "OIDC off": {
+    "nl": "OIDC uit",
+    "de": "OIDC aus",
+    "fr": "OIDC désactivé",
+    "es": "OIDC desactivado"
+  },
+  "LDAP off": {
+    "nl": "LDAP uit",
+    "de": "LDAP aus",
+    "fr": "LDAP désactivé",
+    "es": "LDAP desactivado"
+  },
+  "accounts made at first sign-in": {
+    "nl": "accounts worden bij de eerste aanmelding gemaakt",
+    "de": "Konten werden bei der ersten Anmeldung erstellt",
+    "fr": "comptes créés à la première connexion",
+    "es": "cuentas creadas en el primer acceso"
+  },
+  "{n} only for groups": {
+    "nl": "{n} alleen voor groepen",
+    "de": "{n} nur für Gruppen",
+    "fr": "{n} réservés aux groupes",
+    "es": "{n} solo para grupos"
+  },
+  "{n} encrypted": {
+    "nl": "{n} versleuteld",
+    "de": "{n} verschlüsselt",
+    "fr": "{n} chiffrés",
+    "es": "{n} cifrados"
+  },
+  "1 section": {
+    "nl": "1 gedeelde ruimte",
+    "de": "1 gemeinsamer Bereich",
+    "fr": "1 espace partagé",
+    "es": "1 espacio compartido"
+  },
+  "{n} sections": {
+    "nl": "{n} gedeelde ruimtes",
+    "de": "{n} gemeinsame Bereiche",
+    "fr": "{n} espaces partagés",
+    "es": "{n} espacios compartidos"
+  },
+  "{n} can't be reached": {
+    "nl": "{n} niet bereikbaar",
+    "de": "{n} nicht erreichbar",
+    "fr": "{n} injoignables",
+    "es": "{n} inaccesibles"
+  },
+  "All can be reached": {
+    "nl": "Alles is bereikbaar",
+    "de": "Alle sind erreichbar",
+    "fr": "Tous sont joignables",
+    "es": "Todos son accesibles"
+  },
+  "1 connection": {
+    "nl": "1 koppeling",
+    "de": "1 Verbindung",
+    "fr": "1 connexion",
+    "es": "1 conexión"
+  },
+  "{n} connections": {
+    "nl": "{n} koppelingen",
+    "de": "{n} Verbindungen",
+    "fr": "{n} connexions",
+    "es": "{n} conexiones"
+  },
+  "On · 1 link": {
+    "nl": "Aan · 1 link",
+    "de": "An · 1 Link",
+    "fr": "Activé · 1 lien",
+    "es": "Activado · 1 enlace"
+  },
+  "On · {n} links": {
+    "nl": "Aan · {n} links",
+    "de": "An · {n} Links",
+    "fr": "Activé · {n} liens",
+    "es": "Activado · {n} enlaces"
+  },
+  "1 never expires": {
+    "nl": "1 verloopt nooit",
+    "de": "1 läuft nie ab",
+    "fr": "1 n'expire jamais",
+    "es": "1 no caduca nunca"
+  },
+  "{n} never expire": {
+    "nl": "{n} verlopen nooit",
+    "de": "{n} laufen nie ab",
+    "fr": "{n} n'expirent jamais",
+    "es": "{n} no caducan nunca"
+  },
+  "Key given": {
+    "nl": "Sleutel opgegeven",
+    "de": "Schlüssel angegeben",
+    "fr": "Clé fournie",
+    "es": "Clave indicada"
+  },
+  "No key": {
+    "nl": "Geen sleutel",
+    "de": "Kein Schlüssel",
+    "fr": "Aucune clé",
+    "es": "Sin clave"
+  },
+  "Wrong key": {
+    "nl": "Verkeerde sleutel",
+    "de": "Falscher Schlüssel",
+    "fr": "Mauvaise clé",
+    "es": "Clave incorrecta"
+  },
+  "{on} of 1 place encrypted": {
+    "nl": "{on} van 1 plek versleuteld",
+    "de": "{on} von 1 Ort verschlüsselt",
+    "fr": "{on} sur 1 emplacement chiffrés",
+    "es": "{on} de 1 ubicación cifradas"
+  },
+  "{on} of {n} places encrypted": {
+    "nl": "{on} van {n} plekken versleuteld",
+    "de": "{on} von {n} Orten verschlüsselt",
+    "fr": "{on} sur {n} emplacements chiffrés",
+    "es": "{on} de {n} ubicaciones cifradas"
+  },
+  "Full-text off": {
+    "nl": "Volledige tekst uit",
+    "de": "Volltext aus",
+    "fr": "Plein texte désactivé",
+    "es": "Texto completo desactivado"
+  },
+  "Full-text on": {
+    "nl": "Volledige tekst aan",
+    "de": "Volltext an",
+    "fr": "Plein texte activé",
+    "es": "Texto completo activado"
+  },
+  "Full-text on, indexing": {
+    "nl": "Volledige tekst aan, indexeren",
+    "de": "Volltext an, Indizierung läuft",
+    "fr": "Plein texte activé, indexation",
+    "es": "Texto completo activado, indexando"
+  },
+  "By meaning failing": {
+    "nl": "Op betekenis: mislukt",
+    "de": "Nach Bedeutung: Fehler",
+    "fr": "Par sens : en échec",
+    "es": "Por significado: con fallos"
+  },
+  "By meaning off": {
+    "nl": "Op betekenis: uit",
+    "de": "Nach Bedeutung: aus",
+    "fr": "Par sens : désactivé",
+    "es": "Por significado: desactivado"
+  },
+  "By meaning on": {
+    "nl": "Op betekenis: aan",
+    "de": "Nach Bedeutung: an",
+    "fr": "Par sens : activé",
+    "es": "Por significado: activado"
+  },
+  "Last mail failed": {
+    "nl": "Laatste mail mislukt",
+    "de": "Letzte Mail fehlgeschlagen",
+    "fr": "Dernier e-mail échoué",
+    "es": "Último correo fallido"
+  },
+  "Last mail sent": {
+    "nl": "Laatste mail verstuurd",
+    "de": "Letzte Mail gesendet",
+    "fr": "Dernier e-mail envoyé",
+    "es": "Último correo enviado"
+  },
+  "Nothing sent yet": {
+    "nl": "Nog niets verstuurd",
+    "de": "Noch nichts gesendet",
+    "fr": "Rien d'envoyé pour l'instant",
+    "es": "Aún no se ha enviado nada"
+  },
+  "{name} off": {
+    "nl": "{name} uit",
+    "de": "{name} aus",
+    "fr": "{name} désactivé",
+    "es": "{name} desactivado"
+  },
+  "No own files for members": {
+    "nl": "Geen eigen bestanden voor leden",
+    "de": "Keine eigenen Dateien für Mitglieder",
+    "fr": "Pas de fichiers propres pour les membres",
+    "es": "Sin archivos propios para los miembros"
+  },
+  "{list} · no own files for members": {
+    "nl": "{list} · geen eigen bestanden voor leden",
+    "de": "{list} · keine eigenen Dateien für Mitglieder",
+    "fr": "{list} · pas de fichiers propres pour les membres",
+    "es": "{list} · sin archivos propios para los miembros"
+  },
+  "{on} of {all} on": {
+    "nl": "{on} van {all} aan",
+    "de": "{on} von {all} an",
+    "fr": "{on} sur {all} activées",
+    "es": "{on} de {all} activadas"
+  },
+  "newest version not known": {
+    "nl": "nieuwste versie onbekend",
+    "de": "neueste Version unbekannt",
+    "fr": "dernière version inconnue",
+    "es": "última versión desconocida"
+  },
+  "newest {version}": {
+    "nl": "nieuwste {version}",
+    "de": "neueste {version}",
+    "fr": "dernière {version}",
+    "es": "última {version}"
+  },
+  "{version} is out": {
+    "nl": "{version} is uit",
+    "de": "{version} ist erschienen",
+    "fr": "{version} est disponible",
+    "es": "{version} ya está disponible"
+  },
+  "Fileflop {version} · {newest}": {
+    "nl": "Fileflop {version} · {newest}",
+    "de": "Fileflop {version} · {newest}",
+    "fr": "Fileflop {version} · {newest}",
+    "es": "Fileflop {version} · {newest}"
+  },
+  "1 setting comes from the environment": {
+    "nl": "1 instelling komt uit de omgeving",
+    "de": "1 Einstellung kommt aus der Umgebung",
+    "fr": "1 paramètre vient de l'environnement",
+    "es": "1 ajuste viene del entorno"
+  },
+  "{n} settings come from the environment": {
+    "nl": "{n} instellingen komen uit de omgeving",
+    "de": "{n} Einstellungen kommen aus der Umgebung",
+    "fr": "{n} paramètres viennent de l'environnement",
+    "es": "{n} ajustes vienen del entorno"
+  },
+  "All well": {
+    "nl": "Alles in orde",
+    "de": "Alles in Ordnung",
+    "fr": "Tout va bien",
+    "es": "Todo en orden"
+  },
+  "1 needs you": {
+    "nl": "1 heeft je nodig",
+    "de": "1 braucht Sie",
+    "fr": "1 a besoin de vous",
+    "es": "1 necesita su atención"
+  },
+  "2 need you": {
+    "nl": "2 hebben je nodig",
+    "de": "2 brauchen Sie",
+    "fr": "2 ont besoin de vous",
+    "es": "2 necesitan su atención"
+  },
+  "3 need you": {
+    "nl": "3 hebben je nodig",
+    "de": "3 brauchen Sie",
+    "fr": "3 ont besoin de vous",
+    "es": "3 necesitan su atención"
+  },
+  "Several need you": {
+    "nl": "Meerdere hebben je nodig",
+    "de": "Mehrere brauchen Sie",
+    "fr": "Plusieurs ont besoin de vous",
+    "es": "Varios necesitan su atención"
+  },
+  "New external storage": {
+    "nl": "Nieuwe externe opslag",
+    "de": "Neuer externer Speicher",
+    "fr": "Nouveau stockage externe",
+    "es": "Nuevo almacenamiento externo"
+  },
+  "New shared section": {
+    "nl": "Nieuwe gedeelde ruimte",
+    "de": "Neuer gemeinsamer Bereich",
+    "fr": "Nouvel espace partagé",
+    "es": "Nuevo espacio compartido"
+  },
+  "New user": {
+    "nl": "Nieuwe gebruiker",
+    "de": "Neuer Benutzer",
+    "fr": "Nouvel utilisateur",
+    "es": "Nuevo usuario"
+  },
+  "Needs you": {
+    "nl": "Heeft je nodig",
+    "de": "Braucht Sie",
+    "fr": "A besoin de vous",
+    "es": "Necesita su atención"
+  },
+  "Disk of the data folder": {
+    "nl": "Schijf van de gegevensmap",
+    "de": "Datenträger des Datenordners",
+    "fr": "Disque du dossier de données",
+    "es": "Disco de la carpeta de datos"
+  },
+  "{free} free of {total}": {
+    "nl": "{free} vrij van {total}",
+    "de": "{free} frei von {total}",
+    "fr": "{free} libres sur {total}",
+    "es": "{free} libres de {total}"
+  },
+  "Check everything": {
+    "nl": "Alles controleren",
+    "de": "Alles prüfen",
+    "fr": "Tout vérifier",
+    "es": "Comprobar todo"
+  },
+  "Decrypt everything here": {
+    "nl": "Alles hier ontsleutelen",
+    "de": "Hier alles entschlüsseln",
+    "fr": "Tout déchiffrer ici",
+    "es": "Descifrar todo aquí"
+  },
+  "Encrypt what is here now": {
+    "nl": "Versleutel wat er nu is",
+    "de": "Vorhandenes jetzt verschlüsseln",
+    "fr": "Chiffrer ce qui est là maintenant",
+    "es": "Cifrar lo que hay ahora"
+  },
+  "Keep a copy of the key": {
+    "nl": "Bewaar een kopie van de sleutel",
+    "de": "Kopie des Schlüssels aufbewahren",
+    "fr": "Conserver une copie de la clé",
+    "es": "Guardar una copia de la clave"
+  },
+  "Move everything to the new key": {
+    "nl": "Alles naar de nieuwe sleutel verplaatsen",
+    "de": "Alles auf den neuen Schlüssel umstellen",
+    "fr": "Tout passer à la nouvelle clé",
+    "es": "Pasar todo a la nueva clave"
+  },
+  "encryption key": {
+    "nl": "versleutelingssleutel",
+    "de": "Verschlüsselungsschlüssel",
+    "fr": "clé de chiffrement",
+    "es": "clave de cifrado"
+  },
+  "{n} encrypted with the earlier key": {
+    "nl": "{n} versleuteld met de vorige sleutel",
+    "de": "{n} mit dem früheren Schlüssel verschlüsselt",
+    "fr": "{n} chiffrés avec la clé d'avant",
+    "es": "{n} cifrados con la clave anterior"
+  },
+  "{n} readable": {
+    "nl": "{n} leesbaar",
+    "de": "{n} lesbar",
+    "fr": "{n} lisibles",
+    "es": "{n} legibles"
+  },
+  "{n} can't be opened": {
+    "nl": "{n} kunnen niet worden geopend",
+    "de": "{n} lassen sich nicht öffnen",
+    "fr": "{n} impossibles à ouvrir",
+    "es": "{n} no se pueden abrir"
+  },
+  "No files.": {
+    "nl": "Geen bestanden.",
+    "de": "Keine Dateien.",
+    "fr": "Aucun fichier.",
+    "es": "Ningún archivo."
+  },
+  "Checking Fileflop's own files…": {
+    "nl": "Fileflops eigen bestanden worden gecontroleerd…",
+    "de": "Fileflops eigene Dateien werden geprüft…",
+    "fr": "Vérification des fichiers propres de Fileflop…",
+    "es": "Comprobando los archivos propios de Fileflop…"
+  },
+  "Checking \"{place}\"…": {
+    "nl": "\"{place}\" wordt gecontroleerd…",
+    "de": "„{place}“ wird geprüft…",
+    "fr": "Vérification de « {place} »…",
+    "es": "Comprobando «{place}»…"
+  },
+  "Encrypting Fileflop's own files…": {
+    "nl": "Fileflops eigen bestanden worden versleuteld…",
+    "de": "Fileflops eigene Dateien werden verschlüsselt…",
+    "fr": "Chiffrement des fichiers propres de Fileflop…",
+    "es": "Cifrando los archivos propios de Fileflop…"
+  },
+  "Encrypting \"{place}\"…": {
+    "nl": "\"{place}\" wordt versleuteld…",
+    "de": "„{place}“ wird verschlüsselt…",
+    "fr": "Chiffrement de « {place} »…",
+    "es": "Cifrando «{place}»…"
+  },
+  "Decrypting Fileflop's own files…": {
+    "nl": "Fileflops eigen bestanden worden ontsleuteld…",
+    "de": "Fileflops eigene Dateien werden entschlüsselt…",
+    "fr": "Déchiffrement des fichiers propres de Fileflop…",
+    "es": "Descifrando los archivos propios de Fileflop…"
+  },
+  "Decrypting \"{place}\"…": {
+    "nl": "\"{place}\" wordt ontsleuteld…",
+    "de": "„{place}“ wird entschlüsselt…",
+    "fr": "Déchiffrement de « {place} »…",
+    "es": "Descifrando «{place}»…"
+  },
+  "Moving Fileflop's own files to the new key…": {
+    "nl": "Fileflops eigen bestanden worden naar de nieuwe sleutel verplaatst…",
+    "de": "Fileflops eigene Dateien werden auf den neuen Schlüssel umgestellt…",
+    "fr": "Passage des fichiers propres de Fileflop à la nouvelle clé…",
+    "es": "Pasando los archivos propios de Fileflop a la nueva clave…"
+  },
+  "Moving \"{place}\" to the new key…": {
+    "nl": "\"{place}\" wordt naar de nieuwe sleutel verplaatst…",
+    "de": "„{place}“ wird auf den neuen Schlüssel umgestellt…",
+    "fr": "Passage de « {place} » à la nouvelle clé…",
+    "es": "Pasando «{place}» a la nueva clave…"
+  },
+  "encrypted": {
+    "nl": "versleuteld",
+    "de": "verschlüsselt",
+    "fr": "chiffré",
+    "es": "cifrado"
+  },
+  "may hold encrypted files": {
+    "nl": "kan versleutelde bestanden bevatten",
+    "de": "kann verschlüsselte Dateien enthalten",
+    "fr": "peut contenir des fichiers chiffrés",
+    "es": "puede contener archivos cifrados"
+  },
+  "not encrypted": {
+    "nl": "niet versleuteld",
+    "de": "nicht verschlüsselt",
+    "fr": "non chiffré",
+    "es": "no cifrado"
+  },
+  "Section": {
+    "nl": "Ruimte",
+    "de": "Bereich",
+    "fr": "Espace",
+    "es": "Espacio"
+  },
+  "Storage": {
+    "nl": "Opslag",
+    "de": "Speicher",
+    "fr": "Stockage",
+    "es": "Almacenamiento"
+  },
+  "Own storage": {
+    "nl": "Eigen opslag",
+    "de": "Eigener Speicher",
+    "fr": "Stockage propre",
+    "es": "Almacenamiento propio"
+  },
+  "Everyone": {
+    "nl": "Iedereen",
+    "de": "Alle",
+    "fr": "Tout le monde",
+    "es": "Todos"
+  },
+  "Fileflop's own storage": {
+    "nl": "Eigen opslag van Fileflop",
+    "de": "Fileflops eigener Speicher",
+    "fr": "Stockage propre de Fileflop",
+    "es": "Almacenamiento propio de Fileflop"
+  },
+  "Asking the server…": {
+    "nl": "De server wordt gevraagd…",
+    "de": "Der Server wird gefragt…",
+    "fr": "Interrogation du serveur…",
+    "es": "Consultando al servidor…"
+  },
+  "New files are encrypted in the places where that is switched on, and so is what Fileflop keeps itself: accounts, settings, notes, comments, pads.": {
+    "nl": "Nieuwe bestanden worden versleuteld op de plekken waar dat aan staat, en ook wat Fileflop zelf bewaart: accounts, instellingen, notities, opmerkingen, kladblokken.",
+    "de": "Neue Dateien werden an den Orten verschlüsselt, an denen das eingeschaltet ist, ebenso das, was Fileflop selbst speichert: Konten, Einstellungen, Notizen, Kommentare, Notizblöcke.",
+    "fr": "Les nouveaux fichiers sont chiffrés aux emplacements où c'est activé, ainsi que ce que Fileflop conserve lui-même : comptes, paramètres, notes, commentaires, blocs-notes.",
+    "es": "Los archivos nuevos se cifran en las ubicaciones donde está activado, y también lo que Fileflop guarda por sí mismo: cuentas, ajustes, notas, comentarios, blocs de notas."
+  },
+  "This server has an encryption key.": {
+    "nl": "Deze server heeft een versleutelingssleutel.",
+    "de": "Dieser Server hat einen Verschlüsselungsschlüssel.",
+    "fr": "Ce serveur a une clé de chiffrement.",
+    "es": "Este servidor tiene una clave de cifrado."
+  },
+  "This server has no encryption key. Nothing is encrypted.": {
+    "nl": "Deze server heeft geen versleutelingssleutel. Er wordt niets versleuteld.",
+    "de": "Dieser Server hat keinen Verschlüsselungsschlüssel. Nichts wird verschlüsselt.",
+    "fr": "Ce serveur n'a pas de clé de chiffrement. Rien n'est chiffré.",
+    "es": "Este servidor no tiene clave de cifrado. No se cifra nada."
+  },
+  "To begin, give the server a key: a file holding 32 random bytes written as base64, named by FILEFLOP_ENCRYPTION_KEY_FILE, and start it again.": {
+    "nl": "Geef de server om te beginnen een sleutel: een bestand met 32 willekeurige bytes als base64, genoemd door FILEFLOP_ENCRYPTION_KEY_FILE, en start hem opnieuw.",
+    "de": "Geben Sie dem Server zuerst einen Schlüssel: eine Datei mit 32 zufälligen Bytes als base64, benannt durch FILEFLOP_ENCRYPTION_KEY_FILE, und starten Sie ihn neu.",
+    "fr": "Pour commencer, donnez une clé au serveur : un fichier contenant 32 octets aléatoires écrits en base64, désigné par FILEFLOP_ENCRYPTION_KEY_FILE, puis redémarrez-le.",
+    "es": "Para empezar, dé una clave al servidor: un archivo con 32 bytes aleatorios escritos en base64, indicado por FILEFLOP_ENCRYPTION_KEY_FILE, y reinícielo."
+  },
+  "Nothing is encrypted with it, and the files of before can't be opened. Give the key of before; or, when the change is meant, give the key of before as FILEFLOP_ENCRYPTION_OLD_KEY_FILES too.": {
+    "nl": "Er wordt niets mee versleuteld en de bestanden van eerder kunnen niet worden geopend. Geef de sleutel van eerder; of geef, als de wijziging bedoeld is, de sleutel van eerder ook als FILEFLOP_ENCRYPTION_OLD_KEY_FILES.",
+    "de": "Damit wird nichts verschlüsselt, und die früheren Dateien lassen sich nicht öffnen. Geben Sie den früheren Schlüssel an; oder, wenn die Änderung gewollt ist, geben Sie den früheren Schlüssel zusätzlich als FILEFLOP_ENCRYPTION_OLD_KEY_FILES an.",
+    "fr": "Rien n'est chiffré avec elle, et les fichiers d'avant ne peuvent pas être ouverts. Fournissez la clé d'avant ; ou, si le changement est voulu, fournissez aussi la clé d'avant dans FILEFLOP_ENCRYPTION_OLD_KEY_FILES.",
+    "es": "Con ella no se cifra nada y los archivos de antes no se pueden abrir. Indique la clave de antes; o, si el cambio es intencionado, indique también la clave de antes como FILEFLOP_ENCRYPTION_OLD_KEY_FILES."
+  },
+  "The key given isn't the one files were encrypted with.": {
+    "nl": "De opgegeven sleutel is niet de sleutel waarmee bestanden zijn versleuteld.",
+    "de": "Der angegebene Schlüssel ist nicht der, mit dem Dateien verschlüsselt wurden.",
+    "fr": "La clé fournie n'est pas celle avec laquelle les fichiers ont été chiffrés.",
+    "es": "La clave indicada no es aquella con la que se cifraron los archivos."
+  },
+  "Keep a copy of the key somewhere else. Without it none of this can be opened, and the server doesn't start.": {
+    "nl": "Bewaar een kopie van de sleutel ergens anders. Zonder sleutel kan niets hiervan worden geopend en start de server niet.",
+    "de": "Bewahren Sie eine Kopie des Schlüssels an einem anderen Ort auf. Ohne ihn lässt sich nichts davon öffnen, und der Server startet nicht.",
+    "fr": "Conservez une copie de la clé ailleurs. Sans elle, rien de tout cela ne peut être ouvert et le serveur ne démarre pas.",
+    "es": "Guarde una copia de la clave en otro lugar. Sin ella no se puede abrir nada de esto y el servidor no arranca."
+  },
+  "What Fileflop keeps itself: {found}": {
+    "nl": "Wat Fileflop zelf bewaart: {found}",
+    "de": "Was Fileflop selbst speichert: {found}",
+    "fr": "Ce que Fileflop conserve lui-même : {found}",
+    "es": "Lo que Fileflop guarda por sí mismo: {found}"
+  },
+  "no files.": {
+    "nl": "geen bestanden.",
+    "de": "keine Dateien.",
+    "fr": "aucun fichier.",
+    "es": "ningún archivo."
+  },
+  "The key was changed, and files of the key of before may still be here. That key isn't given, so they can't be opened. Give it as FILEFLOP_ENCRYPTION_OLD_KEY_FILES and start the server again.": {
+    "nl": "De sleutel is gewijzigd en er kunnen nog bestanden van de vorige sleutel zijn. Die sleutel is niet opgegeven, dus ze kunnen niet worden geopend. Geef hem op als FILEFLOP_ENCRYPTION_OLD_KEY_FILES en start de server opnieuw.",
+    "de": "Der Schlüssel wurde geändert, und Dateien mit dem früheren Schlüssel können noch vorhanden sein. Dieser Schlüssel ist nicht angegeben, daher lassen sie sich nicht öffnen. Geben Sie ihn als FILEFLOP_ENCRYPTION_OLD_KEY_FILES an und starten Sie den Server neu.",
+    "fr": "La clé a été changée, et des fichiers de la clé d'avant peuvent encore être là. Cette clé n'est pas fournie, donc ils ne peuvent pas être ouverts. Fournissez-la dans FILEFLOP_ENCRYPTION_OLD_KEY_FILES et redémarrez le serveur.",
+    "es": "La clave se cambió y puede haber aún archivos de la clave de antes. Esa clave no está indicada, así que no se pueden abrir. Indíquela como FILEFLOP_ENCRYPTION_OLD_KEY_FILES y reinicie el servidor."
+  },
+  "The key was changed. The key of before is still needed.": {
+    "nl": "De sleutel is gewijzigd. De vorige sleutel is nog nodig.",
+    "de": "Der Schlüssel wurde geändert. Der frühere Schlüssel wird noch gebraucht.",
+    "fr": "La clé a été changée. La clé d'avant est encore nécessaire.",
+    "es": "La clave se cambió. La clave de antes sigue siendo necesaria."
+  },
+  "Files encrypted with it are opened as always. Move them to the new key, and this page says when the key of before can be taken away.": {
+    "nl": "Bestanden die ermee zijn versleuteld, worden zoals altijd geopend. Verplaats ze naar de nieuwe sleutel, en deze pagina meldt wanneer de vorige sleutel weg kan.",
+    "de": "Damit verschlüsselte Dateien werden wie immer geöffnet. Stellen Sie sie auf den neuen Schlüssel um; diese Seite sagt dann, wann der frühere Schlüssel entfernt werden kann.",
+    "fr": "Les fichiers chiffrés avec elle s'ouvrent comme toujours. Passez-les à la nouvelle clé, et cette page indiquera quand la clé d'avant peut être retirée.",
+    "es": "Los archivos cifrados con ella se abren como siempre. Páselos a la nueva clave y esta página dirá cuándo se puede quitar la clave de antes."
+  },
+  "No file needs an earlier key any more. FILEFLOP_ENCRYPTION_OLD_KEY_FILES can be taken away.": {
+    "nl": "Geen bestand heeft nog een eerdere sleutel nodig. FILEFLOP_ENCRYPTION_OLD_KEY_FILES kan worden weggehaald.",
+    "de": "Keine Datei braucht mehr einen früheren Schlüssel. FILEFLOP_ENCRYPTION_OLD_KEY_FILES kann entfernt werden.",
+    "fr": "Aucun fichier n'a plus besoin d'une clé antérieure. FILEFLOP_ENCRYPTION_OLD_KEY_FILES peut être retiré.",
+    "es": "Ningún archivo necesita ya una clave anterior. FILEFLOP_ENCRYPTION_OLD_KEY_FILES se puede quitar."
+  },
+  "An earlier key is given too. Press \"Check everything\" to learn whether a file still needs it.": {
+    "nl": "Er is ook een eerdere sleutel opgegeven. Druk op \"Alles controleren\" om te zien of een bestand hem nog nodig heeft.",
+    "de": "Ein früherer Schlüssel ist ebenfalls angegeben. Drücken Sie „Alles prüfen“, um zu erfahren, ob eine Datei ihn noch braucht.",
+    "fr": "Une clé antérieure est aussi fournie. Appuyez sur « Tout vérifier » pour savoir si un fichier en a encore besoin.",
+    "es": "También se indicó una clave anterior. Pulse «Comprobar todo» para saber si algún archivo aún la necesita."
+  },
+  "Stopping…": {
+    "nl": "Stoppen…",
+    "de": "Wird gestoppt…",
+    "fr": "Arrêt en cours…",
+    "es": "Deteniendo…"
+  },
+  "Stop": {
+    "nl": "Stoppen",
+    "de": "Stoppen",
+    "fr": "Arrêter",
+    "es": "Detener"
+  },
+  "{done} of {total} done. It can be stopped and asked again: what is done stays done.": {
+    "nl": "{done} van {total} klaar. Je kunt stoppen en het opnieuw vragen: wat klaar is, blijft klaar.",
+    "de": "{done} von {total} erledigt. Es kann gestoppt und erneut gestartet werden: Erledigtes bleibt erledigt.",
+    "fr": "{done} sur {total} terminés. Vous pouvez l'arrêter et le relancer : ce qui est fait reste fait.",
+    "es": "{done} de {total} listos. Puede detenerse y pedirse de nuevo: lo que está hecho queda hecho."
+  },
+  "{done} of {total} done, {failed} couldn't be. It can be stopped and asked again: what is done stays done.": {
+    "nl": "{done} van {total} klaar, {failed} lukten niet. Je kunt stoppen en het opnieuw vragen: wat klaar is, blijft klaar.",
+    "de": "{done} von {total} erledigt, {failed} nicht möglich. Es kann gestoppt und erneut gestartet werden: Erledigtes bleibt erledigt.",
+    "fr": "{done} sur {total} terminés, {failed} impossibles. Vous pouvez l'arrêter et le relancer : ce qui est fait reste fait.",
+    "es": "{done} de {total} listos, {failed} no se pudieron. Puede detenerse y pedirse de nuevo: lo que está hecho queda hecho."
+  },
+  "{done} done. It can be stopped and asked again: what is done stays done.": {
+    "nl": "{done} klaar. Je kunt stoppen en het opnieuw vragen: wat klaar is, blijft klaar.",
+    "de": "{done} erledigt. Es kann gestoppt und erneut gestartet werden: Erledigtes bleibt erledigt.",
+    "fr": "{done} terminés. Vous pouvez l'arrêter et le relancer : ce qui est fait reste fait.",
+    "es": "{done} listos. Puede detenerse y pedirse de nuevo: lo que está hecho queda hecho."
+  },
+  "{done} done, {failed} couldn't be. It can be stopped and asked again: what is done stays done.": {
+    "nl": "{done} klaar, {failed} lukten niet. Je kunt stoppen en het opnieuw vragen: wat klaar is, blijft klaar.",
+    "de": "{done} erledigt, {failed} nicht möglich. Es kann gestoppt und erneut gestartet werden: Erledigtes bleibt erledigt.",
+    "fr": "{done} terminés, {failed} impossibles. Vous pouvez l'arrêter et le relancer : ce qui est fait reste fait.",
+    "es": "{done} listos, {failed} no se pudieron. Puede detenerse y pedirse de nuevo: lo que está hecho queda hecho."
+  },
+  "Not checked since the server started": {
+    "nl": "Niet gecontroleerd sinds de server startte",
+    "de": "Seit dem Start des Servers nicht geprüft",
+    "fr": "Pas vérifié depuis le démarrage du serveur",
+    "es": "Sin comprobar desde que arrancó el servidor"
+  },
+  "1 place": {
+    "nl": "1 plek",
+    "de": "1 Ort",
+    "fr": "1 emplacement",
+    "es": "1 ubicación"
+  },
+  "{n} places": {
+    "nl": "{n} plekken",
+    "de": "{n} Orte",
+    "fr": "{n} emplacements",
+    "es": "{n} ubicaciones"
+  },
+  "Place": {
+    "nl": "Plek",
+    "de": "Ort",
+    "fr": "Emplacement",
+    "es": "Ubicación"
+  },
+  "On: all files there are encrypted, the ones there now and every new one. Off: they are made readable again.": {
+    "nl": "Aan: alle bestanden daar worden versleuteld, de bestaande en elk nieuw bestand. Uit: ze worden weer leesbaar gemaakt.",
+    "de": "An: Alle Dateien dort werden verschlüsselt, die vorhandenen und jede neue. Aus: Sie werden wieder lesbar gemacht.",
+    "fr": "Oui : tous les fichiers de cet emplacement sont chiffrés, ceux d'aujourd'hui et chaque nouveau. Non : ils redeviennent lisibles.",
+    "es": "Sí: todos los archivos de allí se cifran, los de ahora y cada uno nuevo. No: vuelven a ser legibles."
+  },
+  "Places can be switched on once this server has a key.": {
+    "nl": "Plekken kunnen worden aangezet zodra deze server een sleutel heeft.",
+    "de": "Orte lassen sich einschalten, sobald dieser Server einen Schlüssel hat.",
+    "fr": "Les emplacements peuvent être activés dès que ce serveur a une clé.",
+    "es": "Las ubicaciones se pueden activar cuando este servidor tenga una clave."
+  },
+  "Kind": {
+    "nl": "Soort",
+    "de": "Art",
+    "fr": "Type",
+    "es": "Tipo"
+  },
+  "What a check found": {
+    "nl": "Wat een controle vond",
+    "de": "Was eine Prüfung ergab",
+    "fr": "Ce qu'une vérification a trouvé",
+    "es": "Lo que halló una comprobación"
+  },
+  "\"My files\" of 1 person": {
+    "nl": "\"Mijn bestanden\" van 1 persoon",
+    "de": "„Meine Dateien“ von 1 Person",
+    "fr": "« Mes fichiers » d'1 personne",
+    "es": "«Mis archivos» de 1 persona"
+  },
+  "\"My files\" of all {n} people": {
+    "nl": "\"Mijn bestanden\" van alle {n} mensen",
+    "de": "„Meine Dateien“ aller {n} Personen",
+    "fr": "« Mes fichiers » des {n} personnes",
+    "es": "«Mis archivos» de las {n} personas"
+  },
+  "With 1 section in it": {
+    "nl": "Met 1 gedeelde ruimte erin",
+    "de": "Mit 1 gemeinsamen Bereich darin",
+    "fr": "Avec 1 espace partagé dedans",
+    "es": "Con 1 espacio compartido dentro"
+  },
+  "With {n} sections in it": {
+    "nl": "Met {n} gedeelde ruimtes erin",
+    "de": "Mit {n} gemeinsamen Bereichen darin",
+    "fr": "Avec {n} espaces partagés dedans",
+    "es": "Con {n} espacios compartidos dentro"
+  },
+  "{first} and {last}": {
+    "nl": "{first} en {last}",
+    "de": "{first} und {last}",
+    "fr": "{first} et {last}",
+    "es": "{first} y {last}"
+  },
+  "As \"{name}\"": {
+    "nl": "Zoals \"{name}\"",
+    "de": "Wie „{name}“",
+    "fr": "Comme « {name} »",
+    "es": "Como «{name}»"
+  },
+  "As above": {
+    "nl": "Zoals hierboven",
+    "de": "Wie oben",
+    "fr": "Comme ci-dessus",
+    "es": "Como arriba"
+  },
+  "Off, locked": {
+    "nl": "Uit, vergrendeld",
+    "de": "Aus, gesperrt",
+    "fr": "Désactivé, verrouillé",
+    "es": "Desactivado, bloqueado"
+  },
+  "On, locked": {
+    "nl": "Aan, vergrendeld",
+    "de": "An, gesperrt",
+    "fr": "Activé, verrouillé",
+    "es": "Activado, bloqueado"
+  },
+  "Can't be checked here.": {
+    "nl": "Kan hier niet worden gecontroleerd.",
+    "de": "Kann hier nicht geprüft werden.",
+    "fr": "Ne peut pas être vérifié ici.",
+    "es": "No se puede comprobar aquí."
+  },
+  "Not known: can't be reached.": {
+    "nl": "Onbekend: niet bereikbaar.",
+    "de": "Unbekannt: nicht erreichbar.",
+    "fr": "Inconnu : injoignable.",
+    "es": "Desconocido: no se puede alcanzar."
+  },
+  "Not checked yet.": {
+    "nl": "Nog niet gecontroleerd.",
+    "de": "Noch nicht geprüft.",
+    "fr": "Pas encore vérifié.",
+    "es": "Aún sin comprobar."
+  },
+  "not reachable": {
+    "nl": "niet bereikbaar",
+    "de": "nicht erreichbar",
+    "fr": "injoignable",
+    "es": "inaccesible"
+  },
+  "Not reachable.": {
+    "nl": "Niet bereikbaar.",
+    "de": "Nicht erreichbar.",
+    "fr": "Injoignable.",
+    "es": "Inaccesible."
+  },
+  "The files of all users will be encrypted: the ones there now, one by one where they are, and every new one. Users notice nothing and can go on working. Other programs that read these folders won't be able to read the files any more.": {
+    "nl": "De bestanden van alle gebruikers worden versleuteld: de bestaande, één voor één waar ze staan, en elk nieuw bestand. Gebruikers merken niets en kunnen gewoon doorwerken. Andere programma's die deze mappen lezen, kunnen de bestanden daarna niet meer lezen.",
+    "de": "Die Dateien aller Benutzer werden verschlüsselt: die vorhandenen, einzeln an ihrem Platz, und jede neue. Benutzer merken nichts und können weiterarbeiten. Andere Programme, die diese Ordner lesen, können die Dateien dann nicht mehr lesen.",
+    "fr": "Les fichiers de tous les utilisateurs seront chiffrés : ceux d'aujourd'hui, un par un là où ils sont, et chaque nouveau. Les utilisateurs ne remarquent rien et peuvent continuer à travailler. Les autres programmes qui lisent ces dossiers ne pourront plus lire les fichiers.",
+    "es": "Los archivos de todos los usuarios se cifrarán: los de ahora, uno por uno donde están, y cada uno nuevo. Los usuarios no notan nada y pueden seguir trabajando. Otros programas que lean estas carpetas ya no podrán leer los archivos."
+  },
+  "The files of all users will be made readable again, one by one where they are, and new ones are stored readable. Anyone who can get at the storage can then read them.": {
+    "nl": "De bestanden van alle gebruikers worden weer leesbaar gemaakt, één voor één waar ze staan, en nieuwe bestanden worden leesbaar opgeslagen. Iedereen die bij de opslag kan, kan ze dan lezen.",
+    "de": "Die Dateien aller Benutzer werden wieder lesbar gemacht, einzeln an ihrem Platz, und neue Dateien werden lesbar gespeichert. Jeder, der auf den Speicher zugreifen kann, kann sie dann lesen.",
+    "fr": "Les fichiers de tous les utilisateurs redeviendront lisibles, un par un là où ils sont, et les nouveaux seront stockés lisibles. Toute personne ayant accès au stockage pourra alors les lire.",
+    "es": "Los archivos de todos los usuarios volverán a ser legibles, uno por uno donde están, y los nuevos se guardarán legibles. Cualquiera que tenga acceso al almacenamiento podrá leerlos."
+  },
+  "Everything in \"{name}\" will be encrypted, the files of users and the sections kept in it too: the files there now, one by one where they are, and every new one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.": {
+    "nl": "Alles in \"{name}\" wordt versleuteld, ook de bestanden van gebruikers en de gedeelde ruimtes die erin staan: de bestaande bestanden, één voor één waar ze staan, en elk nieuw bestand. Andere programma's die deze map lezen, kunnen ze daarna niet meer lezen. Mensen kunnen intussen gewoon doorwerken.",
+    "de": "Alles in „{name}“ wird verschlüsselt, auch die Dateien der Benutzer und die darin gespeicherten gemeinsamen Bereiche: die vorhandenen Dateien, einzeln an ihrem Platz, und jede neue. Andere Programme, die diesen Ordner lesen, können sie dann nicht mehr lesen. Währenddessen kann weitergearbeitet werden.",
+    "fr": "Tout dans « {name} » sera chiffré, y compris les fichiers des utilisateurs et les espaces partagés qui s'y trouvent : les fichiers d'aujourd'hui, un par un là où ils sont, et chaque nouveau. Les autres programmes qui lisent ce dossier ne pourront plus les lire. Chacun peut continuer à travailler entre-temps.",
+    "es": "Todo en «{name}» se cifrará, también los archivos de los usuarios y los espacios compartidos que contiene: los archivos de ahora, uno por uno donde están, y cada uno nuevo. Otros programas que lean esta carpeta ya no podrán leerlos. Mientras tanto, todos pueden seguir trabajando."
+  },
+  "New files in \"{name}\" will be encrypted, and so will the files that are there now, one by one where they are. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.": {
+    "nl": "Nieuwe bestanden in \"{name}\" worden versleuteld, en de bestaande bestanden ook, één voor één waar ze staan. Andere programma's die deze map lezen, kunnen ze daarna niet meer lezen. Mensen kunnen intussen gewoon doorwerken.",
+    "de": "Neue Dateien in „{name}“ werden verschlüsselt, ebenso die vorhandenen, einzeln an ihrem Platz. Andere Programme, die diesen Ordner lesen, können sie dann nicht mehr lesen. Währenddessen kann weitergearbeitet werden.",
+    "fr": "Les nouveaux fichiers de « {name} » seront chiffrés, ainsi que ceux d'aujourd'hui, un par un là où ils sont. Les autres programmes qui lisent ce dossier ne pourront plus les lire. Chacun peut continuer à travailler entre-temps.",
+    "es": "Los archivos nuevos de «{name}» se cifrarán, y también los que hay ahora, uno por uno donde están. Otros programas que lean esta carpeta ya no podrán leerlos. Mientras tanto, todos pueden seguir trabajando."
+  },
+  "New files in \"{name}\" will be stored readable, and the encrypted files there are made readable again, one by one where they are. Anyone who can get at this storage can then read them.": {
+    "nl": "Nieuwe bestanden in \"{name}\" worden leesbaar opgeslagen, en de versleutelde bestanden daar worden weer leesbaar gemaakt, één voor één waar ze staan. Iedereen die bij deze opslag kan, kan ze dan lezen.",
+    "de": "Neue Dateien in „{name}“ werden lesbar gespeichert, und die verschlüsselten Dateien dort werden wieder lesbar gemacht, einzeln an ihrem Platz. Jeder, der auf diesen Speicher zugreifen kann, kann sie dann lesen.",
+    "fr": "Les nouveaux fichiers de « {name} » seront stockés lisibles, et les fichiers chiffrés qui s'y trouvent redeviendront lisibles, un par un là où ils sont. Toute personne ayant accès à ce stockage pourra alors les lire.",
+    "es": "Los archivos nuevos de «{name}» se guardarán legibles, y los archivos cifrados de allí volverán a ser legibles, uno por uno donde están. Cualquiera que tenga acceso a este almacenamiento podrá leerlos."
+  },
+  "New files in \"{name}\" will be encrypted. What is there already stays as it is: FTP, S3 and SMB storage can't be gone through from here.": {
+    "nl": "Nieuwe bestanden in \"{name}\" worden versleuteld. Wat er al staat, blijft zoals het is: FTP-, S3- en SMB-opslag kan van hieruit niet worden doorlopen.",
+    "de": "Neue Dateien in „{name}“ werden verschlüsselt. Was schon dort ist, bleibt, wie es ist: FTP-, S3- und SMB-Speicher lassen sich von hier aus nicht durchgehen.",
+    "fr": "Les nouveaux fichiers de « {name} » seront chiffrés. Ce qui s'y trouve déjà reste tel quel : les stockages FTP, S3 et SMB ne peuvent pas être parcourus d'ici.",
+    "es": "Los archivos nuevos de «{name}» se cifrarán. Lo que ya hay allí queda como está: el almacenamiento FTP, S3 y SMB no se puede recorrer desde aquí."
+  },
+  "New files in \"{name}\" will be stored readable. The encrypted files there stay encrypted, and are still opened: FTP, S3 and SMB storage can't be gone through from here.": {
+    "nl": "Nieuwe bestanden in \"{name}\" worden leesbaar opgeslagen. De versleutelde bestanden daar blijven versleuteld en worden nog steeds geopend: FTP-, S3- en SMB-opslag kan van hieruit niet worden doorlopen.",
+    "de": "Neue Dateien in „{name}“ werden lesbar gespeichert. Die verschlüsselten Dateien dort bleiben verschlüsselt und werden weiterhin geöffnet: FTP-, S3- und SMB-Speicher lassen sich von hier aus nicht durchgehen.",
+    "fr": "Les nouveaux fichiers de « {name} » seront stockés lisibles. Les fichiers chiffrés qui s'y trouvent restent chiffrés et sont toujours ouverts : les stockages FTP, S3 et SMB ne peuvent pas être parcourus d'ici.",
+    "es": "Los archivos nuevos de «{name}» se guardarán legibles. Los archivos cifrados de allí siguen cifrados y se siguen abriendo: el almacenamiento FTP, S3 y SMB no se puede recorrer desde aquí."
+  },
+  "Switch off": {
+    "nl": "Uitzetten",
+    "de": "Ausschalten",
+    "fr": "Désactiver",
+    "es": "Desactivar"
+  },
+  "Switch on": {
+    "nl": "Aanzetten",
+    "de": "Einschalten",
+    "fr": "Activer",
+    "es": "Activar"
+  },
+  "FTP, S3 or SMB storage: files are encrypted as they are stored there. What is there can't be checked, encrypted afterwards or moved to a new key from here; after a key change, keep the key of before for it.": {
+    "nl": "FTP-, S3- of SMB-opslag: bestanden worden versleuteld zodra ze daar worden opgeslagen. Wat er staat, kan van hieruit niet worden gecontroleerd, achteraf versleuteld of naar een nieuwe sleutel verplaatst; houd na een sleutelwissel de vorige sleutel ervoor bij de hand.",
+    "de": "FTP-, S3- oder SMB-Speicher: Dateien werden verschlüsselt, während sie dort gespeichert werden. Was dort liegt, lässt sich von hier aus nicht prüfen, nachträglich verschlüsseln oder auf einen neuen Schlüssel umstellen; behalten Sie nach einem Schlüsselwechsel den früheren Schlüssel dafür.",
+    "fr": "Stockage FTP, S3 ou SMB : les fichiers sont chiffrés au moment où ils y sont stockés. Ce qui s'y trouve ne peut pas être vérifié, chiffré après coup ni passé à une nouvelle clé d'ici ; après un changement de clé, gardez la clé d'avant pour cela.",
+    "es": "Almacenamiento FTP, S3 o SMB: los archivos se cifran al guardarse allí. Lo que ya hay no se puede comprobar, cifrar después ni pasar a una nueva clave desde aquí; tras un cambio de clave, conserve la clave de antes para ello."
+  },
+  "FTP, S3 or SMB storage. Switched on, files are encrypted as they are stored there; what is there already stays as it is.": {
+    "nl": "FTP-, S3- of SMB-opslag. Als het aan staat, worden bestanden versleuteld zodra ze daar worden opgeslagen; wat er al staat, blijft zoals het is.",
+    "de": "FTP-, S3- oder SMB-Speicher. Ist es eingeschaltet, werden Dateien verschlüsselt, während sie dort gespeichert werden; was schon dort ist, bleibt, wie es ist.",
+    "fr": "Stockage FTP, S3 ou SMB. Une fois activé, les fichiers sont chiffrés au moment où ils y sont stockés ; ce qui s'y trouve déjà reste tel quel.",
+    "es": "Almacenamiento FTP, S3 o SMB. Si se activa, los archivos se cifran al guardarse allí; lo que ya hay queda como está."
+  },
+  "It can't be reached now, so nothing is known about its files.": {
+    "nl": "Het is nu niet bereikbaar, dus er is niets bekend over de bestanden.",
+    "de": "Er ist gerade nicht erreichbar, daher ist über seine Dateien nichts bekannt.",
+    "fr": "Il est injoignable pour l'instant, donc on ne sait rien de ses fichiers.",
+    "es": "No se puede alcanzar ahora, así que no se sabe nada de sus archivos."
+  },
+  "{reason}. It can't be changed here.": {
+    "nl": "{reason}. Het kan hier niet worden gewijzigd.",
+    "de": "{reason}. Es kann hier nicht geändert werden.",
+    "fr": "{reason}. Cela ne peut pas être modifié ici.",
+    "es": "{reason}. No se puede cambiar aquí."
+  },
+  "Encrypted because it is inside \"{name}\", which is switched on.": {
+    "nl": "Versleuteld omdat het in \"{name}\" staat, dat aan staat.",
+    "de": "Verschlüsselt, weil es in „{name}“ liegt, das eingeschaltet ist.",
+    "fr": "Chiffré parce qu'il se trouve dans « {name} », qui est activé.",
+    "es": "Cifrado porque está dentro de «{name}», que está activado."
+  },
+  "1 of them is encrypted already, with {storage}, where their files are.": {
+    "nl": "1 van hen is al versleuteld, met {storage}, waar hun bestanden staan.",
+    "de": "1 von ihnen ist bereits verschlüsselt, mit {storage}, wo ihre Dateien liegen.",
+    "fr": "1 d'entre eux est déjà chiffré, avec {storage}, là où se trouvent ses fichiers.",
+    "es": "1 de ellos ya está cifrado, con {storage}, donde están sus archivos."
+  },
+  "{n} of them are encrypted already, with {storage}, where their files are.": {
+    "nl": "{n} van hen zijn al versleuteld, met {storage}, waar hun bestanden staan.",
+    "de": "{n} von ihnen sind bereits verschlüsselt, mit {storage}, wo ihre Dateien liegen.",
+    "fr": "{n} d'entre eux sont déjà chiffrés, avec {storage}, là où se trouvent leurs fichiers.",
+    "es": "{n} de ellos ya están cifrados, con {storage}, donde están sus archivos."
+  },
+  "Sections without a folder of their own. Users have their own switch.": {
+    "nl": "Gedeelde ruimtes zonder eigen map. Gebruikers hebben een eigen schakelaar.",
+    "de": "Gemeinsame Bereiche ohne eigenen Ordner. Benutzer haben einen eigenen Schalter.",
+    "fr": "Espaces partagés sans dossier propre. Les utilisateurs ont leur propre interrupteur.",
+    "es": "Espacios compartidos sin carpeta propia. Los usuarios tienen su propio interruptor."
+  },
+  "The rest of this storage. {names} have their own switch.": {
+    "nl": "De rest van deze opslag. {names} hebben een eigen schakelaar.",
+    "de": "Der Rest dieses Speichers. {names} haben einen eigenen Schalter.",
+    "fr": "Le reste de ce stockage. {names} ont leur propre interrupteur.",
+    "es": "El resto de este almacenamiento. {names} tienen su propio interruptor."
+  },
+  "Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {files} and {more} more.": {
+    "nl": "Kan niet worden geopend (versleuteld met een sleutel die deze server niet heeft, beschadigd, of niet door Fileflop versleuteld): {files} en nog {more}.",
+    "de": "Lässt sich nicht öffnen (mit einem Schlüssel verschlüsselt, den dieser Server nicht hat, beschädigt oder nicht von Fileflop verschlüsselt): {files} und {more} weitere.",
+    "fr": "Impossible à ouvrir (chiffré avec une clé que ce serveur n'a pas, endommagé, ou non chiffré par Fileflop) : {files} et {more} autres.",
+    "es": "No se puede abrir (cifrado con una clave que este servidor no tiene, dañado o no cifrado por Fileflop): {files} y {more} más."
+  },
+  "Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {files}.": {
+    "nl": "Kan niet worden geopend (versleuteld met een sleutel die deze server niet heeft, beschadigd, of niet door Fileflop versleuteld): {files}.",
+    "de": "Lässt sich nicht öffnen (mit einem Schlüssel verschlüsselt, den dieser Server nicht hat, beschädigt oder nicht von Fileflop verschlüsselt): {files}.",
+    "fr": "Impossible à ouvrir (chiffré avec une clé que ce serveur n'a pas, endommagé, ou non chiffré par Fileflop) : {files}.",
+    "es": "No se puede abrir (cifrado con una clave que este servidor no tiene, dañado o no cifrado por Fileflop): {files}."
+  },
+  "Switched off: new files are stored readable. The encrypted ones are still opened as always.": {
+    "nl": "Uitgezet: nieuwe bestanden worden leesbaar opgeslagen. De versleutelde worden nog steeds zoals altijd geopend.",
+    "de": "Ausgeschaltet: Neue Dateien werden lesbar gespeichert. Die verschlüsselten werden weiterhin wie immer geöffnet.",
+    "fr": "Désactivé : les nouveaux fichiers sont stockés lisibles. Les fichiers chiffrés s'ouvrent toujours comme avant.",
+    "es": "Desactivado: los archivos nuevos se guardan legibles. Los cifrados se siguen abriendo como siempre."
+  },
+  "The readable file in \"{name}\" will be encrypted where it is. Other programs that read this folder won't be able to read it any more. People can go on working meanwhile.": {
+    "nl": "Het leesbare bestand in \"{name}\" wordt versleuteld waar het staat. Andere programma's die deze map lezen, kunnen het daarna niet meer lezen. Mensen kunnen intussen gewoon doorwerken.",
+    "de": "Die lesbare Datei in „{name}“ wird an ihrem Platz verschlüsselt. Andere Programme, die diesen Ordner lesen, können sie dann nicht mehr lesen. Währenddessen kann weitergearbeitet werden.",
+    "fr": "Le fichier lisible de « {name} » sera chiffré là où il est. Les autres programmes qui lisent ce dossier ne pourront plus le lire. Chacun peut continuer à travailler entre-temps.",
+    "es": "El archivo legible de «{name}» se cifrará donde está. Otros programas que lean esta carpeta ya no podrán leerlo. Mientras tanto, todos pueden seguir trabajando."
+  },
+  "The {count} readable files in \"{name}\" will be encrypted where they are, one by one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.": {
+    "nl": "De {count} leesbare bestanden in \"{name}\" worden versleuteld waar ze staan, één voor één. Andere programma's die deze map lezen, kunnen ze daarna niet meer lezen. Mensen kunnen intussen gewoon doorwerken.",
+    "de": "Die {count} lesbaren Dateien in „{name}“ werden an ihrem Platz verschlüsselt, einzeln. Andere Programme, die diesen Ordner lesen, können sie dann nicht mehr lesen. Währenddessen kann weitergearbeitet werden.",
+    "fr": "Les {count} fichiers lisibles de « {name} » seront chiffrés là où ils sont, un par un. Les autres programmes qui lisent ce dossier ne pourront plus les lire. Chacun peut continuer à travailler entre-temps.",
+    "es": "Los {count} archivos legibles de «{name}» se cifrarán donde están, uno por uno. Otros programas que lean esta carpeta ya no podrán leerlos. Mientras tanto, todos pueden seguir trabajando."
+  },
+  "The encrypted file in \"{name}\" will be made readable again where it is. Anyone who can get at this storage can then read it.": {
+    "nl": "Het versleutelde bestand in \"{name}\" wordt weer leesbaar gemaakt waar het staat. Iedereen die bij deze opslag kan, kan het dan lezen.",
+    "de": "Die verschlüsselte Datei in „{name}“ wird an ihrem Platz wieder lesbar gemacht. Jeder, der auf diesen Speicher zugreifen kann, kann sie dann lesen.",
+    "fr": "Le fichier chiffré de « {name} » redeviendra lisible là où il est. Toute personne ayant accès à ce stockage pourra alors le lire.",
+    "es": "El archivo cifrado de «{name}» volverá a ser legible donde está. Cualquiera que tenga acceso a este almacenamiento podrá leerlo."
+  },
+  "The {count} encrypted files in \"{name}\" will be made readable again where they are. Anyone who can get at this storage can then read them.": {
+    "nl": "De {count} versleutelde bestanden in \"{name}\" worden weer leesbaar gemaakt waar ze staan. Iedereen die bij deze opslag kan, kan ze dan lezen.",
+    "de": "Die {count} verschlüsselten Dateien in „{name}“ werden an ihrem Platz wieder lesbar gemacht. Jeder, der auf diesen Speicher zugreifen kann, kann sie dann lesen.",
+    "fr": "Les {count} fichiers chiffrés de « {name} » redeviendront lisibles là où ils sont. Toute personne ayant accès à ce stockage pourra alors les lire.",
+    "es": "Los {count} archivos cifrados de «{name}» volverán a ser legibles donde están. Cualquiera que tenga acceso a este almacenamiento podrá leerlos."
+  },
+  "Decrypt them": {
+    "nl": "Ontsleutel ze",
+    "de": "Entschlüsseln",
+    "fr": "Les déchiffrer",
+    "es": "Descifrarlos"
+  },
+  "Encrypt them": {
+    "nl": "Versleutel ze",
+    "de": "Verschlüsseln",
+    "fr": "Les chiffrer",
+    "es": "Cifrarlos"
+  },
+  "Mail server (SMTP)": {
+    "nl": "Mailserver (SMTP)",
+    "de": "Mailserver (SMTP)",
+    "fr": "Serveur de messagerie (SMTP)",
+    "es": "Servidor de correo (SMTP)"
+  },
+  "Send notification mails": {
+    "nl": "Meldingsmails versturen",
+    "de": "Benachrichtigungsmails senden",
+    "fr": "Envoyer des e-mails de notification",
+    "es": "Enviar correos de notificación"
+  },
+  "Mail server": {
+    "nl": "Mailserver",
+    "de": "Mailserver",
+    "fr": "Serveur de messagerie",
+    "es": "Servidor de correo"
+  },
+  "Security": {
+    "nl": "Beveiliging",
+    "de": "Sicherheit",
+    "fr": "Sécurité",
+    "es": "Seguridad"
+  },
+  "From address": {
+    "nl": "Afzenderadres",
+    "de": "Absenderadresse",
+    "fr": "Adresse d'expédition",
+    "es": "Dirección del remitente"
+  },
+  "From name": {
+    "nl": "Afzendernaam",
+    "de": "Absendername",
+    "fr": "Nom d'expéditeur",
+    "es": "Nombre del remitente"
+  },
+  "Address for links": {
+    "nl": "Adres voor links",
+    "de": "Adresse für Links",
+    "fr": "Adresse pour les liens",
+    "es": "Dirección para los enlaces"
+  },
+  "Port": {
+    "nl": "Poort",
+    "de": "Port",
+    "fr": "Port",
+    "es": "Puerto"
+  },
+  "Username": {
+    "nl": "Gebruikersnaam",
+    "de": "Benutzername",
+    "fr": "Nom d'utilisateur",
+    "es": "Nombre de usuario"
+  },
+  "Send a test mail": {
+    "nl": "Een testmail versturen",
+    "de": "Testmail senden",
+    "fr": "Envoyer un e-mail de test",
+    "es": "Enviar un correo de prueba"
+  },
+  "Mail log": {
+    "nl": "Maillogboek",
+    "de": "Mailprotokoll",
+    "fr": "Journal des e-mails",
+    "es": "Registro de correos"
+  },
+  "The port is a number, like 465 or 587.": {
+    "nl": "De poort is een getal, zoals 465 of 587.",
+    "de": "Der Port ist eine Zahl, etwa 465 oder 587.",
+    "fr": "Le port est un nombre, comme 465 ou 587.",
+    "es": "El puerto es un número, como 465 o 587."
+  },
+  "Fileflop mails people when a folder is shared with them, when someone comments on their files, and a week before their account expires. Only people with an e-mail address get mails, and each of them can switch these off in My settings.": {
+    "nl": "Fileflop mailt mensen wanneer een map met hen wordt gedeeld, wanneer iemand op hun bestanden reageert, en een week voordat hun account verloopt. Alleen mensen met een e-mailadres krijgen mails, en ieder kan dit uitzetten in Instellingen.",
+    "de": "Fileflop schreibt Personen, wenn ein Ordner mit ihnen geteilt wird, wenn jemand ihre Dateien kommentiert, und eine Woche, bevor ihr Konto abläuft. Nur Personen mit E-Mail-Adresse erhalten Mails, und jede kann sie unter Einstellungen ausschalten.",
+    "fr": "Fileflop envoie un e-mail aux personnes quand un dossier est partagé avec elles, quand quelqu'un commente leurs fichiers, et une semaine avant l'expiration de leur compte. Seules les personnes ayant une adresse e-mail reçoivent des e-mails, et chacune peut les désactiver dans Paramètres.",
+    "es": "Fileflop envía correos cuando se comparte una carpeta con alguien, cuando alguien comenta sus archivos y una semana antes de que caduque su cuenta. Solo las personas con dirección de correo reciben correos, y cada una puede desactivarlos en Ajustes."
+  },
+  "Port (empty: the default)": {
+    "nl": "Poort (leeg: de standaardpoort)",
+    "de": "Port (leer: der Standardport)",
+    "fr": "Port (vide : le port par défaut)",
+    "es": "Puerto (vacío: el predeterminado)"
+  },
+  "None": {
+    "nl": "Geen",
+    "de": "Keine",
+    "fr": "Aucune",
+    "es": "Ninguna"
+  },
+  "Port 465 usually wants SSL/TLS, not STARTTLS.": {
+    "nl": "Poort 465 wil meestal SSL/TLS, niet STARTTLS.",
+    "de": "Port 465 verlangt meist SSL/TLS, nicht STARTTLS.",
+    "fr": "Le port 465 demande généralement SSL/TLS, pas STARTTLS.",
+    "es": "El puerto 465 suele requerir SSL/TLS, no STARTTLS."
+  },
+  "That port usually wants STARTTLS, not SSL/TLS.": {
+    "nl": "Die poort wil meestal STARTTLS, niet SSL/TLS.",
+    "de": "Dieser Port verlangt meist STARTTLS, nicht SSL/TLS.",
+    "fr": "Ce port demande généralement STARTTLS, pas SSL/TLS.",
+    "es": "Ese puerto suele requerir STARTTLS, no SSL/TLS."
+  },
+  "SSL/TLS (often just called SSL) on port 465, or STARTTLS on port 587. None is only allowed to a mail server on this computer (127.0.0.1 or localhost).": {
+    "nl": "SSL/TLS (vaak kortweg SSL genoemd) op poort 465, of STARTTLS op poort 587. Geen is alleen toegestaan voor een mailserver op deze computer (127.0.0.1 of localhost).",
+    "de": "SSL/TLS (oft nur SSL genannt) auf Port 465 oder STARTTLS auf Port 587. Keine ist nur für einen Mailserver auf diesem Computer erlaubt (127.0.0.1 oder localhost).",
+    "fr": "SSL/TLS (souvent appelé simplement SSL) sur le port 465, ou STARTTLS sur le port 587. Aucune n'est permise que pour un serveur de messagerie sur cet ordinateur (127.0.0.1 ou localhost).",
+    "es": "SSL/TLS (a menudo llamado solo SSL) en el puerto 465, o STARTTLS en el puerto 587. Ninguna solo se permite para un servidor de correo en este equipo (127.0.0.1 o localhost)."
+  },
+  "Username (empty: none)": {
+    "nl": "Gebruikersnaam (leeg: geen)",
+    "de": "Benutzername (leer: keiner)",
+    "fr": "Nom d'utilisateur (vide : aucun)",
+    "es": "Nombre de usuario (vacío: ninguno)"
+  },
+  "Saved. Type to replace it.": {
+    "nl": "Opgeslagen. Typ om te vervangen.",
+    "de": "Gespeichert. Tippen zum Ersetzen.",
+    "fr": "Enregistré. Saisissez pour le remplacer.",
+    "es": "Guardada. Escriba para reemplazarla."
+  },
+  "Address for links (empty: the one Fileflop was started with)": {
+    "nl": "Adres voor links (leeg: het adres waarmee Fileflop is gestart)",
+    "de": "Adresse für Links (leer: die, mit der Fileflop gestartet wurde)",
+    "fr": "Adresse pour les liens (vide : celle avec laquelle Fileflop a démarré)",
+    "es": "Dirección para los enlaces (vacío: la que se usó al iniciar Fileflop)"
+  },
+  "Save": {
+    "nl": "Opslaan",
+    "de": "Speichern",
+    "fr": "Enregistrer",
+    "es": "Guardar"
+  },
+  "Saved": {
+    "nl": "Opgeslagen",
+    "de": "Gespeichert",
+    "fr": "Enregistré",
+    "es": "Guardado"
+  },
+  "With the mail server's settings, saved or not, to your own address. You have none yet: add yours under Users.": {
+    "nl": "Met de instellingen van de mailserver, opgeslagen of niet, naar je eigen adres. Je hebt er nog geen: voeg het jouwe toe onder Gebruikers.",
+    "de": "Mit den Einstellungen des Mailservers, gespeichert oder nicht, an Ihre eigene Adresse. Sie haben noch keine: Tragen Sie Ihre unter Benutzer ein.",
+    "fr": "Avec les paramètres du serveur de messagerie, enregistrés ou non, vers votre propre adresse. Vous n'en avez pas encore : ajoutez la vôtre sous Utilisateurs.",
+    "es": "Con los ajustes del servidor de correo, guardados o no, a su propia dirección. Aún no tiene ninguna: añada la suya en Usuarios."
+  },
+  "With the mail server's settings, saved or not, to your own address ({address}). It can take up to a minute: some mail servers are slow to answer.": {
+    "nl": "Met de instellingen van de mailserver, opgeslagen of niet, naar je eigen adres ({address}). Het kan tot een minuut duren: sommige mailservers antwoorden traag.",
+    "de": "Mit den Einstellungen des Mailservers, gespeichert oder nicht, an Ihre eigene Adresse ({address}). Es kann bis zu einer Minute dauern: Manche Mailserver antworten langsam.",
+    "fr": "Avec les paramètres du serveur de messagerie, enregistrés ou non, vers votre propre adresse ({address}). Cela peut prendre jusqu'à une minute : certains serveurs répondent lentement.",
+    "es": "Con los ajustes del servidor de correo, guardados o no, a su propia dirección ({address}). Puede tardar hasta un minuto: algunos servidores de correo responden despacio."
+  },
+  "No mails yet.": {
+    "nl": "Nog geen mails.",
+    "de": "Noch keine Mails.",
+    "fr": "Pas encore d'e-mails.",
+    "es": "Aún no hay correos."
+  },
+  "Kind of mail": {
+    "nl": "Soort mail",
+    "de": "Art der Mail",
+    "fr": "Type d'e-mail",
+    "es": "Tipo de correo"
+  },
+  "Result": {
+    "nl": "Resultaat",
+    "de": "Ergebnis",
+    "fr": "Résultat",
+    "es": "Resultado"
+  },
+  "To": {
+    "nl": "Aan",
+    "de": "An",
+    "fr": "À",
+    "es": "Para"
+  },
+  "When": {
+    "nl": "Wanneer",
+    "de": "Wann",
+    "fr": "Quand",
+    "es": "Cuándo"
+  },
+  "(removed)": {
+    "nl": "(verwijderd)",
+    "de": "(entfernt)",
+    "fr": "(supprimé)",
+    "es": "(eliminado)"
+  },
+  "Failed": {
+    "nl": "Mislukt",
+    "de": "Fehlgeschlagen",
+    "fr": "Échec",
+    "es": "Fallido"
+  },
+  "Failed: {why}": {
+    "nl": "Mislukt: {why}",
+    "de": "Fehlgeschlagen: {why}",
+    "fr": "Échec : {why}",
+    "es": "Fallido: {why}"
+  },
+  "Sent": {
+    "nl": "Verstuurd",
+    "de": "Gesendet",
+    "fr": "Envoyé",
+    "es": "Enviado"
+  },
+  "The last {n} mails, newest first. Only who, which kind and whether it went are kept, never the address or the text.": {
+    "nl": "De laatste {n} mails, nieuwste eerst. Alleen wie, welk soort en of het is gelukt worden bewaard, nooit het adres of de tekst.",
+    "de": "Die letzten {n} Mails, neueste zuerst. Nur wer, welche Art und ob sie ankam, werden gespeichert, nie die Adresse oder der Text.",
+    "fr": "Les {n} derniers e-mails, le plus récent d'abord. Seuls qui, quel type et si l'envoi a réussi sont conservés, jamais l'adresse ni le texte.",
+    "es": "Los últimos {n} correos, el más reciente primero. Solo se guarda quién, de qué tipo y si salió, nunca la dirección ni el texto."
+  },
+  "Find in the log": {
+    "nl": "Zoeken in het logboek",
+    "de": "Im Protokoll suchen",
+    "fr": "Chercher dans le journal",
+    "es": "Buscar en el registro"
+  },
+  "Load older": {
+    "nl": "Oudere laden",
+    "de": "Ältere laden",
+    "fr": "Charger les plus anciens",
+    "es": "Cargar anteriores"
+  },
+  "Someone with the link": {
+    "nl": "Iemand met de link",
+    "de": "Jemand mit dem Link",
+    "fr": "Quelqu'un avec le lien",
+    "es": "Alguien con el enlace"
+  },
+  "Someone": {
+    "nl": "Iemand",
+    "de": "Jemand",
+    "fr": "Quelqu'un",
+    "es": "Alguien"
+  },
+  "All people": {
+    "nl": "Alle mensen",
+    "de": "Alle Personen",
+    "fr": "Toutes les personnes",
+    "es": "Todas las personas"
+  },
+  "All events": {
+    "nl": "Alle gebeurtenissen",
+    "de": "Alle Ereignisse",
+    "fr": "Tous les événements",
+    "es": "Todos los eventos"
+  },
+  "All dates": {
+    "nl": "Alle data",
+    "de": "Alle Daten",
+    "fr": "Toutes les dates",
+    "es": "Todas las fechas"
+  },
+  "Show all": {
+    "nl": "Alles tonen",
+    "de": "Alle anzeigen",
+    "fr": "Tout afficher",
+    "es": "Mostrar todo"
+  },
+  "Loading…": {
+    "nl": "Laden…",
+    "de": "Wird geladen…",
+    "fr": "Chargement…",
+    "es": "Cargando…"
+  },
+  "Nothing in the log has \"{words}\". Try fewer words, or another person, kind or date.": {
+    "nl": "Niets in het logboek bevat \"{words}\". Probeer minder woorden, of een andere persoon, soort of datum.",
+    "de": "Nichts im Protokoll enthält „{words}“. Versuchen Sie weniger Wörter oder eine andere Person, Art oder ein anderes Datum.",
+    "fr": "Rien dans le journal ne contient « {words} ». Essayez moins de mots, ou une autre personne, un autre type ou une autre date.",
+    "es": "Nada en el registro contiene «{words}». Pruebe con menos palabras, u otra persona, tipo o fecha."
+  },
+  "No matching events. Choose another person, kind or date.": {
+    "nl": "Geen passende gebeurtenissen. Kies een andere persoon, soort of datum.",
+    "de": "Keine passenden Ereignisse. Wählen Sie eine andere Person, Art oder ein anderes Datum.",
+    "fr": "Aucun événement correspondant. Choisissez une autre personne, un autre type ou une autre date.",
+    "es": "No hay eventos coincidentes. Elija otra persona, tipo o fecha."
+  },
+  "Kept on the server in the data folder, one file a day. Passwords, tokens and what is in files are never written there.": {
+    "nl": "Bewaard op de server in de gegevensmap, één bestand per dag. Wachtwoorden, tokens en wat in bestanden staat, worden daar nooit vastgelegd.",
+    "de": "Auf dem Server im Datenordner gespeichert, eine Datei pro Tag. Passwörter, Token und Dateiinhalte werden dort nie geschrieben.",
+    "fr": "Conservé sur le serveur dans le dossier de données, un fichier par jour. Les mots de passe, les jetons et le contenu des fichiers n'y sont jamais écrits.",
+    "es": "Se guarda en el servidor, en la carpeta de datos, un archivo por día. Las contraseñas, los tokens y el contenido de los archivos nunca se escriben allí."
+  }
 }

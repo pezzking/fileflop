@@ -2,7 +2,7 @@
 //! place (readable, encrypted, of an earlier key, can't be opened), and the work on what is already there:
 //! "Encrypt what is here now", "Decrypt everything here", and moving everything to a new key.
 
-use crate::lang::tl;
+use crate::lang::{t, tf, tl, tn, tnf};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "encryption", title: tl("Encryption"), line: tl("Keep files unreadable for anyone who gets at the storage."), icon: Icon::Lock, draw: FileflopApp::encryption_page,
     kind: super::Kind::Report,
-    words: &[("", &["encryption key", "Check everything", "Encrypt what is here now", "Decrypt everything here", "Move everything to the new key", "Keep a copy of the key"])],
+    words: &[("", &[tl("encryption key"), tl("Check everything"), tl("Encrypt what is here now"), tl("Decrypt everything here"), tl("Move everything to the new key"), tl("Keep a copy of the key")])],
     env: &[("", &[ENCRYPT_FILES, "FILEFLOP_ENCRYPTION_KEY_FILE", "FILEFLOP_ENCRYPTION_OLD_KEY_FILES"])],
     tag: Some(FileflopApp::encryption_tag),
     unsaved: None,
@@ -56,44 +56,84 @@ fn number(n: u64) -> String {
 
 fn files(n: u64) -> String {
     if n == 1 {
-        "1 file".into()
+        t("1 file").into()
     } else {
-        format!("{} files", number(n))
+        tf("{n} files", &[("n", &number(n))])
     }
 }
 
-/// What a check found, in a few words.
-fn found_words(c: &EncCounts) -> String {
+/// What a check found, in a few words; `none` is what it says when there is nothing.
+fn found_with(c: &EncCounts, none: &str) -> String {
     let mut parts = Vec::new();
-    for (n, what) in [(c.encrypted, "encrypted"), (c.earlier, "encrypted with the earlier key"), (c.readable, "readable"), (c.stuck, "can't be opened")] {
-        if n > 0 {
-            parts.push(format!("{} {what}", number(n)));
-        }
+    if c.encrypted > 0 {
+        parts.push(tf("{n} encrypted", &[("n", &number(c.encrypted))]));
+    }
+    if c.earlier > 0 {
+        parts.push(tf("{n} encrypted with the earlier key", &[("n", &number(c.earlier))]));
+    }
+    if c.readable > 0 {
+        parts.push(tf("{n} readable", &[("n", &number(c.readable))]));
+    }
+    if c.stuck > 0 {
+        parts.push(tf("{n} can't be opened", &[("n", &number(c.stuck))]));
     }
     if parts.is_empty() {
-        "No files.".into()
+        none.into()
     } else {
         format!("{}.", parts.join(" · "))
     }
 }
 
+/// What a check found, in a few words.
+fn found_words(c: &EncCounts) -> String {
+    found_with(c, t("No files."))
+}
+
 fn work_words(work: EncWork, place: &str) -> String {
-    let at = if place.is_empty() { "Fileflop's own files".to_string() } else { format!("\"{place}\"") };
+    let own = place.is_empty();
+    let name = [("place", &place as &dyn std::fmt::Display)];
     match work {
-        EncWork::Check => format!("Checking {at}…"),
-        EncWork::Encrypt => format!("Encrypting {at}…"),
-        EncWork::Decrypt => format!("Decrypting {at}…"),
-        EncWork::NewKey => format!("Moving {at} to the new key…"),
+        EncWork::Check if own => t("Checking Fileflop's own files…").into(),
+        EncWork::Check => tf("Checking \"{place}\"…", &name),
+        EncWork::Encrypt if own => t("Encrypting Fileflop's own files…").into(),
+        EncWork::Encrypt => tf("Encrypting \"{place}\"…", &name),
+        EncWork::Decrypt if own => t("Decrypting Fileflop's own files…").into(),
+        EncWork::Decrypt => tf("Decrypting \"{place}\"…", &name),
+        EncWork::NewKey if own => t("Moving Fileflop's own files to the new key…").into(),
+        EncWork::NewKey => tf("Moving \"{place}\" to the new key…", &name),
     }
 }
 
 fn state_tag(p: &EncPlace) -> &'static str {
     if p.encrypt {
-        "encrypted"
+        t("encrypted")
     } else if p.was {
-        "may hold encrypted files"
+        t("may hold encrypted files")
     } else {
-        "not encrypted"
+        t("not encrypted")
+    }
+}
+
+/// A kind of place as the server names it, in the language shown (the server's word is what is compared).
+fn kind_name(kind: &str) -> &str {
+    match kind {
+        "Section" => t("Section"),
+        "Storage" => t("Storage"),
+        "Own storage" => t("Own storage"),
+        "Everyone" => t("Everyone"),
+        "My files" => t("My files"),
+        other => other,
+    }
+}
+
+/// A place's name, in the language shown where the server made it up.
+fn place_name<'a>(id: &str, name: &'a str) -> &'a str {
+    if id == USERS {
+        t("Users")
+    } else if name == "Fileflop's own storage" {
+        t("Fileflop's own storage")
+    } else {
+        name
     }
 }
 
@@ -103,9 +143,9 @@ impl FileflopApp {
         let pal = self.pal;
         let key = kept(ui).lock().unwrap().info.as_ref().map(|i| i.key)?;
         Some(match key {
-            KeyState::Given => ("Key given", pal.good),
-            KeyState::None => ("No key", pal.subtle),
-            KeyState::Wrong => ("Wrong key", pal.danger),
+            KeyState::Given => (t("Key given"), pal.good),
+            KeyState::None => (t("No key"), pal.subtle),
+            KeyState::Wrong => (t("Wrong key"), pal.danger),
         })
     }
 
@@ -166,7 +206,7 @@ impl FileflopApp {
                 ui.set_min_width(ui.available_width());
                 match &error {
                     Some(e) => note(ui, e, true, &pal),
-                    None => small(ui, "Asking the server…", &pal),
+                    None => small(ui, t("Asking the server…"), &pal),
                 }
             });
             return;
@@ -181,9 +221,9 @@ impl FileflopApp {
                 note(ui, e, true, &pal);
             }
             let (head, bad, more) = match i.key {
-                KeyState::Given => ("This server has an encryption key.", false, "New files are encrypted in the places where that is switched on, and so is what Fileflop keeps itself: accounts, settings, notes, comments, pads."),
-                KeyState::None => ("This server has no encryption key. Nothing is encrypted.", false, "To begin, give the server a key: a file holding 32 random bytes written as base64, named by FILEFLOP_ENCRYPTION_KEY_FILE, and start it again."),
-                KeyState::Wrong => ("The key given isn't the one files were encrypted with.", true, "Nothing is encrypted with it, and the files of before can't be opened. Give the key of before; or, when the change is meant, give the key of before as FILEFLOP_ENCRYPTION_OLD_KEY_FILES too."),
+                KeyState::Given => (t("This server has an encryption key."), false, t("New files are encrypted in the places where that is switched on, and so is what Fileflop keeps itself: accounts, settings, notes, comments, pads.")),
+                KeyState::None => (t("This server has no encryption key. Nothing is encrypted."), false, t("To begin, give the server a key: a file holding 32 random bytes written as base64, named by FILEFLOP_ENCRYPTION_KEY_FILE, and start it again.")),
+                KeyState::Wrong => (t("The key given isn't the one files were encrypted with."), true, t("Nothing is encrypted with it, and the files of before can't be opened. Give the key of before; or, when the change is meant, give the key of before as FILEFLOP_ENCRYPTION_OLD_KEY_FILES too.")),
             };
             ui.label(RichText::new(head).font(font(13.5)).color(if bad { pal.danger } else { pal.text }));
             ui.add_space(2.0);
@@ -191,33 +231,33 @@ impl FileflopApp {
             if i.key == KeyState::Given {
                 // (A line of its own, never folded away: losing the key loses everything.)
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new("Keep a copy of the key somewhere else. Without it none of this can be opened, and the server doesn't start.").font(font(12.5)).color(pal.text)).wrap());
+                ui.add(egui::Label::new(RichText::new(t("Keep a copy of the key somewhere else. Without it none of this can be opened, and the server doesn't start.")).font(font(12.5)).color(pal.text)).wrap());
             }
             if let Some(own) = &i.own {
                 ui.add_space(6.0);
-                small(ui, &format!("What Fileflop keeps itself: {}", found_words(own).to_lowercase()), &pal);
+                small(ui, &tf("What Fileflop keeps itself: {found}", &[("found", &found_with(own, t("no files.")))]), &pal);
             }
             // A key change.
             if i.earlier_missing {
                 ui.add_space(8.0);
-                note(ui, "The key was changed, and files of the key of before may still be here. That key isn't given, so they can't be opened. Give it as FILEFLOP_ENCRYPTION_OLD_KEY_FILES and start the server again.", true, &pal);
+                note(ui, t("The key was changed, and files of the key of before may still be here. That key isn't given, so they can't be opened. Give it as FILEFLOP_ENCRYPTION_OLD_KEY_FILES and start the server again."), true, &pal);
             } else if i.earlier_needed {
                 ui.add_space(8.0);
-                ui.label(RichText::new("The key was changed. The key of before is still needed.").font(font(13.5)).color(pal.text));
+                ui.label(RichText::new(t("The key was changed. The key of before is still needed.")).font(font(13.5)).color(pal.text));
                 ui.add_space(2.0);
-                small(ui, "Files encrypted with it are opened as always. Move them to the new key, and this page says when the key of before can be taken away.", &pal);
+                small(ui, t("Files encrypted with it are opened as always. Move them to the new key, and this page says when the key of before can be taken away."), &pal);
                 if can && idle {
                     ui.add_space(6.0);
-                    if soft_button(ui, "Move everything to the new key", Some(Icon::Key), &pal, false).clicked() {
+                    if soft_button(ui, t("Move everything to the new key"), Some(Icon::Key), &pal, false).clicked() {
                         ask = Some(EncOp::NewKey);
                     }
                 }
             } else if i.earlier_given && can && i.earlier_clear {
                 ui.add_space(8.0);
-                note(ui, "No file needs an earlier key any more. FILEFLOP_ENCRYPTION_OLD_KEY_FILES can be taken away.", false, &pal);
+                note(ui, t("No file needs an earlier key any more. FILEFLOP_ENCRYPTION_OLD_KEY_FILES can be taken away."), false, &pal);
             } else if i.earlier_given && can {
                 ui.add_space(8.0);
-                small(ui, "An earlier key is given too. Press \"Check everything\" to learn whether a file still needs it.", &pal);
+                small(ui, t("An earlier key is given too. Press \"Check everything\" to learn whether a file still needs it."), &pal);
             }
         });
         ui.add_space(10.0);
@@ -230,8 +270,8 @@ impl FileflopApp {
                     ui.set_min_height(32.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if job.stopping {
-                            small(ui, "Stopping…", &pal);
-                        } else if soft_button(ui, "Stop", None, &pal, false).clicked() {
+                            small(ui, t("Stopping…"), &pal);
+                        } else if soft_button(ui, t("Stop"), None, &pal, false).clicked() {
                             ask = Some(EncOp::Stop);
                         }
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -240,11 +280,14 @@ impl FileflopApp {
                     });
                 });
                 if job.work != EncWork::Check {
-                    let mut words = if job.total > 0 { format!("{} of {} done", number(job.done.min(job.total)), files(job.total)) } else { format!("{} done", files(job.done)) };
-                    if job.failed > 0 {
-                        words.push_str(&format!(", {} couldn't be", number(job.failed)));
-                    }
-                    small(ui, &format!("{words}. It can be stopped and asked again: what is done stays done."), &pal);
+                    let failed = number(job.failed);
+                    let words = match (job.total > 0, job.failed > 0) {
+                        (true, false) => tf("{done} of {total} done. It can be stopped and asked again: what is done stays done.", &[("done", &number(job.done.min(job.total))), ("total", &files(job.total))]),
+                        (true, true) => tf("{done} of {total} done, {failed} couldn't be. It can be stopped and asked again: what is done stays done.", &[("done", &number(job.done.min(job.total))), ("total", &files(job.total)), ("failed", &failed)]),
+                        (false, false) => tf("{done} done. It can be stopped and asked again: what is done stays done.", &[("done", &files(job.done))]),
+                        (false, true) => tf("{done} done, {failed} couldn't be. It can be stopped and asked again: what is done stays done.", &[("done", &files(job.done)), ("failed", &failed)]),
+                    };
+                    small(ui, &words, &pal);
                 }
             });
             ui.add_space(10.0);
@@ -257,12 +300,11 @@ impl FileflopApp {
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 let words = match (i.checked.is_some(), i.places.len()) {
-                    (false, _) => "Not checked since the server started".to_string(),
-                    (true, 1) => "1 place".to_string(),
-                    (true, n) => format!("{n} places"),
+                    (false, _) => t("Not checked since the server started").to_string(),
+                    (true, n) => tn(n, "1 place", "{n} places"),
                 };
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if idle && soft_button(ui, "Check everything", Some(Icon::Restore), &pal, false).clicked() {
+                    if idle && soft_button(ui, t("Check everything"), Some(Icon::Restore), &pal, false).clicked() {
                         ask = Some(EncOp::Check);
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -292,7 +334,8 @@ impl FileflopApp {
                 })
                 .fold(0.0, f32::max);
             let lay = lay_out(ui.available_width(), widest.clamp(160.0, 360.0));
-            table_head(ui, &lay.fit, "Place", lay.cols(), &pal);
+            let cols: Vec<TableCol> = lay.cols().iter().map(|c| TableCol { label: crate::lang::look(c.label), width: c.width, grow: c.grow }).collect();
+            table_head(ui, &lay.fit, t("Place"), &cols, &pal);
             ui.spacing_mut().item_spacing.y = 2.0;
             let ctx = PlaceCtx { pal, can, idle, flip: flip.clone(), sure: sure.clone(), places: &i.places };
             let mut pressed = Pressed::default();
@@ -317,7 +360,7 @@ impl FileflopApp {
                 ask = pressed.ask;
             }
             ui.add_space(8.0);
-            small(ui, if can { "On: all files there are encrypted, the ones there now and every new one. Off: they are made readable again." } else { "Places can be switched on once this server has a key." }, &pal);
+            small(ui, if can { t("On: all files there are encrypted, the ones there now and every new one. Off: they are made readable again.") } else { t("Places can be switched on once this server has a key.") }, &pal);
         });
 
         if let Some(s) = new_sure {
@@ -341,12 +384,12 @@ impl FileflopApp {
 /// The columns of the table of places: the switch in a column of its own; or, when that doesn't fit, at the
 /// row's end (`SWITCH_TAIL` wide), with the kind and what a check found as columns when there is room.
 const WIDE_COLS: [TableCol; 3] = [
-    TableCol { label: "Kind", width: 110.0, grow: false },
-    TableCol { label: "Encryption", width: 150.0, grow: false },
-    TableCol { label: "What a check found", width: 200.0, grow: true },
+    TableCol { label: tl("Kind"), width: 110.0, grow: false },
+    TableCol { label: tl("Encryption"), width: 150.0, grow: false },
+    TableCol { label: tl("What a check found"), width: 200.0, grow: true },
 ];
 const WIDE_DROP: [usize; 3] = [0, 1, 2];
-const NARROW_COLS: [TableCol; 2] = [TableCol { label: "Kind", width: 110.0, grow: false }, TableCol { label: "What a check found", width: 200.0, grow: true }];
+const NARROW_COLS: [TableCol; 2] = [TableCol { label: tl("Kind"), width: 110.0, grow: false }, TableCol { label: tl("What a check found"), width: 200.0, grow: true }];
 const NARROW_DROP: [usize; 2] = [0, 1];
 const SWITCH_TAIL: f32 = 108.0;
 /// How far what is inside a place is set in.
@@ -419,10 +462,10 @@ const USERS: &str = "users";
 fn covers_words(users: bool, n: usize) -> Option<String> {
     match (users, n) {
         (_, 0) => None,
-        (true, 1) => Some("\"My files\" of 1 person".into()),
-        (true, n) => Some(format!("\"My files\" of all {} people", number(n as u64))),
-        (false, 1) => Some("With 1 section in it".into()),
-        (false, n) => Some(format!("With {} sections in it", number(n as u64))),
+        (true, 1) => Some(t("\"My files\" of 1 person").into()),
+        (true, n) => Some(tf("\"My files\" of all {n} people", &[("n", &number(n as u64))])),
+        (false, 1) => Some(t("With 1 section in it").into()),
+        (false, n) => Some(tf("With {n} sections in it", &[("n", &number(n as u64))])),
     }
 }
 
@@ -431,7 +474,7 @@ fn listed(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [first @ .., last] => tf("{first} and {last}", &[("first", &first.join(", ")), ("last", last)]),
     }
 }
 
@@ -513,26 +556,26 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
     let switch_words = if switch {
         String::new()
     } else if !p.by.is_empty() {
-        if under { "As above".to_string() } else { format!("As \"{}\"", p.by) }
+        if under { t("As above").to_string() } else { tf("As \"{name}\"", &[("name", &p.by)]) }
     } else if !p.locked.is_empty() {
-        (if p.encrypt { "On, locked" } else { "Off, locked" }).to_string()
+        (if p.encrypt { t("On, locked") } else { t("Off, locked") }).to_string()
     } else {
-        "Off".to_string()
+        t("Off").to_string()
     };
     // What a check found, in a few words.
     let found = match (&p.counts, p.away) {
-        _ if p.remote => "Can't be checked here.".to_string(),
-        (_, true) => "Not known: can't be reached.".to_string(),
-        (None, _) => "Not checked yet.".to_string(),
+        _ if p.remote => t("Can't be checked here.").to_string(),
+        (_, true) => t("Not known: can't be reached.").to_string(),
+        (None, _) => t("Not checked yet.").to_string(),
         (Some(c), _) => found_words(c),
     };
     let found_ink = if c.stuck > 0 { pal.danger } else { pal.subtle };
     let second = if lay.wide { String::new() } else { switch_words.clone() };
-    let kind_under = if lay.fit.cols[0].is_none() { p.kind.as_str() } else { "" };
+    let kind_under = if lay.fit.cols[0].is_none() { kind_name(&p.kind) } else { "" };
     let (found_cell, found_under) = cell_or_under(ui, lay, ui.available_width(), found, &[&second, kind_under], c.stuck > 0);
     let mut tags: Vec<(String, egui::Color32)> = Vec::new();
     if p.away {
-        tags.push(("not reachable".into(), pal.danger));
+        tags.push((t("not reachable").into(), pal.danger));
     }
     if p.encrypt {
         tags.push((state_tag(p).into(), pal.good));
@@ -540,19 +583,19 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
         tags.push((state_tag(p).into(), pal.subtle));
     }
     let cells: Vec<(String, egui::Color32, bool)> = if lay.wide {
-        vec![(p.kind.clone(), pal.subtle, false), (switch_words.clone(), pal.subtle, false), (found_cell, found_ink, false)]
+        vec![(kind_name(&p.kind).to_string(), pal.subtle, false), (switch_words.clone(), pal.subtle, false), (found_cell, found_ink, false)]
     } else {
-        vec![(p.kind.clone(), pal.subtle, false), (found_cell, found_ink, false)]
+        vec![(kind_name(&p.kind).to_string(), pal.subtle, false), (found_cell, found_ink, false)]
     };
     let mark = RowMark::Dot(if p.away || c.stuck > 0 { pal.danger } else if p.encrypt { pal.good } else { pal.faint });
-    let row = RowLook { mark, name: &p.name, off: false, tags: &tags, second: &second, cells: &cells };
+    let row = RowLook { mark, name: place_name(&p.id, &p.name), off: false, tags: &tags, second: &second, cells: &cells };
     let r = list_row(ui, &lay.row_fit(ui.available_width()), &row, false, &pal);
     let dot = Pos2::new(r.rect.min.x + 20.0, r.rect.center().y);
     // The switch: new files here are encrypted, or not. The environment's word can't be changed here.
     if switch {
         let at = lay.switch_rect(r.rect);
         let layout = if lay.wide { egui::Layout::left_to_right(egui::Align::Center) } else { egui::Layout::right_to_left(egui::Align::Center) };
-        let pick = ui.scope_builder(egui::UiBuilder::new().max_rect(at).layout(layout), |ui| ui.push_id(("switch", &p.id), |ui| segmented_line(ui, &[("off", "Off"), ("on", "On")], if p.encrypt { "on" } else { "off" }, &pal)).inner).inner;
+        let pick = ui.scope_builder(egui::UiBuilder::new().max_rect(at).layout(layout), |ui| ui.push_id(("switch", &p.id), |ui| segmented_line(ui, &[("off", t("Off")), ("on", t("On"))], if p.encrypt { "on" } else { "off" }, &pal)).inner).inner;
         if let Some(pick) = pick {
             if (pick == "on") != p.encrypt && x.idle {
                 out.flip = Some(Some((p.id.clone(), pick == "on")));
@@ -560,8 +603,8 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
         }
     }
     // (The red tag went to the faint second line for want of room: said in red under the row.)
-    if p.away && tags_that_fit(lay.fit.name - 8.0, text_width(ui.painter(), &p.name, font(14.0)), &[text_width(ui.painter(), "not reachable", font(11.5)) + 16.0]) == 0 {
-        set_in_by(ui, lay.fit.lead, |ui| note(ui, "Not reachable.", true, &pal));
+    if p.away && tags_that_fit(lay.fit.name - 8.0, text_width(ui.painter(), &p.name, font(14.0)), &[text_width(ui.painter(), t("not reachable"), font(11.5)) + 16.0]) == 0 {
+        set_in_by(ui, lay.fit.lead, |ui| note(ui, t("Not reachable."), true, &pal));
     }
     // What a check found, when it has no room in the row.
     if let Some(w) = &found_under {
@@ -574,13 +617,13 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
     if let Some((_, on)) = x.flip.as_ref().filter(|(id, _)| *id == p.id && x.idle) {
         let on = *on;
         let words = match (on, p.remote) {
-            (true, _) if p.id == USERS => "The files of all users will be encrypted: the ones there now, one by one where they are, and every new one. Users notice nothing and can go on working. Other programs that read these folders won't be able to read the files any more.".to_string(),
-            (false, _) if p.id == USERS => "The files of all users will be made readable again, one by one where they are, and new ones are stored readable. Anyone who can get at the storage can then read them.".to_string(),
-            (true, false) if p.kind == "Storage" => format!("Everything in \"{}\" will be encrypted, the files of users and the sections kept in it too: the files there now, one by one where they are, and every new one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", p.name),
-            (true, false) => format!("New files in \"{}\" will be encrypted, and so will the files that are there now, one by one where they are. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", p.name),
-            (false, false) => format!("New files in \"{}\" will be stored readable, and the encrypted files there are made readable again, one by one where they are. Anyone who can get at this storage can then read them.", p.name),
-            (true, true) => format!("New files in \"{}\" will be encrypted. What is there already stays as it is: FTP, S3 and SMB storage can't be gone through from here.", p.name),
-            (false, true) => format!("New files in \"{}\" will be stored readable. The encrypted files there stay encrypted, and are still opened: FTP, S3 and SMB storage can't be gone through from here.", p.name),
+            (true, _) if p.id == USERS => t("The files of all users will be encrypted: the ones there now, one by one where they are, and every new one. Users notice nothing and can go on working. Other programs that read these folders won't be able to read the files any more.").to_string(),
+            (false, _) if p.id == USERS => t("The files of all users will be made readable again, one by one where they are, and new ones are stored readable. Anyone who can get at the storage can then read them.").to_string(),
+            (true, false) if p.kind == "Storage" => tf("Everything in \"{name}\" will be encrypted, the files of users and the sections kept in it too: the files there now, one by one where they are, and every new one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", &[("name", &p.name)]),
+            (true, false) => tf("New files in \"{name}\" will be encrypted, and so will the files that are there now, one by one where they are. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", &[("name", &p.name)]),
+            (false, false) => tf("New files in \"{name}\" will be stored readable, and the encrypted files there are made readable again, one by one where they are. Anyone who can get at this storage can then read them.", &[("name", &p.name)]),
+            (true, true) => tf("New files in \"{name}\" will be encrypted. What is there already stays as it is: FTP, S3 and SMB storage can't be gone through from here.", &[("name", &p.name)]),
+            (false, true) => tf("New files in \"{name}\" will be stored readable. The encrypted files there stay encrypted, and are still opened: FTP, S3 and SMB storage can't be gone through from here.", &[("name", &p.name)]),
         };
         set_in_by(ui, lay.fit.lead, |ui| {
             ui.add_space(2.0);
@@ -588,11 +631,11 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if primary_button(ui, if on { "Switch on" } else { "Switch off" }, Some(Icon::Lock), None).clicked() {
+                if primary_button(ui, if on { t("Switch on") } else { t("Switch off") }, Some(Icon::Lock), None).clicked() {
                     out.ask = Some(EncOp::Switch { place: p.id.clone(), on });
                     out.flip = Some(None);
                 }
-                if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+                if soft_button(ui, t("Cancel"), None, &pal, false).clicked() {
                     out.flip = Some(None);
                 }
             });
@@ -615,15 +658,15 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
             let inner = lay.set_in(INDENT);
             for part in &p.parts {
                 let stuck = part.counts.map(|c| c.stuck > 0).unwrap_or(false);
-                let kind_under = if inner.fit.cols[0].is_none() { part.kind.as_str() } else { "" };
+                let kind_under = if inner.fit.cols[0].is_none() { kind_name(&part.kind) } else { "" };
                 let (found_cell, found_under) = cell_or_under(ui, &inner, ui.available_width() - INDENT, part.counts.as_ref().map(found_words).unwrap_or_default(), &[kind_under], stuck);
                 let ink = if stuck { pal.danger } else { pal.subtle };
                 let cells: Vec<(String, egui::Color32, bool)> = if inner.wide {
-                    vec![(part.kind.clone(), pal.subtle, false), (if part.by.is_empty() || !p.by.is_empty() { "As above".into() } else { format!("As \"{}\"", part.by) }, pal.faint, false), (found_cell, ink, false)]
+                    vec![(kind_name(&part.kind).to_string(), pal.subtle, false), (if part.by.is_empty() || !p.by.is_empty() { t("As above").into() } else { tf("As \"{name}\"", &[("name", &part.by)]) }, pal.faint, false), (found_cell, ink, false)]
                 } else {
-                    vec![(part.kind.clone(), pal.subtle, false), (found_cell, ink, false)]
+                    vec![(kind_name(&part.kind).to_string(), pal.subtle, false), (found_cell, ink, false)]
                 };
-                let look = RowLook { mark: RowMark::Dot(if stuck { pal.danger } else { pal.faint }), name: &part.name, off: false, tags: &[], second: "", cells: &cells };
+                let look = RowLook { mark: RowMark::Dot(if stuck { pal.danger } else { pal.faint }), name: place_name("", &part.name), off: false, tags: &[], second: "", cells: &cells };
                 let to = set_in_by(ui, INDENT, |ui| {
                     let r = list_row(ui, &inner.row_fit(ui.available_width()), &look, false, &pal);
                     if let Some(w) = &found_under {
@@ -638,17 +681,17 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
     }
     set_in_by(ui, lay.fit.lead, |ui| {
         if p.remote && (p.encrypt || p.was) {
-            small(ui, "FTP, S3 or SMB storage: files are encrypted as they are stored there. What is there can't be checked, encrypted afterwards or moved to a new key from here; after a key change, keep the key of before for it.", &pal);
+            small(ui, t("FTP, S3 or SMB storage: files are encrypted as they are stored there. What is there can't be checked, encrypted afterwards or moved to a new key from here; after a key change, keep the key of before for it."), &pal);
         } else if p.remote {
-            small(ui, "FTP, S3 or SMB storage. Switched on, files are encrypted as they are stored there; what is there already stays as it is.", &pal);
+            small(ui, t("FTP, S3 or SMB storage. Switched on, files are encrypted as they are stored there; what is there already stays as it is."), &pal);
         } else if p.away {
-            small(ui, "It can't be reached now, so nothing is known about its files.", &pal);
+            small(ui, t("It can't be reached now, so nothing is known about its files."), &pal);
         }
         if !p.locked.is_empty() {
-            small(ui, &format!("{}. It can't be changed here.", p.locked), &pal);
+            small(ui, &tf("{reason}. It can't be changed here.", &[("reason", &p.locked)]), &pal);
         }
         if !p.by.is_empty() {
-            small(ui, &format!("Encrypted because it is inside \"{}\", which is switched on.", p.by), &pal);
+            small(ui, &tf("Encrypted because it is inside \"{name}\", which is switched on.", &[("name", &p.by)]), &pal);
         }
         // (Off, and yet some people's files are encrypted: with the storage they are in.)
         if users && p.by.is_empty() {
@@ -659,24 +702,29 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
             if n > 0 {
                 let quoted: Vec<String> = with.iter().map(|w| format!("\"{w}\"")).collect();
                 let quoted: Vec<&str> = quoted.iter().map(String::as_str).collect();
-                small(ui, &format!("{n} of them {} encrypted already, with {}, where their files are.", if n == 1 { "is" } else { "are" }, listed(&quoted)), &pal);
+                small(ui, &tnf(n, "1 of them is encrypted already, with {storage}, where their files are.", "{n} of them are encrypted already, with {storage}, where their files are.", &[("storage", &listed(&quoted))]), &pal);
             }
         }
         // (Said once, at the storage: what in it isn't its switch's to say.)
         let apart: Vec<&str> = x.places.iter().filter(|o| !o.inside.is_empty() && o.inside == p.name && o.by.is_empty()).map(|o| o.name.as_str()).collect();
         if p.kind == "Own storage" && !p.encrypt {
-            small(ui, "Sections without a folder of their own. Users have their own switch.", &pal);
+            small(ui, t("Sections without a folder of their own. Users have their own switch."), &pal);
         }
         if !users && !p.encrypt && p.kind == "Storage" && !p.remote {
-            small(ui, &format!("The rest of this storage. {} have their own switch.", listed(&[&["Users"], apart.as_slice()].concat())), &pal);
+            small(ui, &tf("The rest of this storage. {names} have their own switch.", &[("names", &listed(&[&[t("Users")], apart.as_slice()].concat()))]), &pal);
         }
         if !p.stuck.is_empty() {
-            let more = if c.stuck as usize > p.stuck.len() { format!(" and {} more", number(c.stuck - p.stuck.len() as u64)) } else { String::new() };
-            ui.add(egui::Label::new(RichText::new(format!("Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {}{more}.", p.stuck.join(", "))).font(font(12.5)).color(pal.danger)).wrap());
+            let files = p.stuck.join(", ");
+            let words = if c.stuck as usize > p.stuck.len() {
+                tf("Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {files} and {more} more.", &[("files", &files), ("more", &number(c.stuck - p.stuck.len() as u64))])
+            } else {
+                tf("Can't be opened (encrypted with a key this server doesn't have, damaged, or not encrypted by Fileflop): {files}.", &[("files", &files)])
+            };
+            ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.danger)).wrap());
         }
         // What can be done here.
         if p.was && c.encrypted + c.earlier > 0 {
-            small(ui, "Switched off: new files are stored readable. The encrypted ones are still opened as always.", &pal);
+            small(ui, t("Switched off: new files are stored readable. The encrypted ones are still opened as always."), &pal);
         }
         let to_seal = p.encrypt && c.readable > 0 && x.can;
         let to_open = !p.encrypt && p.was && c.encrypted + c.earlier > 0;
@@ -686,7 +734,7 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
         let asked = x.sure.as_ref().is_some_and(|(id, _)| *id == p.id);
         ui.add_space(4.0);
         if !asked {
-            let label = if to_seal { "Encrypt what is here now" } else { "Decrypt everything here" };
+            let label = if to_seal { t("Encrypt what is here now") } else { t("Decrypt everything here") };
             if soft_button(ui, label, Some(Icon::Lock), &pal, false).clicked() {
                 out.sure = Some(Some((p.id.clone(), to_seal)));
             }
@@ -695,19 +743,27 @@ fn place_rows(ui: &mut Ui, p: &EncPlace, lay: &Lay, under: bool, x: &PlaceCtx, o
         }
         let seal = x.sure.as_ref().is_some_and(|(_, seal)| *seal) && to_seal;
         let words = if seal {
-            format!("The {} in \"{}\" will be encrypted where they are, one by one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", if c.readable == 1 { "readable file".to_string() } else { format!("{} readable files", number(c.readable)) }, p.name)
+            if c.readable == 1 {
+                tf("The readable file in \"{name}\" will be encrypted where it is. Other programs that read this folder won't be able to read it any more. People can go on working meanwhile.", &[("name", &p.name)])
+            } else {
+                tf("The {count} readable files in \"{name}\" will be encrypted where they are, one by one. Other programs that read this folder won't be able to read them any more. People can go on working meanwhile.", &[("count", &number(c.readable)), ("name", &p.name)])
+            }
         } else {
-            format!("The {} in \"{}\" will be made readable again where they are. Anyone who can get at this storage can then read them.", if c.encrypted + c.earlier == 1 { "encrypted file".to_string() } else { format!("{} encrypted files", number(c.encrypted + c.earlier)) }, p.name)
+            if c.encrypted + c.earlier == 1 {
+                tf("The encrypted file in \"{name}\" will be made readable again where it is. Anyone who can get at this storage can then read it.", &[("name", &p.name)])
+            } else {
+                tf("The {count} encrypted files in \"{name}\" will be made readable again where they are. Anyone who can get at this storage can then read them.", &[("count", &number(c.encrypted + c.earlier)), ("name", &p.name)])
+            }
         };
         ui.add(egui::Label::new(RichText::new(words).font(font(12.5)).color(pal.text)).wrap());
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if primary_button(ui, if seal { "Encrypt them" } else { "Decrypt them" }, Some(Icon::Lock), None).clicked() {
+            if primary_button(ui, if seal { t("Encrypt them") } else { t("Decrypt them") }, Some(Icon::Lock), None).clicked() {
                 out.ask = Some(if seal { EncOp::Encrypt { place: p.id.clone() } } else { EncOp::Decrypt { place: p.id.clone() } });
                 out.sure = Some(None);
             }
-            if soft_button(ui, "Cancel", None, &pal, false).clicked() {
+            if soft_button(ui, t("Cancel"), None, &pal, false).clicked() {
                 out.sure = Some(None);
             }
         });

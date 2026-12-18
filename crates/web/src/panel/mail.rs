@@ -1,7 +1,7 @@
 //! The control panel's page about e-mail: the mail server, "Send a test mail", and the mail log.
 
 use super::draft::Draft;
-use crate::lang::tl;
+use crate::lang::{t, tf, tl};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -14,11 +14,11 @@ pub const PAGE: super::Page = super::Page {
     id: "mail", title: tl("E-mail"), line: tl("Mail server, notification mails, and a log of what was sent."), icon: Icon::Mail, draw: FileflopApp::mail_page,
     kind: super::Kind::Cards,
     words: &[
-        ("Mail server (SMTP)", &["Send notification mails", "Mail server", "Port", "Security", "STARTTLS", "SSL/TLS", "Username", "Password", "From address", "From name", "Address for links"]),
-        ("Send a test mail", &[]),
-        ("Mail log", &[]),
+        (tl("Mail server (SMTP)"), &[tl("Send notification mails"), tl("Mail server"), tl("Port"), tl("Security"), "STARTTLS", "SSL/TLS", tl("Username"), tl("Password"), tl("From address"), tl("From name"), tl("Address for links")]),
+        (tl("Send a test mail"), &[]),
+        (tl("Mail log"), &[]),
     ],
-    env: &[("Mail server (SMTP)", MAIL)],
+    env: &[(tl("Mail server (SMTP)"), MAIL)],
     tag: None,
     unsaved: Some(super::Unsaved { dirty: |app| app.forms.mail.dirty(), failed: |app| app.forms.mail.failed(), save: FileflopApp::save_mail, discard: |app| {
         app.forms.mail.discard();
@@ -82,7 +82,7 @@ impl MailForm {
     }
     fn to_send(&self) -> Result<MailSettings, String> {
         let mut s = self.settings.clone();
-        s.port = if self.port.trim().is_empty() { 0 } else { self.port.trim().parse().map_err(|_| "The port is a number, like 465 or 587.".to_string())? };
+        s.port = if self.port.trim().is_empty() { 0 } else { self.port.trim().parse().map_err(|_| t("The port is a number, like 465 or 587.").to_string())? };
         s.password = if self.password.is_empty() { None } else { Some(self.password.clone()) };
         Ok(s)
     }
@@ -113,32 +113,32 @@ impl FileflopApp {
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             let on = self.admin.mail.settings.enabled;
-            caption_tag(ui, "Mail server (SMTP)", Some(if on { ("On", pal.good) } else { ("Off", pal.subtle) }), &pal);
+            caption_tag(ui, t("Mail server (SMTP)"), Some(if on { (t("On"), pal.good) } else { (t("Off"), pal.subtle) }), &pal);
             ui.add_space(4.0);
             env_banner(ui, &env, MAIL, &pal);
-            small(ui, "Fileflop mails people when a folder is shared with them, when someone comments on their files, and a week before their account expires. Only people with an e-mail address get mails, and each of them can switch these off in My settings.", &pal);
+            small(ui, t("Fileflop mails people when a folder is shared with them, when someone comments on their files, and a week before their account expires. Only people with an e-mail address get mails, and each of them can switch these off in My settings."), &pal);
             ui.add_space(4.0);
             let f = &mut self.forms.mail;
-            env_check(ui, &env, MAIL_ENABLED, &mut f.settings.enabled, "Send notification mails", &pal);
+            env_check(ui, &env, MAIL_ENABLED, &mut f.settings.enabled, t("Send notification mails"), &pal);
             ui.add_space(2.0);
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, MAIL_HOST, "Mail server", &mut f.settings.host, false, "mail.example.com", &pal);
+                env_field(&mut cols[0], &env, MAIL_HOST, t("Mail server"), &mut f.settings.host, false, "mail.example.com", &pal);
                 let usual = match f.settings.security {
                     MailSecurity::Tls => "465",
                     MailSecurity::StartTls => "587",
                     MailSecurity::None => "25",
                 };
-                env_field(&mut cols[1], &env, MAIL_PORT, "Port (empty: the default)", &mut f.port, false, usual, &pal);
+                env_field(&mut cols[1], &env, MAIL_PORT, t("Port (empty: the default)"), &mut f.port, false, usual, &pal);
             });
             ui.add_space(4.0);
-            let choices = [("tls", "SSL/TLS"), ("starttls", "STARTTLS"), ("none", "None")];
+            let choices = [("tls", "SSL/TLS"), ("starttls", "STARTTLS"), ("none", t("None"))];
             match env.lock(MAIL_SECURITY) {
                 Some(tip) => {
                     let shown = choices.iter().find(|(k, _)| *k == security_key(f.settings.security)).map(|(_, l)| *l).unwrap_or_default();
-                    locked_field(ui, "Security", shown, false, set_var(&env, MAIL_SECURITY), &tip, &pal);
+                    locked_field(ui, t("Security"), shown, false, set_var(&env, MAIL_SECURITY), &tip, &pal);
                 }
                 None => {
-                    ui.label(RichText::new("Security").font(font(12.5)).color(pal.subtle));
+                    ui.label(RichText::new(t("Security")).font(font(12.5)).color(pal.subtle));
                     if let Some(k) = segmented(ui, &choices, security_key(f.settings.security), &pal) {
                         f.settings.security = match k.as_str() {
                             "starttls" => MailSecurity::StartTls,
@@ -152,29 +152,29 @@ impl FileflopApp {
                     }
                     // The commonest mistake: the port of one with the security of the other.
                     match (f.port.trim(), f.settings.security) {
-                        ("465", MailSecurity::StartTls) => note(ui, "Port 465 usually wants SSL/TLS, not STARTTLS.", true, &pal),
-                        ("587", MailSecurity::Tls) | ("25", MailSecurity::Tls) => note(ui, "That port usually wants STARTTLS, not SSL/TLS.", true, &pal),
+                        ("465", MailSecurity::StartTls) => note(ui, t("Port 465 usually wants SSL/TLS, not STARTTLS."), true, &pal),
+                        ("587", MailSecurity::Tls) | ("25", MailSecurity::Tls) => note(ui, t("That port usually wants STARTTLS, not SSL/TLS."), true, &pal),
                         _ => {}
                     }
-                    small(ui, "SSL/TLS (often just called SSL) on port 465, or STARTTLS on port 587. None is only allowed to a mail server on this computer (127.0.0.1 or localhost).", &pal);
+                    small(ui, t("SSL/TLS (often just called SSL) on port 465, or STARTTLS on port 587. None is only allowed to a mail server on this computer (127.0.0.1 or localhost)."), &pal);
                 }
             }
             ui.add_space(2.0);
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, MAIL_USER, "Username (empty: none)", &mut f.settings.user, false, "fileflop@example.com", &pal);
-                env_field(&mut cols[1], &env, MAIL_PASSWORD, "Password", &mut f.password, true, if has_password { "Saved. Type to replace it." } else { "" }, &pal);
+                env_field(&mut cols[0], &env, MAIL_USER, t("Username (empty: none)"), &mut f.settings.user, false, "fileflop@example.com", &pal);
+                env_field(&mut cols[1], &env, MAIL_PASSWORD, t("Password"), &mut f.password, true, if has_password { t("Saved. Type to replace it.") } else { "" }, &pal);
             });
             ui.columns(2, |cols| {
-                env_field(&mut cols[0], &env, MAIL_FROM_ADDRESS, "From address", &mut f.settings.from_address, false, "fileflop@example.com", &pal);
-                env_field(&mut cols[1], &env, MAIL_FROM_NAME, "From name", &mut f.settings.from_name, false, "Fileflop", &pal);
+                env_field(&mut cols[0], &env, MAIL_FROM_ADDRESS, t("From address"), &mut f.settings.from_address, false, "fileflop@example.com", &pal);
+                env_field(&mut cols[1], &env, MAIL_FROM_NAME, t("From name"), &mut f.settings.from_name, false, "Fileflop", &pal);
             });
-            env_field(ui, &env, MAIL_PUBLIC_URL, "Address for links (empty: the one Fileflop was started with)", &mut f.settings.public_url, false, &default_url, &pal);
+            env_field(ui, &env, MAIL_PUBLIC_URL, t("Address for links (empty: the one Fileflop was started with)"), &mut f.settings.public_url, false, &default_url, &pal);
             if let Some((text, bad)) = &f.note {
                 note(ui, text, *bad, &pal);
             }
             if !env.all(MAIL) {
                 ui.add_space(6.0);
-                if ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, "Save", None, None)).inner.clicked() {
+                if ui.add_enabled_ui(f.dirty(), |ui| primary_button(ui, t("Save"), None, None)).inner.clicked() {
                     self.save_mail();
                 }
             }
@@ -190,7 +190,7 @@ impl FileflopApp {
             Ok(s) => self.admin_op(AdminOp::SaveMail(s), move |app, r| match r {
                 Ok(()) => {
                     app.forms.mail.sent(sent, &secret_sent);
-                    app.forms.mail.note = Some(("Saved".into(), false));
+                    app.forms.mail.note = Some((t("Saved").into(), false));
                 }
                 Err(e) => app.forms.mail.note = Some((e, true)),
             }),
@@ -203,12 +203,12 @@ impl FileflopApp {
         let my_address = self.user.as_ref().and_then(|me| self.admin.users.iter().find(|u| u.id == me.id)).map(|u| u.email.trim().to_string()).unwrap_or_default();
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "Send a test mail", &pal);
+            caption(ui, t("Send a test mail"), &pal);
             ui.add_space(4.0);
             if my_address.is_empty() {
-                small(ui, "With the mail server's settings, saved or not, to your own address. You have none yet: add yours under Users.", &pal);
+                small(ui, t("With the mail server's settings, saved or not, to your own address. You have none yet: add yours under Users."), &pal);
             } else {
-                small(ui, &format!("With the mail server's settings, saved or not, to your own address ({my_address}). It can take up to a minute: some mail servers are slow to answer."), &pal);
+                small(ui, &tf("With the mail server's settings, saved or not, to your own address ({address}). It can take up to a minute: some mail servers are slow to answer.", &[("address", &my_address)]), &pal);
             }
             let f = &mut self.forms.mail;
             if let Some((text, bad)) = &f.try_note {
@@ -217,7 +217,7 @@ impl FileflopApp {
             ui.add_space(4.0);
             if f.trying {
                 ui.spinner();
-            } else if soft_button(ui, "Send a test mail", Some(Icon::Mail), &pal, false).clicked() {
+            } else if soft_button(ui, t("Send a test mail"), Some(Icon::Mail), &pal, false).clicked() {
                 match f.to_send() {
                     Err(e) => f.try_note = Some((e, true)),
                     Ok(s) => {
@@ -265,12 +265,12 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             // (The newest first: when it failed, that is said where it is seen first.)
             let failed = f.log.first().is_some_and(|e| !e.sent);
-            caption_tag(ui, "Mail log", failed.then_some(("Last mail failed", pal.danger)), &pal);
+            caption_tag(ui, t("Mail log"), failed.then_some((t("Last mail failed"), pal.danger)), &pal);
             ui.add_space(4.0);
             if let Some(e) = &f.log_error {
                 note(ui, e, true, &pal);
             } else if f.log.is_empty() {
-                small(ui, "No mails yet.", &pal);
+                small(ui, t("No mails yet."), &pal);
             }
             // In a wide page one line a mail, in columns: when, to whom, which kind, and how it went.
             let columns = ui.available_width() >= 560.0;
@@ -278,7 +278,7 @@ impl FileflopApp {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // The names of the columns, where each row has them.
                 let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
-                for (x, name) in [(0.0, "When"), (122.0, "To"), (244.0, "Kind of mail"), (414.0, "Result")] {
+                for (x, name) in [(0.0, t("When")), (122.0, t("To")), (244.0, t("Kind of mail")), (414.0, t("Result"))] {
                     ui.painter().text(egui::Pos2::new(r.min.x + x, r.center().y), egui::Align2::LEFT_CENTER, name, font(12.0), pal.faint);
                 }
                 ui.painter().hline(r.x_range(), r.max.y, egui::Stroke::new(1.0, pal.border));
@@ -303,12 +303,12 @@ impl FileflopApp {
                         w
                     };
                     let time = fileflop_shared::model::human_time(e.at);
-                    let who = if e.who.is_empty() { "(removed)" } else { e.who.as_str() };
+                    let who = if e.who.is_empty() { t("(removed)") } else { e.who.as_str() };
                     at(rect.min.x, &time, 12.5, pal.subtle, 112.0);
                     at(rect.min.x + 122.0, who, 13.0, pal.text, 112.0);
                     let left = rect.min.x + 244.0;
                     at(left, e.kind.label(), 13.0, pal.text, 160.0);
-                    let (text, ink) = if e.sent { ("Sent".to_string(), pal.good) } else if e.why.is_empty() { ("Failed".to_string(), pal.danger) } else { (format!("Failed: {}", e.why), pal.danger) };
+                    let (text, ink) = if e.sent { (t("Sent").to_string(), pal.good) } else if e.why.is_empty() { (t("Failed").to_string(), pal.danger) } else { (tf("Failed: {why}", &[("why", &e.why)]), pal.danger) };
                     let x = left + 170.0;
                     at(x, &text, 12.5, ink, rect.max.x - x);
                     resp.on_hover_text(format!("{time}  ·  {who}  ·  {}\n{text}", e.kind.label()));
@@ -324,7 +324,7 @@ impl FileflopApp {
                     let room = ui.available_width() - text_width(ui.painter(), &time, font(12.5)) - 12.0;
                     ui.allocate_ui_with_layout(egui::vec2(room.max(60.0), 20.0), Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        let who = if e.who.is_empty() { "(removed)" } else { e.who.as_str() };
+                        let who = if e.who.is_empty() { t("(removed)") } else { e.who.as_str() };
                         ui.add(egui::Label::new(RichText::new(who).font(font(13.5)).strong().color(pal.text)).truncate());
                         ui.add(egui::Label::new(RichText::new(e.kind.label()).font(font(13.5)).color(pal.text)).truncate());
                     });
@@ -332,12 +332,12 @@ impl FileflopApp {
                         ui.label(RichText::new(time).font(font(12.5)).color(pal.subtle));
                     });
                 });
-                let (text, color) = if e.sent { ("Sent".to_string(), pal.good) } else if e.why.is_empty() { ("Failed".to_string(), pal.danger) } else { (format!("Failed: {}", e.why), pal.danger) };
+                let (text, color) = if e.sent { (t("Sent").to_string(), pal.good) } else if e.why.is_empty() { (t("Failed").to_string(), pal.danger) } else { (tf("Failed: {why}", &[("why", &e.why)]), pal.danger) };
                 ui.label(RichText::new(text).font(font(12.5)).color(color));
                 ui.add_space(3.0);
             }
             ui.add_space(10.0);
-            small(ui, &format!("The last {} mails, newest first. Only who, which kind and whether it went are kept, never the address or the text.", fileflop_shared::api::MAIL_LOG_SHOWN), &pal);
+            small(ui, &tf("The last {n} mails, newest first. Only who, which kind and whether it went are kept, never the address or the text.", &[("n", &fileflop_shared::api::MAIL_LOG_SHOWN)]), &pal);
         });
     }
 }
