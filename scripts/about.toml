@@ -16,6 +16,8 @@ accepted = [
     "CDLA-Permissive-2.0",
     "0BSD",
     "Unlicense",
+    # bzip2's own (the reader of .tar.bz2): permissive, like BSD; no name used to endorse, changes marked.
+    "bzip2-1.0.6",
 ]
 # The image runs on Linux; the web page is WebAssembly.
 targets = [
