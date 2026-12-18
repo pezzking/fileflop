@@ -1,7 +1,7 @@
 //! The control panel's page of whole features: sharing links, the Scratchpad, comments, uploading folders,
 //! editing in the browser, looking for a newer version, each switched on or off for everyone, admins too. The server refuses what is off; the page then hides it.
 
-use crate::lang::tl;
+use crate::lang::{look, t, tl};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::widgets::*;
@@ -13,22 +13,22 @@ pub const PAGE: super::Page = super::Page {
     id: "features", title: tl("Features"), line: tl("Switch whole features on or off. Off means off for everyone, admins too; nothing made with it is deleted."), icon: Icon::Gear, draw: FileflopApp::features_page,
     kind: super::Kind::Cards,
     words: &[
-        ("For everyone", &["Sharing links", "Scratchpad", "Comments", "Folder upload", "Editing in the browser", "Update check"]),
-        ("For members", &["My files for members", "Members may add external storage"]),
+        (tl("For everyone"), &[tl("Sharing links"), tl("Scratchpad"), tl("Comments"), tl("Folder upload"), tl("Editing in the browser"), tl("Update check")]),
+        (tl("For members"), &[tl("My files for members"), tl("Members may add external storage")]),
     ],
-    env: &[("For members", &[MY_FILES_FOR_MEMBERS, MEMBERS_ADD_STORAGE])],
+    env: &[(tl("For members"), &[MY_FILES_FOR_MEMBERS, MEMBERS_ADD_STORAGE])],
     tag: None,
     unsaved: None,
 };
 
 /// Each switch: its name, what it is, and what happens while it is off.
 const SWITCHES: [(&str, &str, &str); 6] = [
-    ("Sharing links", "Links anyone can use to download a file or folder, without signing in.", "Off: no new links are made, and the links there are stop working. None is deleted: they work again when it is on."),
-    ("Scratchpad", "Notes people keep and edit in Fileflop, with their history.", "Off: nobody can open or make pads. The pads are kept."),
-    ("Comments", "What people write about files and folders.", "Off: comments are neither shown nor written. They are kept."),
-    ("Folder upload", "Choosing a whole folder on the computer and uploading it with what is inside.", "Off: files can still be uploaded, one or many at a time."),
-    ("Editing in the browser", "\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop.", "Off: files can't be opened in an editor here. Downloading them still works."),
-    ("Update check", "Once a day Fileflop asks ghcr.io for the newest version. Nothing about this Fileflop is sent.", "Off: nothing is asked, and the newest version is not known."),
+    (tl("Sharing links"), tl("Links anyone can use to download a file or folder, without signing in."), tl("Off: no new links are made, and the links there are stop working. None is deleted: they work again when it is on.")),
+    (tl("Scratchpad"), tl("Notes people keep and edit in Fileflop, with their history."), tl("Off: nobody can open or make pads. The pads are kept.")),
+    (tl("Comments"), tl("What people write about files and folders."), tl("Off: comments are neither shown nor written. They are kept.")),
+    (tl("Folder upload"), tl("Choosing a whole folder on the computer and uploading it with what is inside."), tl("Off: files can still be uploaded, one or many at a time.")),
+    (tl("Editing in the browser"), tl("\"Edit in …\" for office files and PDFs, in the editors that come with Fileflop."), tl("Off: files can't be opened in an editor here. Downloading them still works.")),
+    (tl("Update check"), tl("Once a day Fileflop asks ghcr.io for the newest version. Nothing about this Fileflop is sent."), tl("Off: nothing is asked, and the newest version is not known.")),
 ];
 
 /// The switches' names, in the order of the page (for the start page).
@@ -36,12 +36,12 @@ pub const SWITCH_NAMES: [&str; 6] = [SWITCHES[0].0, SWITCHES[1].0, SWITCHES[2].0
 
 /// What is said after a switch: which feature, and how it stands now.
 const SAID: [(&str, &str); 6] = [
-    ("Sharing links are on", "Sharing links are off"),
-    ("The Scratchpad is on", "The Scratchpad is off"),
-    ("Comments are on", "Comments are off"),
-    ("Folder upload is on", "Folder upload is off"),
-    ("Editing in the browser is on", "Editing in the browser is off"),
-    ("Update check is on", "Update check is off"),
+    (tl("Sharing links are on"), tl("Sharing links are off")),
+    (tl("The Scratchpad is on"), tl("The Scratchpad is off")),
+    (tl("Comments are on"), tl("Comments are off")),
+    (tl("Folder upload is on"), tl("Folder upload is off")),
+    (tl("Editing in the browser is on"), tl("Editing in the browser is off")),
+    (tl("Update check is on"), tl("Update check is off")),
 ];
 
 fn get(f: &Features, i: usize) -> bool {
@@ -67,9 +67,9 @@ impl FileflopApp {
         let pal = self.pal;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
-            caption(ui, "For everyone", &pal);
+            caption(ui, t("For everyone"), &pal);
             ui.add_space(4.0);
-            small(ui, "While off, Fileflop refuses it and hides its buttons.", &pal);
+            small(ui, t("While off, Fileflop refuses it and hides its buttons."), &pal);
             for (n, i) in (0..SWITCHES.len()).enumerate() {
                 ui.add_space(10.0);
                 if n > 0 {
@@ -87,17 +87,17 @@ impl FileflopApp {
         let now = self.features();
         let on = get(&now, i);
         let (name, what, off) = SWITCHES[i];
-        if let Some(next_on) = switch_row(ui, name, on, &pal) {
+        if let Some(next_on) = switch_row(ui, look(name), on, &pal) {
             let mut next = now.clone();
             set(&mut next, i, next_on);
-            self.control_op(AdminOp::SetFeatures(next), if next_on { SAID[i].0 } else { SAID[i].1 });
+            self.control_op(AdminOp::SetFeatures(next), look(if next_on { SAID[i].0 } else { SAID[i].1 }));
         }
         if with_what {
-            small(ui, what, &pal);
+            small(ui, look(what), &pal);
         }
         if !on {
             // (Off is an ordinary choice: quiet, not red.)
-            off_line(ui, off, &pal);
+            off_line(ui, look(off), &pal);
         }
     }
 }

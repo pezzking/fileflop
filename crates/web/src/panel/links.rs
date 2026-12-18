@@ -2,7 +2,7 @@
 //! day, how often it was used, and "Revoke". The server gives only a link's first characters, never the
 //! whole of it, and a link is ended by an id.
 
-use crate::lang::tl;
+use crate::lang::{t, tf, tl, tn};
 use crate::app::FileflopApp;
 use crate::icons::Icon;
 use crate::theme::font;
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 pub const PAGE: super::Page = super::Page {
     id: "links", title: tl("Sharing links"), line: tl("Public links people made. Revoke one to stop it working for whoever has it."), icon: Icon::Link, draw: FileflopApp::links_page,
     kind: super::Kind::List,
-    words: &[("", &["Revoke the link", "Links have no passwords", "Find a link, person or folder", "Downloads", "New links work for", "Days a link works", "Never end"])],
+    words: &[("", &[tl("Revoke the link"), tl("Links have no passwords"), tl("Find a link, person or folder"), tl("Downloads"), tl("New links work for"), tl("Days a link works"), tl("Never end")])],
     env: &[("", &[LINK_DAYS])],
     tag: None,
     unsaved: None,
@@ -41,44 +41,42 @@ struct LinksView {
 }
 
 fn downloads(n: u64) -> String {
-    if n == 1 {
-        "1 download".into()
-    } else {
-        format!("{n} downloads")
-    }
+    tn(n, "1 download", "{n} downloads")
 }
 
 /// The columns of the table of links, and which go first when the room is short.
-const LINK_COLS: [TableCol; 6] = [
-    TableCol { label: "In", width: 150.0, grow: false },
-    TableCol { label: "By", width: 90.0, grow: false },
-    TableCol { label: "Made", width: 90.0, grow: false },
-    TableCol { label: "Expires", width: 110.0, grow: false },
-    TableCol { label: "Downloads", width: 80.0, grow: false },
-    TableCol { label: "Starts", width: 70.0, grow: false },
-];
+fn link_cols() -> [TableCol; 6] {
+    [
+        TableCol { label: t("In"), width: 150.0, grow: false },
+        TableCol { label: t("By"), width: 90.0, grow: false },
+        TableCol { label: t("Made"), width: 90.0, grow: false },
+        TableCol { label: t("Expires"), width: 110.0, grow: false },
+        TableCol { label: t("Downloads"), width: 80.0, grow: false },
+        TableCol { label: t("Starts"), width: 70.0, grow: false },
+    ]
+}
 const LINK_DROP: [usize; 6] = [5, 2, 0, 4, 1, 3];
 
 /// A link's value in column `i`: alone under its head (`in_table`), or with words that say what it is (in
 /// the second line, when its column didn't fit).
 fn cell_of(l: &LinkInfo, i: usize, in_table: bool) -> String {
     let ends = match l.ends {
-        _ if l.ended => "expired".to_string(),
-        Some(t) => human_time(t),
-        None => "never".to_string(),
+        _ if l.ended => t("expired").to_string(),
+        Some(at) => human_time(at),
+        None => t("never").to_string(),
     };
     match (i, in_table) {
         (0, true) => l.place.clone(),
-        (0, false) => format!("in {}", l.place),
-        (1, _) if l.by.is_empty() => if in_table { "not known".into() } else { "by: not known".into() },
+        (0, false) => tf("in {place}", &[("place", &l.place)]),
+        (1, _) if l.by.is_empty() => if in_table { t("not known").into() } else { t("by: not known").into() },
         (1, true) => l.by.clone(),
-        (1, false) => format!("by {}", l.by),
+        (1, false) => tf("by {name}", &[("name", &l.by)]),
         (2, true) => human_time(l.made),
-        (2, false) => format!("made {}", human_time(l.made)),
+        (2, false) => tf("made {when}", &[("when", &human_time(l.made))]),
         (3, true) => ends,
         (3, false) if l.ended => ends,
-        (3, false) if l.ends.is_none() => "never expires".into(),
-        (3, false) => format!("expires {ends}"),
+        (3, false) if l.ends.is_none() => t("never expires").into(),
+        (3, false) => tf("expires {when}", &[("when", &ends)]),
         (4, true) => l.downloads.to_string(),
         (4, false) => downloads(l.downloads),
         _ => format!("{}…", l.start),
@@ -136,20 +134,19 @@ impl FileflopApp {
         let days = self.server_settings().link_days;
         if let Some(tip) = self.admin.env.lock(LINK_DAYS) {
             let shown = match days {
-                0 => "Never end".to_string(),
-                1 => "1 day".to_string(),
-                n => format!("{n} days"),
+                0 => t("Never end").to_string(),
+                n => tn(n, "1 day", "{n} days"),
             };
-            locked_field(ui, "New links work for", &shown, false, set_var(&self.admin.env, LINK_DAYS), &tip, pal);
+            locked_field(ui, t("New links work for"), &shown, false, set_var(&self.admin.env, LINK_DAYS), &tip, pal);
         } else {
-            ui.label(RichText::new("New links work for").font(font(12.5)).color(pal.subtle));
+            ui.label(RichText::new(t("New links work for")).font(font(12.5)).color(pal.subtle));
             ui.add_space(2.0);
-            let own = (![1, 7, 30, 90, 365, 0].contains(&days)).then(|| (days.to_string(), format!("{days} days")));
-            let mut choices: Vec<(&str, &str)> = vec![("1", "1 day"), ("7", "7 days"), ("30", "30 days"), ("90", "90 days"), ("365", "1 year")];
+            let own = (![1, 7, 30, 90, 365, 0].contains(&days)).then(|| (days.to_string(), tn(days, "1 day", "{n} days")));
+            let mut choices: Vec<(&str, &str)> = vec![("1", t("1 day")), ("7", t("7 days")), ("30", t("30 days")), ("90", t("90 days")), ("365", t("1 year"))];
             if let Some((key, label)) = &own {
                 choices.push((key.as_str(), label.as_str()));
             }
-            choices.push(("0", "Never end"));
+            choices.push(("0", t("Never end")));
             if let Some(pick) = segmented(ui, &choices, &days.to_string(), pal) {
                 let n: u64 = pick.parse().unwrap_or(30);
                 if let Some(st) = &mut self.state {
@@ -157,16 +154,15 @@ impl FileflopApp {
                 }
                 self.admin_op(AdminOp::SetLinkDays { days: n }, move |app, r| {
                     match r {
-                        Ok(()) if n == 0 => app.toast("New links don't end."),
-                        Ok(()) if n == 1 => app.toast("New links work for 1 day."),
-                        Ok(()) => app.toast(format!("New links work for {n} days.")),
+                        Ok(()) if n == 0 => app.toast(t("New links don't end.")),
+                        Ok(()) => app.toast(tn(n, "New links work for 1 day.", "New links work for {n} days.")),
                         Err(e) => app.oops(e),
                     }
                     app.load_state();
                 });
             }
         }
-        small(ui, "Days a link works when it is made, also in the Share dialog. Links made before keep their own last day.", pal);
+        small(ui, t("Days a link works when it is made, also in the Share dialog. Links made before keep their own last day."), pal);
     }
 
     fn links_page(&mut self, ui: &mut Ui) {
@@ -181,7 +177,7 @@ impl FileflopApp {
             ui.add_space(10.0);
             self.link_days_choice(ui, &pal);
             ui.add_space(4.0);
-            small(ui, "Links have no passwords. Only the first characters of each link are shown.", &pal);
+            small(ui, t("Links have no passwords. Only the first characters of each link are shown."), &pal);
             if let Some(e) = &v.error {
                 note(ui, e, true, &pal);
             }
@@ -191,18 +187,18 @@ impl FileflopApp {
             ui.set_min_width(ui.available_width());
             if v.links.is_empty() && v.error.is_none() {
                 if v.at.is_some() {
-                    empty_state(ui, PAGE.icon, "No sharing links yet", "People make them from a file's or folder's menu, with Share.", None, &pal);
+                    empty_state(ui, PAGE.icon, t("No sharing links yet"), t("People make them from a file's or folder's menu, with Share."), None, &pal);
                 } else {
-                    small(ui, "Asking the server…", &pal);
+                    small(ui, t("Asking the server…"), &pal);
                 }
                 return;
             }
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 let n = v.links.len();
-                let words = if n == 1 { "1 link".to_string() } else { format!("{n} links") };
+                let words = tn(n, "1 link", "{n} links");
                 let room = ui.available_width() - text_width(ui.painter(), &words, font(12.5)) - 20.0;
-                find_field(ui, &mut v.find, "Find a link, person or folder", room);
+                find_field(ui, &mut v.find, t("Find a link, person or folder"), room);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(words).font(font(12.5)).color(pal.subtle));
                 });
@@ -211,22 +207,23 @@ impl FileflopApp {
             let q = v.find.trim().to_lowercase();
             let links: Vec<LinkInfo> = v.links.iter().filter(|l| q.is_empty() || [&l.path, &l.place, &l.by].iter().any(|t| t.to_lowercase().contains(&q))).cloned().collect();
             if links.is_empty() {
-                small(ui, "No link matches that.", &pal);
+                small(ui, t("No link matches that."), &pal);
                 return;
             }
-            let fit = fit_table(ui.available_width(), 40.0, 100.0, 200.0, &LINK_COLS, &LINK_DROP);
-            table_head(ui, &fit, "What", &LINK_COLS, &pal);
+            let cols = link_cols();
+            let fit = fit_table(ui.available_width(), 40.0, 100.0, 200.0, &cols, &LINK_DROP);
+            table_head(ui, &fit, t("What"), &cols, &pal);
             ui.spacing_mut().item_spacing.y = 2.0;
             for l in &links {
-                let cells: Vec<(String, egui::Color32, bool)> = (0..LINK_COLS.len()).map(|i| (cell_of(l, i, fit.cols[i].is_some()), if i == 3 && l.ended { pal.danger } else { pal.subtle }, false)).collect();
+                let cells: Vec<(String, egui::Color32, bool)> = (0..cols.len()).map(|i| (cell_of(l, i, fit.cols[i].is_some()), if i == 3 && l.ended { pal.danger } else { pal.subtle }, false)).collect();
                 let row = RowLook { mark: RowMark::Icon(Icon::Link), name: &l.path, off: l.ended, tags: &[], second: "", cells: &cells };
                 let r = list_row(ui, &fit, &row, false, &pal);
                 let asking = v.ending.as_deref() == Some(l.id.as_str());
-                if !asking && row_action(ui, r.rect, &fit, "Revoke", &pal) {
+                if !asking && row_action(ui, r.rect, &fit, t("Revoke"), &pal) {
                     v.ending = Some(l.id.clone());
                 }
                 if asking {
-                    match revoke_step(ui, "Revoke the link", "It stops working at once. This can't be undone.", &pal) {
+                    match revoke_step(ui, t("Revoke the link"), t("It stops working at once. This can't be undone."), &pal) {
                         Some(true) => end = Some(l.id.clone()),
                         Some(false) => v.ending = None,
                         None => {}
@@ -240,7 +237,7 @@ impl FileflopApp {
             let view = view.clone();
             self.admin_op(AdminOp::EndLink { id }, move |app, r| {
                 match r {
-                    Ok(()) => app.toast("Link revoked"),
+                    Ok(()) => app.toast(t("Link revoked")),
                     Err(e) => view.lock().unwrap().error = Some(e),
                 }
                 // (Also the person's own list of links, should it be theirs.)
