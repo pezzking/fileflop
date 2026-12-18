@@ -3,7 +3,7 @@ members = ["crates/shared", "crates/server", "crates/web"]
 resolver = "2"
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 description = "Fileflop - your files, tidy and close at hand"
 readme = "README.md"
