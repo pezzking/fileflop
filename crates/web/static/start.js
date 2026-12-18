@@ -255,6 +255,36 @@ window.fileflopDecode = async (bytes, type) => {
   window.addEventListener("pageshow", (e) => { if (e.persisted && told) again(); });
 }
 
+// Every place has an address after "#" (plan 052, address.rs): the page says where it is (fileflopAddress: a new
+// entry, or the one shown changed), and the browser's back and forward, or an address typed into this tab, are
+// handed back to it (window.fileflopWentTo, set by the page). What follows "#" never goes to the server. Through a
+// sign-in at the organisation's provider it is kept in this tab's sessionStorage, for ten minutes, and put back.
+{
+  const KEPT = "fileflop-address";
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT) || "null");
+    sessionStorage.removeItem(KEPT);
+    if (kept && typeof kept.hash === "string" && kept.hash.startsWith("#/") && kept.hash.length <= 2001
+        && Date.now() - kept.at < 600000 && !location.hash) {
+      history.replaceState(history.state, "", location.pathname + location.search + kept.hash);
+    }
+  } catch (_) { /* (only where the page opens) */ }
+  window.fileflopKeepAddress = () => {
+    try {
+      if (location.hash.startsWith("#/")) sessionStorage.setItem(KEPT, JSON.stringify({ hash: location.hash, at: Date.now() }));
+    } catch (_) { /* (the page opens at the top) */ }
+  };
+  window.fileflopAddress = (hash, push) => {
+    if (location.hash === hash) return;
+    if (push) history.pushState(null, "", hash);
+    else history.replaceState(null, "", hash);
+  };
+  window.fileflopForgetAddress = () => history.replaceState(null, "", location.pathname + location.search);
+  window.addEventListener("popstate", () => {
+    if (typeof window.fileflopWentTo === "function") window.fileflopWentTo(location.hash);
+  });
+}
+
 // While an upload is on its way (the page sets the flag), leaving or reloading the page asks first.
 window.addEventListener("beforeunload", (e) => {
   if (window.fileflopUploading) { e.preventDefault(); e.returnValue = ""; }

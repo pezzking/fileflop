@@ -795,6 +795,8 @@ pub struct FileflopApp {
     pub columns: crate::columns::ColumnsState,
     /// What the server told about the things of the folder shown, for some of the list's columns.
     pub about: crate::listcols::AboutState,
+    /// The page's address in the browser (address.rs).
+    pub address: crate::address::AddressState,
 }
 
 impl FileflopApp {
@@ -901,6 +903,7 @@ impl FileflopApp {
             own_fields: Default::default(),
             columns: Default::default(),
             about: Default::default(),
+            address: Default::default(),
         };
         theme::install_fonts(ctx);
         crate::lang::install();
@@ -1063,6 +1066,7 @@ impl FileflopApp {
                     }
                 }
             }
+            self.address_entered();
         }
     }
 
@@ -1105,12 +1109,14 @@ impl FileflopApp {
     /// Sends the browser to the organisation's sign-in; it comes back to Fileflop by itself.
     pub fn provider_sign_in(&mut self) {
         self.sign_in.waiting = true;
+        crate::address::keep_for_sign_in();
         net::go_to("/oidc/start");
     }
 
     pub fn sign_out(&mut self) {
         self.post("/api/sign-out", &(), |app, _: Result<bool, String>| {
             app.signed_out();
+            app.address_forget();
             app.load_state();
         });
     }
@@ -1630,7 +1636,7 @@ impl FileflopApp {
 
     // ───────────────────────── FTP, S3 and SMB mounts ─────────────────────────
 
-    fn open_remote(&mut self, id: &str) {
+    pub(crate) fn open_remote(&mut self, id: &str) {
         let Some(mount) = self.remotes.iter().find(|m| m.id == id).cloned() else { return };
         self.viewer = None;
         self.remote = Some(Remote { mount, path: String::new(), entries: Vec::new(), loading: false, error: None, selected: None });
@@ -1997,8 +2003,12 @@ impl FileflopApp {
             self.listing = false;
         }
         match r {
-            Ok(items) => self.take_list(dir, items),
+            Ok(items) => {
+                self.take_list(dir.clone(), items);
+                self.address_listed(&dir);
+            }
             Err(e) => {
+                let e = self.address_list_failed(&dir, e);
                 self.oops(e);
                 if dir != self.home {
                     self.place = Place::Files(self.home.clone());
@@ -3594,6 +3604,7 @@ impl FileflopApp {
         self.apply_actions();
         self.keep_index(&ctx);
         self.keep_room(&ctx);
+        self.address_frame();
     }
 }
 

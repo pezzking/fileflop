@@ -166,6 +166,7 @@ impl FileflopApp {
                     app.refresh_items();
                 }
                 Err(e) => {
+                    let e = app.address_place_failed(e);
                     app.oops(e);
                     app.collections_load();
                     app.go(Place::Files(app.home.clone()));

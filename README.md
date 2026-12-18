@@ -32,6 +32,11 @@ makes a sharing link in one click and copies it; a link that works already is co
 days unless an admin chooses otherwise (control panel, Sharing links, or `FILEFLOP_LINK_DAYS`); the Share dialog
 starts with that too.
 
+**Addresses.** Every folder, file and screen has an address of its own (`https://files.example.com/#/files/…`): the
+browser's back and forward work inside Fileflop, a reload stays where it was, and an address opened while signed out
+leads there after signing in. "Copy address" (in a file's or folder's menu, and in the details panel) copies it to
+send to a colleague. It is not a sharing link: it only works for someone who is signed in and may see that place.
+
 **Who made it, who changed it.** The details panel says when a file was made and changed, and by whom. Fileflop notes
 this from version 0.5.0 on, for what goes through it; for older files, and for changes made outside Fileflop (on a network
 share, say), it says "Not known".

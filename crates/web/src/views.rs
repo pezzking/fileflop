@@ -1581,6 +1581,10 @@ impl FileflopApp {
             self.toast(if names.len() == 1 { tf("Copied: {name}", &[("name", &names[0])]) } else { tf("Copied {n} names", &[("n", &names.len())]) });
             ui.ctx().copy_text(names.join("\n"));
         }
+        // Its address in Fileflop, for someone who may see it too (plan 052): no sharing link.
+        if one && self.address_of(e).is_some() && menu_row(ui, Icon::Copy, t("Copy address"), &pal, false) {
+            self.copy_address(e);
+        }
         if one && menu_row(ui, Icon::Pencil, t("Rename…"), &pal, false) {
             self.actions.push(Action::AskRename(e.path.clone()));
         }
@@ -1899,6 +1903,13 @@ impl FileflopApp {
                 }
             });
             self.edit_button(ui, &e);
+            // Its address in Fileflop (plan 052), apart from the sharing link above.
+            if self.address_of(&e).is_some() {
+                ui.add_space(6.0);
+                if soft_button(ui, t("Copy address"), Some(Icon::Copy), &pal, false).clicked() {
+                    self.copy_address(&e);
+                }
+            }
             // A folder of the person's own files can be shared with people here.
             if e.is_dir && self.root_kind() == Some(RootKind::Home) {
                 ui.add_space(6.0);
