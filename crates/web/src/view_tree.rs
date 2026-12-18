@@ -567,7 +567,8 @@ pub fn show(ui: &mut Ui, area: Rect, tree: &mut Tree, pal: &Pal) -> Option<Did> 
                 tree.set_all(true);
             }
         }
-        if !narrow {
+        // (The count only where it can't crowd the filter: the buttons' words are long in German.)
+        if inner.width() >= 720.0 {
             let count = tn(tree.read.nodes.len(), "1 item", "{n} items");
             ui.label(egui::RichText::new(count).font(font(12.5)).color(pal.subtle));
         }
@@ -584,7 +585,7 @@ pub fn show(ui: &mut Ui, area: Rect, tree: &mut Tree, pal: &Pal) -> Option<Did> 
     let key_font = mono(13.0);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
     let rows = tree.rows.clone();
-    ScrollArea::both().id_salt("data-tree").auto_shrink([false, false]).show_rows(&mut child, ROW_H, rows.len(), |ui, range| {
+    ScrollArea::vertical().id_salt("data-tree").auto_shrink([false, false]).show_rows(&mut child, ROW_H, rows.len(), |ui, range| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for &i in &rows[range] {
             let i = i as usize;

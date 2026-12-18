@@ -20,9 +20,9 @@ folders you share (each with "End it") and your sharing links (each with "Revoke
 keeps it shared; putting it in the trash ends the sharing. When an account is disabled its shares sleep;
 when it is removed they end.
 
-**Opening a file.** A double-click (or Enter) shows pictures, videos, sound, PDFs, text, Markdown, 3D models and zip
-files in the page. Word, Excel and PowerPoint files open in their editor when one is set up. Programs, installers, disk
-images and other archives (`exe`, `msi`, `apk`, `deb`, `dmg`, `iso`, `tar.gz`, …) are downloaded at once; a file of no
+**Opening a file.** A double-click (or Enter) shows pictures, videos, sound, PDFs, text, Markdown, 3D models, zip
+and tar files in the page. Word, Excel and PowerPoint files open in their editor when one is set up. Programs, installers, disk
+images and other archives (`exe`, `msi`, `apk`, `deb`, `dmg`, `iso`, `7z`, `rar`, …) are downloaded at once; a file of no
 known kind is shown when it is text and downloaded otherwise. "Open in a new tab" is offered only for what a browser
 shows itself. At the end of each row sit small buttons: look, edit, download, copy a sharing link, and the star; they
 are faint until the pointer is on the row.
@@ -192,6 +192,16 @@ as anyone who opens a file in it. Fileflop serves those files only to people sig
 and keeps them away from the rest of the page as far as a browser allows. An editor is a big
 download (a hundred megabytes and more), so its big files are packed: those in the image when it was built, an own
 build's once, in the background, into `/data/cache/editors`. A browser then fetches about a quarter, once, and keeps it.
+
+**Tables, data, mail and archives.** A CSV or TSV file opens as a table: click a heading to sort by it (numbers as
+numbers), type in "Filter rows" to keep the rows that hold it, click a cell to copy it; a long file shows its first
+200,000 rows. JSON (also `.jsonl`, `.geojson`), YAML, TOML and XML open as a tree you fold and unfold, with a filter;
+a click on a name copies its path (`items[3].name`), a click on a value copies the value. A file that can't be read
+shows its text, with where the reader stopped above it. A mail (`.eml`) shows who sent it, to whom, when, its subject
+and its text; a mail written in HTML shows only its words, and nothing is fetched. Its attachments can be downloaded
+or saved next to the mail. A tar file (`.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`) or one file packed with
+gzip, bzip2 or xz is listed like a zip and has "Unpack here", with a zip's limits; links and names that would leave
+the new folder are left out. Each of these has a switch at the top to see the file's text instead.
 
 **Markdown and text files.** A Markdown file (`.md`) opens formatted: headings, lists and task lists, tables,
 quotes, code, links and pictures from the same place; "Formatted | Text" at the top shows its text instead. HTML

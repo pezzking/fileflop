@@ -64,6 +64,7 @@ impl Slot {
         self.ready() && !self.as_text && !finding
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn waiting(&self) -> bool {
         matches!(self.state, State::Waiting)
     }
