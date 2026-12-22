@@ -1415,6 +1415,33 @@ mod join {
     }
 
     #[test]
+    fn someone_the_join_knows_gets_no_second_account_at_the_provider() {
+        use crate::accounts::{NOT_IN_GROUP, WAITING};
+        let d = scratch("ask-joined");
+        let (m, homes) = asking(&d);
+        m.lock().unwrap().ldap.join_provider = true;
+        let outside = |subject: &str, join: &str| Identity { groups: Some(vec!["sales".into()]), ..who(subject, Some(join)) };
+        // Alice asked through the directory; at the provider she is the same person, still waiting.
+        let alice = entry("entryuuid:1", "alice@example.com");
+        assert_eq!(crate::ldap::directory_sign_in_as(&m, "alice", &alice, false, &homes).unwrap_err(), WAITING);
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside("s1", "Alice@Example.com"), &nobody, &homes).unwrap_err(), WAITING);
+        assert_eq!(m.lock().unwrap().users.len(), 2, "one account for her");
+        // Approved: she comes in through the provider too, into that account.
+        let w = waiting(&m).remove(0);
+        m.lock().unwrap().approve(&w.id).unwrap();
+        let u = crate::ldap::provider_sign_in(&m, &outside("s1", "alice@example.com"), &nobody, &homes).unwrap();
+        assert!(u.id == w.id && u.has_oidc() && u.has_ldap());
+        assert_eq!(m.lock().unwrap().users.len(), 2);
+        // Bob is in the directory's group but not in the provider's: refused there as before, nothing made.
+        let bob = Person { dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob Example".into(), ..entry("entryuuid:2", "bob@example.com") };
+        crate::ldap::directory_sign_in_as(&m, "bob", &bob, true, &homes).unwrap();
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside("s2", "bob@example.com"), &nobody, &homes).unwrap_err(), NOT_IN_GROUP);
+        assert_eq!(m.lock().unwrap().users.len(), 3);
+        assert!(waiting(&m).is_empty());
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
     fn with_nothing_named_in_the_directory_every_new_person_waits() {
         use crate::accounts::WAITING;
         let d = scratch("ask-directory-open");

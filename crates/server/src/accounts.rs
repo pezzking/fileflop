@@ -1170,8 +1170,16 @@ impl Accounts {
                 Some(i) if self.users[i].waiting => return Err(WAITING.into()),
                 Some(i) if self.users[i].approved => {}
                 Some(_) => return Err(NOT_IN_GROUP.into()),
-                None if self.approval => return Err(self.knock(&identity.name, full, &email, link, homes)),
-                None => return Err(NOT_IN_GROUP.into()),
+                // New at the provider, but the join says whose it is: no second account is made for them. Someone
+                // who waits (they asked through the directory) still waits; someone an admin approved comes in
+                // and is joined below; anyone else is outside the provider's groups, as before.
+                None => match holder(self).into_iter().chain(self.joined_by(&value)).next() {
+                    Some(h) if self.users[h].waiting => return Err(WAITING.into()),
+                    Some(h) if self.users[h].approved => {}
+                    Some(_) => return Err(NOT_IN_GROUP.into()),
+                    None if self.approval => return Err(self.knock(&identity.name, full, &email, link, homes)),
+                    None => return Err(NOT_IN_GROUP.into()),
+                },
             },
         }
         let mut joined = false;
