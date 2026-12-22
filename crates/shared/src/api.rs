@@ -1678,6 +1678,9 @@ pub struct Features {
     /// Addresses for files and folders (plan 052); on when a request doesn't name it.
     #[serde(default = "on")]
     pub addresses: bool,
+    /// Agents work inside documents (plan 061); on when a request doesn't name it.
+    #[serde(default = "on")]
+    pub agent_documents: bool,
 }
 
 fn on() -> bool {
@@ -1686,7 +1689,7 @@ fn on() -> bool {
 
 impl Features {
     pub fn of(s: &ServerSettings) -> Features {
-        Features { sharing: s.sharing, pads: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing: s.editing, updates: s.updates, addresses: s.addresses }
+        Features { sharing: s.sharing, pads: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing: s.editing, updates: s.updates, addresses: s.addresses, agent_documents: s.agent_documents }
     }
 }
 

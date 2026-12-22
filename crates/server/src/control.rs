@@ -25,6 +25,7 @@ pub const PADS_OFF: &str = "The Scratchpad is switched off here.";
 pub const COMMENTS_OFF: &str = "Comments are switched off here.";
 pub const FOLDERS_OFF: &str = "Uploading folders is switched off here. Files can still be uploaded one by one.";
 pub const EDITING_OFF: &str = "Editing in the browser is switched off here. An admin can switch it on in the control panel, on the Features page.";
+pub const DOCUMENTS_OFF: &str = "Working inside documents is switched off here for agents. An admin can switch it on in the control panel, on the Features page.";
 
 /// A picture is at most this many pixels wide and high as given, and is kept at most this big.
 const MOST_PIXELS: u32 = 4096;
@@ -35,8 +36,8 @@ const TOKEN_START: usize = 4;
 // ───────────────────────── switches ─────────────────────────
 
 /// Refuses a request to a feature that is switched off: the Scratchpad (every `pad…` route), an upload into
-/// new folders (`sub`), and editing (`edit`, `edit/save`). Called for every signed-in `/api` request, with a
-/// key too.
+/// new folders (`sub`), editing (`edit`, `edit/save`), and agents working inside documents (`mcp/documents`,
+/// asked by mcp_crafts.rs). Called for every signed-in `/api` request, with a key too.
 pub fn gate(app: &App, route: &str, sub: &str) -> Result<(), Answer> {
     let s = app.settings.lock().unwrap();
     if route.starts_with("pad") && !s.pads {
@@ -47,6 +48,9 @@ pub fn gate(app: &App, route: &str, sub: &str) -> Result<(), Answer> {
     }
     if (route == "edit" || route.starts_with("edit/")) && !s.editing {
         return Err(problem(403, EDITING_OFF));
+    }
+    if route == "mcp/documents" && !s.agent_documents {
+        return Err(problem(403, DOCUMENTS_OFF));
     }
     Ok(())
 }
@@ -378,6 +382,7 @@ pub fn admin_op(app: &App, user: &User, op: &AdminOp) -> Option<Result<(), Answe
                 s.folder_uploads = f.folder_uploads;
                 s.editing = f.editing;
                 s.updates = f.updates;
+                s.agent_documents = f.agent_documents;
             })
         }),
         AdminOp::SetStart { start, everyone } => only_admin().and_then(|_| {
@@ -449,16 +454,17 @@ pub fn noted(a: &Accounts, user: &User, op: &AdminOp) -> Option<LogEvent> {
     e.who = user.name.clone();
     e.who_id = user.id.clone();
     match op {
-        AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing, updates, addresses }) => {
+        AdminOp::SetFeatures(Features { sharing, pads, comments, folder_uploads, editing, updates, addresses, agent_documents }) => {
             e.detail = format!(
-                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder upload {}, editing in the browser {}, update check {}, addresses {}",
+                "Switched features: sharing links {}, Scratchpad {}, comments {}, folder upload {}, editing in the browser {}, update check {}, addresses {}, agents inside documents {}",
                 on_off(*sharing),
                 on_off(*pads),
                 on_off(*comments),
                 on_off(*folder_uploads),
                 on_off(*editing),
                 on_off(*updates),
-                on_off(*addresses)
+                on_off(*addresses),
+                on_off(*agent_documents)
             );
         }
         AdminOp::SetStart { everyone, .. } => e.detail = if *everyone { "Set the view defaults, for everyone at once" } else { "Set the view defaults" }.into(),

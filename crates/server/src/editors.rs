@@ -28,7 +28,7 @@ use crate::ops;
 use crate::share::header;
 use crate::store;
 use fileflop_shared::api::{EditorFrom, EditorInfo};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tiny_http::{Request, Response};
@@ -74,6 +74,11 @@ fn for_name(name: &str, libreoffice: bool) -> Option<&'static Editor> {
         return None;
     }
     all().find(|e| e.endings.contains(&ext.as_str()) && found(e))
+}
+
+/// The editor files of this ending belong to, whether or not it is here (for its command-line program: plan 061).
+pub(crate) fn by_ending(ext: &str) -> Option<&'static Editor> {
+    all().find(|e| e.endings.contains(&ext))
 }
 
 /// The editor's files are there (its `index.html`, really inside its folder), in one of the two places.
@@ -1091,23 +1096,50 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     if s.text.len() as u64 > fileflop_shared::api::TEXT_EDIT_MOST {
         return Err(too_big_to_edit());
     }
+    let over = Over { root: &s.root, path: &s.path, stamp: &s.stamp, how: if s.overwrite { How::Overwrite } else { How::Save }, copy, page, by };
+    put_over(app, user, over, &mut s.text.as_bytes(), s.text.len() as u64, |name| if is_text(name) { Ok(()) } else { Err(problem(400, TEXT_ONLY)) })
+}
+
+/// Puts what a program made of the file at `path` (an agent's change inside a document, mcp_crafts.rs) in its
+/// place, as a save of the page's editors is: only over the file with this stamp, and what was there goes to the
+/// trash. `made`: the new file, readable, `len` bytes long.
+pub(crate) fn put_made(app: &App, user: &User, root: &str, path: &str, stamp: &str, made: &mut dyn Read, len: u64, by: &str) -> Result<fileflop_shared::api::TextSaved, http::Answer> {
+    put_over(app, user, Over { root, path, stamp, how: How::Save, copy: true, page: "", by }, made, len, |_| Ok(()))
+}
+
+/// A file that is there, to be written over.
+struct Over<'a> {
+    root: &'a str,
+    path: &'a str,
+    /// The file as it was read.
+    stamp: &'a str,
+    how: How,
+    /// What was there goes to the trash first, also when nobody else changed it.
+    copy: bool,
+    page: &'a str,
+    by: &'a str,
+}
+
+/// `len` bytes of `from` over a file, if `may` (asked with its name) lets it.
+fn put_over(app: &App, user: &User, s: Over, from: &mut dyn Read, len: u64, may: impl Fn(&str) -> Result<(), http::Answer>) -> Result<fileflop_shared::api::TextSaved, http::Answer> {
+    let Over { how, copy, page, by, .. } = s;
     need(api::rights(app, user).upload, api::NO_UPLOAD)?;
-    let p = place(app, user, &s.root)?;
+    let p = place(app, user, s.root)?;
     p.writable()?;
     let shown = s.path.rsplit('/').next().unwrap_or_default().to_string();
-    let target = p.find(&s.path).map_err(|_| conflict("gone", format!("\"{shown}\" was moved, renamed or removed since you opened it.")))?;
+    let target = p.find(s.path).map_err(|_| conflict("gone", format!("\"{shown}\" was moved, renamed or removed since you opened it.")))?;
     let name = model::shown_name(&target);
     let fresh = crate::sealed::target(&model::shown_path(&target)).map_err(|e| problem(400, &e))?;
     let md = std::fs::metadata(&target).map_err(|_| conflict("gone", format!("\"{name}\" was moved, renamed or removed since you opened it.")))?;
-    if !md.is_file() || !is_text(&name) {
+    if !md.is_file() {
         return Err(problem(400, TEXT_ONLY));
     }
+    may(&name)?;
     let dir = target.parent().map(Path::to_path_buf).ok_or_else(|| problem(404, "The folder of this file isn't there any more."))?;
-    let how = if s.overwrite { How::Overwrite } else { How::Save };
-    check(how, Some(&md), &s.stamp, &name)?;
-    // Room: the new text in place of what the old file held; all of it where the old one is kept in the trash
+    check(how, Some(&md), s.stamp, &name)?;
+    // Room: the new one in place of what the old file held; all of it where the old one is kept in the trash
     // (which counts too).
-    let adding = if how == How::Overwrite || copy { s.text.len() as u64 } else { (s.text.len() as u64).saturating_sub(md.len()) };
+    let adding = if how == How::Overwrite || copy { len } else { len.saturating_sub(md.len()) };
     if let Some((left, limit)) = room_left(app, &p)? {
         if adding > left {
             return Err(api::no_room(&p, left, limit));
@@ -1115,18 +1147,19 @@ pub(crate) fn put_text(app: &App, user: &User, s: fileflop_shared::api::TextSave
     }
     let mut incoming = Incoming { path: dir.join(format!("{}{}", model::SAVING_PREFIX, crate::accounts::new_id(""))), done: false };
     let mut file = crate::sealed::create(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
-    file.write_all(s.text.as_bytes()).and_then(|_| file.finish_kept()).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
+    let whole = |n: u64| if n == len { Ok(()) } else { Err(std::io::Error::other("it isn't all there")) };
+    std::io::copy(from, &mut file).and_then(whole).and_then(|_| file.finish_kept()).map_err(|e| problem(500, &format!("The file couldn't be written here: {e}")))?;
     // Looked at again and put in place, one save at a time.
     let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let there = std::fs::symlink_metadata(&target).ok();
-    check(how, there.as_ref(), &s.stamp, &name)?;
+    check(how, there.as_ref(), s.stamp, &name)?;
     if (how == How::Overwrite || copy) && there.is_some() {
         ops::trash_copy_noted(&p.base, &target).map_err(|e| problem(500, &format!("The old file couldn't be put in the trash, so nothing was changed: {e}")))?;
     }
     std::fs::rename(&incoming.path, &fresh).map_err(|e| problem(500, &format!("The file couldn't be saved: {e}")))?;
     crate::sealed::settle(&fresh);
-    // (What the place holds: the new text in place of the old file's, or beside it when that went to the trash.)
-    crate::room::came_in(&p.base, s.text.len() as u64);
+    // (What the place holds: the new one in place of the old file's, or beside it when that went to the trash.)
+    crate::room::came_in(&p.base, len);
     if how == How::Save && !copy {
         crate::room::went_out(&p.base, there.as_ref().map(|m| m.len()).unwrap_or(0));
     }

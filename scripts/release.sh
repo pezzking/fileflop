@@ -188,6 +188,20 @@ missing="$(docker run --rm --entrypoint sh fileflop:try -c 'for f in "$@"; do d=
 extra="$(docker run --rm --entrypoint sh fileflop:try -c 'ls /usr/share/doc/fileflop | grep -E "^bin-|\.tar$|^SHA256SUMS$|^notices$" || true')"
 [ -z "$extra" ] || stop "the image carries build output in /usr/share/doc/fileflop: $extra"
 echo "Editors in the image: $(echo $EDITORS)"
+# The crafts' programs of crafts.lock (plan 061), in the image of each platform: each says the version that is
+# pinned, is read-only for Fileflop's user, and has its notices. (The image of the other platform is loaded for this
+# only; Docker runs its programs by emulation.)
+for arch in amd64 arm64; do
+    CRAFTS="$(awk -v a="$arch" '!/^#/ && $3 == a { print $1 ":" $2 }' crafts.lock)"
+    [ -n "$CRAFTS" ] || stop "crafts.lock names no craft for $arch"
+    build --platform "linux/$arch" --load -t "fileflop:try-$arch" >/dev/null
+    # shellcheck disable=SC2086
+    bad="$(docker run --rm --platform "linux/$arch" --network none --entrypoint sh "fileflop:try-$arch" -c 'for f in "$@"; do c="${f%:*}"; p="$FILEFLOP_CRAFTS/$c-cli"
+        { [ "$("$p" --version 2>/dev/null | head -1)" = "$c-cli ${f#*:}" ] && [ ! -w "$FILEFLOP_CRAFTS" ] && [ ! -w "$p" ] && [ -d "/usr/share/doc/fileflop/crafts/$c" ]; } || echo "$c"
+        done' sh $CRAFTS)" || stop "the image for $arch can't be started here"
+    [ -z "$bad" ] || stop "in the image for $arch, these crafts' programs don't start, aren't the pinned version, are writable or are without their notices: $bad"
+    echo "Crafts' programs in the image for $arch: $(echo $CRAFTS)"
+done
 
 say "Made, in target/dist"
 (cd "$DIST" && shasum -a 256 "fileflop-$V.oci.tar" > SHA256SUMS && ls -lh fileflop-* | awk '{print "  " $5 "\t" $9}' && cat SHA256SUMS)

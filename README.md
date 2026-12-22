@@ -445,7 +445,7 @@ to a setting by a word of it, or by its environment variable. What you typed and
 discard it, also when you open another page of the panel.
 
 **Features** (control panel, Features) switches the Scratchpad, comments, folder upload and the update check on
-or off for everyone, admins too; sharing links and editing in the browser too, which are also switched on their own pages
+or off for everyone, admins too, and whether agents work inside documents; sharing links and editing in the browser too, which are also switched on their own pages
 (Sharing links, Previews and editors). Off is refused by the server and hidden in the page; nothing is deleted: links
 stop answering, comments and pads are kept, and all of it is back when switched on again. ("Add a folder…" in the
 New menu uploads a folder with what is inside it.)
@@ -682,7 +682,15 @@ another agent has the key in it too, so it does stay in that chat. An agent's ke
 file of any kind, such as a PDF, where it may write (`upload_file`), and fetch any file it may read (`download_file`); a
 bigger file goes with a one-time ticket straight to or from the server. It can also make folders, move, rename and copy,
 read the text of PDFs and office files, and add tags, comments and field values. It can't delete or share. What an agent reads goes to the company whose model
-it uses, also from encrypted places. The tools and the fine print: [docs/API.md](docs/API.md#agents-mcp).
+it uses, also from encrypted places.
+
+It can also work inside Word, Excel, PowerPoint and PDF files: read and change paragraphs, cells and formulas, slides and
+pages, and look at a picture of a page. The image has the command-line programs of the four editors for this, in
+`/usr/share/fileflop/crafts` (`FILEFLOP_CRAFTS` names the folder; without it these tools aren't there). Fileflop gives such a
+program a copy of the one file in a scratch folder in `/tmp` and puts the result back itself: the agent never names a
+file to it, the version of before goes to the trash, and a file someone has open in an editor isn't changed. An admin
+switches it off on the control panel's Features page. The programs make the image about 340 MB bigger (about 170 MB more to
+download; measured for amd64). The tools and the fine print: [docs/API.md](docs/API.md#agents-mcp).
 
 **API keys.** A script can use Fileflop as you with a key, made in My settings ("API keys": a name, read only or read and write, an optional expiry date). The key is shown once and kept only
 scrambled; it is sent as `Authorization: Bearer ffk_…`. It can do what you may, never more, and only with files,
@@ -702,8 +710,8 @@ More in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 Fonts, built in from `assets/fonts`, each under the SIL Open Font License 1.1 (texts beside them):
 Sora (The Sora Project Authors), Manrope (The Manrope Project Authors), JetBrains Mono (The JetBrains Mono
 Project Authors). Rust crates: see the `Cargo.toml` files (eframe/egui, image, zip, tiny_http, argon2, suppaftp, smb, roxmltree, ureq, ldap3, lettre and others, under
-their MIT/Apache licences). The image carries the WordCraft, GridCraft, DeckCraft and PdfCraft web editors under their
-own licences (see [THIRD-PARTY.md](THIRD-PARTY.md)).
+their MIT/Apache licences). The image carries the WordCraft, GridCraft, DeckCraft and PdfCraft web editors and their
+command-line programs under their own licences (see [THIRD-PARTY.md](THIRD-PARTY.md)).
 
 The logo is a picture for each theme (`assets/brand/<theme>/app-icon-192.png`, shown in the colours of the theme
 in use); `assets/fileflop-logo.png` is a copy of Fileflop Night's. The tab icons are in `assets/brand/tab/`.

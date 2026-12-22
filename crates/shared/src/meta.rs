@@ -209,11 +209,15 @@ pub struct ServerSettings {
     /// The browser-tab icon (plan 050): one of `TAB_ICONS`; empty: the first, the orange tile.
     pub tab_icon: String,
     /// Every folder, file and screen has an address after `#` in the browser (plan 052); on when not kept.
-    #[serde(default = "addresses_on")]
+    #[serde(default = "on")]
     pub addresses: bool,
+    /// Agents read and change office files and PDFs from inside, with the crafts' own programs (plan 061); on
+    /// when not kept.
+    #[serde(default = "on")]
+    pub agent_documents: bool,
 }
 
-fn addresses_on() -> bool {
+fn on() -> bool {
     true
 }
 
@@ -248,7 +252,7 @@ fn default_link_days() -> u64 {
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS, tab_icon: String::new(), addresses: true }
+        Self { sharing: true, helpers: BTreeMap::new(), pads: true, comments: true, folder_uploads: true, editing: true, updates: true, name: String::new(), theme: String::new(), picture: 0, field_sets: Vec::new(), search: true, start: Default::default(), link_days: DEFAULT_LINK_DAYS, tab_icon: String::new(), addresses: true, agent_documents: true }
     }
 }
 
@@ -547,6 +551,10 @@ mod tests {
         assert!(ServerSettings::default().addresses);
         let off: ServerSettings = serde_json::from_str(&serde_json::to_string(&ServerSettings { addresses: false, ..Default::default() }).unwrap()).unwrap();
         assert!(!off.addresses, "off is kept");
+        // (And the one of plan 061, later still.)
+        assert!(s.agent_documents && off.agent_documents);
+        let off: ServerSettings = serde_json::from_str(&serde_json::to_string(&ServerSettings { agent_documents: false, ..Default::default() }).unwrap()).unwrap();
+        assert!(!off.agent_documents && off.addresses);
     }
 
     #[test]

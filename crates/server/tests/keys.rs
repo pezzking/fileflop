@@ -1648,3 +1648,307 @@ fn an_agent_organises_encrypted_files_too() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ───────────────────────── agents work inside documents (plan 061) ─────────────────────────
+
+/// A crafts folder with the stand-in (`tests/crafts/stand_in.rs`) as `samplecraft-cli`. The script writes down
+/// its process number and its working folder each time it is started.
+fn crafts(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let at = dir.join("crafts");
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::create_dir_all(dir.join("tmp")).unwrap();
+    let script = at.join("samplecraft-cli");
+    let (d, program) = (dir.display(), env!("CARGO_BIN_EXE_fileflop"));
+    std::fs::write(&script, format!("#!/bin/sh\necho \"$$ $PWD\" >> '{d}/started'\nexec '{program}' --samplecraft \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    at
+}
+
+/// A server with the stand-in craft and its own temporary folder: (scratch folder, server, the admin's cookie,
+/// riley's cookie, riley's home).
+fn with_crafts(tag: &str, seconds: &str, env: &[(&str, &str)]) -> (PathBuf, Server, String, String, String) {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-crafts-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = crafts(&dir);
+    let tmp = dir.join("tmp");
+    let mut all = vec![("FILEFLOP_CRAFTS", at.to_str().unwrap()), ("TMPDIR", tmp.to_str().unwrap()), ("FILEFLOP_TEST_CRAFT_SECONDS", seconds)];
+    all.extend(env);
+    let s = Server::start_with(&dir, &all);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "AddPerson": { "name": "riley", "display": "Riley", "password": RILEY_PASSWORD, "admin": false } })).0, 200);
+    let riley = s.sign_in("riley", RILEY_PASSWORD);
+    let home = home_of(&s.as_page(&riley, "GET", "/api/state", &Value::Null).1.to_string());
+    (dir, s, admin, riley, home)
+}
+
+/// The runs so far: process number and scratch folder.
+fn runs(dir: &Path) -> Vec<(i32, PathBuf)> {
+    let text = std::fs::read_to_string(dir.join("started")).unwrap_or_default();
+    text.lines().filter_map(|l| l.split_once(' ')).map(|(p, d)| (p.parse().unwrap(), PathBuf::from(d))).collect()
+}
+
+/// No program that was started is still there, and none of the scratch folders.
+fn all_gone(dir: &Path) {
+    let all = runs(dir);
+    assert!(!all.is_empty());
+    for (pid, scratch) in all {
+        let there = Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success();
+        assert!(!there, "the program {pid} is still there");
+        assert!(!scratch.exists(), "{} is still there", scratch.display());
+    }
+    let left: Vec<_> = std::fs::read_dir(dir.join("tmp")).unwrap().flatten().map(|e| e.file_name()).filter(|n| n.to_string_lossy().starts_with("fileflop-craft")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+fn calls(list: &[(&str, Value)]) -> Value {
+    json!(json!(list.iter().map(|(t, a)| json!({ "tool": t, "arguments": a })).collect::<Vec<_>>()).to_string())
+}
+
+impl Server {
+    fn put_text(&self, cookie: &str, home: &str, dir: &str, name: &str, text: &str) {
+        assert_eq!(self.ask("POST", &format!("/api/upload?root={home}&dir={dir}&name={name}"), &[("Cookie", cookie), ("X-Fileflop", "1")], text.as_bytes()).0, 200);
+    }
+}
+
+const TOOLS: [&str; 3] = ["document_tools", "document_read", "document_change"];
+
+#[test]
+fn an_agent_works_inside_a_document_and_only_as_its_key_allows() {
+    let (dir, s, admin, riley, home) = with_crafts("work", "20", &[]);
+    s.page_op(&riley, &home, json!({ "NewFolder": { "dir": "/", "name": "Work" } }));
+    s.page_op(&riley, &home, json!({ "NewFolder": { "dir": "/", "name": "Private" } }));
+    s.put_text(&riley, &home, "/Work", "plan.txt", "FIRST VERSION");
+    s.put_text(&riley, &home, "/Private", "secret.txt", "SECRET");
+    s.put_text(&riley, &home, "/Work", "table.csv", "a,b");
+    let full = s.make_key(&riley, "Robot", true, "");
+    let look = s.make_key(&riley, "Reader", false, "");
+    let plan = |calls: Value| json!({ "path": "/Work/plan.txt", "calls": calls });
+
+    // Which tools a key has.
+    for t in TOOLS {
+        assert!(s.tool_names(&full).contains(&t.to_string()), "{t}");
+        assert_eq!(s.tool_names(&look).contains(&t.to_string()), t != "document_change", "{t}");
+    }
+
+    // What can be done: only what is on the list, and of that only the arguments that are.
+    let v = s.said(&full, "document_tools", json!({ "path": "/Work/plan.txt" }));
+    let named: Vec<&str> = v["tools"].as_array().unwrap().iter().map(|t| t["tool"].as_str().unwrap()).collect();
+    assert!(named.contains(&"read_text") && named.contains(&"add_text") && named.contains(&"run"), "{v}");
+    for closed in ["open", "save", "import_file", "added_later", "list_commands"] {
+        assert!(!named.contains(&closed), "{closed}");
+    }
+    let add = v["tools"].as_array().unwrap().iter().find(|t| t["tool"] == "add_text").unwrap();
+    assert_eq!((&add["changes"], &add["about"]), (&json!(true), &json!("Adds text at the end.")));
+    let args: Vec<&String> = add["arguments"]["properties"].as_object().unwrap().keys().collect();
+    assert_eq!(args, ["style", "text"]);
+    let commands: Vec<&str> = v["commands"].as_array().unwrap().iter().map(|t| t["command"].as_str().unwrap()).collect();
+    assert_eq!(commands, ["text.upper", "text.count"]);
+    // Asked of the program once; a key that only reads isn't told of what changes.
+    let started = runs(&dir).len();
+    let v = s.said(&look, "document_tools", json!({ "path": "/Work/plan.txt" }));
+    assert_eq!(runs(&dir).len(), started);
+    assert!(!v.to_string().contains("add_text") && !v.to_string().contains("text.upper") && v.to_string().contains("text.count"), "{v}");
+    assert!(v["no_changes"].as_str().unwrap().contains("only read"));
+
+    // Reading.
+    for key in [&full, &look] {
+        let texts = s.tool(key, "document_read", plan(calls(&[("read_text", json!({})), ("run", json!({ "command": "text.count" }))]))).unwrap();
+        assert_eq!(&texts[1..], ["FIRST VERSION", "13"]);
+        assert_eq!(serde_json::from_str::<Value>(&texts[0]).unwrap()["calls"][1], json!({ "call": 2, "tool": "text.count", "ok": true, "parts": 1 }));
+    }
+    let e = s.tool(&look, "document_change", plan(calls(&[("add_text", json!({ "text": "x" }))]))).unwrap_err();
+    assert!(e.contains("only read"), "{e}");
+    let e = s.tool(&full, "document_read", plan(calls(&[("add_text", json!({ "text": "x" }))]))).unwrap_err();
+    assert!(e.contains("document_change"), "{e}");
+
+    // A picture is given as one, at most three.
+    let (_, v) = s.mcp(&full, "tools/call", json!({ "name": "document_read", "arguments": plan(calls(&[("picture", json!({ "count": 4 }))])) }));
+    let content = v["result"]["content"].as_array().unwrap();
+    assert_eq!(content.iter().filter(|c| c["type"] == "image").count(), 3, "{v}");
+    assert_eq!(content[2], json!({ "type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png" }));
+    assert!(content.last().unwrap()["text"].as_str().unwrap().contains("left out"));
+
+    // What isn't allowed is refused before anything is started, whatever else is asked with it.
+    let started = runs(&dir).len();
+    for (call, says) in [
+        (("import_file", json!({ "path": "/etc/passwd" })), "closed to agents"),
+        (("open", json!({ "path": "/etc/passwd" })), "closed to agents"),
+        (("added_later", json!({})), "there is no \"added_later\""),
+        (("add_text", json!({ "text": "x", "path": "/etc/passwd" })), "doesn't take \"path\""),
+        (("add_text", json!({ "text": "x", "style": "../../x" })), "looks like a path"),
+        (("go_to", json!({ "line": "/etc/passwd" })), "looks like a path"),
+        (("go_to", json!({ "line": { "at": ["file:///etc/passwd"] } })), "looks like a path"),
+        (("run", json!({ "command": "file.open", "params": { "path": "/etc/passwd" } })), "isn't offered"),
+    ] {
+        let e = s.tool(&full, "document_change", plan(calls(&[("add_text", json!({ "text": "y" })), call.clone()]))).unwrap_err();
+        assert!(e.contains(says) && e.contains("Call 2") && e.contains("Nothing was done"), "{call:?}: {e}");
+    }
+    assert_eq!(runs(&dir).len(), started, "nothing was started for those");
+    assert_eq!(s.raw(&full, &home, "/Work/plan.txt").unwrap(), b"FIRST VERSION");
+
+    // Changing: saved over the file, with the version of before in the trash, and the key's name in the log.
+    // (Text for the document may say anything.)
+    let v = s.said(&full, "document_change", plan(calls(&[("add_text", json!({ "text": ", /etc/.. and more" })), ("run", json!({ "command": "text.upper" }))])));
+    assert_eq!((&v["saved"], &v["path"]), (&json!(true), &json!("/Work/plan.txt")), "{v}");
+    assert_eq!(s.raw(&full, &home, "/Work/plan.txt").unwrap(), b"FIRST VERSION, /ETC/.. AND MORE");
+    let mut files = Vec::new();
+    every_file(&s.data, &mut files);
+    assert!(files.iter().any(|(p, b)| b == b"FIRST VERSION" && p.to_string_lossy().contains("rash")), "the version of before is in the trash");
+    let (_, log) = s.as_page(&admin, "GET", "/api/log", &Value::Null);
+    let events = log["events"].as_array().or(log.as_array()).unwrap();
+    assert!(events.iter().any(|e| e.to_string().contains("plan.txt") && e.to_string().contains("by an agent") && e.to_string().contains("Robot")), "{log}");
+
+    // Nothing is saved when a call fails, when nothing changed, or when what was made isn't right.
+    let now = || s.raw(&full, &home, "/Work/plan.txt").unwrap();
+    let before = now();
+    let e = s.tool(&full, "document_change", plan(calls(&[("add_text", json!({ "text": "x" })), ("fail", json!({})), ("read_text", json!({}))]))).unwrap_err();
+    assert!(e.contains("Call 2 failed") && e.contains("Nothing was saved") && e.contains("That can't be done.") && e.contains("weren't made"), "{e}");
+    assert_eq!(now(), before);
+    let v = s.said(&full, "document_change", plan(calls(&[("read_text", json!({}))])));
+    assert_eq!(v["saved"], false);
+    let e = s.tool(&full, "document_change", plan(calls(&[("spoil", json!({}))]))).unwrap_err();
+    assert!(e.contains("nothing was saved"), "{e}");
+    assert_eq!(now(), before);
+
+    // Someone (also the person themself) has it open in an editor: not written. Only looking at it is no hindrance.
+    let open = |path: &str, editing: bool| {
+        let body = json!({ "root": home, "path": path, "editing": editing }).to_string();
+        assert_eq!(s.ask("POST", "/api/open", &[("Cookie", &riley), ("X-Fileflop", "page-1"), ("Content-Type", "application/json")], body.as_bytes()).0, 200);
+    };
+    let change = || s.tool(&full, "document_change", plan(calls(&[("add_text", json!({ "text": "!" }))])));
+    open("/Work/plan.txt", true);
+    assert_eq!(change().unwrap_err(), "\"plan.txt\" is open in an editor. Try again when it is closed.");
+    assert!(s.tool(&full, "document_read", plan(calls(&[("read_text", json!({}))]))).is_ok());
+    assert_eq!(now(), before);
+    open("/Work/plan.txt", false);
+    change().unwrap();
+    assert_ne!(now(), before);
+
+    // The craft has nothing of Fileflop's environment, and works in its scratch folder.
+    let texts = s.tool(&look, "document_read", plan(calls(&[("report", json!({}))]))).unwrap();
+    let report: Value = serde_json::from_str(&texts[1]).unwrap();
+    let env: Vec<&str> = report["env"].as_array().unwrap().iter().map(|e| e.as_str().unwrap()).collect();
+    assert!(!env.iter().any(|e| e.starts_with("FILEFLOP") || e.contains(ADMIN_PASSWORD)), "{env:?}");
+    for (name, value) in [("HOME", "home"), ("TMPDIR", "tmp"), ("XDG_CONFIG_HOME", "home/config"), ("PATH", "/usr/bin:/bin")] {
+        assert!(env.contains(&format!("{name}={value}").as_str()), "{name}: {env:?}");
+    }
+    assert_eq!(report["in"], "", "the scratch folder's own path isn't said: {report}");
+
+    // A key for some folders: the rest isn't there, by any path.
+    let limit = |change: Value| json!({ "pads": false, "places": [{ "root": home, "path": "/Work", "change": change }] });
+    let some = s.limited_key(&riley, "Some", true, limit(json!(true))).1["made"].as_str().unwrap().to_string();
+    let some_look = s.limited_key(&riley, "Some, read", true, limit(json!(false))).1["made"].as_str().unwrap().to_string();
+    for path in ["/Private/secret.txt", "/Work/../Private/secret.txt", "/nothing.txt"] {
+        for (tool, extra) in [("document_tools", Value::Null), ("document_read", calls(&[("read_text", json!({}))])), ("document_change", calls(&[("add_text", json!({ "text": "x" }))]))] {
+            let e = s.tool(&some, tool, json!({ "path": path, "calls": extra })).unwrap_err();
+            assert_eq!(e, NOT_SEEN, "{tool} {path}");
+        }
+    }
+    assert!(s.tool(&some, "document_change", plan(calls(&[("add_text", json!({ "text": "x" }))]))).is_ok());
+    assert!(s.tool(&some_look, "document_read", plan(calls(&[("read_text", json!({}))]))).is_ok());
+    assert!(s.tool(&some_look, "document_change", plan(calls(&[("add_text", json!({ "text": "x" }))]))).is_err());
+
+    // A kind no craft here opens, and a folder.
+    assert!(s.tool(&full, "document_tools", json!({ "path": "/Work/table.csv" })).unwrap_err().contains("doesn't have the programs"));
+    assert!(s.tool(&full, "document_tools", json!({ "path": "/Work" })).unwrap_err().contains("folder"));
+
+    // Switched off on the Features page: neither listed nor done.
+    let (_, state) = s.as_page(&admin, "GET", "/api/state", &Value::Null);
+    let mut f = json!({});
+    for name in ["sharing", "pads", "comments", "folder_uploads", "editing", "updates", "addresses"] {
+        f[name] = state["server"][name].clone();
+    }
+    f["agent_documents"] = json!(false);
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "SetFeatures": f })).0, 200);
+    for t in TOOLS {
+        assert!(!s.tool_names(&full).contains(&t.to_string()), "{t}");
+        let e = s.tool(&full, t, plan(calls(&[("read_text", json!({}))]))).unwrap_err();
+        assert!(e.contains("switched off"), "{t}: {e}");
+    }
+    all_gone(&dir);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_craft_that_hangs_or_floods_is_stopped_and_only_two_run_at_once() {
+    let (dir, s, _, riley, home) = with_crafts("limits", "5", &[]);
+    s.put_text(&riley, &home, "/", "plan.txt", "TEXT");
+    let key = s.make_key(&riley, "Robot", true, "");
+    let ask = |tool: &str| s.tool(&key, "document_change", json!({ "path": "/plan.txt", "calls": calls(&[("add_text", json!({ "text": "x" })), (tool, json!({}))]) }));
+
+    // Too much said: cut off, long before the time is over.
+    let since = std::time::Instant::now();
+    let e = ask("flood").unwrap_err();
+    assert!(e.contains("longer than 16 MB") && e.contains("Nothing was saved"), "{e}");
+    assert!(since.elapsed().as_secs() < 5);
+    all_gone(&dir);
+
+    // Two that hang, and a third meanwhile.
+    let before = runs(&dir).len();
+    std::thread::scope(|t| {
+        let two: Vec<_> = (0..2).map(|_| t.spawn(|| ask("hang"))).collect();
+        for _ in 0..100 {
+            if runs(&dir).len() == before + 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(runs(&dir).len(), before + 2);
+        let e = ask("read_text").unwrap_err();
+        assert!(e.contains("Try again"), "{e}");
+        assert_eq!(runs(&dir).len(), before + 2, "the third wasn't started");
+        for one in two {
+            let e = one.join().unwrap().unwrap_err();
+            assert!(e.contains("longer than 5 seconds") && e.contains("Nothing was saved"), "{e}");
+        }
+    });
+    all_gone(&dir);
+    assert_eq!(s.raw(&key, &home, "/plan.txt").unwrap(), b"TEXT");
+    // And then there is room again.
+    ask("read_text").unwrap();
+    all_gone(&dir);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Without the programs the tools aren't there.
+#[test]
+fn without_crafts_there_are_no_document_tools() {
+    let (dir, s, _, riley, _) = with_files("no-crafts", &[], &[("/", "plan.txt", "TEXT")]);
+    let key = s.make_key(&riley, "Robot", true, "");
+    for t in TOOLS {
+        assert!(!s.tool_names(&key).contains(&t.to_string()), "{t}");
+        assert!(s.tool(&key, t, json!({ "path": "/plan.txt", "calls": "[]" })).unwrap_err().contains("doesn't have the programs"));
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A document of an encrypted place: read and changed, and readable nowhere afterwards.
+#[test]
+fn an_agent_works_inside_an_encrypted_document() {
+    let key_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-crafts-key-{}", std::process::id()));
+    std::fs::create_dir_all(&key_dir).unwrap();
+    let key = key_dir.join("key");
+    std::fs::write(&key, "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=").unwrap();
+    let (dir, s, _, riley, home) = with_crafts("sealed", "20", &[("FILEFLOP_ENCRYPTION_KEY_FILE", key.to_str().unwrap()), ("FILEFLOP_ENCRYPT_FILES", "1")]);
+    s.put_text(&riley, &home, "/", "plan.txt", "PLAINTEXT one");
+    let agent = s.make_key(&riley, "Robot", true, "");
+    let ask = |tool: &str, list: &[(&str, Value)]| s.tool(&agent, tool, json!({ "path": "/plan.txt", "calls": calls(list) })).unwrap();
+    assert_eq!(ask("document_read", &[("read_text", json!({}))])[1], "PLAINTEXT one");
+    ask("document_change", &[("add_text", json!({ "text": ", PLAINTEXT two" }))]);
+    assert_eq!(s.raw(&agent, &home, "/plan.txt").unwrap(), b"PLAINTEXT one, PLAINTEXT two");
+    all_gone(&dir);
+    s.stop();
+    let mut files = Vec::new();
+    every_file(&dir, &mut files);
+    assert_eq!(files.iter().filter(|(p, _)| p.to_string_lossy().ends_with("plan.txt.ffenc")).count(), 2, "kept encrypted, and so is the version of before");
+    for (p, b) in &files {
+        assert!(!holds(b, "PLAINTEXT"), "readable in {}", p.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&key_dir);
+}

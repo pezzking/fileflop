@@ -9,8 +9,8 @@
 //!                        (for checking how it looks; not in the image, see `picture.rs`)
 //!
 //! Settings come from the environment: FILEFLOP_DATA (where everything is kept), FILEFLOP_ADDR,
-//! FILEFLOP_WEB (the page's files), FILEFLOP_EDITORS (the editors that come with the image),
-//! FILEFLOP_PUBLIC_URL (the address people use) and
+//! FILEFLOP_WEB (the page's files), FILEFLOP_EDITORS (the editors that come with the image), FILEFLOP_CRAFTS
+//! (their command-line programs, for agents), FILEFLOP_PUBLIC_URL (the address people use) and
 //! FILEFLOP_ADMIN_PASSWORD (only read while nobody has an account), and sign-in, e-mail, sections and mounts
 //! (FILEFLOP_OIDC_…, _LDAP_…, _MAIL_…, _SECTION_<n>_…, _MOUNT_<n>_…; see env.rs).
 
@@ -58,6 +58,10 @@ mod room;
 #[cfg(feature = "picture")]
 mod picture;
 mod playable;
+/// The stand-in for a craft's program, for the tests: not in the image.
+#[cfg(debug_assertions)]
+#[path = "../tests/crafts/stand_in.rs"]
+mod samplecraft;
 mod search;
 mod s3;
 mod sealed;
@@ -141,6 +145,10 @@ fn main() {
     }
     if args.iter().any(|a| a == "--health") {
         std::process::exit(if http::healthy() { 0 } else { 1 });
+    }
+    #[cfg(debug_assertions)]
+    if args.iter().any(|a| a == "--samplecraft") {
+        return samplecraft::speak();
     }
     if args.iter().any(|a| a == "--decrypt") {
         std::process::exit(sealed::tool(&args[1..]));

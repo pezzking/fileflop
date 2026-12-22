@@ -76,7 +76,7 @@ pub(super) fn call(r: &Reach, tool: &str, a: &Args) -> Said<Vec<String>> {
 }
 
 /// A file or folder the call names (never the top of a place): the place, what the key sees of it, its real path.
-fn item(r: &Reach, a: &Args) -> Said<(Place, Option<Vec<PathBuf>>, PathBuf)> {
+pub(super) fn item(r: &Reach, a: &Args) -> Said<(Place, Option<Vec<PathBuf>>, PathBuf)> {
     let (p, only) = r.place(a.may("place"))?;
     let real = r.find(&p, &only, a.must("path")?.trim())?;
     if real == p.folder {
@@ -86,7 +86,7 @@ fn item(r: &Reach, a: &Args) -> Said<(Place, Option<Vec<PathBuf>>, PathBuf)> {
 }
 
 /// A path as people see it.
-fn named(p: &Place, real: &Path) -> String {
+pub(super) fn named(p: &Place, real: &Path) -> String {
     p.virt(real).to_string_lossy().to_string()
 }
 
