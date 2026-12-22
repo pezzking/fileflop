@@ -867,7 +867,8 @@ pub(crate) fn document_text(app: &App, p: &crate::api::Place, real: &Path) -> Re
         return Err("Text is read here from PDF, Word, Excel, PowerPoint and OpenDocument files. This is another kind.".into());
     };
     let md = std::fs::metadata(real).ok().filter(|m| m.is_file()).ok_or("That isn't there any more.")?;
-    if let Some((text, _)) = seen_text(app, p, real) {
+    // (Only a text the index keeps: of a document it couldn't read it would give the file's own bytes.)
+    if let Some((text, true)) = seen_text(app, p, real) {
         // (`cut_text` stops at most a letter before `TEXT_MOST`.)
         let cut = text.len() + 4 > TEXT_MOST;
         return Ok((text, cut));

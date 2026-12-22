@@ -1328,6 +1328,35 @@ fn an_agent_describes_files_and_reads_what_is_known_of_them() {
         let e = s.tool(&look, "read_document_text", json!({ "path": path })).unwrap_err();
         assert!(e.contains(words), "{path}: {e}");
     }
+    // PDFs: a text and an empty page, through Ghostscript where it is installed (it is in the image).
+    let pdf = |words: &str| format!("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 60>>stream\nBT /F1 18 Tf 20 100 Td ({words}) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    for (name, words) in [("text.pdf", "The aardvark sleeps"), ("scan.pdf", "")] {
+        assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir=/Bills&name={name}"), &[("Cookie", &riley), ("X-Fileflop", "1")], pdf(words).as_bytes()).0, 200);
+    }
+    match s.tool(&look, "read_document_text", json!({ "path": "/Bills/text.pdf" })) {
+        Ok(texts) => {
+            assert!(texts[1].contains("The aardvark sleeps"), "{texts:?}");
+            assert!(s.tool(&look, "read_document_text", json!({ "path": "/Bills/scan.pdf" })).unwrap_err().contains("no text in that file"));
+        }
+        Err(e) => {
+            assert!(e.contains("isn't here"), "{e}");
+            eprintln!("Ghostscript isn't here: PDFs not tried");
+        }
+    }
+    // The same once the index has looked at them: the text it keeps, and of what it couldn't read no bytes.
+    let indexed = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        !s.said(&look, "search_files", json!({ "query": "narwhal heron" }))["found"].as_array().unwrap().is_empty()
+    });
+    assert!(indexed, "the index found the letter");
+    let texts = s.tool(&look, "read_document_text", json!({ "path": "/Bills/letter.docx" })).unwrap();
+    assert!(texts[1].starts_with("Dear Alice,\nthe narwhal & the heron\n"), "{texts:?}");
+    for (path, words) in [("/Bills/broken.docx", "couldn't be read"), ("/Bills/blank.docx", "no text in that file")] {
+        let e = s.tool(&look, "read_document_text", json!({ "path": path })).unwrap_err();
+        assert!(e.contains(words), "{path}, indexed: {e}");
+    }
+    let (_, v) = s.limited_key(&riley, "Pads only", true, json!({ "pads": true, "places": [] }));
+    assert!(s.tool(v["made"].as_str().unwrap(), "list_field_sets", json!({})).unwrap_err().contains("sees no files"));
 
     // ── what a key doesn't see isn't there; where it may only read it describes nothing ──
     let describe = |path: &str| [("set_tags", json!({ "path": path, "add": "x" })), ("add_comment", json!({ "path": path, "text": "x" })), ("set_fields", json!({ "path": path, "set": "Invoice", "values": "Number = 1" }))];

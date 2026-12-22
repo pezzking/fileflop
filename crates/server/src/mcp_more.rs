@@ -61,7 +61,12 @@ pub(super) fn call(r: &Reach, tool: &str, a: &Args) -> Said<Vec<String>> {
         "file_details" => one(details(r, a)?),
         "read_document_text" => document_text(r, a),
         "list_comments" => one(comments(r, a)?),
-        "list_field_sets" => one(json!({ "sets": sets(r).iter().map(about_set).collect::<Vec<_>>(), "may_make_fields": makes_fields(r) })),
+        "list_field_sets" => {
+            if r.roots().is_empty() {
+                return Err("This key sees no files.".into());
+            }
+            one(json!({ "sets": sets(r).iter().map(about_set).collect::<Vec<_>>(), "may_make_fields": makes_fields(r) }))
+        }
         "set_tags" => one(set_tags(r, a)?),
         "add_comment" => one(add_comment(r, a)?),
         "set_fields" => one(set_fields(r, a)?),
