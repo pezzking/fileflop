@@ -197,8 +197,8 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
   kept in memory only, so a restart ends them. The ticket goes in the header, never in an address, and is never
   logged. Wrong tickets count toward the same wait as wrong keys.
 - **Fetching any file**: `download_file` gets a file of any kind as it is, wherever the key may read, also with a
-  read-only key; the person needs the right to download. A folder can't be fetched. Up to 5 MB the agent may ask for the
-  bytes in the answer (`"base64": "yes"`): `{ "name", "place", "path", "size", "base64" }`. Without it the answer is a
+  read-only key; the person needs the right to download. Not a folder, and not from FTP, S3 or SMB storage. Up to 5 MB
+  the agent may ask for the bytes in the answer (`"base64": "yes"`): `{ "name", "place", "path", "size", "base64" }`. Without it the answer is a
   one-time ticket, so the file doesn't pass through the agent's context:
 
   ```json
