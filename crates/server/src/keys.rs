@@ -224,8 +224,8 @@ pub fn check(app: &App, req: &Request) -> Result<Option<(User, KeyUse)>, http::A
 }
 
 /// The key `key_id` of the person `user_id`, as it is now: None when it was ended, is past its last day, or its
-/// person may not come in any more. For what was handed out with a key earlier (an agent's upload ticket,
-/// upload_ticket.rs), checked again when it is used.
+/// person may not come in any more. For what was handed out with a key earlier (an agent's ticket for a
+/// file, tickets.rs), checked again when it is used.
 pub fn still_good(app: &App, user_id: &str, key_id: &str) -> Option<(User, KeyUse)> {
     let a = app.accounts.lock().unwrap();
     let k = a.keys.iter().find(|k| k.id == key_id && k.owner == user_id)?;

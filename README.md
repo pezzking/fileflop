@@ -679,8 +679,8 @@ For Codex (macOS and Linux), which keeps it in its own settings:
 
 The command holds your key: don't paste it into a chat with an agent, or the key stays in the chat history. The setup for
 another agent has the key in it too, so it does stay in that chat. An agent's key works at `/mcp` only. It can add a
-file of any kind, such as a PDF, where it may write (`upload_file`; a bigger file goes with a one-time ticket straight to
-the server). It can't delete, move or share. What an agent reads goes to the company whose model
+file of any kind, such as a PDF, where it may write (`upload_file`), and fetch any file it may read (`download_file`); a
+bigger file goes with a one-time ticket straight to or from the server. It can't delete, move or share. What an agent reads goes to the company whose model
 it uses, also from encrypted places. The tools and the fine print: [docs/API.md](docs/API.md#agents-mcp).
 
 **API keys.** A script can use Fileflop as you with a key, made in My settings ("API keys": a name, read only or read and write, an optional expiry date). The key is shown once and kept only

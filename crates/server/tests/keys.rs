@@ -76,7 +76,11 @@ impl Server {
         let end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(buf.len());
         let head = String::from_utf8_lossy(&buf[..end]).to_string();
         let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-        (status, head, buf[(end + 4).min(buf.len())..].to_vec())
+        let body = &buf[(end + 4).min(buf.len())..];
+        // (A long answer made in memory comes in chunks.)
+        let chunked = head.lines().any(|l| l.eq_ignore_ascii_case("transfer-encoding: chunked"));
+        let body = if chunked { unchunked(body) } else { body.to_vec() };
+        (status, head, body)
     }
 
     fn sign_in(&self, name: &str, password: &str) -> String {
@@ -119,6 +123,20 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The chunks of an answer, put together.
+fn unchunked(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Some(end) = rest.windows(2).position(|w| w == b"\r\n") {
+        let n = usize::from_str_radix(std::str::from_utf8(&rest[..end]).unwrap().trim(), 16).unwrap();
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&rest[end + 2..end + 2 + n]);
+        rest = &rest[end + 2 + n + 2..];
+    }
+    out
 }
 
 fn home_of(state: &str) -> String {
@@ -438,6 +456,8 @@ fn an_agent_reads_and_writes_what_its_key_sees_and_nothing_else() {
     let (_, v) = s.mcp(&full, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }));
     assert_eq!(v["result"]["protocolVersion"], "2025-06-18");
     assert!(v["result"]["capabilities"]["tools"].is_object());
+    let about = v["result"]["instructions"].as_str().unwrap();
+    assert!(about.contains("upload_file") && about.contains("download_file"), "an agent is told at once that it can add and fetch files: {about}");
     let (_, v) = s.mcp(&full, "initialize", json!({ "protocolVersion": "1999-01-01" }));
     assert_eq!(v["result"]["protocolVersion"], "2025-11-25");
     let (status, _, b) = s.ask("POST", "/mcp", &[("Authorization", &auth)], br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
@@ -974,6 +994,191 @@ fn an_agent_adds_any_file_by_base64_or_a_ticket_and_only_where_its_key_may_write
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// ───────────────────────── agents fetch any file: download_file ─────────────────────────
+
+impl Server {
+    /// `GET /mcp/download` with a ticket, from `from`: the status, the head and the bytes.
+    fn fetch(&self, ticket: &str, from: &str) -> (u16, String, Vec<u8>) {
+        self.ask("GET", "/mcp/download", &[("Authorization", &format!("Bearer {ticket}")), ("X-Forwarded-For", from)], b"")
+    }
+
+    /// `download_file` without base64: the ticket, and the whole answer.
+    fn fetch_ticket(&self, key: &str, args: Value) -> Result<(String, Value), String> {
+        let said: Value = serde_json::from_str(&self.tool(key, "download_file", args)?[0]).unwrap();
+        let header = said["header"].as_str().unwrap();
+        Ok((header.strip_prefix("Authorization: Bearer ").unwrap().to_string(), said))
+    }
+}
+
+#[test]
+fn an_agent_fetches_any_file_its_key_may_read_by_base64_or_a_ticket() {
+    use base64::Engine;
+    const NOT_SEEN: &str = "That isn't there, or this key may not see it.";
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-mcp-download-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = Server::start(&dir);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    let (status, v) = s.as_page(&admin, "POST", "/api/admin", &json!({ "AddPerson": { "name": "riley", "display": "Riley", "password": RILEY_PASSWORD, "admin": false } }));
+    assert_eq!(status, 200);
+    let riley_id = v["users"].as_array().unwrap().iter().find(|u| u["name"] == "riley").unwrap()["id"].as_str().unwrap().to_string();
+    let riley = s.sign_in("riley", RILEY_PASSWORD);
+    let full = s.make_key(&riley, "Writer", true, "");
+    let look = s.make_key(&riley, "Fetcher", false, "");
+    let home = home_of(&s.with_key(&full, "GET", "/api/state", b"", "127.0.0.1").1);
+    let op = |op: Value| assert_eq!(s.as_page(&riley, "POST", "/api/op", &json!({ "root": home, "op": op })).0, 200);
+    for name in ["Inbox", "Private"] {
+        op(json!({ "NewFolder": { "dir": "/", "name": name } }));
+    }
+    let (small, five, six) = (binary(3000), binary(5 * 1024 * 1024), binary(6 * 1024 * 1024));
+    let add = |at: &str, name: &str, bytes: &[u8]| assert_eq!(s.with_key(&full, "POST", &format!("/api/upload?root={home}&dir={at}&name={name}"), bytes, "127.0.0.1").0, 200, "{name}");
+    add("/Inbox", "blob.bin", &small);
+    add("/Inbox", "five.bin", &five);
+    add("/Inbox", "six.bin", &six);
+    add("/Inbox", "empty.bin", b"");
+    add("/Inbox", "r%C3%A9sum%C3%A9.pdf", b"PDF");
+    add("/Private", "diary.bin", b"DIARY");
+    let mut tickets: Vec<String> = Vec::new();
+
+    // ── small: in the answer, as base64; a key that only reads may ──
+    let inline = |path: &str| s.tool(&look, "download_file", json!({ "path": path, "base64": "yes" })).map(|t| serde_json::from_str::<Value>(&t[0]).unwrap());
+    let decode = |v: &Value| base64::engine::general_purpose::STANDARD.decode(v["base64"].as_str().unwrap()).unwrap();
+    let mut said = inline("/Inbox/blob.bin").unwrap();
+    assert_eq!(decode(&said), small, "byte for byte");
+    said.as_object_mut().unwrap().remove("base64");
+    assert_eq!(said, json!({ "name": "blob.bin", "place": "My files", "path": "/Inbox/blob.bin", "size": 3000 }));
+    assert!(decode(&inline("/Inbox/five.bin").unwrap()) == five, "5 MB still fits");
+    assert_eq!(decode(&inline("/Inbox/empty.bin").unwrap()), b"");
+    assert!(inline("/Inbox/six.bin").unwrap_err().contains("without base64"));
+    for ask in [json!({ "path": "/Inbox" }), json!({ "path": "/Inbox", "base64": "yes" }), json!({ "path": "/" })] {
+        assert!(s.tool(&look, "download_file", ask.clone()).unwrap_err().contains("is a folder. list_folder"), "{ask}");
+    }
+    for path in ["/Inbox/nope.bin", "/../secret", "/Inbox/../../x"] {
+        assert_eq!(inline(path).unwrap_err(), NOT_SEEN, "{path}");
+        assert_eq!(s.tool(&look, "download_file", json!({ "path": path })).unwrap_err(), NOT_SEEN, "{path}");
+    }
+
+    // ── bigger: a ticket, and the file fetched from the server, whole ──
+    let (ticket, said) = s.fetch_ticket(&look, json!({ "path": "/Inbox/six.bin" })).unwrap();
+    tickets.push(ticket.clone());
+    assert!(ticket.starts_with("ffd_") && ticket.len() == 68);
+    let from = said["get_from"].as_str().unwrap();
+    assert_eq!(from, format!("http://127.0.0.1:{}/mcp/download", s.port));
+    assert_eq!(said["command"], format!("curl -sS -f -o <FILE> -H 'Authorization: Bearer {ticket}' '{from}'"));
+    assert_eq!((&said["method"], &said["name"], &said["size"]), (&json!("GET"), &json!("six.bin"), &json!(six.len())));
+    assert!(said["once"] == true && said["good_for_minutes"] == 10 && said.get("base64").is_none());
+    let auth = format!("Bearer {ticket}");
+    for method in ["POST", "HEAD", "PUT"] {
+        assert_eq!(s.ask(method, "/mcp/download", &[("Authorization", &auth)], b"").0, 405, "{method}");
+    }
+    assert_eq!(s.ask("GET", "/mcp/download", &[("Authorization", &auth), ("Origin", "https://evil.example.com")], b"").0, 403);
+    // (None of those used it up. A part asked for: the whole file all the same.)
+    let (status, head, got) = s.ask("GET", "/mcp/download", &[("Authorization", &auth), ("Range", "bytes=0-9")], b"");
+    assert_eq!(status, 200, "{head}");
+    assert!(got == six, "whole, byte for byte ({} bytes)", got.len());
+    let head = head.to_ascii_lowercase();
+    for line in ["content-length: 6291456", "content-type: application/octet-stream", "content-disposition: attachment; filename=\"six.bin\"", "cache-control: no-store", "x-content-type-options: nosniff"] {
+        assert!(head.contains(line), "{line}: {head}");
+    }
+    let (status, _, text) = s.fetch(&ticket, "192.0.2.1");
+    assert_eq!((status, String::from_utf8_lossy(&text).as_ref()), (401, "That ticket doesn't work. Ask for a new one with download_file."), "once");
+    assert_eq!(s.fetch(&format!("ffd_{:064}", 0), "192.0.2.2").0, 401, "a wrong ticket");
+    assert_eq!(s.fetch(&full, "192.0.2.3").0, 401, "a key is no ticket");
+    assert_eq!(s.ask("GET", "/mcp/download", &[("Cookie", &riley), ("X-Forwarded-For", "192.0.2.4")], b"").0, 401, "a cookie alone");
+    let (ticket, _) = s.fetch_ticket(&look, json!({ "path": "/Inbox/résumé.pdf" })).unwrap();
+    tickets.push(ticket.clone());
+    let (status, head, got) = s.fetch(&ticket, "127.0.0.1");
+    assert_eq!((status, got.as_slice()), (200, b"PDF".as_slice()));
+    assert!(head.contains("filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"), "{head}");
+
+    // ── a ticket of one kind is never taken as the other, and is then gone ──
+    let (down, _) = s.fetch_ticket(&full, json!({ "path": "/Inbox/blob.bin" })).unwrap();
+    let (up, _) = s.ticket(&full, json!({ "path": "/Inbox/new.bin", "size": 1 })).unwrap();
+    tickets.extend([down.clone(), up.clone()]);
+    assert_eq!(s.put(&down, b"x", "192.0.2.5").0, 401);
+    assert_eq!(s.fetch(&down, "192.0.2.5").0, 401, "gone");
+    assert_eq!(s.fetch(&up, "192.0.2.6").0, 401);
+    assert_eq!(s.put(&up, b"x", "192.0.2.6").0, 401, "gone");
+    assert!(s.raw(&full, &home, "/Inbox/new.bin").is_none());
+
+    // ── who may ──
+    let (_, v) = s.mcp(&look, "tools/list", json!({}));
+    let tool = v["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "download_file").expect("a read-only key has it").clone();
+    assert!(tool["annotations"]["readOnlyHint"] == true && tool["annotations"]["destructiveHint"] == false);
+    let (_, v) = s.limited_key(&riley, "Inbox only", false, json!({ "pads": false, "places": [{ "root": home, "path": "/Inbox" }] }));
+    let inbox = v["made"].as_str().unwrap().to_string();
+    assert!(s.tool_names(&inbox).contains(&"download_file".to_string()));
+    s.tool(&inbox, "download_file", json!({ "path": "/Inbox/blob.bin", "base64": "yes" })).unwrap();
+    for path in ["/Private/diary.bin", "/Inbox/../Private/diary.bin", "/Private", "/"] {
+        for args in [json!({ "path": path }), json!({ "path": path, "base64": "yes" })] {
+            assert_eq!(s.tool(&inbox, "download_file", args).unwrap_err(), NOT_SEEN, "{path}");
+        }
+    }
+    let (_, v) = s.limited_key(&riley, "Pads only", false, json!({ "pads": true, "places": [] }));
+    let pads = v["made"].as_str().unwrap().to_string();
+    assert!(!s.tool_names(&pads).contains(&"download_file".to_string()));
+    assert!(s.tool(&pads, "download_file", json!({ "path": "/Inbox/blob.bin" })).is_err());
+
+    // ── changed after the ticket was made ──
+    // The person's right to download, as on the page.
+    let rights = |r: Value| assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "SetRights": { "id": riley_id, "group": false, "rights": r } })).0, 200);
+    let (ticket, _) = s.fetch_ticket(&look, json!({ "path": "/Inbox/blob.bin" })).unwrap();
+    tickets.push(ticket.clone());
+    rights(json!({ "download": false }));
+    assert!(inline("/Inbox/blob.bin").unwrap_err().contains("may not download"));
+    assert_eq!(s.fetch(&ticket, "127.0.0.1").0, 403);
+    rights(json!({}));
+    assert_eq!(s.fetch(&ticket, "192.0.2.7").0, 401, "used up by the refusal");
+    // The file moved out of what the key sees, and the file removed.
+    add("/Inbox", "moved.bin", b"MOVED");
+    add("/Inbox", "gone.bin", b"GONE");
+    let (moved, _) = s.fetch_ticket(&inbox, json!({ "path": "/Inbox/moved.bin" })).unwrap();
+    let (gone, _) = s.fetch_ticket(&look, json!({ "path": "/Inbox/gone.bin" })).unwrap();
+    tickets.extend([moved.clone(), gone.clone()]);
+    op(json!({ "Move": { "paths": ["/Inbox/moved.bin"], "target": "/Private" } }));
+    op(json!({ "Trash": { "paths": ["/Inbox/gone.bin"] } }));
+    for t in [&moved, &gone] {
+        let (status, _, text) = s.fetch(t, "127.0.0.1");
+        assert_eq!((status, String::from_utf8_lossy(&text).as_ref()), (404, NOT_SEEN));
+    }
+    // The key ended: its open ticket with it.
+    let ending = s.make_key(&riley, "Ending", false, "");
+    let (ticket, _) = s.fetch_ticket(&ending, json!({ "path": "/Inbox/blob.bin" })).unwrap();
+    tickets.push(ticket.clone());
+    let (_, mine) = s.as_page(&riley, "GET", "/api/keys", &Value::Null);
+    let id = mine.as_array().unwrap().iter().find(|k| k["name"] == "Ending").unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(s.as_page(&riley, "POST", "/api/keys", &json!({ "End": { "id": id } })).0, 200);
+    assert_eq!(s.fetch(&ticket, "192.0.2.20").0, 401);
+
+    // ── wrong tickets count toward the slow-down, as wrong keys do ──
+    let slow = "192.0.2.77";
+    for i in 0..5 {
+        assert_eq!(s.fetch(&format!("ffd_{i:064}"), slow).0, 401, "wrong ticket {i}");
+    }
+    let (ticket, _) = s.fetch_ticket(&look, json!({ "path": "/Inbox/blob.bin" })).unwrap();
+    tickets.push(ticket.clone());
+    assert_eq!(s.fetch(&ticket, slow).0, 429);
+    let (status, _, got) = s.fetch(&ticket, "192.0.2.78");
+    assert!(status == 200 && got == small, "not used up by being kept waiting");
+
+    // Both ways are in the log as downloads, with the key's name; no ticket is anywhere.
+    let (_, log) = s.as_page(&admin, "GET", "/api/log", &Value::Null);
+    let fetched = |path: &str| log["events"].as_array().unwrap().iter().any(|e| e["kind"] == "Download" && e["paths"] == json!([path]) && e["detail"] == "with the key \"Fetcher\"");
+    for (path, how) in [("/Inbox/five.bin", "base64"), ("/Inbox/six.bin", "a ticket")] {
+        assert!(fetched(path), "{path} by {how}: {log}");
+    }
+    assert!(!fetched("/Inbox/gone.bin"), "what wasn't given isn't there");
+    let (data, output) = s.stop();
+    let mut files = vec![(output.clone(), std::fs::read(&output).unwrap())];
+    every_file(&data, &mut files);
+    for t in &tickets {
+        for (p, b) in &files {
+            assert!(!holds(b, &t[4..]), "a ticket is in {}", p.display());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Where files are encrypted, a file an agent adds is never on the disk readable: by base64 or with a ticket.
 #[test]
 fn a_file_an_agent_adds_is_encrypted_where_files_are() {
@@ -996,6 +1201,17 @@ fn a_file_an_agent_adds_is_encrypted_where_files_are() {
     assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["made"], "/big.bin", "named as people see it");
     assert_eq!(s.raw(&agent, &home, "/small.txt").unwrap(), small);
     assert_eq!(s.raw(&agent, &home, "/big.bin").unwrap(), big);
+    // Fetched, both ways: readable, with the name and size people see.
+    let said: Value = serde_json::from_str(&s.tool(&agent, "download_file", json!({ "path": "/small.txt", "base64": "yes" })).unwrap()[0]).unwrap();
+    assert_eq!((&said["name"], &said["path"], &said["size"]), (&json!("small.txt"), &json!("/small.txt"), &json!(small.len())));
+    assert_eq!(base64::engine::general_purpose::STANDARD.decode(said["base64"].as_str().unwrap()).unwrap(), small);
+    let (ticket, said) = s.fetch_ticket(&agent, json!({ "path": "/big.bin" })).unwrap();
+    assert_eq!((&said["name"], &said["size"]), (&json!("big.bin"), &json!(big.len())));
+    let (status, head, got) = s.fetch(&ticket, "127.0.0.1");
+    assert_eq!(status, 200);
+    assert!(got == big, "readable, byte for byte");
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains(&format!("content-length: {}", big.len())) && head.contains("filename=\"big.bin\"") && !head.contains("ffenc"), "{head}");
     let (data, _) = s.stop();
     let mut files = Vec::new();
     every_file(&data, &mut files);
