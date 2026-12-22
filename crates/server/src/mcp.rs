@@ -917,8 +917,10 @@ pub fn upload(mut req: Request, app: &App) {
         return http::respond(req, problem(429, "Too many wrong tickets or keys from here. Please wait a minute, then try again."));
     }
     let no = || problem(401, NO_TICKET).with_header(header("WWW-Authenticate", "Bearer"));
+    // (Without one nothing was guessed: not counted, as a request to /mcp without a key isn't.)
+    let Some(sent) = crate::keys::presented(&req) else { return http::respond(req, no()) };
     // (Taken out before anything else: whatever comes of it, it never works again.)
-    let t = crate::keys::presented(&req).filter(|s| !s.is_empty()).and_then(|s| crate::upload_ticket::take(&s));
+    let t = Some(sent).filter(|s| !s.is_empty()).and_then(|s| crate::upload_ticket::take(&s));
     let Some((t, (user, key))) = t.and_then(|t| crate::keys::still_good(app, &t.user_id, &t.key_id).map(|k| (t, k))) else {
         crate::log::key_refused(None, &from);
         crate::log::count_refused(&from);
