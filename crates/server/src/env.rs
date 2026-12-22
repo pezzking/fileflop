@@ -471,6 +471,20 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
             out.push("Whether members may add external storage stays as it was.".into());
         }
     }
+    // "Others may ask for access": one switch. Unlike the switches above it is written to the accounts file
+    // (`for_disk` leaves it), as the groups are: taking the line out leaves the door as it was.
+    match env.value(SIGN_IN_APPROVAL).and_then(|v| v.map(|v| flag(&v).map_err(|e| format!("{SIGN_IN_APPROVAL} {e}"))).transpose()) {
+        Ok(Some(on)) => {
+            a.approval = on;
+            state.set.push(SIGN_IN_APPROVAL.to_string());
+            used.push(if on { "others may ask for access" } else { "nobody new asks for access" });
+        }
+        Ok(None) => {}
+        Err(e) => {
+            out.push(e);
+            out.push("Whether others may ask for access stays as it was.".into());
+        }
+    }
     // The quota of everyone's own files: a number of MB, 0 for none.
     match env.value(HOME_QUOTA_MB).and_then(|v| v.map(|v| quota_of(&v).map_err(|e| format!("{HOME_QUOTA_MB} {e}"))).transpose()) {
         Ok(Some(mb)) => {
@@ -1277,6 +1291,26 @@ mod tests {
         assert!(members_storage_private(&Env::of(&[(MEMBERS_STORAGE_PRIVATE, "1")])));
         assert!(!members_storage_private(&Env::of(&[(MEMBERS_STORAGE_PRIVATE, "0")])));
         assert!(!members_storage_private(&Env::of(&[(MEMBERS_STORAGE_PRIVATE, "maybe")])), "not understood: not allowed");
+    }
+
+    #[test]
+    fn asking_for_access_is_locked_and_stays_when_the_line_goes() {
+        let (_d, mut a) = start("env-approval");
+        assert!(!a.approval, "off unless switched on");
+        let r = apply(&mut a, &Env::of(&[(SIGN_IN_APPROVAL, "true")]));
+        assert!(a.approval && joined(&r).contains("others may ask for access"), "{}", joined(&r));
+        assert!(a.env.view().locked(SIGN_IN_APPROVAL));
+        assert!(not_set_by_it(&a, SIGN_IN_APPROVAL).unwrap_err().contains(SIGN_IN_APPROVAL));
+        // Written down as the environment said it: the line taken out, it stays on and can be changed.
+        a.save().unwrap();
+        let mut b = Accounts::load();
+        assert!(b.approval);
+        apply(&mut b, &Env::of(&[]));
+        assert!(b.approval && not_set_by_it(&b, SIGN_IN_APPROVAL).is_ok());
+        let mut c = Accounts::load();
+        let r = apply(&mut c, &Env::of(&[(SIGN_IN_APPROVAL, "maybe")]));
+        assert!(c.approval && joined(&r).contains("FILEFLOP_SIGN_IN_APPROVAL is 1 or 0") && !c.env.view().locked(SIGN_IN_APPROVAL), "{}", joined(&r));
+        store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
     #[test]

@@ -59,6 +59,8 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     a.provider.groups = "Staff, Design".into();
     a.provider.groups_scope = false;
     a.provider.users = vec!["sam@example.com".into()];
+    a.approval = true;
+    a.users[1].approved = true;
     let l = &mut a.ldap;
     l.enabled = true;
     l.address = "ldaps://ldap.example.com".into();
@@ -279,6 +281,7 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert_eq!((y.enabled, &y.url, &y.model, &y.query_prefix, &y.text_prefix, y.encrypted, &y.ca_file), (x.enabled, &x.url, &x.model, &x.query_prefix, &x.text_prefix, x.encrypted, &x.ca_file));
     assert!(text.contains("FILEFLOP_EMBEDDINGS_CA_CERT=embeddings-ca.pem"), "{text}");
     assert_eq!((b.no_member_homes, b.members_add_storage, b.encrypt_own, b.home_quota_mb), (true, true, true, 20_000));
+    assert!(text.contains("FILEFLOP_SIGN_IN_APPROVAL=1\n") && b.approval, "others may ask for access:\n{text}");
     assert_eq!(b.env.link_days, Some(14), "the days new links work");
     // (The environment's days stand over the control panel's.)
     assert!(env_file(&b, &ServerSettings::default(), &Outside::default()).contains("FILEFLOP_LINK_DAYS=14"));
@@ -351,6 +354,8 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     }
     assert_eq!(v["groups"][0]["members"], serde_json::json!(["alice", "riley"]));
     assert_eq!(v["users"][1]["name"], "riley");
+    assert_eq!((&v["users"][1]["approved"], &v["users"][1]["waiting_for_approval"]), (&serde_json::json!(true), &serde_json::json!(false)));
+    assert_eq!(v["sign_in"]["others_may_ask_for_access"], true);
     assert_eq!(v["mounts"][3]["s3"]["bucket"], "docs");
     assert_eq!(v["search"]["by_meaning"]["ca_cert"], "embeddings-ca.pem");
     assert_eq!(v["people_files"]["new_users_files_in"], "Media/users/{name}");

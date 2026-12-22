@@ -21,11 +21,13 @@ pub struct AccessSnap {
     pub users: Vec<String>,
     pub provider_groups: Vec<String>,
     pub directory_groups: Vec<String>,
+    /// "Others may ask for access".
+    pub approval: bool,
 }
 
 impl AccessSnap {
     pub fn of(v: &AccessView) -> AccessSnap {
-        AccessSnap { users: v.users.clone(), provider_groups: list_rows::from_stored(&v.provider_groups, Kind::Groups), directory_groups: list_rows::from_stored(&v.directory_groups, Kind::Dns) }
+        AccessSnap { users: v.users.clone(), provider_groups: list_rows::from_stored(&v.provider_groups, Kind::Groups), directory_groups: list_rows::from_stored(&v.directory_groups, Kind::Dns), approval: v.approval }
     }
 
     /// What is sent to save them: the groups as the server stores them (`stored`: as it holds them now, sent
@@ -35,6 +37,7 @@ impl AccessSnap {
             users: self.users.clone(),
             provider_groups: list_rows::stored_or_joined(&self.provider_groups, &stored.provider_groups, Kind::Groups),
             directory_groups: list_rows::stored_or_joined(&self.directory_groups, &stored.directory_groups, Kind::Dns),
+            approval: Some(self.approval),
         }
     }
 }

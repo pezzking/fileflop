@@ -589,6 +589,16 @@ pub fn sign_in(s: &Settings, name: &str, password: &str) -> Result<Person, Failu
 
 /// The same, and with `want_groups` the names of the person's groups too (after the password was right).
 pub fn sign_in_with(s: &Settings, name: &str, password: &str, want_groups: bool) -> Result<Person, Failure> {
+    match check_password(s, name, password, want_groups)? {
+        (person, true) => Ok(person),
+        (_, false) => Err(Failure::NotMember),
+    }
+}
+
+/// Checks a name and password at the directory, and says whether the person is one of the people or groups
+/// that may sign in (`Settings::lets_in`): the sign-in screen asks this, so someone who isn't may still come
+/// in with an account an admin approved, or ask for access (`Accounts::user_for_ldap_asking`).
+pub fn check_password(s: &Settings, name: &str, password: &str, want_groups: bool) -> Result<(Person, bool), Failure> {
     let name = name.trim();
     // Many directories take a bind with an empty password as "anonymous", which would let anyone in.
     if password.is_empty() || name.is_empty() {
@@ -606,11 +616,8 @@ pub fn sign_in_with(s: &Settings, name: &str, password: &str, want_groups: bool)
             49 => return Err(Failure::Wrong),
             rc => return Err(Failure::Broken(format!("The directory refused the sign-in (code {rc})."))),
         }
-        if !member {
-            return Err(Failure::NotMember);
-        }
         person.groups = names;
-        Ok(person)
+        Ok((person, member))
     })();
     d.close();
     result
@@ -735,7 +742,15 @@ pub fn provider_sign_in(accounts: &crate::http::Lock<crate::accounts::Accounts>,
     let entry = entry_for_provider(accounts, identity, look);
     let mut a = accounts.lock().unwrap();
     crate::env::first_admin_made(&a)?;
-    let (user, joined) = a.user_for_identity_joined(identity, entry.as_ref(), homes)?;
+    let (user, joined) = match a.user_for_identity_joined(identity, entry.as_ref(), homes) {
+        Ok(found) => found,
+        // (They asked for access: their waiting account is kept. No folder is made for it yet.)
+        Err(e) if e == crate::accounts::WAITING => {
+            a.save()?;
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
     a.save()?;
     let _ = crate::homes::reach(&a, &user).make();
     match a.merged_note.take() {
@@ -1001,24 +1016,38 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
 /// checks the password there without holding the accounts, then finds or makes the account.
 pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: &str) -> Result<crate::accounts::User, String> {
     let want_groups = app.accounts.lock().unwrap().groups.iter().any(|g| g.directory);
-    let person = sign_in_with(s, name, password, want_groups).map_err(|f| {
+    let (person, member) = check_password(s, name, password, want_groups).map_err(|f| {
         if matches!(f, Failure::Broken(_) | Failure::Unreachable) {
             eprintln!("fileflop: sign-in through the directory: {}", f.for_admin());
         }
         f.text()
     })?;
-    directory_sign_in(&app.accounts, name, &person, &crate::store::homes_dir())
+    directory_sign_in_as(&app.accounts, name, &person, member, &crate::store::homes_dir())
 }
 
 /// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account
 /// is found, joined or made, saved, and a join is noted in the activity log.
+#[cfg(test)]
 pub fn directory_sign_in(accounts: &crate::http::Lock<crate::accounts::Accounts>, name: &str, person: &Person, homes: &Path) -> Result<crate::accounts::User, String> {
+    directory_sign_in_as(accounts, name, person, true, homes)
+}
+
+/// The same; `member`: the person is one of the people or groups that may sign in.
+pub fn directory_sign_in_as(accounts: &crate::http::Lock<crate::accounts::Accounts>, name: &str, person: &Person, member: bool, homes: &Path) -> Result<crate::accounts::User, String> {
     let mut a = accounts.lock().unwrap();
     if !a.ldap.enabled {
         return Err(crate::accounts::WRONG.into());
     }
     crate::env::first_admin_made(&a)?;
-    let (user, joined) = a.user_for_ldap_joined(name, person, homes)?;
+    let (user, joined) = match a.user_for_ldap_asking(name, person, member, homes) {
+        Ok(found) => found,
+        // (They asked for access: their waiting account is kept. No folder is made for it yet.)
+        Err(e) if e == crate::accounts::WAITING => {
+            a.save()?;
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
     a.save()?;
     let _ = crate::homes::reach(&a, &user).make();
     match a.merged_note.take() {

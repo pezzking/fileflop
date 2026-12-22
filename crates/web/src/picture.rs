@@ -199,7 +199,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if let Ok(names) = std::env::var("FILEFLOP_SHOT_ALLOWED") {
         // (The groups are the environment's, when it gives them.)
         let given = std::env::var("FILEFLOP_SHOT_ENV").is_ok();
-        ask("/api/admin", &fileflop_shared::api::AdminOp::SaveAccess { users: names.split(',').map(str::to_string).collect(), provider_groups: if given { "staff, design" } else { "staff" }.into(), directory_groups: String::new() })?;
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SaveAccess { users: names.split(',').map(str::to_string).collect(), provider_groups: if given { "staff, design" } else { "staff" }.into(), directory_groups: String::new(), approval: None })?;
     }
     if let Some(n) = std::env::var("FILEFLOP_SHOT_SIGN_IN_ROWS").ok().and_then(|n| n.parse::<usize>().ok()) {
         ask("/api/admin", &made_up_sign_in_rows(n, std::env::var("FILEFLOP_SHOT_ENV").is_ok()))?;
@@ -547,7 +547,7 @@ fn made_up_sign_in_rows(n: usize, given: bool) -> fileflop_shared::api::AdminOp 
         let dn = |i: usize| if i == 1 { "cn=design-and-marketing-review-board,ou=committees,ou=northern-region,ou=groups,dc=example,dc=com".to_string() } else { format!("cn={},ou=groups,dc=example,dc=com", name(i)) };
         (oidc.join(", "), (0..n).map(dn).collect::<Vec<_>>().join(";"))
     };
-    fileflop_shared::api::AdminOp::SaveAccess { users, provider_groups, directory_groups }
+    fileflop_shared::api::AdminOp::SaveAccess { users, provider_groups, directory_groups, approval: None }
 }
 
 /// Plan 022's made-up things: sharing links, a name and a picture, features switched off.

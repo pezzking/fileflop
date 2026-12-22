@@ -112,7 +112,13 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
             r.error = e;
             return r;
         }
-        for (name, person) in &everyone.people {
+        // Nothing named for the directory and "Others may ask for access" on: everyone new asks at their first
+        // sign-in, so no account is made here for anyone.
+        let asking = a.approval && !a.ldap.limited();
+        if asking {
+            r.home_notes.push("No accounts were made: no group or person is named for LDAP, and others ask for access at their first sign-in.".into());
+        }
+        for (name, person) in everyone.people.iter().filter(|_| !asking) {
             if a.ldap_account_of(name, person).is_some() {
                 r.already += 1;
                 continue;

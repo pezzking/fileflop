@@ -405,6 +405,13 @@ pub struct UserView {
     /// What is switched on for the person themselves (their groups may switch off more).
     #[serde(default)]
     pub rights: Rights,
+    /// Signed in through OIDC or LDAP without being named or in a group, and waits for an admin to approve
+    /// or refuse them (`AdminOp::Approve`, `AdminOp::Refuse`). They can't sign in and are offered nowhere.
+    #[serde(default)]
+    pub waiting: bool,
+    /// Approved by an admin from that list: comes in though they are in no group that may sign in.
+    #[serde(default)]
+    pub approved: bool,
 }
 
 impl UserView {
@@ -547,6 +554,22 @@ pub struct AccessView {
     /// What `users` is compared with: the provider's claim, the directory's attribute (empty: not known).
     pub provider_claim: String,
     pub directory_attribute: String,
+    /// "Others may ask for access": someone who isn't named or in a group gets a waiting account at their
+    /// first sign-in, for an admin to approve or refuse.
+    pub approval: bool,
+    /// People an admin refused from that list: they can't ask again until "Let them ask again".
+    pub refused: Vec<RefusedView>,
+}
+
+/// Someone an admin refused from the list of people waiting for approval.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RefusedView {
+    /// The sign-in name their account had, and its full name.
+    pub name: String,
+    pub display: String,
+    /// When, in seconds since 1970.
+    pub at: u64,
 }
 
 /// People, shared sections, mounts and the sign-in provider, as an admin sees them.
@@ -848,7 +871,20 @@ pub enum AdminOp {
     SaveDirectory(DirectorySettings),
     /// Who may sign in through the provider and the directory: people by name (for both), and the groups of
     /// each. Nobody and no group named for a way in: everyone it knows.
-    SaveAccess { users: Vec<String>, provider_groups: String, directory_groups: String },
+    /// `approval`: "Others may ask for access" (None, from a page of before: as it is).
+    SaveAccess {
+        users: Vec<String>,
+        provider_groups: String,
+        directory_groups: String,
+        #[serde(default)]
+        approval: Option<bool>,
+    },
+    /// Someone waiting for approval may come in from now on, in no group or one; their files' folder is made.
+    Approve { id: String },
+    /// Someone waiting for approval is removed, and can't ask again until `LetAskAgain`.
+    Refuse { id: String },
+    /// Everyone refused from the list may ask again.
+    LetAskAgain,
     SetSignInFirst(SignInFirst),
     /// Links an account to the person of the directory who signs in with `name`.
     LinkDirectory { id: String, name: String },

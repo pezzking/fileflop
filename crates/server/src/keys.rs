@@ -404,6 +404,10 @@ mod tests {
         assert!(find(&a, &secret, today).1.is_none(), "a switched-off person's keys don't work");
         a.set_disabled(&alice, false).unwrap();
         assert!(find(&a, &secret, today).1.is_some());
+        // (Waiting for approval: an account can't get a key then, and one it had doesn't work.)
+        a.users.iter_mut().find(|u| u.id == alice).unwrap().waiting = true;
+        assert!(find(&a, &secret, today).1.is_none(), "nor the keys of someone waiting for approval");
+        a.users.iter_mut().find(|u| u.id == alice).unwrap().waiting = false;
         let mut d = accounts::Details { ends_on: "2020-01-01".into(), ..Default::default() };
         d.display = "Alice".into();
         a.set_details(&alice, d).unwrap();
