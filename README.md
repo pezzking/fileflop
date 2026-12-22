@@ -389,8 +389,7 @@ an account that waits, without a folder, and are told an admin has to approve th
 every new person waits. The Users page lists them above the table, with Approve (they come in from now on, in a
 group or not, until switched off) and Refuse (the account goes, and they can't ask again until "Let them ask again" on
 the Sign-in page). Someone waiting who is named or put in a group later comes straight in. The variable is kept in the
-accounts file like the groups: taking it out leaves the switch as it was. With the switch on and no LDAP group or person
-named, "Sync users now" makes no accounts.
+accounts file like the groups: taking it out leaves the switch as it was.
 
 **Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups and the named people let
 in, before their first sign-in, so their folders, groups and sections can be prepared. Who is let in, and each new

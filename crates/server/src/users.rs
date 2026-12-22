@@ -284,7 +284,8 @@ pub fn view(app: &App) -> UsersView {
     };
     let mut homes_v = Vec::new();
     let mut to_apply = Vec::new();
-    for u in &a.users {
+    // (Someone waiting for approval has no folder yet.)
+    for u in a.users.iter().filter(|u| !u.waiting) {
         let h = u.home_in.clone().unwrap_or_default();
         let by_hand = h.by_hand;
         let now = homes::shown(&a, u.home_in.as_ref());

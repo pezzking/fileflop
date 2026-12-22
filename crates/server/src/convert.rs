@@ -121,7 +121,7 @@ fn spots(a: &Accounts) -> Vec<Spot> {
         v.push(Spot { id: format!("m:{}", m.id), name: m.name.clone(), kind: "Storage", roots: Vec::new(), encrypt: m.encrypt, sealed: m.sealed, away: false, parts: Vec::new(), locked: locked(&m.id), remote: true, inside: None, by: String::new() });
     }
     // Whose files, and which sections are inside which place (the deepest place they are in).
-    let mut people: Vec<(String, &'static str, PathBuf)> = a.users.iter().map(|u| (if u.display.is_empty() { u.name.clone() } else { u.display.clone() }, "My files", home_on_disk(&u.home).unwrap_or_else(|| u.home.clone()))).collect();
+    let mut people: Vec<(String, &'static str, PathBuf)> = a.users.iter().filter(|u| !u.waiting).map(|u| (if u.display.is_empty() { u.name.clone() } else { u.display.clone() }, "My files", home_on_disk(&u.home).unwrap_or_else(|| u.home.clone()))).collect();
     people.sort_by_key(|x| x.0.to_lowercase());
     for folder in a.left_homes.iter().filter_map(|h| home_on_disk(h)).filter(|h| h.is_dir()) {
         if !people.iter().any(|p| p.2 == folder) {

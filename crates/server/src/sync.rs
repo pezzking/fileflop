@@ -112,13 +112,7 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
             r.error = e;
             return r;
         }
-        // Nothing named for the directory and "Others may ask for access" on: everyone new asks at their first
-        // sign-in, so no account is made here for anyone.
-        let asking = a.approval && !a.ldap.limited();
-        if asking {
-            r.home_notes.push("No accounts were made: no group or person is named for LDAP, and others ask for access at their first sign-in.".into());
-        }
-        for (name, person) in everyone.people.iter().filter(|_| !asking) {
+        for (name, person) in &everyone.people {
             if a.ldap_account_of(name, person).is_some() {
                 r.already += 1;
                 continue;
@@ -136,7 +130,8 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
         }
         // Accounts of the directory whose person isn't let in any more (and still could come in).
         let ids: Vec<&str> = everyone.people.iter().map(|(_, p)| p.id.as_str()).collect();
-        for u in a.users.iter().filter(|u| u.works()) {
+        // (Not someone an admin approved from the list of people who asked: they are let in outside the groups.)
+        for u in a.users.iter().filter(|u| u.works() && !u.approved) {
             // (Someone with several entries is gone when none of them is let in.)
             let theirs: Vec<&str> = u.links.iter().filter_map(|l| if let Linked::Ldap { id, .. } = l { Some(id.as_str()) } else { None }).collect();
             if !theirs.is_empty() && !theirs.iter().any(|id| ids.contains(id)) {
@@ -302,6 +297,9 @@ mod tests {
         // Someone who signed in before, and someone of the directory who is no longer in its groups.
         let alex = a.new_ldap_account("alex", &person("alex", "Alex", false), &store::homes_dir()).unwrap();
         let sam = a.new_ldap_account("sam", &person("sam", "Sam", false), &store::homes_dir()).unwrap();
+        // (Someone an admin approved from the list of people who asked is let in outside the groups: not gone.)
+        let kim = a.new_ldap_account("kim", &person("kim", "Kim", false), &store::homes_dir()).unwrap();
+        a.users.iter_mut().find(|u| u.id == kim.id).unwrap().approved = true;
         let app = app_with(a);
         let r = sync(&app, vec![("alice", person("alice", "Alice Example", true)), ("Riley", person("riley", "Riley Reader", false)), ("alex", person("alex", "Alex", false))]);
         assert!(r.error.is_empty(), "{}", r.error);

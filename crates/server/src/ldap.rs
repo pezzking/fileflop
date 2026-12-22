@@ -1016,9 +1016,9 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
 /// checks the password there without holding the accounts, then finds or makes the account.
 pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: &str) -> Result<crate::accounts::User, String> {
     // (Pictures of people waiting for approval: made-up people outside the groups, without asking a directory.
-    // Debug builds only: picture.rs, FILEFLOP_SHOT_WAITING.)
+    // Debug builds only, in the picture's own private server: picture.rs, FILEFLOP_SHOT_WAITING.)
     #[cfg(debug_assertions)]
-    if let Some(person) = std::env::var("FILEFLOP_SHOT_WAITING").ok().and_then(|_| shot_person(name)) {
+    if let Some(person) = shot_person(name) {
         return directory_sign_in_as(&app.accounts, name, &person, false, &crate::store::homes_dir());
     }
     let want_groups = app.accounts.lock().unwrap().groups.iter().any(|g| g.directory);
@@ -1031,9 +1031,12 @@ pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: 
     directory_sign_in_as(&app.accounts, name, &person, member, &crate::store::homes_dir())
 }
 
-/// Made-up people of a directory, for pictures (FILEFLOP_SHOT_WAITING).
+/// Made-up people of a directory, for pictures (FILEFLOP_SHOT_WAITING), only in the picture's private server.
 #[cfg(debug_assertions)]
 fn shot_person(name: &str) -> Option<Person> {
+    if !crate::picture::PRIVATE.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("FILEFLOP_SHOT_WAITING").is_err() {
+        return None;
+    }
     let display = match name {
         "blake@example.com" => "Blake Rivers",
         "quinn@example.org" => "Quinn Example",

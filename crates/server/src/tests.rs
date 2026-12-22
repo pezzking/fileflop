@@ -1415,6 +1415,44 @@ mod join {
     }
 
     #[test]
+    fn with_nothing_named_in_the_directory_every_new_person_waits() {
+        use crate::accounts::WAITING;
+        let d = scratch("ask-directory-open");
+        let (m, homes) = asking(&d);
+        m.lock().unwrap().ldap.member_group.clear();
+        let alice = entry("entryuuid:1", "alice");
+        for _ in 0..2 {
+            assert_eq!(crate::ldap::directory_sign_in_as(&m, "alice", &alice, true, &homes).unwrap_err(), WAITING);
+        }
+        assert_eq!(waiting(&m).len(), 1, "one account, still waiting");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_waiting_account_isnt_taken_over_by_its_name() {
+        // Someone asks through the provider under the name "bob"; then bob of the directory, in its group, signs
+        // in while accounts are matched by name. The one asking still waits; bob gets an account of his own.
+        use crate::accounts::WAITING;
+        let d = scratch("ask-by-name");
+        let (m, homes) = asking(&d);
+        {
+            let mut a = m.lock().unwrap();
+            a.provider.groups.clear();
+            a.ldap.join_by_name = true;
+        }
+        let asker = Identity { name: "bob".into(), ..in_groups("s1", None) };
+        assert_eq!(crate::ldap::provider_sign_in(&m, &asker, &nobody, &homes).unwrap_err(), WAITING);
+        let w = waiting(&m).remove(0);
+        assert_eq!(w.name, "bob");
+        let bob = Person { id: "entryuuid:2".into(), ..entry("", "bob") };
+        let u = crate::ldap::directory_sign_in_as(&m, "bob", &bob, true, &homes).unwrap();
+        assert_ne!(u.id, w.id);
+        assert!(m.lock().unwrap().user(&w.id).is_some_and(|x| x.waiting && !x.has_ldap()));
+        assert_eq!(crate::ldap::provider_sign_in(&m, &asker, &nobody, &homes).unwrap_err(), WAITING);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
     fn at_most_so_many_wait_at_once() {
         use crate::accounts::{MOST_WAITING, NOT_IN_GROUP, WAITING};
         let d = scratch("ask-many");

@@ -21,7 +21,12 @@ pub fn take(file: &str) -> Result<(), String> {
     result
 }
 
+/// This program is the private server of a picture (not a server people use): only then do the made-up
+/// people of pictures sign in without a directory (`ldap::sign_in_here`).
+pub static PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn picture_of_a_private_server(scratch: &Path, file: &Path) -> Result<(), String> {
+    PRIVATE.store(true, std::sync::atomic::Ordering::Relaxed);
     store::keep_everything_in(scratch.join("data"));
     #[cfg(debug_assertions)]
     if std::env::var("FILEFLOP_SHOT_EDITORS").is_ok() {

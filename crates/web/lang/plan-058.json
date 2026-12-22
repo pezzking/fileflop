@@ -7,13 +7,13 @@
   },
   "Someone who isn't named or in a group can sign in once and then waits until an admin approves them on the Users page.": {
     "nl": "Wie niet genoemd is of niet in een groep zit, kan één keer inloggen en wacht daarna tot een beheerder diegene goedkeurt op de pagina Gebruikers.",
-    "de": "Wer nicht genannt oder in keiner Gruppe ist, kann sich einmal anmelden und wartet dann, bis ein Administrator ihn auf der Seite Benutzer freigibt.",
+    "de": "Wer nicht genannt oder in keiner Gruppe ist, kann sich einmal anmelden und wartet dann, bis ein Administrator ihn auf der Seite Benutzer genehmigt.",
     "fr": "Une personne qui n'est ni nommée ni dans un groupe peut se connecter une fois, puis attend qu'un administrateur l'approuve sur la page Utilisateurs.",
     "es": "Quien no esté nombrado ni en un grupo puede iniciar sesión una vez y luego espera a que un administrador lo apruebe en la página Usuarios."
   },
   "Approved people keep their access until you switch them off.": {
     "nl": "Goedgekeurde mensen houden hun toegang tot je ze uitschakelt.",
-    "de": "Freigegebene Personen behalten ihren Zugang, bis Sie sie deaktivieren.",
+    "de": "Genehmigte Personen behalten ihren Zugang, bis Sie sie deaktivieren.",
     "fr": "Les personnes approuvées gardent leur accès jusqu'à ce que vous les désactiviez.",
     "es": "Las personas aprobadas conservan su acceso hasta que las desactive."
   },
@@ -43,13 +43,13 @@
   },
   "1 person waits for approval.": {
     "nl": "1 persoon wacht op goedkeuring.",
-    "de": "1 Person wartet auf Freigabe.",
+    "de": "1 Person wartet auf Genehmigung.",
     "fr": "1 personne attend une approbation.",
     "es": "1 persona espera aprobación."
   },
   "{n} people wait for approval.": {
     "nl": "{n} mensen wachten op goedkeuring.",
-    "de": "{n} Personen warten auf Freigabe.",
+    "de": "{n} Personen warten auf Genehmigung.",
     "fr": "{n} personnes attendent une approbation.",
     "es": "{n} personas esperan aprobación."
   },
@@ -61,7 +61,7 @@
   },
   "Approve": {
     "nl": "Goedkeuren",
-    "de": "Freigeben",
+    "de": "Genehmigen",
     "fr": "Approuver",
     "es": "Aprobar"
   },
@@ -73,19 +73,19 @@
   },
   "Waiting for approval": {
     "nl": "Wacht op goedkeuring",
-    "de": "Wartet auf Freigabe",
+    "de": "Wartet auf Genehmigung",
     "fr": "En attente d'approbation",
     "es": "Esperando aprobación"
   },
   "Waiting for approval ({n})": {
     "nl": "Wacht op goedkeuring ({n})",
-    "de": "Wartet auf Freigabe ({n})",
+    "de": "Wartet auf Genehmigung ({n})",
     "fr": "En attente d'approbation ({n})",
     "es": "Esperando aprobación ({n})"
   },
   "They signed in through OIDC or LDAP but aren't named or in a group. Approved, they can sign in from now on.": {
     "nl": "Ze logden in via OIDC of LDAP, maar zijn niet genoemd en zitten niet in een groep. Goedgekeurd kunnen ze vanaf nu inloggen.",
-    "de": "Sie haben sich über OIDC oder LDAP angemeldet, sind aber weder genannt noch in einer Gruppe. Freigegeben können sie sich ab jetzt anmelden.",
+    "de": "Sie haben sich über OIDC oder LDAP angemeldet, sind aber weder genannt noch in einer Gruppe. Genehmigt können sie sich ab jetzt anmelden.",
     "fr": "Ils se sont connectés via OIDC ou LDAP mais ne sont ni nommés ni dans un groupe. Une fois approuvés, ils peuvent se connecter.",
     "es": "Iniciaron sesión con OIDC o LDAP, pero no están nombrados ni en un grupo. Una vez aprobados, pueden iniciar sesión."
   },
@@ -103,7 +103,7 @@
   },
   "Approved: they can sign in now": {
     "nl": "Goedgekeurd: diegene kan nu inloggen",
-    "de": "Freigegeben: die Person kann sich jetzt anmelden",
+    "de": "Genehmigt: die Person kann sich jetzt anmelden",
     "fr": "Approuvé : cette personne peut se connecter",
     "es": "Aprobado: ya puede iniciar sesión"
   },
@@ -115,7 +115,7 @@
   },
   "Approved by an admin": {
     "nl": "Goedgekeurd door een beheerder",
-    "de": "Von einem Administrator freigegeben",
+    "de": "Von einem Administrator genehmigt",
     "fr": "Approuvé par un administrateur",
     "es": "Aprobado por un administrador"
   }

@@ -1504,7 +1504,8 @@ impl Accounts {
         if !self.ldap.join_by_name {
             return Ok(None);
         }
-        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap() && u.password.is_none());
+        // (Never one waiting for approval: its name may have been chosen by whoever asked.)
+        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap() && u.password.is_none() && !u.waiting);
         if let Some(i) = i {
             self.users[i].may_come_in()?;
             self.users[i].links.push(Linked::ldap(&person.id));
@@ -1534,8 +1535,8 @@ impl Accounts {
         let own = self.users.iter().position(|u| u.links.iter().any(is_them));
         match gate {
             Gate::Named => {
-                let by_name = self.users.iter().position(|u| self.ldap.join_by_name && u.name == typed && !u.has_ldap() && u.password.is_none());
-                let theirs: Vec<usize> = own.into_iter().chain(by_name).chain(self.joined_by(&person.join_value)).collect();
+                // (Not an account of the same sign-in name: someone else may have chosen that name at the provider.)
+                let theirs: Vec<usize> = own.into_iter().chain(self.joined_by(&person.join_value)).collect();
                 self.welcome(&theirs, &Linked::ldap(&person.id));
             }
             Gate::Open => {}
@@ -1620,7 +1621,7 @@ impl Accounts {
             .iter()
             .position(|u| u.links.iter().any(|l| matches!(l, Linked::Ldap { id, .. } if *id == person.id)))
             .or_else(|| self.joined_by(&person.join_value).first().copied())
-            .or_else(|| if self.ldap.join_by_name { self.users.iter().position(|u| u.name == typed && !u.has_ldap()) } else { None })
+            .or_else(|| if self.ldap.join_by_name { self.users.iter().position(|u| u.name == typed && !u.has_ldap() && !u.waiting) } else { None })
     }
 
     /// Links an account to a person of the directory by hand (an admin found them there).
