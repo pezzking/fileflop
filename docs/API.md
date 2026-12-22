@@ -165,6 +165,7 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
 | Files, writing | `create_file`, `edit_file`, `write_file`, `upload_file` |
 | Files, organising | `create_folder`, `rename_file`, `move_file`, `copy_file` |
 | Files, looking closer | `file_details`, `read_document_text`, `list_comments`, `list_field_sets` |
+| Inside documents | `document_tools`, `document_read`, `document_change` |
 | Files, describing | `set_tags`, `add_comment`, `set_fields`; for an admin's key also `create_field_set` |
 
 - **A limited key** sees nothing but what you let it into, also through links, and is refused by the rest of the API. A folder
@@ -180,10 +181,37 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
   before goes to the trash. No tool deletes or shares.
 - **Searching**: `search_files` and `search_pads` look for words. Where an admin set up search by meaning they also give a
   few that are about the same thing, marked `"by": "meaning"` (`GET /api/search` does with `&meaning=1`).
-- **Reading and changing the text itself**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and
-  not FTP, S3 or SMB storage.
+- **Reading and changing the text itself**: text, Markdown and code files up to 2 MB. Not PDFs and
+  office files (see "Inside documents") or pictures, and not FTP, S3 or SMB storage.
 - **The text of documents**: `read_document_text` gives the text of a PDF, Word, Excel, PowerPoint or OpenDocument file, in
   parts like `read_file` (`from_line`). A scanned PDF has none, and says so.
+- **Inside documents**: an agent reads and changes Word, Excel, PowerPoint and PDF files (and their kin) from inside:
+  paragraphs, cells and formulas, slides, pages, form fields, comments. `document_tools` says what can be done with a
+  file; `document_read` and `document_change` take a list of those calls (`calls`, JSON), done in order on the open document:
+
+  ```json
+  { "path": "/Reports/2026.xlsx",
+    "calls": [ { "tool": "set_cell", "arguments": { "cell": "B2", "input": "=SUM(B3:B9)" } },
+               { "tool": "get_cell", "arguments": { "cell": "B2" } } ] }
+  ```
+
+  - The work is done by the command-line programs of WordCraft, GridCraft, DeckCraft and PdfCraft in the image. **Fileflop
+    opens and saves; no call names a file.** The program gets a copy of that one file in a scratch folder, none of
+    Fileflop's settings, and is stopped afterwards. Tools that open, save, export or bring in files, combine or split
+    documents, run scripts or any command by name, sign, print or read pictures (OCR) are closed, because these programs
+    run beside everybody's files; so is any tool they get later, until it was looked at. Of the commands of WordCraft and
+    DeckCraft only a list is open. So an agent can't put a picture in this way.
+  - All calls are checked before anything is opened. When one isn't offered, has an argument that isn't, or has a name or
+    range that looks like a path, nothing is done.
+  - `document_change` saves in the file's own format when all calls went well. When one fails, nothing is saved and
+    the answer says which. It never overwrites someone's change made meanwhile; the version of before goes to the trash,
+    and the activity log names the key. A file someone has open in an editor is refused until it is closed.
+  - Changed can be: `.docx`, `.docm`, `.dotx`, `.dotm`, `.odt`, `.ott`, `.fodt`, `.rtf`, `.xlsx`, `.xlsm`, `.pptx`, `.potx`, `.ppsx`,
+    `.deckcraft` and `.pdf`. Only read: `.doc`, `.xls`, `.xlsb`, `.ods`, `.csv`, `.tsv`, `.ppt`, `.pot`, `.pps` and `.pptm` (`edit_file` changes the
+    text of a `.csv`). Not `.odp`, and no file with a password.
+  - Limits: a file of 100 MB, 50 calls, 60 seconds, 3 pictures (4 MB) and 400 KB of text in an answer, two documents at
+    once per person and four in all. New documents aren't made this way: add one with `upload_file`.
+  - Off on the control panel's Features page ("Agents work inside documents"): these three tools aren't there.
 - **Organising**: a taken name is refused, never replaced or numbered. A thing is moved inside one place only; `copy_file`
   with `to_place` copies to the top of another place. A limited key must be allowed to write what it moves or copies and
   the folder it goes to, and for a move or a new name also the folder it is in. A folder holding a part the key may only

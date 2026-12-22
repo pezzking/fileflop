@@ -54,6 +54,11 @@ files packed for sending and the sample web server settings left out. "Edit in â
 | [DeckCraft](https://github.com/storytold/deckcraft) | 0.20.0 | Presentations | MIT or Apache-2.0 |
 | [PdfCraft](https://github.com/storytold/pdfcraft) | 0.23.2 | PDFs | MIT or Apache-2.0 |
 
+The image also carries the command-line programs of the same four, of the same versions (pinned by SHA-256 for each
+platform in `crafts.lock`), with which agents work inside documents: `/usr/share/fileflop/crafts/<name>-cli`, as their releases
+publish them and under the same licences. Each one's licence files, notices and attributions, as its own package has them,
+are in `/usr/share/doc/fileflop/crafts/<name>/`.
+
 ## Libraries
 
 The Rust libraries Fileflop is built with are listed with their licences in `THIRD-PARTY-LIBRARIES.txt`, made by

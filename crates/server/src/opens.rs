@@ -82,6 +82,11 @@ impl Opens {
         self.0.lock().unwrap().iter().filter(|o| files.contains(&o.path)).map(|o| (o.user.clone(), o.page.clone())).collect()
     }
 
+    /// Whether anyone at all has the real file `at` open in an editor that may write it.
+    pub fn editing(&self, at: &Path) -> bool {
+        self.0.lock().unwrap().iter().any(|o| o.editing && o.path == at)
+    }
+
     /// Who besides `me` has the real file `at` open, or (a folder) each file right in it, by the file's name.
     /// A person is there once, as editing when any of their pages edits.
     fn others(&self, accounts: &Accounts, me: &str, at: &Path, folder: bool) -> Openers {

@@ -132,6 +132,12 @@ pub fn image_editors_dir() -> Option<PathBuf> {
     std::env::var_os("FILEFLOP_EDITORS").filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
+/// The crafts' command-line programs (`<craft>-cli`), which agents work inside documents with (plan 061):
+/// `FILEFLOP_CRAFTS`, set in the image to `/usr/share/fileflop/crafts`. Unset or empty: none.
+pub fn crafts_dir() -> Option<PathBuf> {
+    std::env::var_os("FILEFLOP_CRAFTS").filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// Where the index for searching inside files is kept.
 pub fn index_dir() -> PathBuf {
     data_dir().join("index")

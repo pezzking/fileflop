@@ -1,0 +1,32 @@
+{
+  "Agents work inside documents": {
+    "nl": "Agents werken in documenten",
+    "de": "Agenten arbeiten in Dokumenten",
+    "fr": "Les agents travaillent dans les documents",
+    "es": "Los agentes trabajan en documentos"
+  },
+  "Agents read and change Word, Excel, PowerPoint and PDF files from inside, as the person whose key they have. The version of before goes to the trash.": {
+    "nl": "Agents lezen en wijzigen Word-, Excel-, PowerPoint- en PDF-bestanden van binnen, als de persoon van wie de sleutel is. De versie van ervoor gaat naar de prullenbak.",
+    "de": "Agenten lesen und ändern den Inhalt von Word-, Excel-, PowerPoint- und PDF-Dateien, als die Person, deren Schlüssel sie haben. Die vorherige Version kommt in den Papierkorb.",
+    "fr": "Les agents lisent et modifient le contenu des fichiers Word, Excel, PowerPoint et PDF, au nom de la personne dont ils ont la clé. La version précédente va dans la corbeille.",
+    "es": "Los agentes leen y cambian el contenido de archivos de Word, Excel, PowerPoint y PDF, como la persona cuya clave tienen. La versión anterior va a la papelera."
+  },
+  "Off: agents only get the text of these files, and can still download and add whole ones.": {
+    "nl": "Uit: agents krijgen alleen de tekst van deze bestanden, en kunnen nog steeds hele bestanden downloaden en toevoegen.",
+    "de": "Aus: Agenten bekommen nur den Text dieser Dateien und können weiterhin ganze Dateien herunterladen und hinzufügen.",
+    "fr": "Désactivé : les agents n'obtiennent que le texte de ces fichiers, et peuvent toujours en télécharger et en ajouter des entiers.",
+    "es": "Desactivado: los agentes solo obtienen el texto de estos archivos, y aún pueden descargar y añadir archivos enteros."
+  },
+  "Agents work inside documents: on": {
+    "nl": "Agents werken in documenten: aan",
+    "de": "Agenten arbeiten in Dokumenten: an",
+    "fr": "Les agents travaillent dans les documents : activé",
+    "es": "Los agentes trabajan en documentos: activado"
+  },
+  "Agents work inside documents: off": {
+    "nl": "Agents werken in documenten: uit",
+    "de": "Agenten arbeiten in Dokumenten: aus",
+    "fr": "Les agents travaillent dans les documents : désactivé",
+    "es": "Los agentes trabajan en documentos: desactivado"
+  }
+}

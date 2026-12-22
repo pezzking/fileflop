@@ -2,6 +2,7 @@
 //! whole server (with the stand-in editor of `crates/server/tests/editor/`).
 
 use super::*;
+use std::io::Write;
 use crate::store::Meta;
 use crate::tests::{ask, scratch};
 use fileflop_shared::api::CHANGE_HEADER;

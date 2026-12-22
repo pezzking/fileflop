@@ -1,0 +1,15 @@
+# The crafts' command-line programs the image carries (plan 061), with which agents work inside documents: one line
+# for each craft and platform, read by scripts/crafts.sh in the Dockerfile. The versions are those of editors.lock.
+# Changing one is a change to this file (the address, and the SHA-256 from the SHA256SUMS.txt of the same release)
+# and to what the craft says its tools are: crates/server/tests/crafts/ and crates/server/src/mcp_craft_lists.rs,
+# where a test says which tools are new and have to be offered to agents or closed.
+#
+# craft      version  platform  sha256                                                            address
+wordcraft    0.21.0   amd64     c2528a92a18eed37bd19439323cf86fb67d05088b5c9ef925a5105c2e9b5dde7  https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-x86_64.tar.gz
+wordcraft    0.21.0   arm64     ccc5fe7b0b705c13dd7ab136f16a62689f58a7abbd85f3f98da9735488b3b0be  https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-linux-aarch64.tar.gz
+gridcraft    0.20.0   amd64     c990bb81168d50382ac5194b09cb93db4cd37a21ccd517c190f5557f57233165  https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-x86_64.tar.gz
+gridcraft    0.20.0   arm64     34afda8d11522185d13c54e2ca9d6d7d28d54be5c1e1894ab90fd928c36bcf53  https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-0.20.0-linux-aarch64.tar.gz
+deckcraft    0.20.0   amd64     3ba276cb994b598aa20dfc3d32aaa39a025deeac59aeaba2c55c120b07d920c8  https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-x86_64.tar.gz
+deckcraft    0.20.0   arm64     f0a66c96490484d99cdcd1c2079ee378551e45171f12e1e54beb3b8387b8fea4  https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-0.20.0-linux-aarch64.tar.gz
+pdfcraft     0.23.2   amd64     39a39bffa0509b3579639c6588024a7bc3b5e749d7701a41ec41ddcc95b7e4d1  https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-cli-0.23.2-linux-x86_64.tar.gz
+pdfcraft     0.23.2   arm64     ded1d375cf279804524f76d2f1b5f5efd9303d5829231a01e54e5e57517d6ed6  https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-cli-0.23.2-linux-aarch64.tar.gz

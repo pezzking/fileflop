@@ -693,6 +693,7 @@ struct FeaturesOut {
     editing_in_the_browser: bool,
     look_for_updates: bool,
     addresses_for_files_and_folders: bool,
+    agents_work_inside_documents: bool,
 }
 
 #[derive(Serialize)]
@@ -959,7 +960,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
             let (available, default) = a.languages_now();
             LanguagesOut { available, default }
         },
-        features: FeaturesOut { sharing_links: s.sharing, new_links_work_days: link_days(a, s), scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates, addresses_for_files_and_folders: addresses(a, s) },
+        features: FeaturesOut { sharing_links: s.sharing, new_links_work_days: link_days(a, s), scratchpad: s.pads, comments: s.comments, folder_uploads: s.folder_uploads, editing_in_the_browser: s.editing, look_for_updates: s.updates, addresses_for_files_and_folders: addresses(a, s), agents_work_inside_documents: s.agent_documents },
         previews: s.helpers.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         view_defaults: ViewOut {
             details_panel: if !st.details { "hidden" } else if st.details_auto { "when something is selected" } else { "always" },

@@ -348,6 +348,7 @@ fn the_json_file_is_in_a_fixed_order_with_a_version() {
     assert_eq!(v["view_defaults"]["side_list_hidden"], serde_json::json!(["Trash", "Scratchpad"]));
     assert_eq!(v["features"]["new_links_work_days"], 14);
     assert_eq!(v["features"]["addresses_for_files_and_folders"], false);
+    assert_eq!(v["features"]["agents_work_inside_documents"], true);
     assert_eq!((&v["view_defaults"]["column_tags"], &v["view_defaults"]["column_created"], &v["view_defaults"]["sort_by"]), (&serde_json::json!(true), &serde_json::json!(false), &serde_json::json!("created")), "the newer columns too");
     for c in ["column_made_by", "column_changed_by", "column_ending"] {
         assert_eq!(v["view_defaults"][c], false, "{c}");
