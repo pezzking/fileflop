@@ -646,28 +646,33 @@ fn picture(req: Request, app: &App, user: &User, edge: u32) {
 fn detail(req: Request, app: &App, user: &User) {
     let r = (|| {
         let (p, path) = item_of(&req, app, user)?;
-        let name = model::shown_name(&path);
-        let mut d = crate::authors::detail(app, &p, &path);
-        // Through a collection shared with the person: nothing the file doesn't tell itself (not who made it).
-        if p.lent() {
-            d.made_by = None;
-            d.changed_by = None;
-        }
-        match model::kind_of(&name, path.is_dir()) {
-            Kind::Image => {
-                d.size = thumbs::dimensions(&path);
-                d.photo = thumbs::photo_details(&path);
-            }
-            Kind::Model3d => {
-                if let Some(m) = sealed::read_any(&path, 60_000_000).ok().and_then(|b| crate::stl::parse(&b).ok()) {
-                    d.model = Some((m.tris.len(), m.bounds()));
-                }
-            }
-            _ => {}
-        }
-        Ok(d)
+        Ok(detail_of(app, &p, &path))
     })();
     reply(req, r);
+}
+
+/// What the details panel says of a file found and checked in `p` (the page's, and an agent's: mcp_more.rs).
+pub(crate) fn detail_of(app: &App, p: &Place, path: &Path) -> Detail {
+    let name = model::shown_name(path);
+    let mut d = crate::authors::detail(app, p, path);
+    // Through a collection shared with the person: nothing the file doesn't tell itself (not who made it).
+    if p.lent() {
+        d.made_by = None;
+        d.changed_by = None;
+    }
+    match model::kind_of(&name, path.is_dir()) {
+        Kind::Image => {
+            d.size = thumbs::dimensions(path);
+            d.photo = thumbs::photo_details(path);
+        }
+        Kind::Model3d => {
+            if let Some(m) = sealed::read_any(path, 60_000_000).ok().and_then(|b| crate::stl::parse(&b).ok()) {
+                d.model = Some((m.tris.len(), m.bounds()));
+            }
+        }
+        _ => {}
+    }
+    d
 }
 
 #[derive(serde::Serialize)]

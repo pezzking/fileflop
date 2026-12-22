@@ -137,6 +137,12 @@
     "fr": "Créé",
     "es": "Creado"
   },
+  "Described a file": {
+    "nl": "Bestand beschreven",
+    "de": "Datei beschrieben",
+    "fr": "Fichier décrit",
+    "es": "Archivo descrito"
+  },
   "Made a sharing link": {
     "nl": "Deellink gemaakt",
     "de": "Freigabelink erstellt",

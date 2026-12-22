@@ -814,19 +814,7 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
         }
     }
     let mut doc = Doc { path: f.path.clone(), size: f.size, modified: f.modified, dev: f.dev, ino: f.ino, how: How::Read, stored: None, bytes: 0 };
-    let read = match f.reader {
-        Reader::Plain => read_text(&f.path).map(Some).map_err(|_| How::Failed),
-        Reader::Maybe => match looks_like_text(&f.path) {
-            Some(true) => read_text(&f.path).map(Some).map_err(|_| How::Failed),
-            Some(false) => Err(How::NotText),
-            None => Err(How::Failed),
-        },
-        Reader::Pdf | Reader::Zipped | Reader::Old if f.size > SOURCE_MOST => Err(How::TooBig),
-        Reader::Pdf => pdf_text(&f.path, helpers),
-        Reader::Zipped => zipped_text(&f.path).map(Some).ok_or(How::Failed),
-        Reader::Old => old_office_text(&f.path, helpers),
-    };
-    let text = match read {
+    let text = match read_words(&f.path, f.reader, f.size, helpers) {
         Ok(None) => return None,
         Ok(Some(t)) => t,
         Err(how) => {
@@ -850,6 +838,58 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
         }
     }
     Some((doc, Some(text)))
+}
+
+/// The text of a file, read the way its kind is. Ok(None): the helper program for it isn't there.
+fn read_words(path: &Path, reader: Reader, size: u64, helpers: &Helpers) -> Result<Option<String>, How> {
+    match reader {
+        Reader::Plain => read_text(path).map(Some).map_err(|_| How::Failed),
+        Reader::Maybe => match looks_like_text(path) {
+            Some(true) => read_text(path).map(Some).map_err(|_| How::Failed),
+            Some(false) => Err(How::NotText),
+            None => Err(How::Failed),
+        },
+        Reader::Pdf | Reader::Zipped | Reader::Old if size > SOURCE_MOST => Err(How::TooBig),
+        Reader::Pdf => pdf_text(path, helpers),
+        Reader::Zipped => zipped_text(path).map(Some).ok_or(How::Failed),
+        Reader::Old => old_office_text(path, helpers),
+    }
+}
+
+/// How long an agent's request waits for another one's document before it is told to ask again.
+const DOCUMENT_WAIT: Duration = Duration::from_secs(2);
+
+/// The text of a PDF or office file, for an agent (mcp_more.rs), and whether only its start: from the index when
+/// it is there, else read now in the same way (and not kept). The file was found and checked in `p`. One at a
+/// time: the helper programs take a lot, and each request keeps a worker.
+pub(crate) fn document_text(app: &App, p: &crate::api::Place, real: &Path) -> Result<(String, bool), String> {
+    let Some(reader @ (Reader::Pdf | Reader::Zipped | Reader::Old)) = reader_of(&model::shown_name(real)) else {
+        return Err("Text is read here from PDF, Word, Excel, PowerPoint and OpenDocument files. This is another kind.".into());
+    };
+    let md = std::fs::metadata(real).ok().filter(|m| m.is_file()).ok_or("That isn't there any more.")?;
+    // (Only a text the index keeps: of a document it couldn't read it would give the file's own bytes.)
+    if let Some((text, true)) = seen_text(app, p, real) {
+        // (`cut_text` stops at most a letter before `TEXT_MOST`.)
+        let cut = text.len() + 4 > TEXT_MOST;
+        return Ok((text, cut));
+    }
+    static ONE: Mutex<()> = Mutex::new(());
+    let until = Instant::now() + DOCUMENT_WAIT;
+    let _one = loop {
+        match ONE.try_lock() {
+            Ok(g) => break g,
+            Err(std::sync::TryLockError::Poisoned(g)) => break g.into_inner(),
+            Err(_) if Instant::now() > until => return Err("Another document is being read right now. Try again in a moment.".into()),
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    match read_words(real, reader, md.len(), &app.helpers()) {
+        Ok(Some(text)) => Ok(cut_text(text)),
+        Ok(None) => Err("The program that reads this kind of file isn't here, or an admin switched it off.".into()),
+        Err(How::TooBig) => Err(format!("That file is too big to read its text here: at most {}.", model::human_size(SOURCE_MOST))),
+        Err(How::TooLong) => Err("Reading that file took too long, so it was stopped.".into()),
+        Err(_) => Err("The text of that file couldn't be read. It may be damaged, or locked with a password.".into()),
+    }
 }
 
 /// At most `TEXT_MOST` bytes of it, cut where a letter ends.

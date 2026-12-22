@@ -316,6 +316,16 @@ pub fn saved_in_editor(user: &User, place: &str, path: &str, how: &str) {
     write(&e);
 }
 
+/// An agent described a file (tags, a comment, fields): `what` of these, never the words. (What people note about
+/// files on the page isn't written down.)
+pub fn described(user: &User, place: &str, path: &str, what: &str) {
+    let mut e = by(LogKind::Described, user);
+    e.place = place.to_string();
+    e.paths.push(clean(path));
+    e.detail = what.to_string();
+    write(&e);
+}
+
 /// What an operation on files will be noted as, made before it runs (a link's path is found by its token
 /// here, and never the token written). None: not noted (stars, tags and notes).
 pub fn of_op(app: &App, user: &User, root: &str, op: &Op) -> Option<LogEvent> {

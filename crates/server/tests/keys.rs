@@ -1221,3 +1221,430 @@ fn a_file_an_agent_adds_is_encrypted_where_files_are() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+impl Server {
+    /// A tool used that must go well: its (first) answer.
+    fn said(&self, key: &str, name: &str, args: Value) -> Value {
+        let texts = self.tool(key, name, args.clone()).unwrap_or_else(|e| panic!("{name} {args}: {e}"));
+        serde_json::from_str(&texts[0]).unwrap()
+    }
+
+    fn page_op(&self, cookie: &str, home: &str, op: Value) -> Value {
+        let (status, v) = self.as_page(cookie, "POST", "/api/op", &json!({ "root": home, "op": op }));
+        assert_eq!(status, 200, "{v}");
+        v
+    }
+
+    /// The names in a folder, as the page lists them.
+    fn listed(&self, cookie: &str, home: &str, path: &str) -> Vec<String> {
+        let (_, v) = self.as_page(cookie, "GET", &format!("/api/list?root={home}&path={path}"), &Value::Null);
+        let mut names: Vec<String> = v.as_array().unwrap_or_else(|| panic!("{path}: {v}")).iter().map(|e| e["name"].as_str().unwrap().to_string()).collect();
+        names.sort();
+        names
+    }
+}
+
+/// A server with the admin and riley, riley's home with these folders and files: (scratch folder, server, the
+/// admin's cookie, riley's cookie, riley's home).
+fn with_files(tag: &str, folders: &[(&str, &str)], files: &[(&str, &str, &str)]) -> (PathBuf, Server, String, String, String) {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-mcp-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = Server::start(&dir);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "AddPerson": { "name": "riley", "display": "Riley", "password": RILEY_PASSWORD, "admin": false } })).0, 200);
+    let riley = s.sign_in("riley", RILEY_PASSWORD);
+    let home = home_of(&s.as_page(&riley, "GET", "/api/state", &Value::Null).1.to_string());
+    for (at, name) in folders {
+        s.page_op(&riley, &home, json!({ "NewFolder": { "dir": at, "name": name } }));
+    }
+    for (at, name, text) in files {
+        assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir={at}&name={name}"), &[("Cookie", &riley), ("X-Fileflop", "1")], text.as_bytes()).0, 200);
+    }
+    (dir, s, admin, riley, home)
+}
+
+const NOT_SEEN: &str = "That isn't there, or this key may not see it.";
+
+#[test]
+fn an_agent_organises_files_only_where_its_key_may_write() {
+    let (dir, s, admin, riley, home) = with_files(
+        "organise",
+        &[("/", "Work"), ("/Work", "Deep"), ("/Work", "Done"), ("/", "Read"), ("/", "Private"), ("/", "Mixed"), ("/Mixed", "Fixed"), ("/Mixed", "Free")],
+        &[("/Work", "a.txt", "A"), ("/Work", "b.txt", "B"), ("/Work/Deep", "c.txt", "C"), ("/Read", "r.txt", "R"), ("/Private", "p.txt", "SECRET"), ("/Mixed/Fixed", "f.txt", "F"), ("/Mixed/Free", "g.txt", "G")],
+    );
+    let full = s.make_key(&riley, "Organiser", true, "");
+    let look = s.make_key(&riley, "Reader", false, "");
+    let organise = ["create_folder", "rename_file", "move_file", "copy_file"];
+
+    // ── a key that may write everything ──
+    assert_eq!(s.said(&full, "create_folder", json!({ "path": "/Work/New" })), json!({ "made": "/Work/New", "place": "My files" }));
+    assert_eq!(s.said(&full, "rename_file", json!({ "path": "/Work/New", "name": "Newer" }))["now"], "/Work/Newer");
+    s.page_op(&riley, &home, json!({ "Notes": { "meta": { "tags": { "Work/a.txt": ["mine"] } } } }));
+    assert_eq!(s.said(&full, "move_file", json!({ "path": "/Work/a.txt", "to_folder": "/Work/Newer" }))["now"], "/Work/Newer/a.txt");
+    assert_eq!(s.said(&full, "file_details", json!({ "path": "/Work/Newer/a.txt" }))["tags"], json!(["mine"]), "its tags go with it");
+    assert_eq!(s.said(&full, "copy_file", json!({ "path": "/Work/Deep", "to_folder": "/Read" }))["made"], "/Read/Deep");
+    assert_eq!(s.listed(&riley, &home, "/Work"), ["Deep", "Done", "Newer", "b.txt"]);
+    assert_eq!(s.listed(&riley, &home, "/Read/Deep"), ["c.txt"]);
+    // A taken name is refused: nothing replaced, and nothing numbered either.
+    s.tool(&full, "create_file", json!({ "path": "/Work/Done/b.txt", "text": "DONE" })).unwrap();
+    for (tool, args) in [
+        ("create_folder", json!({ "path": "/Work/Done" })),
+        ("rename_file", json!({ "path": "/Work/Deep", "name": "Done" })),
+        ("move_file", json!({ "path": "/Work/b.txt", "to_folder": "/Work/Done" })),
+        ("copy_file", json!({ "path": "/Work/b.txt", "to_folder": "/Work/Done" })),
+        ("copy_file", json!({ "path": "/Work/b.txt", "to_folder": "/Work" })),
+    ] {
+        let e = s.tool(&full, tool, args.clone()).unwrap_err();
+        assert!(e.contains("already"), "{tool} {args}: {e}");
+    }
+    assert_eq!(s.raw(&full, &home, "/Work/Done/b.txt").unwrap(), b"DONE");
+    assert_eq!((s.listed(&riley, &home, "/Work/Done"), s.listed(&riley, &home, "/Work")), (vec!["b.txt".to_string()], ["Deep", "Done", "Newer", "b.txt"].map(String::from).to_vec()));
+    for (tool, args, words) in [
+        ("move_file", json!({ "path": "/Work", "to_folder": "/Work/Deep" }), "into itself"),
+        ("copy_file", json!({ "path": "/Work", "to_folder": "/Work/Deep" }), "into itself"),
+        ("move_file", json!({ "path": "/", "to_folder": "/Work" }), "top of a place"),
+        ("rename_file", json!({ "path": "/", "name": "x" }), "top of a place"),
+        ("move_file", json!({ "path": "/Work/b.txt", "to_folder": "/Work/Done/b.txt" }), "not a folder"),
+        ("rename_file", json!({ "path": "/Work/b.txt", "name": "../b.txt" }), "can't contain"),
+        ("create_folder", json!({ "path": "/Nope/x" }), NOT_SEEN),
+        ("create_folder", json!({ "path": "/Work/.fileflop" }), "reserved"),
+        ("move_file", json!({ "path": "/.fileflop", "to_folder": "/Work" }), NOT_SEEN),
+        ("copy_file", json!({ "path": "/Work/b.txt", "to_folder": "/.fileflop" }), NOT_SEEN),
+    ] {
+        let e = s.tool(&full, tool, args.clone()).unwrap_err();
+        assert!(e.contains(words), "{tool} {args}: {e}");
+    }
+
+    // ── a key that may only read ──
+    let (names, all) = (s.tool_names(&look), s.tool_names(&full));
+    assert!(organise.iter().all(|t| !names.contains(&t.to_string()) && all.contains(&t.to_string())), "{names:?}");
+    for (tool, args) in [("create_folder", json!({ "path": "/x" })), ("rename_file", json!({ "path": "/Work", "name": "x" })), ("move_file", json!({ "path": "/Work", "to_folder": "/Read" })), ("copy_file", json!({ "path": "/Work", "to_folder": "/Read" }))] {
+        assert!(s.tool(&look, tool, args).unwrap_err().contains("may only read"), "{tool}");
+    }
+    // No tool says it replaces or removes, and none deletes or shares.
+    let (_, v) = s.mcp(&full, "tools/list", json!({}));
+    let tools = v["result"]["tools"].as_array().unwrap();
+    for t in tools.iter().filter(|t| organise.contains(&t["name"].as_str().unwrap())) {
+        assert_eq!((&t["annotations"]["destructiveHint"], &t["annotations"]["idempotentHint"], &t["annotations"]["readOnlyHint"]), (&json!(false), &json!(false), &json!(false)), "{t}");
+    }
+    assert!(all.iter().all(|n| !["delete", "trash", "remove", "share", "link"].iter().any(|w| n.contains(w))), "{all:?}");
+
+    // ── a limited key: /Work it may write, /Read it may only read, the rest it doesn't see ──
+    let (_, v) = s.limited_key(&riley, "Work only", true, json!({ "pads": false, "places": [{ "root": home, "path": "/Work", "change": true }, { "root": home, "path": "/Read", "change": false }] }));
+    let work = v["made"].as_str().unwrap().to_string();
+    s.said(&work, "create_folder", json!({ "path": "/Work/Inner" }));
+    s.said(&work, "copy_file", json!({ "path": "/Work/b.txt", "to_folder": "/Work/Inner" }));
+    s.said(&work, "move_file", json!({ "path": "/Work/Inner", "to_folder": "/Work/Deep" }));
+    s.said(&work, "rename_file", json!({ "path": "/Work/Deep/Inner", "name": "Inside" }));
+    assert_eq!(s.listed(&riley, &home, "/Work/Deep/Inside"), ["b.txt"]);
+    let only_read = "may only read there";
+    for (tool, args, words) in [
+        ("move_file", json!({ "path": "/Read/r.txt", "to_folder": "/Work" }), only_read),
+        ("copy_file", json!({ "path": "/Read/r.txt", "to_folder": "/Work" }), only_read),
+        ("move_file", json!({ "path": "/Work/b.txt", "to_folder": "/Read" }), only_read),
+        ("copy_file", json!({ "path": "/Work/b.txt", "to_folder": "/Read" }), only_read),
+        ("rename_file", json!({ "path": "/Read/r.txt", "name": "x.txt" }), only_read),
+        ("create_folder", json!({ "path": "/Read/x" }), only_read),
+        ("move_file", json!({ "path": "/Private/p.txt", "to_folder": "/Work" }), NOT_SEEN),
+        ("copy_file", json!({ "path": "/Work/../Private/p.txt", "to_folder": "/Work" }), NOT_SEEN),
+        ("move_file", json!({ "path": "/Work/b.txt", "to_folder": "/Private" }), NOT_SEEN),
+        ("copy_file", json!({ "path": "/Work/b.txt", "to_folder": "/" }), NOT_SEEN),
+        ("create_folder", json!({ "path": "/x" }), NOT_SEEN),
+        // Its own folder is in one it may not write: neither renamed nor moved.
+        ("rename_file", json!({ "path": "/Work", "name": "x" }), only_read),
+        ("move_file", json!({ "path": "/Work", "to_folder": "/Work/Done" }), only_read),
+    ] {
+        let e = s.tool(&work, tool, args.clone()).unwrap_err();
+        assert!(e.contains(words), "{tool} {args}: {e}");
+    }
+    assert_eq!((s.listed(&riley, &home, "/Read"), s.listed(&riley, &home, "/Private")), (vec!["Deep".to_string(), "r.txt".to_string()], vec!["p.txt".to_string()]));
+
+    // A copy of a folder brings in what links in it lead to: refused when the key doesn't see that.
+    #[cfg(unix)]
+    {
+        let on_disk = {
+            let mut files = Vec::new();
+            every_file(&s.data, &mut files);
+            files.into_iter().find(|(p, _)| p.ends_with("Private/p.txt")).unwrap().0
+        };
+        let top = on_disk.parent().unwrap().parent().unwrap();
+        std::os::unix::fs::symlink(&on_disk, top.join("Work/Done/sneaky.txt")).unwrap();
+        assert!(s.tool(&work, "copy_file", json!({ "path": "/Work/Done", "to_folder": "/Work/Deep" })).unwrap_err().contains("holds a link"));
+        assert_eq!(s.tool(&work, "copy_file", json!({ "path": "/Work/Done/sneaky.txt", "to_folder": "/Work/Deep" })).unwrap_err(), NOT_SEEN);
+        assert_eq!(s.listed(&riley, &home, "/Work/Deep"), ["Inside", "c.txt"]);
+        s.said(&full, "copy_file", json!({ "path": "/Work/Done", "to_folder": "/Work/Deep" }));
+    }
+
+    // A folder with a part the key may only read stays where it is; the rest of it may be moved.
+    let (_, v) = s.limited_key(&riley, "Mixed", true, json!({ "pads": false, "places": [{ "root": home, "path": "/", "change": true }, { "root": home, "path": "/Mixed/Fixed", "change": false }] }));
+    let mixed = v["made"].as_str().unwrap().to_string();
+    for (tool, args) in [("move_file", json!({ "path": "/Mixed", "to_folder": "/Work" })), ("copy_file", json!({ "path": "/Mixed", "to_folder": "/Work" })), ("rename_file", json!({ "path": "/Mixed", "name": "x" }))] {
+        assert!(s.tool(&mixed, tool, args).unwrap_err().contains("holds a part this key may only read"), "{tool}");
+    }
+    s.said(&mixed, "move_file", json!({ "path": "/Mixed/Free", "to_folder": "/Work" }));
+    s.page_op(&riley, &home, json!({ "Rename": { "path": "/Mixed/Fixed", "name": "Hidden" } }));
+    assert!(s.tool(&mixed, "move_file", json!({ "path": "/Mixed", "to_folder": "/Work" })).unwrap_err().contains("renamed or removed"));
+    assert_eq!(s.listed(&riley, &home, "/Mixed"), ["Hidden"]);
+
+    // ── to another place: a copy to its top, never a move ──
+    let (status, v) = s.as_page(&admin, "POST", "/api/admin", &json!({ "AddSection": { "name": "Team", "folder": "", "writable": true } }));
+    assert_eq!(status, 200, "{v}");
+    let to = |folder: &str| json!({ "place": home, "path": "/Work/b.txt", "to_place": "Team", "to_folder": folder });
+    assert_eq!(s.said(&full, "copy_file", to("/")), json!({ "copied": "/Work/b.txt", "made": "/b.txt", "place": "Team" }));
+    assert!(s.tool(&full, "copy_file", to("/")).unwrap_err().contains("already there"));
+    assert!(s.tool(&full, "move_file", to("/")).unwrap_err().contains("inside one place only"));
+    s.said(&full, "create_folder", json!({ "place": "Team", "path": "/Sub" }));
+    assert!(s.tool(&full, "copy_file", to("/Sub")).unwrap_err().contains("top folder only"));
+    assert!(s.tool(&work, "copy_file", to("/")).unwrap_err().contains("no place \"Team\""));
+
+    // The room a person has counts for copies, as on the page.
+    let (_, v) = s.as_page(&admin, "GET", "/api/admin", &Value::Null);
+    let id = v["users"].as_array().unwrap().iter().find(|u| u["name"] == "riley").unwrap()["id"].clone();
+    s.page_op(&riley, &home, json!({ "NewFolder": { "dir": "/", "name": "Big" } }));
+    assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir=/Big&name=big.bin"), &[("Cookie", &riley), ("X-Fileflop", "1")], &binary(700_000)).0, 200);
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "SetRights": { "id": id, "group": false, "rights": { "space_mb": 1 } } })).0, 200);
+    assert!(s.tool(&full, "copy_file", json!({ "place": home, "path": "/Big/big.bin", "to_folder": "/" })).unwrap_err().contains("doesn't fit"));
+
+    // The log has each, as riley's, with the key's name.
+    let (_, log) = s.as_page(&admin, "GET", "/api/log?n=200", &Value::Null);
+    let events = log["events"].as_array().unwrap();
+    for kind in ["Made", "Rename", "Move", "Copy"] {
+        assert!(events.iter().any(|e| e["kind"] == kind && e["who"] == "riley" && e["detail"].as_str().unwrap().contains("with the key \"Organiser\"")), "{kind}: {log}");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A small Word file with these paragraphs: a zip with its document part.
+fn word_file(at: &Path, paragraphs: &[&str]) -> Vec<u8> {
+    let mut z = zip::ZipWriter::new(std::fs::File::create(at).unwrap());
+    z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    let text: String = paragraphs.iter().map(|p| format!("<w:p><w:r><w:t>{p}</w:t></w:r></w:p>")).collect();
+    z.write_all(format!("<?xml version=\"1.0\"?><w:document><w:body>{text}</w:body></w:document>").as_bytes()).unwrap();
+    z.finish().unwrap();
+    std::fs::read(at).unwrap()
+}
+
+#[test]
+fn an_agent_describes_files_and_reads_what_is_known_of_them() {
+    let (dir, s, admin, riley, home) = with_files("describe", &[("/", "Bills"), ("/", "Read"), ("/", "Private")], &[("/Bills", "a.pdf", "not really a pdf"), ("/Bills", "note.md", "# Note"), ("/Read", "r.txt", "R"), ("/Private", "p.txt", "P")]);
+    let full = s.make_key(&riley, "Describer", true, "");
+    let look = s.make_key(&riley, "Reader", false, "");
+    let boss = s.make_key(&admin, "Boss", true, "");
+    let boss_look = s.make_key(&admin, "Boss reads", false, "");
+    let admin_home = home_of(&s.as_page(&admin, "GET", "/api/state", &Value::Null).1.to_string());
+    let (_, v) = s.limited_key(&admin, "Boss, home only", true, json!({ "pads": false, "places": [{ "root": admin_home, "path": "/", "change": true }] }));
+    let boss_limited = v["made"].as_str().unwrap().to_string();
+    let (_, v) = s.limited_key(&riley, "Bills only", true, json!({ "pads": false, "places": [{ "root": home, "path": "/Bills", "change": true }, { "root": home, "path": "/Read", "change": false }] }));
+    let bills = v["made"].as_str().unwrap().to_string();
+    let meta = || s.as_page(&riley, "GET", &format!("/api/meta?root={home}"), &Value::Null).1;
+
+    // ── sets of fields: only an admin's key without limits that may write ──
+    let invoice = json!({ "name": "Invoice", "fields": "Number\nDue on | date\nAmount | number\nPaid | yes/no\nState | choice | Open, Done" });
+    for key in [&full, &look, &bills, &boss_look, &boss_limited] {
+        assert!(!s.tool_names(key).contains(&"create_field_set".to_string()));
+        assert!(s.tool(key, "create_field_set", invoice.clone()).unwrap_err().starts_with("Only an admin's key can make fields"));
+    }
+    assert!(s.tool_names(&boss).contains(&"create_field_set".to_string()));
+    let made = s.said(&boss, "create_field_set", invoice.clone());
+    assert!(made["new_set"] == true && made["added"].as_array().unwrap().len() == 5, "{made}");
+    let kept = || s.as_page(&admin, "GET", "/api/state", &Value::Null).1["server"]["field_sets"].clone();
+    let before = kept();
+    assert_eq!(before[0]["fields"][4], json!({ "id": before[0]["fields"][4]["id"], "name": "State", "kind": "Choice", "choices": ["Open", "Done"], "removed": false }));
+    // Another kind for a field that is there: refused, and nothing of the call is done.
+    assert!(s.tool(&boss, "create_field_set", json!({ "name": "invoice", "fields": "Extra\nAmount | text" })).unwrap_err().contains("kind can't be changed"));
+    assert_eq!(kept(), before);
+    let more = s.said(&boss, "create_field_set", json!({ "name": " invoice ", "fields": "amount | number\nCustomer | text" }));
+    assert_eq!((&more["new_set"], &more["added"], &more["already_there"]), (&json!(false), &json!(["Customer"]), &json!(["Amount"])));
+    let after = kept();
+    assert_eq!((after.as_array().unwrap().len(), &after[0]["name"], after[0]["fields"].as_array().unwrap().len()), (1, &json!("Invoice"), 6));
+    assert_eq!(after[0]["fields"].as_array().unwrap()[..5], before[0]["fields"].as_array().unwrap()[..], "the fields that were there are as they were");
+    // A field an admin took out isn't made again beside the old one.
+    let mut less = after[0].clone();
+    less["fields"].as_array_mut().unwrap().retain(|f| f["name"] != "Customer");
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "SaveFieldSet": less })).0, 200);
+    assert!(s.tool(&boss, "create_field_set", json!({ "name": "Invoice", "fields": "Customer" })).unwrap_err().contains("taken out"));
+    let sets = s.said(&look, "list_field_sets", json!({}));
+    assert_eq!(sets["sets"][0]["fields"].as_array().unwrap().len(), 5, "{sets}");
+    assert_eq!((&sets["sets"][0]["fields"][4], &sets["may_make_fields"]), (&json!({ "name": "State", "kind": "choice", "choices": ["Open", "Done"] }), &json!(false)));
+
+    // ── filling fields ──
+    let fill = |key: &str, path: &str, values: &str| s.tool(key, "set_fields", json!({ "path": path, "set": "invoice", "values": values }));
+    fill(&full, "/Bills/a.pdf", "Number = 2026=014\nDue on = 2026-03-31\nstate = open").unwrap();
+    fill(&bills, "/Bills/a.pdf", "Amount = 12.50\nPaid = Yes").unwrap();
+    let id = |name: &str| before[0]["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap()["id"].as_str().unwrap().to_string();
+    let values = || meta()["fields"]["Bills/a.pdf"][before[0]["id"].as_str().unwrap()].clone();
+    let all = values();
+    assert_eq!((&all[id("Number")], &all[id("Due on")], &all[id("State")], &all[id("Amount")], &all[id("Paid")]), (&json!("2026=014"), &json!("2026-03-31"), &json!("Open"), &json!("12.50"), &json!("yes")));
+    for (values, words) in [("Due on = 31.03.2026", "takes a date"), ("Amount = twelve", "takes a number"), ("State = Lost", "one of its list"), ("Paid = maybe", "yes or no"), ("Colour = red", "Its fields: Number"), ("Amount =", "has no value"), ("Number = 9\nAmount = x", "takes a number")] {
+        let e = fill(&full, "/Bills/a.pdf", values).unwrap_err();
+        assert!(e.contains(words), "{values}: {e}");
+    }
+    assert_eq!(values(), all, "a refused change changes nothing");
+    assert!(s.tool(&full, "set_fields", json!({ "path": "/Bills/a.pdf", "set": "Invoice", "values": { "Amount": "3" } })).unwrap_err().contains("is a text"));
+    assert!(s.tool(&full, "set_fields", json!({ "path": "/Bills/a.pdf", "set": "Nothing" })).unwrap_err().contains("no set of fields"));
+    assert!(fill(&full, "/Bills", "Amount = 1").unwrap_err().contains("for files"));
+
+    // ── tags: beside what the page has, many at once ──
+    let mut theirs = meta();
+    theirs["stars"] = json!(["Bills/a.pdf", "Private/p.txt"]);
+    theirs["tags"] = json!({ "Bills/a.pdf": ["old", "keep"], "Private/p.txt": ["quiet"] });
+    theirs["notes"] = json!({ "Bills/a.pdf": "ask Alice" });
+    theirs["ratings"] = json!({ "Bills/a.pdf": 4 });
+    s.page_op(&riley, &home, json!({ "Notes": { "meta": theirs } }));
+    assert_eq!(s.said(&bills, "set_tags", json!({ "path": "/Bills/a.pdf", "add": "Paid, two  words,keep", "remove": "old, never there" }))["tags"], json!(["keep", "paid", "two words"]));
+    std::thread::scope(|t| {
+        for n in 0..8 {
+            let (s, full) = (&s, &full);
+            t.spawn(move || s.said(full, "set_tags", json!({ "path": if n % 2 == 0 { "/Bills/a.pdf" } else { "/Bills/note.md" }, "add": format!("t{n}") })));
+        }
+    });
+    let now = meta();
+    assert_eq!(now["tags"]["Bills/a.pdf"].as_array().unwrap().len(), 7, "none of the calls undid another: {now}");
+    assert_eq!(now["tags"]["Bills/note.md"].as_array().unwrap().len(), 4);
+    assert_eq!((&now["tags"]["Private/p.txt"], &now["stars"], &now["notes"], &now["ratings"]), (&json!(["quiet"]), &json!(["Bills/a.pdf", "Private/p.txt"]), &json!({ "Bills/a.pdf": "ask Alice" }), &json!({ "Bills/a.pdf": 4 })), "the rest stays");
+    assert_eq!(values(), all);
+    assert!(s.tool(&full, "set_tags", json!({ "path": "/Bills/a.pdf" })).unwrap_err().contains("which tags"));
+    assert!(s.tool(&full, "set_tags", json!({ "path": "/Bills/a.pdf", "add": ["x"] })).unwrap_err().contains("is a text"));
+
+    // ── comments, both ways ──
+    let on = |path: &str| s.as_page(&riley, "GET", &format!("/api/comments?root={home}&path={path}"), &Value::Null).1;
+    assert_eq!(s.as_page(&riley, "POST", "/api/comment", &json!({ "root": home, "path": "/Bills/a.pdf", "op": { "Add": { "text": "from the page" } } })).0, 200);
+    assert_eq!(s.said(&bills, "add_comment", json!({ "path": "/Bills/a.pdf", "text": " from the agent " }))["count"], 2);
+    assert_eq!((&on("/Bills/a.pdf")[1]["text"], &on("/Bills/a.pdf")[1]["name"]), (&json!("from the agent"), &json!("Riley")));
+    let read = s.said(&look, "list_comments", json!({ "path": "/Bills/a.pdf" }));
+    assert_eq!((&read["count"], &read["comments"][0]["text"], &read["comments"][0]["by"]), (&json!(2), &json!("from the page"), &json!("Riley")));
+    assert_eq!(s.said(&look, "list_comments", json!({ "path": "/Bills/a.pdf", "from": 2 }))["comments"].as_array().unwrap().len(), 1);
+    assert!(s.tool(&full, "add_comment", json!({ "path": "/Bills/a.pdf", "text": "  " })).unwrap_err().contains("Write something"));
+
+    // ── details: what was set through the page and by agents; a link is said, never given ──
+    let link = s.page_op(&riley, &home, json!({ "Link": { "path": "/Bills/a.pdf", "days": null } }));
+    let token = link["meta"]["links"][0]["token"].as_str().unwrap().to_string();
+    let texts = s.tool(&look, "file_details", json!({ "path": "/Bills/a.pdf" })).unwrap();
+    assert!(!texts.concat().contains(&token), "the link itself isn't said");
+    let d: Value = serde_json::from_str(&texts[0]).unwrap();
+    assert_eq!((&d["path"], &d["kind"], &d["bytes"], &d["made_by"], &d["may_write"]), (&json!("/Bills/a.pdf"), &json!("PDF document"), &json!(16), &json!("Riley"), &json!(false)), "{d}");
+    assert_eq!((&d["starred"], &d["rating"], &d["note"], &d["comments"], &d["sharing_link"]), (&json!(true), &json!(4), &json!("ask Alice"), &json!(2), &json!(true)));
+    assert_eq!(d["fields"], json!([{ "set": "Invoice", "values": { "Number": "2026=014", "Due on": "2026-03-31", "Amount": "12.50", "Paid": "yes", "State": "Open" } }]));
+    let folder = s.said(&bills, "file_details", json!({ "path": "/Bills" }));
+    assert_eq!((&folder["folder"], &folder["kind"], &folder["shared_with_people"], &folder["may_write"]), (&json!(true), &json!("Folder"), &json!(false), &json!(true)));
+
+    // ── the text of a document ──
+    let letter = word_file(&dir.join("letter.docx"), &["Dear Alice,", "the narwhal &amp; the heron"]);
+    let blank = word_file(&dir.join("blank.docx"), &[""]);
+    for (name, bytes) in [("letter.docx", &letter), ("blank.docx", &blank), ("broken.docx", &b"no zip".to_vec()), ("blob.bin", &binary(50))] {
+        assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir=/Bills&name={name}"), &[("Cookie", &riley), ("X-Fileflop", "1")], bytes).0, 200);
+    }
+    let texts = s.tool(&look, "read_document_text", json!({ "path": "/Bills/letter.docx" })).unwrap();
+    assert!(texts[0].contains("/Bills/letter.docx") && texts[1].starts_with("Dear Alice,\nthe narwhal & the heron\n"), "{texts:?}");
+    let texts = s.tool(&look, "read_document_text", json!({ "path": "/Bills/letter.docx", "from_line": 2 })).unwrap();
+    assert!(texts[1].starts_with("the narwhal"), "{texts:?}");
+    for (path, words) in [("/Bills/blank.docx", "no text in that file"), ("/Bills/broken.docx", "couldn't be read"), ("/Bills/blob.bin", "another kind"), ("/Bills/note.md", "read_file"), ("/Bills", "is a folder")] {
+        let e = s.tool(&look, "read_document_text", json!({ "path": path })).unwrap_err();
+        assert!(e.contains(words), "{path}: {e}");
+    }
+    // PDFs: a text and an empty page, through Ghostscript where it is installed (it is in the image).
+    let pdf = |words: &str| format!("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 60>>stream\nBT /F1 18 Tf 20 100 Td ({words}) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    for (name, words) in [("text.pdf", "The aardvark sleeps"), ("scan.pdf", "")] {
+        assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir=/Bills&name={name}"), &[("Cookie", &riley), ("X-Fileflop", "1")], pdf(words).as_bytes()).0, 200);
+    }
+    match s.tool(&look, "read_document_text", json!({ "path": "/Bills/text.pdf" })) {
+        Ok(texts) => {
+            assert!(texts[1].contains("The aardvark sleeps"), "{texts:?}");
+            assert!(s.tool(&look, "read_document_text", json!({ "path": "/Bills/scan.pdf" })).unwrap_err().contains("no text in that file"));
+        }
+        Err(e) => {
+            assert!(e.contains("isn't here"), "{e}");
+            eprintln!("Ghostscript isn't here: PDFs not tried");
+        }
+    }
+    // The same once the index has looked at them: the text it keeps, and of what it couldn't read no bytes.
+    let indexed = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        !s.said(&look, "search_files", json!({ "query": "narwhal heron" }))["found"].as_array().unwrap().is_empty()
+    });
+    assert!(indexed, "the index found the letter");
+    let texts = s.tool(&look, "read_document_text", json!({ "path": "/Bills/letter.docx" })).unwrap();
+    assert!(texts[1].starts_with("Dear Alice,\nthe narwhal & the heron\n"), "{texts:?}");
+    for (path, words) in [("/Bills/broken.docx", "couldn't be read"), ("/Bills/blank.docx", "no text in that file")] {
+        let e = s.tool(&look, "read_document_text", json!({ "path": path })).unwrap_err();
+        assert!(e.contains(words), "{path}, indexed: {e}");
+    }
+    let (_, v) = s.limited_key(&riley, "Pads only", true, json!({ "pads": true, "places": [] }));
+    assert!(s.tool(v["made"].as_str().unwrap(), "list_field_sets", json!({})).unwrap_err().contains("sees no files"));
+
+    // ── what a key doesn't see isn't there; where it may only read it describes nothing ──
+    let describe = |path: &str| [("set_tags", json!({ "path": path, "add": "x" })), ("add_comment", json!({ "path": path, "text": "x" })), ("set_fields", json!({ "path": path, "set": "Invoice", "values": "Number = 1" }))];
+    for tool in ["file_details", "list_comments", "read_document_text"] {
+        for path in ["/Private/p.txt", "/Bills/../Private/p.txt", "/Private", "/"] {
+            assert_eq!(s.tool(&bills, tool, json!({ "path": path })).unwrap_err(), NOT_SEEN, "{tool} {path}");
+        }
+    }
+    for (tool, args) in describe("/Private/p.txt") {
+        assert_eq!(s.tool(&bills, tool, args).unwrap_err(), NOT_SEEN, "{tool}");
+    }
+    for (tool, args) in describe("/Read/r.txt") {
+        assert!(s.tool(&bills, tool, args).unwrap_err().contains("may only read there"), "{tool}");
+    }
+    for (tool, args) in describe("/Bills/a.pdf") {
+        assert!(!s.tool_names(&look).contains(&tool.to_string()));
+        assert!(s.tool(&look, tool, args).unwrap_err().contains("may only read"), "{tool}");
+    }
+    assert!(on("/Read/r.txt").as_array().unwrap().is_empty() && meta()["tags"].get("Read/r.txt").is_none() && meta()["fields"].get("Read/r.txt").is_none());
+
+    // ── comments switched off for everyone ──
+    let features = |comments: bool| json!({ "SetFeatures": { "sharing": true, "pads": true, "comments": comments, "folder_uploads": true } });
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &features(false)).0, 200);
+    for (tool, args) in [("list_comments", json!({ "path": "/Bills/a.pdf" })), ("add_comment", json!({ "path": "/Bills/a.pdf", "text": "x" }))] {
+        assert_eq!(s.tool(&full, tool, args).unwrap_err(), "Comments are switched off here.", "{tool}");
+    }
+    assert!(s.said(&full, "file_details", json!({ "path": "/Bills/a.pdf" })).get("comments").is_none());
+    assert_eq!(s.as_page(&admin, "POST", "/api/admin", &features(true)).0, 200);
+
+    // ── the log: who, with which key, what kind of thing; never the words ──
+    let (_, log) = s.as_page(&admin, "GET", "/api/log?n=200", &Value::Null);
+    let events = log["events"].as_array().unwrap();
+    for what in ["tags", "a comment", "fields"] {
+        assert!(events.iter().any(|e| e["kind"] == "Described" && e["who"] == "riley" && e["paths"] == json!(["/Bills/a.pdf"]) && e["detail"] == format!("{what}, with the key \"Bills only\"")), "{what}: {log}");
+    }
+    assert!(events.iter().any(|e| e["kind"] == "Settings" && e["to"] == "Invoice" && e["detail"] == "Added a field set, with the key \"Boss\""), "{log}");
+    assert!(!log.to_string().contains("from the agent") && !log.to_string().contains("two words") && !log.to_string().contains("12.50"));
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Where files are encrypted the tools name them as people see them, and what they make stays encrypted.
+#[test]
+fn an_agent_organises_encrypted_files_too() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-mcp-more-sealed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("key");
+    std::fs::write(&key, "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=").unwrap();
+    let s = Server::start_with(&dir, &[("FILEFLOP_ENCRYPTION_KEY_FILE", key.to_str().unwrap()), ("FILEFLOP_ENCRYPT_FILES", "1")]);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    let agent = s.make_key(&admin, "Agent", true, "");
+    let home = home_of(&s.with_key(&agent, "GET", "/api/state", b"", "127.0.0.1").1);
+    s.said(&agent, "create_file", json!({ "path": "/plan.txt", "text": "PLAINTEXTPLAN" }));
+    s.said(&agent, "create_folder", json!({ "path": "/Done" }));
+    s.said(&agent, "set_tags", json!({ "path": "/plan.txt", "add": "Plan" }));
+    s.said(&agent, "add_comment", json!({ "path": "/plan.txt", "text": "good" }));
+    assert_eq!(s.said(&agent, "copy_file", json!({ "path": "/plan.txt", "to_folder": "/Done" }))["made"], "/Done/plan.txt");
+    assert!(s.tool(&agent, "move_file", json!({ "path": "/plan.txt", "to_folder": "/Done" })).unwrap_err().contains("already there"));
+    assert_eq!(s.said(&agent, "rename_file", json!({ "path": "/plan.txt", "name": "plan-2.txt" }))["now"], "/plan-2.txt");
+    assert_eq!(s.said(&agent, "move_file", json!({ "path": "/plan-2.txt", "to_folder": "/Done" }))["now"], "/Done/plan-2.txt");
+    let d = s.said(&agent, "file_details", json!({ "path": "/Done/plan-2.txt" }));
+    assert_eq!((&d["path"], &d["bytes"], &d["tags"], &d["comments"]), (&json!("/Done/plan-2.txt"), &json!(13), &json!(["plan"]), &json!(1)), "{d}");
+    let letter = word_file(&dir.join("letter.docx"), &["PLAINTEXTLETTER"]);
+    std::fs::remove_file(dir.join("letter.docx")).unwrap();
+    assert_eq!(s.ask("POST", &format!("/api/upload?root={home}&dir=/&name=letter.docx"), &[("Cookie", &admin), ("X-Fileflop", "1")], &letter).0, 200);
+    assert!(s.tool(&agent, "read_document_text", json!({ "path": "/letter.docx" })).unwrap()[1].starts_with("PLAINTEXTLETTER"));
+    let (data, _) = s.stop();
+    let mut files = Vec::new();
+    every_file(&data, &mut files);
+    for (p, b) in &files {
+        assert!(!holds(b, "PLAINTEXT"), "readable in {}", p.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
