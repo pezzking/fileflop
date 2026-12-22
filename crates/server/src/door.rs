@@ -29,7 +29,7 @@ const MOST_BODIES_EACH: usize = 32;
 /// Requests worked on at once on their own threads, once their body is in (as many as there are workers).
 const MOST_WORKING: usize = 16;
 /// Where the body is a file, read as it comes (as long as it keeps coming), never all kept in memory.
-const STREAMED: [&str; 4] = ["/api/upload", "/api/upload/piece", "/api/remote/upload", "/api/edit/save"];
+const STREAMED: [&str; 5] = ["/api/upload", "/api/upload/piece", "/api/remote/upload", "/api/edit/save", "/mcp/upload"];
 /// Requests without a body that may take long (an upload in pieces put in place: copied to another disk, or
 /// encrypted): on a thread of their own too, never holding a worker.
 const LONG_WORK: [&str; 1] = ["/api/upload/finish"];

@@ -631,6 +631,10 @@ pub(crate) fn handle(req: Request, app: &Arc<App>) {
     if path == "/mcp" {
         return crate::mcp::handle(req, app);
     }
+    // A file an agent adds, sent with a one-time ticket from its tool `upload_file` (mcp.rs).
+    if path == "/mcp/upload" {
+        return crate::mcp::upload(req, app);
+    }
     if path.starts_with("/api/") {
         // A change must carry the header that a page of another site can't add.
         if method != Method::Get && method != Method::Head && !has_header(&req, CHANGE_HEADER) {

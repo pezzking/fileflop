@@ -162,7 +162,7 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
 |---|---|
 | Pads | `list_pads`, `read_pad`, `search_pads`, `create_pad`, `append_to_pad`, `edit_pad` |
 | Files, looking | `list_places`, `list_folder`, `read_file`, `find_files`, `search_files` |
-| Files, writing | `create_file`, `edit_file`, `write_file` |
+| Files, writing | `create_file`, `edit_file`, `write_file`, `upload_file` |
 
 - **A limited key** sees nothing but what you let it into, also through links, and is refused by the rest of the API. A folder
   that is renamed or removed is gone for the key: make a new one. A key for a script works at `/mcp` too and sees
@@ -177,8 +177,25 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
   before goes to the trash. No tool deletes, moves or shares.
 - **Searching**: `search_files` and `search_pads` look for words. Where an admin set up search by meaning they also give a
   few that are about the same thing, marked `"by": "meaning"` (`GET /api/search` does with `&meaning=1`).
-- **Only text**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and not FTP, S3 or SMB
-  storage.
+- **Reading and changing only text**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and
+  not FTP, S3 or SMB storage.
+- **Adding any file**: `upload_file` adds a new file of any kind (a PDF, a picture, a zip) where the key may write, and
+  never replaces one: a taken name is refused. Up to 5 MB the agent may give the file in the call, as base64 (`base64`).
+  For a bigger file it gives `path` and `size` (in bytes) and gets a one-time ticket, so the file doesn't pass through
+  the agent's context:
+
+  ```json
+  { "send_to": "https://files.example.com/mcp/upload", "method": "PUT", "header": "Authorization: Bearer ffu_…",
+    "command": "curl -sS -T <FILE> -H 'Authorization: Bearer ffu_…' 'https://files.example.com/mcp/upload'",
+    "good_for_minutes": 10, "once": true }
+  ```
+
+  The file's bytes are the body of one `PUT` (or `POST`) to `/mcp/upload` with that header, within 10 minutes; the
+  answer is `{ "made": "/Reports/2026.pdf", "place": "My files", "size": 2000000 }`. The ticket works once, also when
+  the upload fails; the body must be exactly `size` bytes. When it is sent, everything is checked again as of then:
+  the key, the person, the folder, where the key may write, the room left. A key has at most 5 open tickets; they are
+  kept in memory only, so a restart ends them. The ticket goes in the header, never in an address, and is never
+  logged. Wrong tickets count toward the same wait as wrong keys.
 - **Be careful with text of others.** A pad or file can hold words meant to mislead an agent. Let it write only where you
   need that. What it reads goes to the company whose model it uses.
 - Clients that only sign in through OAuth (connectors on the claude.ai website) can't connect.
@@ -189,7 +206,7 @@ The answer is a plain sentence, with:
 
 | Status | Meaning |
 |---|---|
-| 401 | The key is wrong or ended, or its account is switched off or past its last day |
+| 401 | The key is wrong or ended, or its account is switched off or past its last day; or an upload ticket is wrong, used or past its time |
 | 403 | Not allowed: a look-only key, an agent's key outside `/mcp`, something keys can't do, a right of yours that is off, or `X-Fileflop` missing |
 | 404 | Not there, or not one of your places |
 | 429 | Too many wrong keys or passwords from this address: wait a minute |

@@ -758,3 +758,250 @@ fn a_restart_signs_nobody_out() {
     s.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ───────────────────────── agents add any file: upload_file ─────────────────────────
+
+impl Server {
+    /// The file of a ticket, sent as `PUT /mcp/upload` from `from`: the status and the answer.
+    fn put(&self, ticket: &str, body: &[u8], from: &str) -> (u16, String) {
+        let auth = format!("Bearer {ticket}");
+        let (status, _, b) = self.ask("PUT", "/mcp/upload", &[("Authorization", &auth), ("X-Forwarded-For", from)], body);
+        (status, String::from_utf8_lossy(&b).to_string())
+    }
+
+    /// The same, sent in chunks, without saying how big it is.
+    fn put_chunked(&self, ticket: &str, body: &[u8], from: &str) -> u16 {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let head = format!("PUT /mcp/upload HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nAuthorization: Bearer {ticket}\r\nX-Forwarded-For: {from}\r\n\r\n");
+        s.write_all(head.as_bytes()).unwrap();
+        s.write_all(format!("{:x}\r\n", body.len()).as_bytes()).unwrap();
+        s.write_all(body).unwrap();
+        s.write_all(b"\r\n0\r\n\r\n").unwrap();
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf);
+        String::from_utf8_lossy(&buf).split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0)
+    }
+
+    /// A file's bytes, read with a key; None when it isn't there.
+    fn raw(&self, key: &str, home: &str, path: &str) -> Option<Vec<u8>> {
+        let (status, _, b) = self.ask("GET", &format!("/api/file?root={home}&path={path}&mode=raw"), &[("Authorization", &format!("Bearer {key}"))], b"");
+        (status == 200).then_some(b)
+    }
+
+    /// `upload_file` without base64: the ticket, and the whole answer.
+    fn ticket(&self, key: &str, args: Value) -> Result<(String, Value), String> {
+        let said: Value = serde_json::from_str(&self.tool(key, "upload_file", args)?[0]).unwrap();
+        let header = said["header"].as_str().unwrap();
+        Ok((header.strip_prefix("Authorization: Bearer ").unwrap().to_string(), said))
+    }
+}
+
+/// Bytes that aren't text: every value a byte can have, and more.
+fn binary(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i * 7 + i / 256) as u8).collect()
+}
+
+#[test]
+fn an_agent_adds_any_file_by_base64_or_a_ticket_and_only_where_its_key_may_write() {
+    use base64::Engine;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-mcp-upload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = Server::start(&dir);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    let (status, v) = s.as_page(&admin, "POST", "/api/admin", &json!({ "AddPerson": { "name": "riley", "display": "Riley", "password": RILEY_PASSWORD, "admin": false } }));
+    assert_eq!(status, 200);
+    let riley_id = v["users"].as_array().unwrap().iter().find(|u| u["name"] == "riley").unwrap()["id"].as_str().unwrap().to_string();
+    let riley = s.sign_in("riley", RILEY_PASSWORD);
+    let full = s.make_key(&riley, "Uploader", true, "");
+    let look = s.make_key(&riley, "Reader", false, "");
+    let home = home_of(&s.with_key(&full, "GET", "/api/state", b"", "127.0.0.1").1);
+    for name in ["Inbox", "Private"] {
+        assert_eq!(s.as_page(&riley, "POST", "/api/op", &json!({ "root": home, "op": { "NewFolder": { "dir": "/", "name": name } } })).0, 200);
+    }
+    let mut tickets: Vec<String> = Vec::new();
+
+    // ── small: in the call, as base64 ──
+    let blob = binary(3000);
+    assert!(String::from_utf8(blob.clone()).is_err(), "not text");
+    // (Broken over lines and without its padding, as some agents send it.)
+    let mut coded = b64(&blob);
+    coded = coded.trim_end_matches('=').to_string();
+    coded.insert(40, '\n');
+    let said: Value = serde_json::from_str(&s.tool(&full, "upload_file", json!({ "path": "/Inbox/blob.bin", "base64": coded })).unwrap()[0]).unwrap();
+    assert_eq!(said, json!({ "made": "/Inbox/blob.bin", "place": "My files", "size": 3000 }));
+    assert_eq!(s.raw(&full, &home, "/Inbox/blob.bin").unwrap(), blob, "byte for byte");
+    let refused = [
+        (json!({ "path": "/Inbox/bad.bin", "base64": "not base64!" }), "isn't base64"),
+        (json!({ "path": "/Inbox/big.bin", "base64": b64(&binary(5 * 1024 * 1024 + 1)) }), "without base64"),
+        (json!({ "path": "/Inbox/blob.bin", "base64": b64(b"again") }), "already there"),
+        (json!({ "path": "/Nope/x.bin", "base64": b64(b"x") }), "isn't there"),
+        (json!({ "path": "/Inbox/blob.bin/x.bin", "base64": b64(b"x") }), "not a folder"),
+        (json!({ "path": "/Inbox/sized.bin", "base64": b64(b"abc"), "size": 4 }), "holds 3"),
+        (json!({ "path": "/Inbox/nothing.bin" }), "size"),
+        (json!({ "path": "/Inbox/..", "base64": b64(b"x") }), "reserved"),
+    ];
+    for (args, words) in refused {
+        let e = s.tool(&full, "upload_file", args.clone()).unwrap_err();
+        assert!(e.contains(words), "{args}: {e}");
+    }
+    for path in ["/Inbox/bad.bin", "/Inbox/big.bin", "/Inbox/sized.bin"] {
+        assert!(s.raw(&full, &home, path).is_none(), "{path}");
+    }
+    assert_eq!(s.raw(&full, &home, "/Inbox/blob.bin").unwrap(), blob, "a taken name is never replaced");
+
+    // ── bigger: a ticket, and the file sent to the server ──
+    let pdf = binary(2_000_000);
+    let (ticket, said) = s.ticket(&full, json!({ "path": "/Inbox/report.pdf", "size": pdf.len() })).unwrap();
+    tickets.push(ticket.clone());
+    assert!(ticket.starts_with("ffu_") && ticket.len() == 68);
+    let to = said["send_to"].as_str().unwrap();
+    assert_eq!(to, format!("http://127.0.0.1:{}/mcp/upload", s.port));
+    assert!(!to.contains("ffu_"), "no ticket in an address");
+    assert!(said["command"].as_str().unwrap().contains(&format!("-H 'Authorization: Bearer {ticket}'")) && said["once"] == true && said["good_for_minutes"] == 10);
+    assert!(s.raw(&full, &home, "/Inbox/report.pdf").is_none(), "nothing is there before it is sent");
+    let (status, text) = s.put(&ticket, &pdf, "127.0.0.1");
+    assert_eq!(status, 200, "{text}");
+    let answer: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(answer, json!({ "made": "/Inbox/report.pdf", "place": "My files", "size": 2_000_000 }));
+    assert_eq!(s.raw(&full, &home, "/Inbox/report.pdf").unwrap(), pdf, "byte for byte");
+    let (status, text) = s.put(&ticket, b"other", "192.0.2.1");
+    assert_eq!((status, text.as_str()), (401, "That ticket doesn't work. Ask for a new one with upload_file."), "once");
+    assert_eq!(s.put(&format!("ffu_{:064}", 0), b"x", "192.0.2.2").0, 401, "a wrong ticket");
+    assert_eq!(s.put(&full, b"x", "192.0.2.3").0, 401, "a key is no ticket");
+    let (ticket, _) = s.ticket(&full, json!({ "path": "/Inbox/cookie.bin", "size": 1 })).unwrap();
+    tickets.push(ticket.clone());
+    assert_eq!(s.ask("PUT", "/mcp/upload", &[("Cookie", &riley), ("X-Fileflop", "1"), ("X-Forwarded-For", "192.0.2.4")], b"x").0, 401, "a cookie alone");
+    assert_eq!(s.ask("GET", "/mcp/upload", &[("Authorization", &format!("Bearer {ticket}"))], b"").0, 405);
+    assert_eq!(s.ask("PUT", "/mcp/upload", &[("Authorization", &format!("Bearer {ticket}")), ("Origin", "https://evil.example.com")], b"x").0, 403);
+    assert_eq!(s.put(&ticket, b"x", "127.0.0.1").0, 200, "(neither used it up)");
+    // A taken name: refused at the call; and when it was taken meanwhile, refused when sent.
+    assert!(s.tool(&full, "upload_file", json!({ "path": "/Inbox/report.pdf", "size": 3 })).unwrap_err().contains("already there"));
+    let (ticket, _) = s.ticket(&full, json!({ "path": "/Inbox/late.bin", "size": 3 })).unwrap();
+    tickets.push(ticket.clone());
+    s.tool(&full, "upload_file", json!({ "path": "/Inbox/late.bin", "base64": b64(b"one") })).unwrap();
+    let (status, text) = s.put(&ticket, b"two", "127.0.0.1");
+    assert!(status == 403 && text.contains("already there"), "{status} {text}");
+    assert_eq!(s.raw(&full, &home, "/Inbox/late.bin").unwrap(), b"one");
+    // Longer or shorter than said: refused, nothing kept, and the ticket is used up.
+    for (n, body, how) in [(1, vec![1u8; 11], "length"), (2, vec![1u8; 5], "length"), (3, vec![1u8; 11], "chunked"), (4, vec![1u8; 5], "chunked")] {
+        let name = format!("/Inbox/wrong-{n}.bin");
+        let (ticket, _) = s.ticket(&full, json!({ "path": name, "size": 10 })).unwrap();
+        tickets.push(ticket.clone());
+        let status = if how == "chunked" { s.put_chunked(&ticket, &body, "127.0.0.1") } else { s.put(&ticket, &body, "127.0.0.1").0 };
+        assert_eq!(status, 400, "{name} {how}");
+        assert!(s.raw(&full, &home, &name).is_none(), "{name}");
+        assert_eq!(s.put(&ticket, &[1u8; 10], &format!("192.0.2.{}", 10 + n)).0, 401, "{name}: used up");
+    }
+    // Sent in chunks with the right size: fine.
+    let (ticket, _) = s.ticket(&full, json!({ "path": "/Inbox/chunks.bin", "size": 5000 })).unwrap();
+    tickets.push(ticket.clone());
+    assert_eq!(s.put_chunked(&ticket, &binary(5000), "127.0.0.1"), 200);
+    assert_eq!(s.raw(&full, &home, "/Inbox/chunks.bin").unwrap(), binary(5000));
+
+    // ── who may ──
+    let names = s.tool_names(&look);
+    assert!(!names.contains(&"upload_file".to_string()) && s.tool_names(&full).contains(&"upload_file".to_string()), "{names:?}");
+    assert!(s.tool(&look, "upload_file", json!({ "path": "/Inbox/r.bin", "base64": b64(b"x") })).unwrap_err().contains("only read"));
+    assert!(s.tool(&look, "upload_file", json!({ "path": "/Inbox/r.bin", "size": 1 })).unwrap_err().contains("only read"));
+    let (_, v) = s.limited_key(&riley, "Inbox only", true, json!({ "pads": false, "places": [{ "root": home, "path": "/Inbox" }] }));
+    let inbox = v["made"].as_str().unwrap().to_string();
+    s.tool(&inbox, "upload_file", json!({ "path": "/Inbox/ok.bin", "base64": b64(b"ok") })).unwrap();
+    for path in ["/Private/x.bin", "/x.bin", "/Inbox/../Private/x.bin"] {
+        assert_eq!(s.tool(&inbox, "upload_file", json!({ "path": path, "size": 1 })).unwrap_err(), "That isn't there, or this key may not see it.", "{path}");
+    }
+    let (_, v) = s.limited_key(&riley, "Each its own", true, json!({ "pads": false, "places": [{ "root": home, "path": "/", "change": true }, { "root": home, "path": "/Private", "change": false }] }));
+    let each = v["made"].as_str().unwrap().to_string();
+    assert!(s.tool(&each, "upload_file", json!({ "path": "/Private/x.bin", "size": 1 })).unwrap_err().contains("only read there"));
+    // A ticket for a folder that may be written, and then nothing may be written around a read-only folder
+    // that was renamed: refused when it is sent.
+    let (ticket, _) = s.ticket(&each, json!({ "path": "/Inbox/each.bin", "size": 1 })).unwrap();
+    tickets.push(ticket.clone());
+    let rename = |from: &str, to: &str| assert_eq!(s.as_page(&riley, "POST", "/api/op", &json!({ "root": home, "op": { "Rename": { "path": from, "name": to } } })).0, 200);
+    rename("/Private", "Secret");
+    let (status, text) = s.put(&ticket, b"x", "127.0.0.1");
+    assert!(status == 403 && text.contains("renamed or removed"), "{status} {text}");
+    rename("/Secret", "Private");
+    assert!(s.raw(&full, &home, "/Inbox/each.bin").is_none());
+    // The person's upload right switched off after the ticket was made.
+    let rights = |r: Value| assert_eq!(s.as_page(&admin, "POST", "/api/admin", &json!({ "SetRights": { "id": riley_id, "group": false, "rights": r } })).0, 200);
+    let (ticket, _) = s.ticket(&full, json!({ "path": "/Inbox/right.bin", "size": 1 })).unwrap();
+    tickets.push(ticket.clone());
+    rights(json!({ "upload": false }));
+    assert!(s.tool(&full, "upload_file", json!({ "path": "/Inbox/r.bin", "size": 1 })).unwrap_err().contains("may not upload"));
+    assert_eq!(s.put(&ticket, b"x", "127.0.0.1").0, 403);
+    rights(json!({}));
+    // The key ended: its open ticket with it.
+    let ending = s.make_key(&riley, "Ending", true, "");
+    let (ticket, _) = s.ticket(&ending, json!({ "path": "/Inbox/ended.bin", "size": 1 })).unwrap();
+    tickets.push(ticket.clone());
+    let (_, mine) = s.as_page(&riley, "GET", "/api/keys", &Value::Null);
+    let id = mine.as_array().unwrap().iter().find(|k| k["name"] == "Ending").unwrap()["id"].as_str().unwrap().to_string();
+    assert_eq!(s.as_page(&riley, "POST", "/api/keys", &json!({ "End": { "id": id } })).0, 200);
+    assert_eq!(s.put(&ticket, b"x", "192.0.2.20").0, 401);
+    assert!(s.raw(&full, &home, "/Inbox/ended.bin").is_none());
+
+    // ── room: riley's files may hold 1 MB, and hold 2 MB already ──
+    rights(json!({ "space_mb": 1 }));
+    for args in [json!({ "path": "/Inbox/full.bin", "size": 10 }), json!({ "path": "/Inbox/full.bin", "base64": b64(b"x") })] {
+        assert!(s.tool(&full, "upload_file", args.clone()).unwrap_err().contains("doesn't fit"), "{args}");
+    }
+    assert!(s.raw(&full, &home, "/Inbox/full.bin").is_none());
+    rights(json!({}));
+
+    // ── wrong tickets count toward the slow-down, as wrong keys do ──
+    let slow = "192.0.2.77";
+    for i in 0..5 {
+        assert_eq!(s.put(&format!("ffu_{i:064}"), b"x", slow).0, 401, "wrong ticket {i}");
+    }
+    let (ticket, _) = s.ticket(&full, json!({ "path": "/Inbox/slow.bin", "size": 1 })).unwrap();
+    tickets.push(ticket.clone());
+    assert_eq!(s.put(&ticket, b"x", slow).0, 429);
+    assert_eq!(s.put(&ticket, b"x", "192.0.2.78").0, 200, "not used up by being kept waiting");
+
+    // The log has the uploads with the key's name; no ticket is anywhere.
+    let (_, log) = s.as_page(&admin, "GET", "/api/log", &Value::Null);
+    assert!(log.to_string().contains("report.pdf") && log.to_string().contains("with the key \\\"Uploader\\\""), "{log}");
+    let (data, output) = s.stop();
+    let mut files = vec![(output.clone(), std::fs::read(&output).unwrap())];
+    every_file(&data, &mut files);
+    for t in &tickets {
+        for (p, b) in &files {
+            assert!(!holds(b, &t[4..]), "a ticket is in {}", p.display());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Where files are encrypted, a file an agent adds is never on the disk readable: by base64 or with a ticket.
+#[test]
+fn a_file_an_agent_adds_is_encrypted_where_files_are() {
+    use base64::Engine;
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("fileflop-mcp-sealed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("key");
+    std::fs::write(&key, "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=").unwrap();
+    let s = Server::start_with(&dir, &[("FILEFLOP_ENCRYPTION_KEY_FILE", key.to_str().unwrap()), ("FILEFLOP_ENCRYPT_FILES", "1")]);
+    let admin = s.sign_in("admin", ADMIN_PASSWORD);
+    let agent = s.make_key(&admin, "Agent", true, "");
+    let home = home_of(&s.with_key(&agent, "GET", "/api/state", b"", "127.0.0.1").1);
+    let small = b"SMALLPLAINTEXT and some more".to_vec();
+    let big: Vec<u8> = b"BIGPLAINTEXT ".iter().copied().cycle().take(200_000).collect();
+    s.tool(&agent, "upload_file", json!({ "path": "/small.txt", "base64": base64::engine::general_purpose::STANDARD.encode(&small) })).unwrap();
+    let (ticket, _) = s.ticket(&agent, json!({ "path": "/big.bin", "size": big.len() })).unwrap();
+    let (status, text) = s.put(&ticket, &big, "127.0.0.1");
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["made"], "/big.bin", "named as people see it");
+    assert_eq!(s.raw(&agent, &home, "/small.txt").unwrap(), small);
+    assert_eq!(s.raw(&agent, &home, "/big.bin").unwrap(), big);
+    let (data, _) = s.stop();
+    let mut files = Vec::new();
+    every_file(&data, &mut files);
+    assert!(files.iter().any(|(p, _)| p.to_string_lossy().ends_with("big.bin.ffenc")), "kept encrypted");
+    for (p, b) in &files {
+        assert!(!holds(b, "SMALLPLAINTEXT") && !holds(b, "BIGPLAINTEXT"), "readable in {}", p.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

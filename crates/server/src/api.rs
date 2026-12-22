@@ -1362,32 +1362,44 @@ fn upload(mut req: Request, app: &App, user: &User) {
             q(&req, "sub")
         };
         let (dir, made_in) = folders_in(&p, user, &top, &sub)?;
-        // Where files are encrypted, the upload is sealed as it arrives: it is never on the disk readable. (Asked
-        // before anything is read: a name that can't be here, or no key to seal with.)
-        let like = sealed::target(&dir.join(name.trim())).map_err(bad)?;
-        let scratch = Scratch::new()?;
-        let tmp = scratch.0.join("upload");
-        let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
-        let mut w = sealed::create(&tmp, &like).map_err(room)?;
-        let left = room_for_upload(app, &p, req.body_length().map(|n| n as u64))?;
-        if let Some((left, limit)) = left {
-            // Said before reading when the browser says how big it is; and never read past what fits.
-            if req.body_length().map(|n| n as u64 > left).unwrap_or(false) {
-                return Err(no_room(&p, left, limit));
-            }
-        }
-        let most = left.map(|(l, _)| l).unwrap_or(u64::MAX);
-        let n = std::io::copy(&mut req.as_reader().take(most.saturating_add(1)), &mut w).map_err(|_| bad("The upload didn't arrive whole."))?;
-        w.finish().map_err(|e| room(e.to_string()))?;
-        if let Some((left, limit)) = left.filter(|(l, _)| n > *l) {
-            return Err(no_room(&p, left, limit));
-        }
-        whole(&req, n)?;
-        crate::room::came_in(&p.base, n);
-        let made = ops::place_written(&tmp, &dir, name.trim()).map_err(|e| problem(500, &e))?;
+        let said = req.body_length().map(|n| n as u64);
+        let (made, _) = put_upload(app, &p, &dir, &name, req.as_reader(), said)?;
         Ok(uploaded(app, user, &http::page_of(&req), &p, &dir, &made, made_in, q(&req, "notes") != "no"))
     })();
     reply(req, r);
+}
+
+/// Puts what `body` holds into `dir` of the place as a new file named `name` (the next free name when it is
+/// taken meanwhile): where it is, and how many bytes came. `said`: how big the sender said it is; a body of
+/// another size is refused, so nothing half is kept. Used by `upload` and by agents (mcp.rs).
+pub(crate) fn put_upload(app: &App, p: &Place, dir: &Path, name: &str, body: &mut dyn Read, said: Option<u64>) -> Result<(PathBuf, u64), Answer> {
+    // Where files are encrypted, the upload is sealed as it arrives: it is never on the disk readable. (Asked
+    // before anything is read: a name that can't be here, or no key to seal with.)
+    let like = sealed::target(&dir.join(name.trim())).map_err(bad)?;
+    let scratch = Scratch::new()?;
+    let tmp = scratch.0.join("upload");
+    let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
+    let mut w = sealed::create(&tmp, &like).map_err(room)?;
+    let left = room_for_upload(app, p, said)?;
+    if let Some((left, limit)) = left {
+        // Said before reading when the sender says how big it is; and never read past what fits.
+        if said.is_some_and(|n| n > left) {
+            return Err(no_room(p, left, limit));
+        }
+    }
+    let most = left.map(|(l, _)| l).unwrap_or(u64::MAX);
+    let n = std::io::copy(&mut body.take(most.saturating_add(1)), &mut w).map_err(|_| bad("The upload didn't arrive whole."))?;
+    w.finish().map_err(|e| room(e.to_string()))?;
+    if let Some((left, limit)) = left.filter(|(l, _)| n > *l) {
+        return Err(no_room(p, left, limit));
+    }
+    // A body cut off on its way (the upload was cancelled, the connection broke) ends early without an error.
+    if said.is_some_and(|s| s != n) {
+        return Err(bad("The upload didn't arrive whole."));
+    }
+    crate::room::came_in(&p.base, n);
+    let made = ops::place_written(&tmp, dir, name.trim()).map_err(|e| problem(500, &e))?;
+    Ok((made, n))
 }
 
 /// The folder `sub` ("Trip/Day 1") inside `top`, made where it isn't there yet: each name checked, each

@@ -177,7 +177,7 @@ fn of(a: &Accounts, owner: &str) -> Vec<KeyInfo> {
 /// What `Authorization: Bearer` holds, when the request has one. Other kinds of `Authorization` (a
 /// proxy's own sign-in) are no key and are left alone. Two `Authorization` headers with a Bearer among
 /// them: Some(""), a key that is refused.
-fn presented(req: &Request) -> Option<String> {
+pub(crate) fn presented(req: &Request) -> Option<String> {
     let all: Vec<&str> = req.headers().iter().filter(|h| h.field.equiv("Authorization")).map(|h| h.value.as_str()).collect();
     let bearer = |v: &str| v.trim_start().get(..7).map(|s| s.eq_ignore_ascii_case("bearer ")).unwrap_or(false);
     if !all.iter().any(|v| bearer(v)) {
@@ -221,6 +221,19 @@ pub fn check(app: &App, req: &Request) -> Result<Option<(User, KeyUse)>, http::A
             Err(problem(401, REFUSED))
         }
     }
+}
+
+/// The key `key_id` of the person `user_id`, as it is now: None when it was ended, is past its last day, or its
+/// person may not come in any more. For what was handed out with a key earlier (an agent's upload ticket,
+/// upload_ticket.rs), checked again when it is used.
+pub fn still_good(app: &App, user_id: &str, key_id: &str) -> Option<(User, KeyUse)> {
+    let a = app.accounts.lock().unwrap();
+    let k = a.keys.iter().find(|k| k.id == key_id && k.owner == user_id)?;
+    if !k.works_on(accounts::today()) {
+        return None;
+    }
+    let u = a.user(user_id).filter(|u| u.works())?;
+    Some((u.clone(), KeyUse { id: k.id.clone(), name: k.name.clone(), change: k.change, limit: k.limit.clone() }))
 }
 
 /// Whether a request with this key may go to this route: look-only keys never change anything, and every
