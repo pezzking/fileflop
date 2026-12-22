@@ -73,9 +73,9 @@ mod sync;
 mod tarball;
 mod tab_icon;
 mod thumbs;
+mod tickets;
 mod usage;
 mod upload_pieces;
-mod upload_ticket;
 mod users;
 
 #[cfg(test)]

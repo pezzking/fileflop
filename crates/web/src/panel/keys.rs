@@ -725,7 +725,7 @@ impl FileflopApp {
                 if script {
                     crate::lang::t("For your own scripts and programs. A key works as you, without your password. It can't change your password, make keys or open the control panel.")
                 } else {
-                    crate::lang::t("Let an AI agent, such as Claude Code or Codex, read your pads and text files, or also change them and add files. You choose what it sees.")
+                    crate::lang::t("Let an AI agent, such as Claude Code or Codex, read your pads and files, or also change them and add files. You choose what it sees.")
                 },
                 &pal,
             );
