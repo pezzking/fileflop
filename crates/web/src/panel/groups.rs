@@ -460,7 +460,9 @@ impl FileflopApp {
                     });
                     small(ui, if g.directory { t("Membership follows the group of the same name there. Changes made here last until the person's next sign-in.") } else { t("Only the people ticked here are in it.") }, &pal);
                     ui.add_space(4.0);
-                    let mut people = app.admin.users.clone();
+                    // (Someone waiting for approval is offered nowhere until approved.)
+                    let members = app.forms.groups.draft_of(g).members.clone();
+                    let mut people: Vec<_> = app.admin.users.iter().filter(|u| !u.waiting || members.contains(&u.id)).cloned().collect();
                     people.sort_by_key(|u| u.shown_name().to_lowercase());
                     ui.spacing_mut().item_spacing.y = 1.0;
                     let d = app.forms.groups.draft_of(g);

@@ -383,6 +383,15 @@ and press Enter, or paste a whole list with one on each line (LDAP DNs keep thei
 all at once. A long list scrolls and gets a filter. The page shows the ways in (OIDC, LDAP) at the left and the login
 screen and who may sign in at the right; in a small window, one under the other.
 
+**Others may ask for access** (the same card, `FILEFLOP_SIGN_IN_APPROVAL=true`; off by default). Beside the groups and
+the people named, everyone else the provider or the directory vouches for may knock: at their first sign-in they get
+an account that waits, without a folder, and are told an admin has to approve them. With no group and no person named,
+every new person waits. The Users page lists them above the table, with Approve (they come in from now on, in a
+group or not, until switched off) and Refuse (the account goes, and they can't ask again until "Let them ask again" on
+the Sign-in page). Someone waiting who is named or put in a group later comes straight in. The variable is kept in the
+accounts file like the groups: taking it out leaves the switch as it was. With the switch on and no LDAP group or person
+named, "Sync users now" makes no accounts.
+
 **Sync users now** (Users page, with a directory set up): makes the account of everyone the directory's groups and the named people let
 in, before their first sign-in, so their folders, groups and sections can be prepared. Who is let in, and each new
 account (name, full name, e-mail, admin, groups, the directory's way in), is decided by the same code as a first

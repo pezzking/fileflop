@@ -17,7 +17,7 @@ pub const PAGE: super::Page = super::Page {
     id: "people", title: tl("Users"), line: tl("Accounts that can sign in, their role, where their files are, and when they expire."), icon: Icon::Person, draw: FileflopApp::people_page,
     kind: super::Kind::List,
     words: &[
-        ("", &[tl("Find a user"), tl("New user"), tl("Username"), tl("Full name"), tl("Admin: can open the control panel"), tl("E-mail"), tl("Company"), tl("Account expires"), tl("Note"), tl("Set password"), tl("Make admin"), tl("Disable"), tl("Linked sign-in"), tl("Delete account"), tl("Choose a folder…"), tl("Back to the default")]),
+        ("", &[tl("Find a user"), tl("New user"), tl("Username"), tl("Full name"), tl("Admin: can open the control panel"), tl("E-mail"), tl("Company"), tl("Account expires"), tl("Note"), tl("Set password"), tl("Make admin"), tl("Disable"), tl("Linked sign-in"), tl("Delete account"), tl("Waiting for approval"), tl("Approve"), tl("Refuse"), tl("Choose a folder…"), tl("Back to the default")]),
         (tl("Where new users' files go"), &[tl("Fileflop's own storage"), tl("Folder for each user, inside it")]),
         (tl("Storage quota for everyone's files"), &[tl("Limit how much each user's files may hold")]),
         (tl("Accounts from the directory"), &[tl("Sync users now")]),
@@ -88,6 +88,8 @@ pub struct PeopleForm {
     pub kept: Vec<PersonForm>,
     /// Syncing with the directory, where people's files are (users.rs).
     pub users: super::users::UsersState,
+    /// The person waiting for approval whose Refuse was pressed once (it asks first).
+    pub refusing: Option<String>,
 }
 
 /// One person's details as typed in their form, not saved yet.
@@ -204,9 +206,17 @@ fn by_text(a: &str, b: &str, down: bool) -> Ordering {
     }
 }
 
+/// The people who wait for approval, those who asked first at the top.
+pub(super) fn waiting(users: &[UserView]) -> Vec<UserView> {
+    let mut list: Vec<UserView> = users.iter().filter(|u| u.waiting).cloned().collect();
+    list.sort_by_key(|u| u.made);
+    list
+}
+
+/// The table's people: everyone but those waiting for approval (they have a card of their own above it).
 fn sorted(users: &[UserView], search: &str, sort: Column, down: bool) -> Vec<UserView> {
     let q = search.trim().to_lowercase();
-    let mut list: Vec<UserView> = users.iter().filter(|u| q.is_empty() || [&u.name, &u.display, &u.email, &u.company, &u.note].iter().any(|t| t.to_lowercase().contains(&q))).cloned().collect();
+    let mut list: Vec<UserView> = users.iter().filter(|u| !u.waiting).filter(|u| q.is_empty() || [&u.name, &u.display, &u.email, &u.company, &u.note].iter().any(|t| t.to_lowercase().contains(&q))).cloned().collect();
     let flip = |o: Ordering| if down { o.reverse() } else { o };
     list.sort_by(|a, b| {
         let o = match sort {
@@ -258,11 +268,12 @@ impl FileflopApp {
                 None => self.forms.people.open_named = Some(name),
             }
         }
+        self.waiting_card(ui);
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
-                let count = self.admin.users.len();
+                let count = self.admin.users.iter().filter(|u| !u.waiting).count();
                 let words = tn(count, "1 user", "{n} users");
                 let button = text_width(ui.painter(), t("New user"), font(14.5)) + 62.0;
                 let words_w = text_width(ui.painter(), &words, font(12.5)) + 12.0;
@@ -334,7 +345,7 @@ impl FileflopApp {
         let list = sorted(&self.admin.users, &self.forms.people.search, self.forms.people.sort, self.forms.people.down);
         if list.is_empty() {
             ui.add_space(6.0);
-            small(ui, if self.admin.users.is_empty() { t("No users yet.") } else { t("Nobody matches that.") }, &pal);
+            small(ui, if self.admin.users.iter().all(|u| u.waiting) { t("No users yet.") } else { t("Nobody matches that.") }, &pal);
             return;
         }
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -389,6 +400,96 @@ impl FileflopApp {
                 self.forms.reset = None;
                 self.forms.directory.ways = None;
             }
+        }
+    }
+
+    /// People who signed in through OIDC or LDAP without being named or in a group, while others may ask for
+    /// access: one row each, with Approve and Refuse (which asks first). Only while someone waits.
+    fn waiting_card(&mut self, ui: &mut Ui) {
+        let pal = self.pal;
+        let list = waiting(&self.admin.users);
+        if list.is_empty() {
+            return;
+        }
+        let mut ops: Vec<AdminOp> = Vec::new();
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, &tf("Waiting for approval ({n})", &[("n", &list.len())]), &pal);
+            ui.add_space(2.0);
+            small(ui, t("They signed in through OIDC or LDAP but aren't named or in a group. Approved, they can sign in from now on."), &pal);
+            ui.add_space(6.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for u in &list {
+                let width = ui.available_width();
+                let approve_w = text_width(ui.painter(), t("Approve"), font(14.0)) + 34.0;
+                let refuse_w = text_width(ui.painter(), t("Refuse"), font(14.0)) + 34.0;
+                let buttons = approve_w + refuse_w + 8.0;
+                // (In a small window the buttons go under the name, so the name keeps its room.)
+                let stacked = width - buttons < 240.0;
+                let text_w = if stacked { width } else { width - buttons - 8.0 };
+                let (mut approve, mut refuse) = (false, false);
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(text_w, ROW), Sense::hover());
+                    let p = ui.painter().clone();
+                    initial(ui, Pos2::new(rect.min.x + 24.0, rect.center().y), 13.0, u, &pal);
+                    let name_x = rect.min.x + 46.0;
+                    let name_w = rect.max.x - name_x - 4.0;
+                    let g = elided(&p, u.shown_name(), font(14.0), pal.text, name_w);
+                    p.galley(Pos2::new(name_x, rect.min.y + 6.0), g, pal.text);
+                    let way = match (u.linked, u.directory) {
+                        (true, true) => t("OIDC and LDAP"),
+                        (true, false) => "OIDC",
+                        (false, true) => "LDAP",
+                        (false, false) => "",
+                    };
+                    let asked = tf("asked {when}", &[("when", &day_of(u.made, t("not known")))]);
+                    // (A sign-in name that is the address already says it once.)
+                    let email = if u.email.eq_ignore_ascii_case(&u.name) { "" } else { u.email.as_str() };
+                    let second: Vec<&str> = [u.name.as_str(), email, way, asked.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+                    let g = elided(&p, &second.join(" · "), font(11.5), pal.faint, name_w);
+                    p.galley(Pos2::new(name_x, rect.min.y + 25.0), g, pal.faint);
+                    if !stacked {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            refuse = soft_button(ui, t("Refuse"), None, &pal, true).clicked();
+                            approve = soft_button(ui, t("Approve"), Some(Icon::Check), &pal, false).clicked();
+                        });
+                    }
+                });
+                if stacked {
+                    ui.horizontal(|ui| {
+                        ui.add_space(46.0);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        approve = soft_button(ui, t("Approve"), Some(Icon::Check), &pal, false).clicked();
+                        refuse = soft_button(ui, t("Refuse"), None, &pal, true).clicked();
+                    });
+                    ui.add_space(6.0);
+                }
+                if approve {
+                    ops.push(AdminOp::Approve { id: u.id.clone() });
+                }
+                if refuse {
+                    self.forms.people.refusing = Some(u.id.clone());
+                }
+                if self.forms.people.refusing.as_deref() == Some(u.id.as_str()) {
+                    match revoke_step(ui, t("Refuse"), &tf("Refuse {name}? They can't ask again until you let them.", &[("name", &u.name)]), &pal) {
+                        Some(true) => {
+                            ops.push(AdminOp::Refuse { id: u.id.clone() });
+                            self.forms.people.refusing = None;
+                        }
+                        Some(false) => self.forms.people.refusing = None,
+                        None => {}
+                    }
+                }
+            }
+        });
+        ui.add_space(10.0);
+        for op in ops {
+            let approved = matches!(op, AdminOp::Approve { .. });
+            self.admin_op(op, move |app, r| match r {
+                Ok(()) => app.toast(if approved { t("Approved: they can sign in now") } else { t("Refused") }),
+                Err(e) => app.oops(e),
+            });
         }
     }
 
@@ -641,7 +742,7 @@ impl FileflopApp {
                     self.forms.directory.ways = if open { None } else { Some((u.id.clone(), String::new())) };
                 }
             }
-            let access = if u.disabled { t("Disabled") } else if u.ended { t("Expired") } else { t("Can sign in") };
+            let access = if u.disabled { t("Disabled") } else if u.ended { t("Expired") } else if u.approved { t("Approved by an admin") } else { t("Can sign in") };
             if fact_row(ui, t("Access"), access, (u.id != me).then_some(if u.disabled { t("Enable") } else { t("Disable") }), &pal) {
                 ops.push(AdminOp::SetDisabled { id: u.id.clone(), disabled: !u.disabled });
             }
@@ -707,7 +808,7 @@ mod tests {
     use super::*;
 
     fn person(name: &str, email: &str, made: u64, admin: bool) -> UserView {
-        UserView { id: name.into(), name: name.into(), display: String::new(), admin, has_password: true, linked: false, disabled: false, home: String::new(), directory: false, email: email.into(), company: String::new(), note: String::new(), made, last_sign_in: 0, ends_on: String::new(), ended: false, rights: Default::default() }
+        UserView { id: name.into(), name: name.into(), display: String::new(), admin, has_password: true, linked: false, disabled: false, home: String::new(), directory: false, email: email.into(), company: String::new(), note: String::new(), made, last_sign_in: 0, ends_on: String::new(), ended: false, rights: Default::default(), waiting: false, approved: false }
     }
 
     #[test]
@@ -723,5 +824,59 @@ mod tests {
         assert_eq!(names(sorted(&all, "", Column::Email, true)), ["riley", "alice", "casey"]);
         assert_eq!(names(sorted(&all, "EXAMPLE.ORG", Column::Name, false)), ["riley"]);
         assert!(sorted(&all, "nobody", Column::Name, false).is_empty());
+        // Someone waiting for approval is on a card of their own, not in the table.
+        let mut all = all.to_vec();
+        all.push(UserView { waiting: true, made: 5, ..person("drew", "", 40, false) });
+        all.push(UserView { waiting: true, ..person("blake", "", 3, false) });
+        assert_eq!(names(sorted(&all, "", Column::Name, false)), ["alice", "casey", "riley"]);
+        assert_eq!(names(waiting(&all)), ["blake", "drew"], "who asked first, first");
+    }
+
+    /// The texts a frame drew.
+    fn drawn(mut out: egui::FullOutput) -> Vec<String> {
+        out.textures_delta.clear();
+        fn walk(shape: &egui::Shape, into: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, into)),
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+        texts
+    }
+
+    #[test]
+    fn people_waiting_for_approval_have_a_card_and_a_count_in_the_menu() {
+        use fileflop_shared::api::Me;
+        let ctx = egui::Context::default();
+        let mut app = FileflopApp::new(&ctx);
+        app.user = Some(Me { id: "sam".into(), name: "sam".into(), display: String::new(), admin: true, has_password: true, linked: false, directory: false });
+        app.admin.users = vec![
+            person("sam", "", 1, true),
+            person("alice", "alice@example.com", 2, false),
+            UserView { waiting: true, directory: true, display: "Blake Rivers".into(), ..person("blake", "blake@example.com", 3, false) },
+            UserView { waiting: true, linked: true, display: "Quinn Example".into(), ..person("quinn", "", 4, false) },
+        ];
+        app.place = crate::app::Place::Panel;
+        app.panel.page = "people";
+        let raw = || egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            texts = drawn(ctx.run_ui(raw(), |ui| app.frame(ui)));
+        }
+        let has = |w: &str| texts.iter().any(|t| t == w);
+        assert!(has("WAITING FOR APPROVAL (2)") || has("Waiting for approval (2)"), "{texts:?}");
+        assert!(has("Blake Rivers") && has("Quinn Example"));
+        assert_eq!(texts.iter().filter(|t| *t == "Approve").count(), 2);
+        assert!(has("2 users"), "those waiting aren't counted as users: {texts:?}");
+        assert!(has("2"), "the menu's Users row counts them");
+        // Nobody waiting: no card.
+        app.admin.users.retain(|u| !u.waiting);
+        for _ in 0..2 {
+            texts = drawn(ctx.run_ui(raw(), |ui| app.frame(ui)));
+        }
+        assert!(!texts.iter().any(|t| t.to_lowercase().starts_with("waiting for approval")) && !texts.iter().any(|t| t == "Approve"));
     }
 }

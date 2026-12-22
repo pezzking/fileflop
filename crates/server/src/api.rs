@@ -548,7 +548,10 @@ fn sign_in(mut req: Request, app: &App) {
         }
         Err(e) => {
             crate::log::refused(&accounts, &body.name, &from, &crate::log::refusal_detail(&e, ""));
-            crate::log::count_refused(&from);
+            // (Someone who waits for approval typed the right password: no reason to slow them down.)
+            if e != accounts::WAITING {
+                crate::log::count_refused(&from);
+            }
             respond(req, problem(401, &e))
         }
     }

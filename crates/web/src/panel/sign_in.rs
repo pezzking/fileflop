@@ -16,11 +16,11 @@ pub const PAGE: super::Page = super::Page {
     kind: super::Kind::Cards,
     words: &[
         (super::access::SCREEN_CAPTION, &[tl("SSO first"), tl("Password first")]),
-        (super::access::WHO_CAPTION, &[tl("OIDC groups"), tl("LDAP groups"), tl("People"), tl("Usernames")]),
+        (super::access::WHO_CAPTION, &[tl("OIDC groups"), tl("LDAP groups"), tl("People"), tl("Usernames"), tl("Others may ask for access")]),
         (OIDC_CAPTION, &["OpenID Connect", tl("OIDC sign-in"), tl("Issuer URL"), tl("Client ID"), tl("Client secret"), tl("Redirect URI"), tl("Create an account on first sign-in"), tl("\"groups\" scope"), tl("CA certificate")]),
         (LDAP_CAPTION, &[tl("LDAP sign-in"), "Active Directory", tl("Server URL"), "StartTLS", tl("Bind DN"), tl("Bind password"), tl("User base DN"), tl("User filter"), tl("Unique ID attribute"), tl("Display name attribute"), tl("Admin group"), tl("CA certificate"), tl("Server"), tl("Finding people"), tl("Existing accounts"), tl("Match existing accounts by username"), tl("Link the accounts of one person"), tl("OIDC claim"), tl("Matching LDAP attribute"), tl("Test sign-in")]),
     ],
-    env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
+    env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (super::access::WHO_CAPTION, &[SIGN_IN_APPROVAL]), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
     tag: Some(FileflopApp::sign_in_tag),
     unsaved: Some(super::Unsaved { dirty: |app| app.forms.access.dirty() || app.forms.provider.dirty() || app.forms.directory.dirty(), failed: |app| app.forms.access.failed() || app.forms.provider.failed() || app.forms.directory.failed(), save: FileflopApp::save_sign_in, discard: |app| {
         app.forms.access.discard();

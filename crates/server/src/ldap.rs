@@ -1015,6 +1015,12 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
 /// Signs in through the directory for the sign-in screen (after the local password didn't fit):
 /// checks the password there without holding the accounts, then finds or makes the account.
 pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: &str) -> Result<crate::accounts::User, String> {
+    // (Pictures of people waiting for approval: made-up people outside the groups, without asking a directory.
+    // Debug builds only: picture.rs, FILEFLOP_SHOT_WAITING.)
+    #[cfg(debug_assertions)]
+    if let Some(person) = std::env::var("FILEFLOP_SHOT_WAITING").ok().and_then(|_| shot_person(name)) {
+        return directory_sign_in_as(&app.accounts, name, &person, false, &crate::store::homes_dir());
+    }
     let want_groups = app.accounts.lock().unwrap().groups.iter().any(|g| g.directory);
     let (person, member) = check_password(s, name, password, want_groups).map_err(|f| {
         if matches!(f, Failure::Broken(_) | Failure::Unreachable) {
@@ -1023,6 +1029,19 @@ pub fn sign_in_here(app: &crate::http::App, s: &Settings, name: &str, password: 
         f.text()
     })?;
     directory_sign_in_as(&app.accounts, name, &person, member, &crate::store::homes_dir())
+}
+
+/// Made-up people of a directory, for pictures (FILEFLOP_SHOT_WAITING).
+#[cfg(debug_assertions)]
+fn shot_person(name: &str) -> Option<Person> {
+    let display = match name {
+        "blake@example.com" => "Blake Rivers",
+        "quinn@example.org" => "Quinn Example",
+        "drew@example.net" => "Drew Lane",
+        _ => return None,
+    };
+    let id = name.replace('@', "-at-");
+    Some(Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: None, groups: None, join_value: String::new(), username: String::new() })
 }
 
 /// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account

@@ -30,6 +30,8 @@ data:
   # FILEFLOP_LDAP_MEMBER_GROUP: cn=staff,ou=groups,dc=example,dc=com;cn=design,ou=groups,dc=example,dc=com
   # The attribute people named on the Sign-in page are compared with (the filter's when not set):
   # FILEFLOP_LDAP_USERNAME_CLAIM: userPrincipalName
+  # Anyone else of the provider or the directory waits for an admin's approval at their first sign-in:
+  # FILEFLOP_SIGN_IN_APPROVAL: "true"
   # One account for all logins of a person, at the provider and in the directory (off by default; only when
   # people can't change the two themselves): those with the same value. With several logins: email and mail.
   # FILEFLOP_LDAP_JOIN_PROVIDER: "1"

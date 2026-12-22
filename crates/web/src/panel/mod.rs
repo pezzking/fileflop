@@ -497,10 +497,13 @@ impl FileflopApp {
                 let page = hit.page;
                 let active = !list_only && self.panel.page == page.id;
                 let lit = typed && n == self.panel.lit;
-                let row = nav_row_lit(ui, egui::Sense::click(), page.icon, look(page.title), None, active, lit, &pal);
-                // A page with something typed and not saved: a dot at its end, so the work is found again.
+                // Users: how many wait for approval, when anyone does.
+                let count = (page.id == people::PAGE.id).then(|| self.admin.users.iter().filter(|u| u.waiting).count()).filter(|n| *n > 0).map(|n| n.to_string());
+                let count_w = count.as_ref().map(|c| text_width(ui.painter(), c, font(11.5)) + 8.0).unwrap_or(0.0);
+                let row = nav_row_lit(ui, egui::Sense::click(), page.icon, look(page.title), count, active, lit, &pal);
+                // A page with something typed and not saved: a dot at its end (before its number), so the work is found again.
                 if page.unsaved.is_some_and(|u| (u.dirty)(self)) {
-                    ui.painter().circle_filled(egui::Pos2::new(row.rect.max.x - 15.0, row.rect.center().y), 3.0, pal.accent);
+                    ui.painter().circle_filled(egui::Pos2::new(row.rect.max.x - 15.0 - count_w, row.rect.center().y), 3.0, pal.accent);
                 }
                 if row.clicked() || (enter && lit) {
                     open = Some((page.id, Some(hit.caption)));
