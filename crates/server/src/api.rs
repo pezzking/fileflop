@@ -548,7 +548,10 @@ fn sign_in(mut req: Request, app: &App) {
         }
         Err(e) => {
             crate::log::refused(&accounts, &body.name, &from, &crate::log::refusal_detail(&e, ""));
-            crate::log::count_refused(&from);
+            // (Someone who waits for approval typed the right password: no reason to slow them down.)
+            if e != accounts::WAITING {
+                crate::log::count_refused(&from);
+            }
             respond(req, problem(401, &e))
         }
     }
@@ -1811,6 +1814,8 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                     ends_on: u.ends_on.clone(),
                     ended: u.ended(),
                     rights: u.rights.clone(),
+                    waiting: u.waiting,
+                    approved: u.approved,
                 })
                 .collect()
         } else {
@@ -1876,6 +1881,8 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                 directory_groups: a.ldap.member_group.clone(),
                 provider_claim: a.provider.username_claim_used().to_string(),
                 directory_attribute: a.ldap.username_attribute_used().unwrap_or_default(),
+                approval: a.approval,
+                refused: a.refused.iter().rev().map(|r| fileflop_shared::api::RefusedView { name: r.name.clone(), display: r.display.clone(), at: r.at }).collect(),
             }
         } else {
             AccessView::default()
@@ -2065,6 +2072,21 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 }
                 a.set_disabled(&id, disabled).map_err(bad)?;
             }
+            AdminOp::Approve { id } => {
+                only_admin()?;
+                let u = a.approve(&id).map_err(bad)?;
+                // Their folder now, not before (under a mounted source only when it is there: homes.rs).
+                let _ = crate::homes::reach(&a, &u).make();
+            }
+            AdminOp::Refuse { id } => {
+                only_admin()?;
+                a.refuse(&id).map_err(bad)?;
+                let _ = store::set_zip_password(&id, None);
+            }
+            AdminOp::LetAskAgain => {
+                only_admin()?;
+                a.let_ask_again();
+            }
             AdminOp::SetDetails { id, display, email, company, note, ends_on } => {
                 only_admin()?;
                 let ends_on = accounts::valid_day(&ends_on).map_err(bad)?;
@@ -2190,8 +2212,12 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 }
                 a.ldap = next.ldap;
             }
-            AdminOp::SaveAccess { users, provider_groups, directory_groups } => {
+            AdminOp::SaveAccess { users, provider_groups, directory_groups, approval } => {
                 only_admin()?;
+                let approval = approval.unwrap_or(a.approval);
+                if approval != a.approval {
+                    crate::env::not_set_by_it(&a, fileflop_shared::env::SIGN_IN_APPROVAL).map_err(bad)?;
+                }
                 let users = accounts::user_list(&users).map_err(bad)?;
                 let mut next = crate::env::Parts::of(&a);
                 next.provider.groups = accounts::group_names(&provider_groups).join(", ");
@@ -2199,6 +2225,7 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 crate::env::guard(&a, fileflop_shared::env::SIGN_IN_GROUPS, &mut next, false).map_err(bad)?;
                 (next.provider.users, next.ldap.users) = (users.clone(), users);
                 (a.provider, a.ldap) = (next.provider, next.ldap);
+                a.approval = approval;
             }
             AdminOp::SetSignInFirst(first) => {
                 only_admin()?;

@@ -4,11 +4,11 @@
 use super::draft::Draft;
 use crate::app::FileflopApp;
 use crate::icons::{self, Icon};
-use crate::lang::{look, t, tf, tl};
+use crate::lang::{look, t, tf, tl, tnf};
 use crate::list_rows::{self, list_rows, Kind, ListLook, RowsInput};
 use crate::theme::{font, Pal};
 use crate::widgets::*;
-use eframe::egui::{self, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use fileflop_shared::api::{AccessView, AdminOp, SignInFirst};
 use fileflop_shared::env::*;
 
@@ -21,11 +21,13 @@ pub struct AccessSnap {
     pub users: Vec<String>,
     pub provider_groups: Vec<String>,
     pub directory_groups: Vec<String>,
+    /// "Others may ask for access".
+    pub approval: bool,
 }
 
 impl AccessSnap {
     pub fn of(v: &AccessView) -> AccessSnap {
-        AccessSnap { users: v.users.clone(), provider_groups: list_rows::from_stored(&v.provider_groups, Kind::Groups), directory_groups: list_rows::from_stored(&v.directory_groups, Kind::Dns) }
+        AccessSnap { users: v.users.clone(), provider_groups: list_rows::from_stored(&v.provider_groups, Kind::Groups), directory_groups: list_rows::from_stored(&v.directory_groups, Kind::Dns), approval: v.approval }
     }
 
     /// What is sent to save them: the groups as the server stores them (`stored`: as it holds them now, sent
@@ -35,6 +37,7 @@ impl AccessSnap {
             users: self.users.clone(),
             provider_groups: list_rows::stored_or_joined(&self.provider_groups, &stored.provider_groups, Kind::Groups),
             directory_groups: list_rows::stored_or_joined(&self.directory_groups, &stored.directory_groups, Kind::Dns),
+            approval: Some(self.approval),
         }
     }
 }
@@ -183,6 +186,7 @@ impl FileflopApp {
         let (oidc, ldap) = (self.admin.provider.enabled, self.admin.directory.settings.enabled);
         let view = self.admin.access.clone();
         let mut save = false;
+        let mut ask_again = false;
         card(ui, &pal, |ui| {
             ui.set_min_width(ui.available_width());
             caption(ui, look(WHO_CAPTION), &pal);
@@ -232,6 +236,26 @@ impl FileflopApp {
                 _ => tf("Usernames are compared with the LDAP attribute \"{attribute}\".", &[("attribute", &view.directory_attribute)]),
             };
             small(ui, &with, &pal);
+            // Beside the groups and people: everyone else may knock, and waits for an admin.
+            ui.add_space(10.0);
+            env_check(ui, &env, SIGN_IN_APPROVAL, &mut f.now.approval, t("Others may ask for access"), &pal);
+            small(ui, t("Someone who isn't named or in a group can sign in once and then waits until an admin approves them on the Users page."), &pal);
+            if f.now.approval || saved.approval {
+                small(ui, t("Approved people keep their access until you switch them off."), &pal);
+            }
+            if !view.refused.is_empty() {
+                ui.add_space(4.0);
+                let names: Vec<&str> = view.refused.iter().map(|r| r.name.as_str()).collect();
+                let shown = if names.len() > 6 { format!("{}, …", names[..6].join(", ")) } else { names.join(", ") };
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(RichText::new(tnf(names.len(), "Refused, can't ask again: {list}", "Refused, can't ask again ({n}): {list}", &[("list", &shown)])).font(font(12.5)).color(pal.subtle));
+                    if soft_button(ui, t("Let them ask again"), None, &pal, false).clicked() {
+                        ask_again = true;
+                    }
+                });
+            }
+            ui.add_space(4.0);
             more_about(ui, "who-may-sign-in", &pal, |ui| {
                 small(ui, t("\"alice\" is alice at any domain; \"alice@example.com\" is only that one. Capitals don't matter. Someone named here needs no group."), &pal);
                 small(ui, &tf("Another claim or attribute is set in the server's configuration: {oidc} and {ldap}.", &[("oidc", &OIDC_USERNAME_CLAIM), ("ldap", &LDAP_USERNAME_CLAIM)]), &pal);
@@ -245,6 +269,12 @@ impl FileflopApp {
         });
         if save {
             self.save_who_may_sign_in();
+        }
+        if ask_again {
+            self.admin_op(AdminOp::LetAskAgain, |app, r| match r {
+                Ok(()) => app.toast(t("They may ask for access again")),
+                Err(e) => app.oops(e),
+            });
         }
     }
 

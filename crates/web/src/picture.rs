@@ -41,6 +41,8 @@
 //! FILEFLOP_SHOT_PLACE=search: the search for FILEFLOP_SHOT_SEARCH (default "shelves", a word inside a sample file).
 //! FILEFLOP_SHOT_FIRST=sso or password: that way in alone on the sign-in screen, the other behind the small button.
 //! FILEFLOP_SHOT_ALLOWED=alice,bob@example.com: people named who may sign in, with panel:sign-in.
+//! FILEFLOP_SHOT_WAITING=1: "Others may ask for access" on, two made-up people of the directory waiting for approval
+//! (panel:people) and one refused (panel:sign-in).
 //! FILEFLOP_SHOT_SIGN_IN_ROWS=3 (or 150): that many made-up OIDC groups, LDAP groups (one DN long) and people who
 //! may sign in; with FILEFLOP_SHOT_ENV=1 the groups are the environment's (the LDAP ones too), locked.
 //! FILEFLOP_SHOT_ENV=1: made-up settings from the environment, shown locked (given by the server's picture.rs).
@@ -150,6 +152,9 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if std::env::var("FILEFLOP_SHOT_PLACE").is_ok_and(|p| p.starts_with("panel")) {
         sample_people(&picture)?;
     }
+    if std::env::var("FILEFLOP_SHOT_WAITING").is_ok() {
+        sample_waiting(&picture)?;
+    }
     let member = std::env::var("FILEFLOP_SHOT_AS").as_deref() == Ok("member");
     let share = std::env::var("FILEFLOP_SHOT_SHARE").is_ok();
     let password = format!("{}-member", picture.password);
@@ -199,7 +204,7 @@ pub fn take(picture: Picture) -> Result<(), String> {
     if let Ok(names) = std::env::var("FILEFLOP_SHOT_ALLOWED") {
         // (The groups are the environment's, when it gives them.)
         let given = std::env::var("FILEFLOP_SHOT_ENV").is_ok();
-        ask("/api/admin", &fileflop_shared::api::AdminOp::SaveAccess { users: names.split(',').map(str::to_string).collect(), provider_groups: if given { "staff, design" } else { "staff" }.into(), directory_groups: String::new() })?;
+        ask("/api/admin", &fileflop_shared::api::AdminOp::SaveAccess { users: names.split(',').map(str::to_string).collect(), provider_groups: if given { "staff, design" } else { "staff" }.into(), directory_groups: String::new(), approval: None })?;
     }
     if let Some(n) = std::env::var("FILEFLOP_SHOT_SIGN_IN_ROWS").ok().and_then(|n| n.parse::<usize>().ok()) {
         ask("/api/admin", &made_up_sign_in_rows(n, std::env::var("FILEFLOP_SHOT_ENV").is_ok()))?;
@@ -439,6 +444,22 @@ fn sample_people(picture: &Picture) -> Result<(), String> {
     Ok(())
 }
 
+/// FILEFLOP_SHOT_WAITING=1: others may ask for access, two made-up people of the directory (the server's
+/// made-up directory: picture.rs there) wait for approval, and a third was refused.
+fn sample_waiting(picture: &Picture) -> Result<(), String> {
+    use fileflop_shared::api::AdminOp;
+    let groups = "cn=fileflop-users,ou=groups,dc=example,dc=com";
+    ask("/api/admin", &AdminOp::SaveAccess { users: Vec::new(), provider_groups: String::new(), directory_groups: groups.into(), approval: Some(true) })?;
+    for name in ["drew@example.net", "blake@example.com", "quinn@example.org"] {
+        // (Each is told to wait: 401, and no session.)
+        net::fetch_now("POST", "/api/sign-in", Body::Json(serde_json::json!({ "name": name, "password": "made-up password" }).to_string()))?;
+        std::thread::sleep(Duration::from_millis(1100));
+    }
+    ask("/api/sign-in", &serde_json::json!({ "name": picture.name, "password": picture.password }))?;
+    let id = person_id("drew@example.net")?;
+    ask("/api/admin", &AdminOp::Refuse { id })
+}
+
 /// Made-up mail settings (with a made-up password) and an address for the admin. The picture's server
 /// never sends a mail, whatever is set; its mail log shows made-up lines.
 fn sample_mail(picture: &Picture) -> Result<(), String> {
@@ -547,7 +568,7 @@ fn made_up_sign_in_rows(n: usize, given: bool) -> fileflop_shared::api::AdminOp 
         let dn = |i: usize| if i == 1 { "cn=design-and-marketing-review-board,ou=committees,ou=northern-region,ou=groups,dc=example,dc=com".to_string() } else { format!("cn={},ou=groups,dc=example,dc=com", name(i)) };
         (oidc.join(", "), (0..n).map(dn).collect::<Vec<_>>().join(";"))
     };
-    fileflop_shared::api::AdminOp::SaveAccess { users, provider_groups, directory_groups }
+    fileflop_shared::api::AdminOp::SaveAccess { users, provider_groups, directory_groups, approval: None }
 }
 
 /// Plan 022's made-up things: sharing links, a name and a picture, features switched off.

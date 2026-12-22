@@ -23,6 +23,12 @@ pub fn ended_text(last_day: &str) -> String {
 const NO_ACCOUNT_YET: &str = "You signed in, but there is no Fileflop account for you yet. Ask an admin to add you.";
 /// Said to someone the provider or the directory vouched for who isn't in a group that may sign in.
 pub const NOT_IN_GROUP: &str = "Your account may not use this Fileflop. Ask an admin for access.";
+/// Said to someone who asked for access ("Others may ask for access") and waits for an admin's answer.
+pub const WAITING: &str = "You're on the list. An admin has to approve your account before you can come in. Try again later.";
+/// The most people who wait for approval at once; past that, others are refused as before.
+pub const MOST_WAITING: usize = 500;
+/// The most people refused from that list who are remembered; the oldest go first.
+const MOST_REFUSED: usize = 2000;
 
 /// The most people named one by one who may sign in, and the longest name.
 const MOST_LISTED: usize = 2000;
@@ -203,6 +209,25 @@ pub struct User {
     /// directory's new value replaces it; anything else was typed by an admin and stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<Told>,
+    /// Signed in without being named or in a group while "Others may ask for access" was on, and waits for an
+    /// admin. `disabled` is set too while waiting, so a Fileflop of before (which doesn't know this) keeps
+    /// them out as well; both go when they are approved or come in by a name or a group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
+    /// An admin approved them from that list: they come in though they are in no group that may sign in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub approved: bool,
+}
+
+/// Someone an admin refused from the list of people waiting for approval: the ways in their account had, so
+/// the same person doesn't land on the list again, and their names, to show.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Refused {
+    pub links: Vec<Linked>,
+    pub name: String,
+    pub display: String,
+    pub at: u64,
 }
 
 /// The details of a person as one entry of the directory gave them.
@@ -214,6 +239,26 @@ pub struct Told {
     pub display: String,
     pub email: String,
     pub company: String,
+}
+
+/// What "Who may sign in" says about someone the provider or the directory vouched for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Gate {
+    /// Named one by one, or in a group that may sign in.
+    Named,
+    /// Nothing is named for this way in: everyone there may (new people ask, while the switch is on).
+    Open,
+    /// Neither.
+    Out,
+}
+
+/// The same login: the same provider and its id for the person, or the same entry of the directory.
+fn same_login(a: &Linked, b: &Linked) -> bool {
+    match (a, b) {
+        (Linked::Oidc { issuer: i, subject: s, .. }, Linked::Oidc { issuer: j, subject: t, .. }) => i.trim_end_matches('/') == j.trim_end_matches('/') && s == t,
+        (Linked::Ldap { id: a, .. }, Linked::Ldap { id: b, .. }) => a == b,
+        _ => false,
+    }
 }
 
 /// Today, as the server's clock and time zone have it: the day an end date is compared with.
@@ -270,13 +315,15 @@ impl User {
     pub fn ended(&self) -> bool {
         self.ended_by(today())
     }
-    /// May use Fileflop now: not switched off and not past its last day.
+    /// May use Fileflop now: not waiting for approval, not switched off and not past its last day.
     pub fn works(&self) -> bool {
-        !self.disabled && !self.ended()
+        !self.waiting && !self.disabled && !self.ended()
     }
     /// Why this person can't come in now, said to them; Ok when they may.
     pub fn may_come_in(&self) -> Result<(), String> {
-        if self.disabled {
+        if self.waiting {
+            Err(WAITING.into())
+        } else if self.disabled {
             Err(SWITCHED_OFF.into())
         } else if self.ended() {
             Err(ended_text(&self.ends_on))
@@ -579,6 +626,12 @@ pub struct Accounts {
     pub ldap: crate::ldap::Settings,
     /// Which way in the sign-in screen shows first, when there are two.
     pub sign_in_first: fileflop_shared::api::SignInFirst,
+    /// "Others may ask for access": someone of the provider or the directory who isn't named or in a group
+    /// (or anyone new, when nothing is limited) gets a waiting account at their first sign-in, for an admin
+    /// to approve or refuse. Off: as before. (`FILEFLOP_SIGN_IN_APPROVAL` is written here too: env.rs.)
+    pub approval: bool,
+    /// People refused from that list (`Refused`).
+    pub refused: Vec<Refused>,
     /// Folders people gave to other people.
     pub shares: Vec<Share>,
     /// Pads people shared with other people and groups.
@@ -949,6 +1002,8 @@ impl Accounts {
             ending_mailed: String::new(),
             home_in: None,
             told: None,
+            waiting: false,
+            approved: false,
         };
         self.users.push(user.clone());
         // A new account (not the first admin, not a home given here): where the default for new users says.
@@ -1076,7 +1131,13 @@ impl Accounts {
     /// Someone not in a group that may sign in there (`Provider::groups`) is refused before anything is
     /// found, joined or made.
     pub fn user_for_identity_joined(&mut self, identity: &oidc::Identity, entry: Option<&crate::ldap::Person>, homes: &Path) -> Result<(User, bool), String> {
-        self.provider_lets_in(identity)?;
+        let gate = if !self.provider.limited() {
+            Gate::Open
+        } else if self.provider_lets_in(identity).is_ok() {
+            Gate::Named
+        } else {
+            Gate::Out
+        };
         let issuer = identity.issuer.trim_end_matches('/');
         // A full name only when the provider gave one (its name falls back to the e-mail, then the id).
         let full = identity.name.trim();
@@ -1096,8 +1157,25 @@ impl Accounts {
         let entry = entry.filter(|_| join_on);
         // The account that holds the directory's entry of this login, if one does.
         let holder = |a: &Accounts| entry.and_then(|p| a.users.iter().position(|u| u.links.iter().any(|l| matches!(l, Linked::Ldap { id, .. } if *id == p.id))));
+        let own = self.user_of_identity(identity);
+        match gate {
+            // Named or in a group now: whatever of theirs waited for approval comes in.
+            Gate::Named => {
+                let theirs: Vec<usize> = own.into_iter().chain(holder(self)).chain(self.joined_by(&value)).collect();
+                self.welcome(&theirs, &link);
+            }
+            Gate::Open => {}
+            // Neither: only an account an admin approved; else they wait, ask, or are refused as before.
+            Gate::Out => match own {
+                Some(i) if self.users[i].waiting => return Err(WAITING.into()),
+                Some(i) if self.users[i].approved => {}
+                Some(_) => return Err(NOT_IN_GROUP.into()),
+                None if self.approval => return Err(self.knock(&identity.name, full, &email, link, homes)),
+                None => return Err(NOT_IN_GROUP.into()),
+            },
+        }
         let mut joined = false;
-        let mut found = self.user_of_identity(identity);
+        let mut found = own;
         if found.is_none() {
             // A login that is new here: the account of the same person, by the directory's entry or by the value
             // another login of theirs remembers.
@@ -1113,6 +1191,10 @@ impl Accounts {
             };
             joined = found.is_some();
             if found.is_none() {
+                // (Nothing limited, and the switch on: every new person asks.)
+                if self.approval && gate == Gate::Open {
+                    return Err(self.knock(&identity.name, full, &email, link, homes));
+                }
                 if !self.provider.create_accounts {
                     return Err(NO_ACCOUNT_YET.into());
                 }
@@ -1178,6 +1260,85 @@ impl Accounts {
         let u = self.users.iter_mut().find(|u| u.id == id)?;
         u.email = email.to_string();
         Some(u.clone())
+    }
+
+    /// Someone who isn't let in asks for access (the switch "Others may ask for access" is on): a waiting
+    /// account, a member, with the details the provider or the directory gave and the way in, but no rights
+    /// to anything and no folder yet (`add_user` only chooses where it will be). Gives what they are told:
+    /// `WAITING`, or `NOT_IN_GROUP` when an admin refused them before or too many wait already.
+    fn knock(&mut self, wish: &str, full: &str, email: &str, link: Linked, homes: &Path) -> String {
+        if self.refused.iter().any(|r| r.links.iter().any(|l| same_login(l, &link))) || self.waiting_count() >= MOST_WAITING {
+            return NOT_IN_GROUP.into();
+        }
+        let name = self.free_name(wish);
+        match self.add_linked(&name, full, Role::Member, link, homes) {
+            Ok(user) => {
+                if let Some(u) = self.users.iter_mut().find(|u| u.id == user.id) {
+                    u.email = email.to_string();
+                    u.waiting = true;
+                    u.disabled = true;
+                }
+                WAITING.into()
+            }
+            Err(e) => e,
+        }
+    }
+
+    /// The same for someone of the directory: its full name, e-mail and company; never admin and in no group
+    /// while waiting (those follow the directory at the first sign-in after approval).
+    fn knock_ldap(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> String {
+        let email = valid_email(&person.email).unwrap_or_default();
+        let said = self.knock(typed, &person.display, &email, ldap_link(person, self.join_on()), homes);
+        if said == WAITING {
+            if let Some(u) = self.users.iter_mut().find(|u| u.waiting && u.links.iter().any(|l| matches!(l, Linked::Ldap { id, .. } if *id == person.id))) {
+                directory_tells(u, person, "");
+            }
+        }
+        said
+    }
+
+    /// Someone is named or in a group now: their accounts (`theirs`) that waited for approval come in, and
+    /// they are taken off the list of people refused.
+    fn welcome(&mut self, theirs: &[usize], link: &Linked) {
+        for &i in theirs {
+            if self.users[i].waiting {
+                self.users[i].waiting = false;
+                self.users[i].disabled = false;
+            }
+        }
+        self.refused.retain(|r| !r.links.iter().any(|l| same_login(l, link)));
+    }
+
+    /// The people waiting for approval now.
+    pub fn waiting_count(&self) -> usize {
+        self.users.iter().filter(|u| u.waiting).count()
+    }
+
+    /// An admin approves someone waiting: they come in from now on, in a group or not.
+    pub fn approve(&mut self, id: &str) -> Result<User, String> {
+        let u = self.users.iter_mut().find(|u| u.id == id && u.waiting).ok_or("That person isn't waiting for approval any more.")?;
+        u.waiting = false;
+        u.disabled = false;
+        u.approved = true;
+        Ok(u.clone())
+    }
+
+    /// An admin refuses someone waiting: the account goes, and their ways in are remembered so they don't
+    /// land on the list again (until `let_ask_again`, or they are named or put in a group).
+    pub fn refuse(&mut self, id: &str) -> Result<User, String> {
+        let u = self.users.iter().find(|u| u.id == id && u.waiting).cloned().ok_or("That person isn't waiting for approval any more.")?;
+        self.remove_user(id)?;
+        self.refused.push(Refused { links: u.links.clone(), name: u.name.clone(), display: u.display.clone(), at: fileflop_shared::model::now() });
+        if self.refused.len() > MOST_REFUSED {
+            let over = self.refused.len() - MOST_REFUSED;
+            self.refused.drain(..over);
+        }
+        Ok(u)
+    }
+
+    /// Everyone refused from the list may ask again.
+    pub fn let_ask_again(&mut self) {
+        self.refused.clear();
     }
 
     /// A sign-in name nobody has, made from `wish`: "alice", or "alice2" when that is taken.
@@ -1343,7 +1504,8 @@ impl Accounts {
         if !self.ldap.join_by_name {
             return Ok(None);
         }
-        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap() && u.password.is_none());
+        // (Never one waiting for approval: its name may have been chosen by whoever asked.)
+        let i = self.users.iter().position(|u| u.name == typed && !u.has_ldap() && u.password.is_none() && !u.waiting);
         if let Some(i) = i {
             self.users[i].may_come_in()?;
             self.users[i].links.push(Linked::ldap(&person.id));
@@ -1354,10 +1516,40 @@ impl Accounts {
     /// The same as `user_for_ldap`; true when the person was joined into an account of the provider
     /// (`joinable_by_provider`, tried before joining by name).
     pub fn user_for_ldap_joined(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> Result<(User, bool), String> {
+        self.user_for_ldap_asking(typed, person, true, homes)
+    }
+
+    /// The same, for someone whose password the directory found right; `member`: whether they are one of the
+    /// people or groups that may sign in (`ldap::check_password`). Someone who isn't comes in only with an
+    /// account an admin approved, or asks for access while the switch is on (`knock`).
+    pub fn user_for_ldap_asking(&mut self, typed: &str, person: &crate::ldap::Person, member: bool, homes: &Path) -> Result<(User, bool), String> {
         let typed = typed.trim().to_lowercase();
         let is_them = |l: &Linked| matches!(l, Linked::Ldap { id, .. } if *id == person.id);
+        let gate = if !self.ldap.limited() {
+            Gate::Open
+        } else if member {
+            Gate::Named
+        } else {
+            Gate::Out
+        };
+        let own = self.users.iter().position(|u| u.links.iter().any(is_them));
+        match gate {
+            Gate::Named => {
+                // (Not an account of the same sign-in name: someone else may have chosen that name at the provider.)
+                let theirs: Vec<usize> = own.into_iter().chain(self.joined_by(&person.join_value)).collect();
+                self.welcome(&theirs, &Linked::ldap(&person.id));
+            }
+            Gate::Open => {}
+            Gate::Out => match own {
+                Some(i) if self.users[i].waiting => return Err(WAITING.into()),
+                Some(i) if self.users[i].approved => {}
+                Some(_) => return Err(NOT_IN_GROUP.into()),
+                None if self.approval => return Err(self.knock_ldap(&typed, person, homes)),
+                None => return Err(NOT_IN_GROUP.into()),
+            },
+        }
         let mut joined = false;
-        let found = match self.users.iter().position(|u| u.links.iter().any(is_them)) {
+        let found = match own {
             Some(i) => Some(i),
             None => match self.joinable(&person.join_value)? {
                 Some(i) => {
@@ -1394,6 +1586,9 @@ impl Accounts {
             }
             return Ok((u, joined));
         }
+        if self.approval && gate == Gate::Open {
+            return Err(self.knock_ldap(&typed, person, homes));
+        }
         if !self.ldap.create_accounts {
             return Err(NO_ACCOUNT_YET.into());
         }
@@ -1426,7 +1621,7 @@ impl Accounts {
             .iter()
             .position(|u| u.links.iter().any(|l| matches!(l, Linked::Ldap { id, .. } if *id == person.id)))
             .or_else(|| self.joined_by(&person.join_value).first().copied())
-            .or_else(|| if self.ldap.join_by_name { self.users.iter().position(|u| u.name == typed && !u.has_ldap()) } else { None })
+            .or_else(|| if self.ldap.join_by_name { self.users.iter().position(|u| u.name == typed && !u.has_ldap() && !u.waiting) } else { None })
     }
 
     /// Links an account to a person of the directory by hand (an admin found them there).
@@ -1486,6 +1681,9 @@ impl Accounts {
     }
 
     pub fn set_disabled(&mut self, id: &str, disabled: bool) -> Result<(), String> {
+        if self.user(id).is_some_and(|u| u.waiting) {
+            return Err("This person waits for approval. Approve or refuse them first.".into());
+        }
         if disabled {
             self.keeps_an_admin(id)?;
         }
@@ -1715,8 +1913,11 @@ impl Accounts {
     pub fn set_members(&mut self, id: &str, members: &[String]) -> Result<(), String> {
         let mut kept: Vec<String> = Vec::new();
         for m in members {
-            if self.user(m).is_none() {
-                return Err("Someone you chose is gone.".into());
+            match self.user(m) {
+                None => return Err("Someone you chose is gone.".into()),
+                // (Not offered: they are in no group until an admin approves them.)
+                Some(u) if u.waiting && !self.groups.iter().any(|g| g.id == id && g.members.contains(m)) => return Err("Someone you chose waits for approval. Approve them on the Users page first.".into()),
+                Some(_) => {}
             }
             if !kept.contains(m) {
                 kept.push(m.clone());

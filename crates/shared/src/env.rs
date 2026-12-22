@@ -36,6 +36,10 @@ pub const LDAP_JOIN_ATTRIBUTE: &str = "FILEFLOP_LDAP_JOIN_ATTRIBUTE";
 /// one the filter compares the typed name with). Only given this way; giving one doesn't switch its way in on.
 pub const OIDC_USERNAME_CLAIM: &str = "FILEFLOP_OIDC_USERNAME_CLAIM";
 pub const LDAP_USERNAME_CLAIM: &str = "FILEFLOP_LDAP_USERNAME_CLAIM";
+/// "Others may ask for access" (plan 058): someone of the provider or the directory who isn't named or in a
+/// group gets a waiting account at their first sign-in, for an admin to approve. true or false. Written to the
+/// accounts file too, like the groups: taking the line out leaves it as it was.
+pub const SIGN_IN_APPROVAL: &str = "FILEFLOP_SIGN_IN_APPROVAL";
 /// Not `…_CA_FILE`: a name ending in `_FILE` means "the value is in this file".
 pub const OIDC_CA_CERT: &str = "FILEFLOP_OIDC_CA_CERT";
 pub const LDAP_CA_CERT: &str = "FILEFLOP_LDAP_CA_CERT";

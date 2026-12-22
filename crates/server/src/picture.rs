@@ -21,7 +21,12 @@ pub fn take(file: &str) -> Result<(), String> {
     result
 }
 
+/// This program is the private server of a picture (not a server people use): only then do the made-up
+/// people of pictures sign in without a directory (`ldap::sign_in_here`).
+pub static PRIVATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn picture_of_a_private_server(scratch: &Path, file: &Path) -> Result<(), String> {
+    PRIVATE.store(true, std::sync::atomic::Ordering::Relaxed);
     store::keep_everything_in(scratch.join("data"));
     #[cfg(debug_assertions)]
     if std::env::var("FILEFLOP_SHOT_EDITORS").is_ok() {
@@ -50,6 +55,10 @@ fn picture_of_a_private_server(scratch: &Path, file: &Path) -> Result<(), String
 fn sample_env(scratch: &Path) -> Result<crate::env::Env, String> {
     if let Ok(how) = std::env::var("FILEFLOP_SHOT_USERS") {
         return users_env(scratch, &how);
+    }
+    // (FILEFLOP_SHOT_WAITING=1: the same made-up directory, for people who wait for approval.)
+    if std::env::var("FILEFLOP_SHOT_WAITING").is_ok() {
+        return users_env(scratch, "1");
     }
     if std::env::var("FILEFLOP_SHOT_ENV").is_err() {
         // (With FILEFLOP_SHOT_SEALED=1, the server has a made-up key for encrypting files: the sample

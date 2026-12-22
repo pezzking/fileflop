@@ -1,0 +1,122 @@
+{
+  "Others may ask for access": {
+    "nl": "Anderen mogen toegang vragen",
+    "de": "Andere dürfen Zugang anfragen",
+    "fr": "Les autres peuvent demander l'accès",
+    "es": "Otros pueden pedir acceso"
+  },
+  "Someone who isn't named or in a group can sign in once and then waits until an admin approves them on the Users page.": {
+    "nl": "Wie niet genoemd is of niet in een groep zit, kan één keer inloggen en wacht daarna tot een beheerder diegene goedkeurt op de pagina Gebruikers.",
+    "de": "Wer nicht genannt oder in keiner Gruppe ist, kann sich einmal anmelden und wartet dann, bis ein Administrator ihn auf der Seite Benutzer genehmigt.",
+    "fr": "Une personne qui n'est ni nommée ni dans un groupe peut se connecter une fois, puis attend qu'un administrateur l'approuve sur la page Utilisateurs.",
+    "es": "Quien no esté nombrado ni en un grupo puede iniciar sesión una vez y luego espera a que un administrador lo apruebe en la página Usuarios."
+  },
+  "Approved people keep their access until you switch them off.": {
+    "nl": "Goedgekeurde mensen houden hun toegang tot je ze uitschakelt.",
+    "de": "Genehmigte Personen behalten ihren Zugang, bis Sie sie deaktivieren.",
+    "fr": "Les personnes approuvées gardent leur accès jusqu'à ce que vous les désactiviez.",
+    "es": "Las personas aprobadas conservan su acceso hasta que las desactive."
+  },
+  "Refused, can't ask again: {list}": {
+    "nl": "Geweigerd, kan niet opnieuw vragen: {list}",
+    "de": "Abgelehnt, kann nicht erneut anfragen: {list}",
+    "fr": "Refusé, ne peut plus demander : {list}",
+    "es": "Rechazado, no puede volver a pedirlo: {list}"
+  },
+  "Refused, can't ask again ({n}): {list}": {
+    "nl": "Geweigerd, kunnen niet opnieuw vragen ({n}): {list}",
+    "de": "Abgelehnt, können nicht erneut anfragen ({n}): {list}",
+    "fr": "Refusés, ne peuvent plus demander ({n}) : {list}",
+    "es": "Rechazados, no pueden volver a pedirlo ({n}): {list}"
+  },
+  "Let them ask again": {
+    "nl": "Laat ze opnieuw vragen",
+    "de": "Erneut anfragen lassen",
+    "fr": "Les laisser redemander",
+    "es": "Dejar que lo pidan de nuevo"
+  },
+  "They may ask for access again": {
+    "nl": "Ze mogen opnieuw toegang vragen",
+    "de": "Sie dürfen erneut Zugang anfragen",
+    "fr": "Ils peuvent de nouveau demander l'accès",
+    "es": "Pueden volver a pedir acceso"
+  },
+  "1 person waits for approval.": {
+    "nl": "1 persoon wacht op goedkeuring.",
+    "de": "1 Person wartet auf Genehmigung.",
+    "fr": "1 personne attend une approbation.",
+    "es": "1 persona espera aprobación."
+  },
+  "{n} people wait for approval.": {
+    "nl": "{n} mensen wachten op goedkeuring.",
+    "de": "{n} Personen warten auf Genehmigung.",
+    "fr": "{n} personnes attendent une approbation.",
+    "es": "{n} personas esperan aprobación."
+  },
+  "{n} waiting": {
+    "nl": "{n} wachten",
+    "de": "{n} warten",
+    "fr": "{n} en attente",
+    "es": "{n} en espera"
+  },
+  "Approve": {
+    "nl": "Goedkeuren",
+    "de": "Genehmigen",
+    "fr": "Approuver",
+    "es": "Aprobar"
+  },
+  "Refuse": {
+    "nl": "Weigeren",
+    "de": "Ablehnen",
+    "fr": "Refuser",
+    "es": "Rechazar"
+  },
+  "Waiting for approval": {
+    "nl": "Wacht op goedkeuring",
+    "de": "Wartet auf Genehmigung",
+    "fr": "En attente d'approbation",
+    "es": "Esperando aprobación"
+  },
+  "Waiting for approval ({n})": {
+    "nl": "Wacht op goedkeuring ({n})",
+    "de": "Wartet auf Genehmigung ({n})",
+    "fr": "En attente d'approbation ({n})",
+    "es": "Esperando aprobación ({n})"
+  },
+  "They signed in through OIDC or LDAP but aren't named or in a group. Approved, they can sign in from now on.": {
+    "nl": "Ze logden in via OIDC of LDAP, maar zijn niet genoemd en zitten niet in een groep. Goedgekeurd kunnen ze vanaf nu inloggen.",
+    "de": "Sie haben sich über OIDC oder LDAP angemeldet, sind aber weder genannt noch in einer Gruppe. Genehmigt können sie sich ab jetzt anmelden.",
+    "fr": "Ils se sont connectés via OIDC ou LDAP mais ne sont ni nommés ni dans un groupe. Une fois approuvés, ils peuvent se connecter.",
+    "es": "Iniciaron sesión con OIDC o LDAP, pero no están nombrados ni en un grupo. Una vez aprobados, pueden iniciar sesión."
+  },
+  "asked {when}": {
+    "nl": "gevraagd {when}",
+    "de": "angefragt {when}",
+    "fr": "demandé le {when}",
+    "es": "pedido el {when}"
+  },
+  "Refuse {name}? They can't ask again until you let them.": {
+    "nl": "{name} weigeren? Diegene kan niet opnieuw vragen tot je dat toestaat.",
+    "de": "{name} ablehnen? Die Person kann erst wieder anfragen, wenn Sie es erlauben.",
+    "fr": "Refuser {name} ? Cette personne ne pourra plus demander tant que vous ne l'autorisez pas.",
+    "es": "¿Rechazar a {name}? No podrá volver a pedirlo hasta que usted lo permita."
+  },
+  "Approved: they can sign in now": {
+    "nl": "Goedgekeurd: diegene kan nu inloggen",
+    "de": "Genehmigt: die Person kann sich jetzt anmelden",
+    "fr": "Approuvé : cette personne peut se connecter",
+    "es": "Aprobado: ya puede iniciar sesión"
+  },
+  "Refused": {
+    "nl": "Geweigerd",
+    "de": "Abgelehnt",
+    "fr": "Refusé",
+    "es": "Rechazado"
+  },
+  "Approved by an admin": {
+    "nl": "Goedgekeurd door een beheerder",
+    "de": "Von einem Administrator genehmigt",
+    "fr": "Approuvé par un administrateur",
+    "es": "Aprobado por un administrador"
+  }
+}

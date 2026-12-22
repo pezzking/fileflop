@@ -1231,6 +1231,261 @@ mod join {
         crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
     }
 
+    // ── "Others may ask for access" (plan 058) ──
+
+    /// Accounts as `joining` with the provider limited to the group "staff", accounts made at the first
+    /// sign-in, the switch on, and the files in `d`.
+    fn asking(d: &Path) -> (crate::http::Lock<Accounts>, std::path::PathBuf) {
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = Some(d.to_path_buf()));
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        a.ldap.create_accounts = true;
+        a.provider.groups = "staff".into();
+        a.ldap.member_group = "cn=staff,ou=groups,dc=example,dc=com".into();
+        a.approval = true;
+        (crate::http::Lock::new(a), crate::store::homes_dir())
+    }
+
+    fn nobody(_: &crate::ldap::Settings, _: &str) -> Result<Found, Failure> {
+        Ok(Found::Nobody)
+    }
+
+    fn waiting(m: &crate::http::Lock<Accounts>) -> Vec<User> {
+        m.lock().unwrap().users.iter().filter(|u| u.waiting).cloned().collect()
+    }
+
+    #[test]
+    fn someone_outside_the_groups_waits_for_approval_at_the_provider() {
+        use crate::accounts::{NOT_IN_GROUP, WAITING};
+        let d = scratch("ask-provider");
+        let (m, homes) = asking(&d);
+        let outside = in_groups("s1", Some(&["sales"]));
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap_err(), WAITING);
+        // Kept (saved), a member with what the provider said, switched off for older Fileflops, no folder yet.
+        let saved = Accounts::load();
+        let w = saved.users.iter().find(|u| u.waiting).expect("a waiting account is saved").clone();
+        assert!(w.disabled && !w.is_admin() && w.has_oidc() && !w.approved);
+        assert_eq!((w.display.as_str(), w.email.as_str()), ("Alice Example", "alice@example.com"));
+        assert!(!w.home.exists(), "no folder before approval");
+        assert_eq!(w.may_come_in().unwrap_err(), WAITING);
+        // Again: the same words, nothing new.
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap_err(), WAITING);
+        assert_eq!(Accounts::load().users.len(), 2, "sam and the one waiting");
+        // A group member and someone named come straight in, the switch on.
+        assert!(!crate::ldap::provider_sign_in(&m, &in_groups("s2", Some(&["Staff"])), &nobody, &homes).unwrap().waiting);
+        m.lock().unwrap().provider.users = vec!["drew".into()];
+        let drew = Identity { username: Some("drew".into()), ..in_groups("s3", None) };
+        assert!(crate::ldap::provider_sign_in(&m, &drew, &nobody, &homes).is_ok());
+        assert_eq!(waiting(&m).len(), 1);
+        // Nowhere usable or offered while waiting.
+        {
+            let mut a = m.lock().unwrap();
+            let sam = a.users.iter().find(|u| u.name == "sam").unwrap().id.clone();
+            assert!(!a.user(&w.id).unwrap().works());
+            assert!(a.clone().give(&sam, "Projects", &w.id, false).is_err(), "nobody shares with them");
+            let g = a.add_group("Team").unwrap();
+            assert!(a.set_members(&g.id, std::slice::from_ref(&w.id)).is_err(), "nor puts them in a group");
+            assert!(a.set_disabled(&w.id, false).is_err(), "switching them on isn't approving them");
+        }
+        // Approved: in at the next sign-in, the folder made, and still in a group of none.
+        let u = m.lock().unwrap().approve(&w.id).unwrap();
+        assert!(u.approved && !u.waiting && !u.disabled);
+        let back = crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap();
+        assert_eq!(back.id, w.id);
+        assert!(back.home.is_dir(), "the folder is there now");
+        assert!(crate::ldap::provider_sign_in(&m, &in_groups("s1", None), &nobody, &homes).is_ok(), "no groups at all: still in");
+        // An account of before that isn't approved stays out, as it was.
+        m.lock().unwrap().provider.users.clear();
+        assert_eq!(crate::ldap::provider_sign_in(&m, &drew, &nobody, &homes).unwrap_err(), NOT_IN_GROUP);
+        assert!(m.lock().unwrap().approve(&w.id).is_err(), "only someone waiting is approved");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn someone_refused_doesnt_ask_again_until_let() {
+        use crate::accounts::{NOT_IN_GROUP, WAITING};
+        let d = scratch("ask-refused");
+        let (m, homes) = asking(&d);
+        let outside = in_groups("s1", Some(&["sales"]));
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap_err(), WAITING);
+        let w = waiting(&m).remove(0);
+        let gone = m.lock().unwrap().refuse(&w.id).unwrap();
+        assert_eq!(gone.id, w.id);
+        assert!(m.lock().unwrap().user(&w.id).is_none(), "the account is gone");
+        let people = m.lock().unwrap().users.len();
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap_err(), NOT_IN_GROUP);
+        assert_eq!(m.lock().unwrap().users.len(), people, "nothing made");
+        // (The provider's address with or without its last slash is the same provider.)
+        let slash = Identity { issuer: format!("{}/", outside.issuer), ..outside.clone() };
+        assert_eq!(crate::ldap::provider_sign_in(&m, &slash, &nobody, &homes).unwrap_err(), NOT_IN_GROUP);
+        assert_eq!(m.lock().unwrap().refused.len(), 1);
+        m.lock().unwrap().let_ask_again();
+        assert_eq!(crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap_err(), WAITING, "on the list again");
+        // Refused, then put in a group: in, and off the refused list.
+        let w = waiting(&m).remove(0);
+        m.lock().unwrap().refuse(&w.id).unwrap();
+        let inside = in_groups("s1", Some(&["staff"]));
+        assert!(!crate::ldap::provider_sign_in(&m, &inside, &nobody, &homes).unwrap().waiting);
+        assert!(m.lock().unwrap().refused.is_empty());
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn someone_waiting_who_joins_a_group_comes_in() {
+        let d = scratch("ask-joins");
+        let (m, homes) = asking(&d);
+        let outside = in_groups("s1", Some(&["sales"]));
+        crate::ldap::provider_sign_in(&m, &outside, &nobody, &homes).unwrap_err();
+        let w = waiting(&m).remove(0);
+        let u = crate::ldap::provider_sign_in(&m, &in_groups("s1", Some(&["sales", "staff"])), &nobody, &homes).unwrap();
+        assert_eq!(u.id, w.id);
+        assert!(!u.waiting && !u.disabled && !u.approved);
+        assert!(Accounts::load().user(&w.id).is_some_and(|u| !u.waiting), "saved");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn with_nothing_named_every_new_person_waits() {
+        use crate::accounts::WAITING;
+        let d = scratch("ask-open");
+        let (m, homes) = asking(&d);
+        m.lock().unwrap().provider.groups.clear();
+        m.lock().unwrap().approval = false;
+        let before = crate::ldap::provider_sign_in(&m, &in_groups("s1", None), &nobody, &homes).unwrap();
+        m.lock().unwrap().approval = true;
+        assert_eq!(crate::ldap::provider_sign_in(&m, &in_groups("s1", None), &nobody, &homes).unwrap().id, before.id, "an account of before comes in");
+        assert_eq!(crate::ldap::provider_sign_in(&m, &in_groups("s2", Some(&["staff"])), &nobody, &homes).unwrap_err(), WAITING, "someone new asks");
+        assert_eq!(crate::ldap::provider_sign_in(&m, &in_groups("s2", Some(&["staff"])), &nobody, &homes).unwrap_err(), WAITING, "and isn't let in by asking twice");
+        // The switch off: those waiting stay on the list, nobody new is added.
+        m.lock().unwrap().approval = false;
+        assert_eq!(crate::ldap::provider_sign_in(&m, &in_groups("s2", None), &nobody, &homes).unwrap_err(), WAITING);
+        let people = m.lock().unwrap().users.len();
+        assert!(crate::ldap::provider_sign_in(&m, &in_groups("s3", None), &nobody, &homes).unwrap().works(), "as before the switch");
+        assert_eq!(m.lock().unwrap().users.len(), people + 1);
+        assert_eq!(waiting(&m).len(), 1);
+        // Also when the provider makes no accounts by itself: someone new asks all the same.
+        let mut a = m.lock().unwrap();
+        a.approval = true;
+        a.provider.create_accounts = false;
+        assert_eq!(a.user_for_identity(&in_groups("s4", None), &homes).unwrap_err(), WAITING);
+        drop(a);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn someone_of_the_directory_outside_the_groups_waits_too() {
+        use crate::accounts::{NOT_IN_GROUP, WAITING};
+        let d = scratch("ask-directory");
+        let (m, homes) = asking(&d);
+        let alice = Person { email: "alice@example.com".into(), admin: Some(true), groups: Some(vec!["sales".into()]), ..entry("entryuuid:1", "alice") };
+        let g = m.lock().unwrap().add_group("sales").unwrap();
+        m.lock().unwrap().groups.iter_mut().find(|x| x.id == g.id).unwrap().directory = true;
+        let ask = |member: bool| crate::ldap::directory_sign_in_as(&m, "alice", &alice, member, &homes);
+        assert_eq!(ask(false).unwrap_err(), WAITING);
+        assert_eq!(ask(false).unwrap_err(), WAITING);
+        let w = Accounts::load().users.into_iter().find(|u| u.waiting).expect("saved");
+        assert!(w.has_ldap() && !w.is_admin() && w.disabled && !w.home.exists(), "a member, in no group, no folder");
+        assert_eq!((w.name.as_str(), w.display.as_str(), w.email.as_str()), ("alice", "Alice Example", "alice@example.com"));
+        assert!(!m.lock().unwrap().in_group(&g.id, &w.id));
+        assert_eq!(m.lock().unwrap().users.len(), 2);
+        // Approved: in, in no group that may sign in, and the directory's details and groups follow.
+        m.lock().unwrap().approve(&w.id).unwrap();
+        let u = ask(false).unwrap();
+        assert!(u.id == w.id && u.is_admin() && u.home.is_dir());
+        assert!(m.lock().unwrap().in_group(&g.id, &w.id));
+        // Someone else: refused, then let ask again; in the group, straight in.
+        let bob = Person { id: "entryuuid:2".into(), ..entry("", "bob") };
+        let bob_in = |member: bool| crate::ldap::directory_sign_in_as(&m, "bob", &bob, member, &homes);
+        assert_eq!(bob_in(false).unwrap_err(), WAITING);
+        let b = waiting(&m).remove(0);
+        m.lock().unwrap().refuse(&b.id).unwrap();
+        assert_eq!(bob_in(false).unwrap_err(), NOT_IN_GROUP);
+        assert_eq!(m.lock().unwrap().users.len(), 2, "nothing made");
+        m.lock().unwrap().let_ask_again();
+        assert_eq!(bob_in(false).unwrap_err(), WAITING);
+        let b = waiting(&m).remove(0);
+        assert_eq!(bob_in(true).unwrap().id, b.id, "in a group now: in, the same account");
+        assert!(waiting(&m).is_empty());
+        // The switch off, nobody waiting: refused as before.
+        m.lock().unwrap().approval = false;
+        let casey = Person { id: "entryuuid:3".into(), ..entry("", "casey") };
+        assert_eq!(crate::ldap::directory_sign_in_as(&m, "casey", &casey, false, &homes).unwrap_err(), NOT_IN_GROUP);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn with_nothing_named_in_the_directory_every_new_person_waits() {
+        use crate::accounts::WAITING;
+        let d = scratch("ask-directory-open");
+        let (m, homes) = asking(&d);
+        m.lock().unwrap().ldap.member_group.clear();
+        let alice = entry("entryuuid:1", "alice");
+        for _ in 0..2 {
+            assert_eq!(crate::ldap::directory_sign_in_as(&m, "alice", &alice, true, &homes).unwrap_err(), WAITING);
+        }
+        assert_eq!(waiting(&m).len(), 1, "one account, still waiting");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_waiting_account_isnt_taken_over_by_its_name() {
+        // Someone asks through the provider under the name "bob"; then bob of the directory, in its group, signs
+        // in while accounts are matched by name. The one asking still waits; bob gets an account of his own.
+        use crate::accounts::WAITING;
+        let d = scratch("ask-by-name");
+        let (m, homes) = asking(&d);
+        {
+            let mut a = m.lock().unwrap();
+            a.provider.groups.clear();
+            a.ldap.join_by_name = true;
+        }
+        let asker = Identity { name: "bob".into(), ..in_groups("s1", None) };
+        assert_eq!(crate::ldap::provider_sign_in(&m, &asker, &nobody, &homes).unwrap_err(), WAITING);
+        let w = waiting(&m).remove(0);
+        assert_eq!(w.name, "bob");
+        let bob = Person { id: "entryuuid:2".into(), ..entry("", "bob") };
+        let u = crate::ldap::directory_sign_in_as(&m, "bob", &bob, true, &homes).unwrap();
+        assert_ne!(u.id, w.id);
+        assert!(m.lock().unwrap().user(&w.id).is_some_and(|x| x.waiting && !x.has_ldap()));
+        assert_eq!(crate::ldap::provider_sign_in(&m, &asker, &nobody, &homes).unwrap_err(), WAITING);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn at_most_so_many_wait_at_once() {
+        use crate::accounts::{MOST_WAITING, NOT_IN_GROUP, WAITING};
+        let d = scratch("ask-many");
+        let (m, homes) = asking(&d);
+        let mut a = m.lock().unwrap();
+        for i in 0..MOST_WAITING {
+            assert_eq!(a.user_for_identity(&in_groups(&format!("s{i}"), None), &homes).unwrap_err(), WAITING);
+        }
+        assert_eq!(a.waiting_count(), MOST_WAITING);
+        assert_eq!(a.user_for_identity(&in_groups("one more", None), &homes).unwrap_err(), NOT_IN_GROUP);
+        assert_eq!(a.waiting_count(), MOST_WAITING);
+        drop(a);
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_waiting_account_is_kept_out_by_a_fileflop_of_before_too() {
+        // (A Fileflop that doesn't know `waiting` reads the account as switched off.)
+        #[derive(serde::Deserialize)]
+        struct Before {
+            disabled: bool,
+        }
+        let d = scratch("ask-before");
+        let (m, homes) = asking(&d);
+        crate::ldap::provider_sign_in(&m, &in_groups("s1", None), &nobody, &homes).unwrap_err();
+        let text = serde_json::to_value(&m.lock().unwrap().users).unwrap();
+        let read: Vec<Before> = serde_json::from_value(text).unwrap();
+        assert_eq!(read.iter().filter(|u| u.disabled).count(), 1);
+        // And the log says why, never more.
+        assert_eq!(crate::log::refusal_detail(crate::accounts::WAITING, "at the organisation"), "at the organisation: waits for approval");
+        crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
     #[test]
     fn directory_first_then_provider_ends_in_one_account() {
         let d = scratch("join-dir-first");
@@ -2156,6 +2411,10 @@ fn the_server_lets_in_only_who_signed_in() {
         r#"{"AddPerson":{"name":"sam","display":"","password":"another long password","admin":true}}"#,
         r#"{"SetRole":{"id":"x","admin":true}}"#,
         r#"{"SetDisabled":{"id":"x","disabled":true}}"#,
+        r#"{"Approve":{"id":"x"}}"#,
+        r#"{"Refuse":{"id":"x"}}"#,
+        r#""LetAskAgain""#,
+        r#"{"SaveAccess":{"users":[],"provider_groups":"","directory_groups":"","approval":true}}"#,
         r#"{"RemoveUser":{"id":"x"}}"#,
         r#"{"AddSection":{"name":"Team","folder":"/","writable":true}}"#,
         r#"{"SaveProvider":{"enabled":true,"issuer":"https://login.example.org","client_id":"fileflop","client_secret":null,"create_accounts":true}}"#,
@@ -2166,6 +2425,11 @@ fn the_server_lets_in_only_who_signed_in() {
         r#"{"RenamePlace":{"id":"x","section":true,"name":"Mine now"}}"#,
     ] {
         assert_eq!(ask(port, "POST", "/api/admin", &member_json, op.as_bytes()).0, 403, "{op}");
+    }
+    // An admin approves or refuses only someone who waits for approval.
+    for op in [format!(r#"{{"Approve":{{"id":"{home_id}"}}}}"#), r#"{"Refuse":{"id":"nobody"}}"#.to_string()] {
+        let (status, _, body) = ask(port, "POST", "/api/admin", &admin_json, op.as_bytes());
+        assert!(status == 400 && String::from_utf8_lossy(&body).contains("isn't waiting"), "{op}: {status}");
     }
     // A member never mounts a folder of the server or a network folder (nor, unless an admin allows it, their
     // own FTP, S3 or SMB: `members_add_storage_is_a_switch`).

@@ -95,6 +95,7 @@ What the server reads from its environment:
 | `FILEFLOP_TAB_ICON` | not set (the control panel's, `orange` at first) | The browser tab's icon: `orange`, `dark`, `white`, `plain`, `folder`, `logo`. Read in `env::apply`, kept as `env::State::tab_icon` |
 | `FILEFLOP_LINK_DAYS` | not set (the control panel's, `30` at first) | Days a new sharing link works; `0`: new links don't end; at most `3650`. Read in `env::apply`, kept as `env::State::link_days`; the page is told through `control::settings_shown` |
 | `FILEFLOP_TRUST_PROXY` | not set | `1`: the address of a request is the last one in `X-Forwarded-For` (only behind a proxy nobody can go around) |
+| `FILEFLOP_SIGN_IN_APPROVAL` | not set (the control panel's, off at first) | `true`: someone of OIDC or LDAP who isn't named or in a group gets a waiting account at their first sign-in (`Accounts::knock`), for an admin to approve or refuse. Read in `env::apply`, and written to the accounts file like the groups |
 | `FILEFLOP_MEMBERS_STORAGE_PRIVATE` | not set | `1`: FTP, S3 and SMB storage that members add may be inside the network too (else only addresses outside it are connected to: `remote::reachable`) |
 | `FILEFLOP_MY_FILES_FOR_MEMBERS` | `1` | `0`: people who are not admins have no "My files" (`Accounts::no_member_homes`, read in `roots_for`) |
 | `FILEFLOP_MEMBERS_ADD_STORAGE` | `0` | `1`: people who are not admins may add FTP, S3 or SMB storage of their own (`Accounts::members_add_storage`, checked at `AdminOp::AddMount`) |

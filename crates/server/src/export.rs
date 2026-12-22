@@ -432,6 +432,11 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
     }
     groups.push(g);
 
+    // Who may sign in, besides the groups and people named above.
+    let mut g = Group::new("Others may ask for access");
+    g.var(SIGN_IN_APPROVAL, flag(a.approval), env(SIGN_IN_APPROVAL));
+    groups.push(g);
+
     // E-mail.
     let m = &a.mail;
     let mut g = Group::new("E-mail");
@@ -715,6 +720,8 @@ struct ViewOut {
 struct SignInOut {
     shown_first: &'static str,
     who_may_sign_in: Vec<String>,
+    /// Someone who isn't named or in a group waits for an admin's approval at their first sign-in.
+    others_may_ask_for_access: bool,
     organisation: OidcOut,
     directory: LdapOut,
 }
@@ -909,6 +916,10 @@ struct UserOut {
     display_name: String,
     role: &'static str,
     enabled: bool,
+    /// Asked for access and waits for an admin (then `enabled` is false too).
+    waiting_for_approval: bool,
+    /// An admin approved them from that list: they come in though in no group that may sign in.
+    approved: bool,
     /// The last day the account works; empty: no end.
     last_day: String,
     ways_in: Vec<&'static str>,
@@ -983,6 +994,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 SignInFirst::Password => "password",
             },
             who_may_sign_in: o.users.clone(),
+            others_may_ask_for_access: a.approval,
             organisation: OidcOut {
                 enabled: o.enabled,
                 issuer: no_login(&o.config.issuer),
@@ -1113,6 +1125,8 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                     display_name: u.display.clone(),
                     role: if u.role == Role::Admin { "admin" } else { "member" },
                     enabled: !u.disabled,
+                    waiting_for_approval: u.waiting,
+                    approved: u.approved,
                     last_day: u.ends_on.clone(),
                     ways_in: ways,
                     files_in,

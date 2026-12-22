@@ -157,6 +157,10 @@ pub fn needs(f: &Facts) -> Vec<Line> {
         silent.push(t("Sharing links"));
     }
     // Notices.
+    let asking = f.admin.users.iter().filter(|u| u.waiting).count();
+    if asking > 0 {
+        out.push(notice(tn(asking, "1 person waits for approval.", "{n} people wait for approval."), "people", t("Open users")));
+    }
     if let Some(n) = f.newest.filter(|n| *n != f.version) {
         out.push(notice(tf("Version {n} is out.", &[("n", &n)]), "settings", t("Open My settings")));
     }
@@ -196,17 +200,23 @@ pub fn tiles(f: &Facts) -> Vec<Tile> {
     let not_known = || t("not known").to_string();
     let mut out = Vec::new();
     // Users.
-    let admins = a.users.iter().filter(|u| u.admin).count();
-    let off = a.users.iter().filter(|u| u.disabled).count();
-    let ended = a.users.iter().filter(|u| u.ended).count();
+    // (Someone waiting for approval isn't a user yet.)
+    let users: Vec<&fileflop_shared::api::UserView> = a.users.iter().filter(|u| !u.waiting).collect();
+    let admins = users.iter().filter(|u| u.admin).count();
+    let off = users.iter().filter(|u| u.disabled).count();
+    let ended = users.iter().filter(|u| u.ended).count();
+    let asking = a.users.len() - users.len();
     let mut small = vec![tn(admins, "1 admin", "{n} admins")];
+    if asking > 0 {
+        small.push(tf("{n} waiting", &[("n", &asking)]));
+    }
     if off > 0 {
         small.push(tf("{n} disabled", &[("n", &off)]));
     }
     if ended > 0 {
         small.push(tf("{n} expired", &[("n", &ended)]));
     }
-    out.push(Tile { page: "people", caption: t("Users"), big: tn(a.users.len(), "1 user", "{n} users"), small: small.join(" · "), dot: None });
+    out.push(Tile { page: "people", caption: t("Users"), big: tn(users.len(), "1 user", "{n} users"), small: small.join(" · "), dot: None });
     // Sign-in.
     let ways: Vec<&str> = [(true, t("Password")), (a.provider.enabled, "OIDC"), (a.directory.settings.enabled, "LDAP")].iter().filter(|w| w.0).map(|w| w.1).collect();
     let big = match ways.as_slice() {

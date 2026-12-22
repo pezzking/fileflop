@@ -18,6 +18,7 @@ services:
       # FILEFLOP_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc-secret
       # FILEFLOP_LDAP_ADDRESS: ldaps://ldap.example.com
       # FILEFLOP_LDAP_BASE: ou=people,dc=example,dc=com
+      # FILEFLOP_SIGN_IN_APPROVAL: "true"
       # FILEFLOP_MAIL_HOST: mail.example.com
       # FILEFLOP_MAIL_FROM_ADDRESS: fileflop@example.com
       # FILEFLOP_SECTION_1_NAME: Photos

@@ -201,7 +201,11 @@ pub fn signed_in(user: &User, from: &str, detail: &str) {
 /// Why a sign-in was refused, for the log, from what the person was told (`at`: "at the organisation", or
 /// empty). Only a reason Fileflop says itself; never the person's groups.
 pub fn refusal_detail(told: &str, at: &str) -> String {
-    let why = if told == crate::accounts::NOT_IN_GROUP { "not one of the people or groups that may sign in" } else { "" };
+    let why = match told {
+        crate::accounts::NOT_IN_GROUP => "not one of the people or groups that may sign in",
+        crate::accounts::WAITING => "waits for approval",
+        _ => "",
+    };
     match (at.is_empty(), why.is_empty()) {
         (_, true) => at.to_string(),
         (true, false) => why.to_string(),
@@ -423,6 +427,9 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::SetPassword { id, .. } => (LogKind::People, name(id), if *id == user.id { "Changed their own password".into() } else { "Set a new password".into() }),
         AdminOp::SetRole { id, admin } => (LogKind::People, name(id), if *admin { "Made admin".into() } else { "Made member".into() }),
         AdminOp::SetDisabled { id, disabled } => (LogKind::People, name(id), if *disabled { "Disabled the account".into() } else { "Enabled the account".into() }),
+        AdminOp::Approve { id } => (LogKind::People, name(id), "Approved the account".into()),
+        AdminOp::Refuse { id } => (LogKind::People, name(id), "Refused the account".into()),
+        AdminOp::LetAskAgain => (LogKind::Settings, String::new(), "Let refused people ask for access again".into()),
         // The details themselves (an e-mail address among them) stay out; only whether a last day is set.
         AdminOp::SetDetails { id, ends_on, .. } => (LogKind::People, name(id), if ends_on.trim().is_empty() { "Edited details (no expiry)".into() } else { format!("Edited details (expires {})", ends_on.trim()) }),
         AdminOp::RemoveUser { id } => (LogKind::People, name(id), "Deleted a person".into()),

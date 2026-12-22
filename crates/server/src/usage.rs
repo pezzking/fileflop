@@ -125,7 +125,8 @@ pub enum Whose {
 /// shared sections. Read under the accounts' lock, walked after it.
 pub fn places_of(a: &Accounts) -> Vec<Place> {
     let mut out: Vec<Place> = Vec::new();
-    for u in &a.users {
+    // (Someone waiting for approval has no folder yet.)
+    for u in a.users.iter().filter(|u| !u.waiting) {
         let mount = u.home_in.as_ref().map(|h| h.mount.as_str()).unwrap_or("");
         let here = mount.is_empty() || a.mounts.iter().any(|m| m.id == mount && m.kind == MountKind::Folder);
         if !here || u.home.as_os_str().is_empty() || out.iter().any(|p| p.folder == u.home) {
