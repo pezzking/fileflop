@@ -75,6 +75,7 @@ mod tab_icon;
 mod thumbs;
 mod usage;
 mod upload_pieces;
+mod upload_ticket;
 mod users;
 
 #[cfg(test)]
