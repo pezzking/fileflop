@@ -227,11 +227,11 @@
     "fr": "Pour un script ou un programme. Pour un agent d'IA, utilisez plutôt « Connecter un agent ».",
     "es": "Para un script o programa. Para un agente de IA, use en su lugar «Conectar un agente»."
   },
-  "It can't delete, move or share anything. Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses.": {
-    "nl": "Het kan niets verwijderen, verplaatsen of delen. Laat het alleen schrijven waar dat nodig is: notities en bestanden van anderen kunnen tekst bevatten die het wil misleiden. Wat het leest, gaat naar het bedrijf van het model dat het gebruikt.",
-    "de": "Er kann nichts löschen, verschieben oder teilen. Lassen Sie ihn nur dort schreiben, wo Sie das brauchen: Notizen und Dateien anderer können Text enthalten, der ihn in die Irre führen soll. Was er liest, geht an das Unternehmen, dessen Modell er nutzt.",
-    "fr": "Il ne peut rien supprimer, déplacer ni partager. Ne le laissez écrire que là où c'est nécessaire : les notes et fichiers d'autres personnes peuvent contenir du texte destiné à le tromper. Ce qu'il lit est transmis à l'entreprise dont il utilise le modèle.",
-    "es": "No puede eliminar, mover ni compartir nada. Déjelo escribir solo donde lo necesite: las notas y archivos de otras personas pueden contener texto pensado para engañarlo. Lo que lee va a la empresa cuyo modelo usa."
+  "It can't delete or share anything. Where it may write it can also move, rename and describe files (tags, comments, fields). Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses.": {
+    "nl": "Het kan niets verwijderen of delen. Waar het mag schrijven, kan het bestanden ook verplaatsen, een andere naam geven en beschrijven (labels, opmerkingen, velden). Laat het alleen schrijven waar dat nodig is: notities en bestanden van anderen kunnen tekst bevatten die het wil misleiden. Wat het leest, gaat naar het bedrijf van het model dat het gebruikt.",
+    "de": "Er kann nichts löschen oder teilen. Wo er schreiben darf, kann er Dateien auch verschieben, umbenennen und beschreiben (Tags, Kommentare, Felder). Lassen Sie ihn nur dort schreiben, wo Sie das brauchen: Notizen und Dateien anderer können Text enthalten, der ihn in die Irre führen soll. Was er liest, geht an das Unternehmen, dessen Modell er nutzt.",
+    "fr": "Il ne peut rien supprimer ni partager. Là où il peut écrire, il peut aussi déplacer, renommer et décrire des fichiers (étiquettes, commentaires, champs). Ne le laissez écrire que là où c'est nécessaire : les notes et fichiers d'autres personnes peuvent contenir du texte destiné à le tromper. Ce qu'il lit est transmis à l'entreprise dont il utilise le modèle.",
+    "es": "No puede eliminar ni compartir nada. Donde puede escribir, también puede mover archivos, cambiarles el nombre y describirlos (etiquetas, comentarios, campos). Déjelo escribir solo donde lo necesite: las notas y archivos de otras personas pueden contener texto pensado para engañarlo. Lo que lee va a la empresa cuyo modelo usa."
   },
   "Which agent": {
     "nl": "Welke agent",

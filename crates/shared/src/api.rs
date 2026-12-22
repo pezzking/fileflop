@@ -1211,6 +1211,8 @@ pub enum LogKind {
     Purge,
     /// A new folder, text file, zip file, or what an unzip made.
     Made,
+    /// An agent described a file: tags, a comment, fields.
+    Described,
     LinkMade,
     LinkEnded,
     /// A file downloaded through a sharing link, by whoever had it.
@@ -1273,7 +1275,7 @@ impl LogKind {
         use LogKind::*;
         match self {
             SignIn | SignInFailed | SignInSlowed | SignOut | KeyRefused => LogGroup::SignIns,
-            Upload | Rename | Move | Copy | Trash | Restore | Purge | Made => LogGroup::Files,
+            Upload | Rename | Move | Copy | Trash | Restore | Purge | Made | Described => LogGroup::Files,
             Download => LogGroup::Downloads,
             LinkMade | LinkEnded | LinkUsed | Shared | ShareEnded => LogGroup::Links,
             People | Settings => LogGroup::Admin,
@@ -1299,6 +1301,7 @@ impl LogKind {
             Restore => t("Put back from the trash"),
             Purge => t("Deleted for good"),
             Made => t("Made"),
+            Described => t("Described a file"),
             LinkMade => t("Made a sharing link"),
             LinkEnded => t("Revoked a sharing link"),
             LinkUsed => t("Downloaded through a sharing link"),

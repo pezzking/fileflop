@@ -517,7 +517,7 @@ impl KeysView {
 /// The form of a new key: an agent's (what it may see, each thing with its own access) or a script's.
 fn key_form(ui: &mut Ui, v: &mut KeysView, places: &[Offer], may_pad: bool, look: &mut Option<(String, String)>, ops: &mut Vec<KeyOp>, pal: &Pal) {
     ui.label(RichText::new(if v.script { t("New API key") } else { t("Connect an agent") }).font(font(16.0)).color(pal.text));
-    small(ui, if v.script { t("For a script or program. For an AI agent, use \"Connect an agent\" instead.") } else { t("It can't delete, move or share anything. Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses.") }, pal);
+    small(ui, if v.script { t("For a script or program. For an AI agent, use \"Connect an agent\" instead.") } else { t("It can't delete or share anything. Where it may write it can also move, rename and describe files (tags, comments, fields). Let it write only where you need that: pads and files of others may hold text meant to mislead it. What it reads goes to the company whose model it uses.") }, pal);
     ui.add_space(8.0);
     if let Some(e) = &v.error {
         note(ui, e, true, pal);
@@ -725,7 +725,7 @@ impl FileflopApp {
                 if script {
                     crate::lang::t("For your own scripts and programs. A key works as you, without your password. It can't change your password, make keys or open the control panel.")
                 } else {
-                    crate::lang::t("Let an AI agent, such as Claude Code or Codex, read your pads and text files, or also change them and add files. You choose what it sees.")
+                    crate::lang::t("Let an AI agent, such as Claude Code or Codex, read your pads and text files, or also change, add and organise files. You choose what it sees.")
                 },
                 &pal,
             );

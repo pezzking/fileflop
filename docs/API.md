@@ -163,6 +163,9 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
 | Pads | `list_pads`, `read_pad`, `search_pads`, `create_pad`, `append_to_pad`, `edit_pad` |
 | Files, looking | `list_places`, `list_folder`, `read_file`, `find_files`, `search_files` |
 | Files, writing | `create_file`, `edit_file`, `write_file`, `upload_file` |
+| Files, organising | `create_folder`, `rename_file`, `move_file`, `copy_file` |
+| Files, looking closer | `file_details`, `read_document_text`, `list_comments`, `list_field_sets` |
+| Files, describing | `set_tags`, `add_comment`, `set_fields`; for an admin's key also `create_field_set` |
 
 - **A limited key** sees nothing but what you let it into, also through links, and is refused by the rest of the API. A folder
   that is renamed or removed is gone for the key: make a new one. A key for a script works at `/mcp` too and sees
@@ -174,11 +177,24 @@ codex mcp remove fileflop >/dev/null 2>&1; printf '\n[mcp_servers.fileflop]\nurl
 - **A read-only key** isn't offered the tools that write, and is refused them.
 - **Writing** never overwrites someone's change: `write_file` needs the `stamp` that `read_file` gave. Pads change live
   for everyone who has them open, and their history keeps the earlier text. Of a file an agent changes, the text of
-  before goes to the trash. No tool deletes, moves or shares.
+  before goes to the trash. No tool deletes or shares.
 - **Searching**: `search_files` and `search_pads` look for words. Where an admin set up search by meaning they also give a
   few that are about the same thing, marked `"by": "meaning"` (`GET /api/search` does with `&meaning=1`).
 - **Reading and changing only text**: text, Markdown and code files up to 2 MB. Not PDFs, office files or pictures, and
   not FTP, S3 or SMB storage.
+- **The text of documents**: `read_document_text` gives the text of a PDF, Word, Excel, PowerPoint or OpenDocument file, in
+  parts like `read_file` (`from_line`). A scanned PDF has none, and says so.
+- **Organising**: a taken name is refused, never replaced or numbered. A thing is moved inside one place only; `copy_file`
+  with `to_place` copies to the top of another place. A limited key must be allowed to write what it moves or copies and
+  the folder it goes to, and for a move or a new name also the folder it is in. A folder holding a part the key may only
+  read stays as it is.
+- **Describing**: `set_tags` takes `add` and `remove` (tags with commas between them), `add_comment` writes under your name,
+  `set_fields` fills a set of fields, one `Name = value` a line; fields that aren't named stay, and a wrong date, number or
+  choice is refused. An agent can't empty a field. The activity log says that a file was described and with which key,
+  not what was written.
+- **New fields**: `create_field_set` makes a set of fields for everyone, or adds fields to one that is there
+  (`Name | kind | choices`, one a line; the kinds: text, number, date, yes/no, choice). Only an admin's key without limits
+  that may write can do this. It never takes out, renames or changes a field that is there.
 - **Adding any file**: `upload_file` adds a new file of any kind (a PDF, a picture, a zip) where the key may write, and
   never replaces one: a taken name is refused. Up to 5 MB the agent may give the file in the call, as base64 (`base64`).
   For a bigger file it gives `path` and `size` (in bytes) and gets a one-time ticket, so the file doesn't pass through
