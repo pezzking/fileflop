@@ -61,6 +61,12 @@ impl InFlight {
     }
 }
 
+// Grow the continuation size with the folder. Aim for two balanced reads,
+// capped to bound the response size even for a 200,000-name snapshot.
+fn page_size(remaining: usize) -> usize {
+    if remaining <= 4000 { remaining } else { remaining.div_ceil(2).min(8000) }
+}
+
 struct Snapshot {
     dir: PathBuf,
     hidden: bool,
@@ -72,13 +78,27 @@ struct Snapshot {
     preview: InFlight,
     tail: InFlight,
     chunks: Vec<InFlight>,
+    pages: Vec<InFlight>,
     names: Vec<std::ffi::OsString>,
+}
+
+impl Snapshot {
+    fn cursors(&self, index: usize) -> Option<String> {
+        if index >= self.pages.len() {
+            None
+        } else if index % 2 == 0 && index + 1 < self.pages.len() {
+            Some(format!("{}~{index},{}~{}", self.id, self.id, index + 1))
+        } else {
+            Some(format!("{}~{index}", self.id))
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Cache {
     state: Mutex<(u64, VecDeque<Arc<Snapshot>>)>,
     active: AtomicUsize,
+    continued: Mutex<Option<Instant>>,
     scans: Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>,
 }
 
@@ -92,7 +112,9 @@ impl Drop for Active<'_> {
 
 impl Cache {
     pub fn busy(&self) -> bool {
+        // Keep index helpers off the disk between the preview and its follow-ups.
         self.active.load(Ordering::Relaxed) != 0
+            || self.continued.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|at| at.elapsed() < Duration::from_millis(250))
     }
 
     pub fn invalidate(&self, dirs: &[PathBuf], tree: Option<&Path>) {
@@ -163,6 +185,7 @@ impl Cache {
             preview: Default::default(),
             tail: Default::default(),
             chunks: Vec::new(),
+            pages: Vec::new(),
         };
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !same || state.0 != epoch || s.names.len() > MAX_NAMES {
@@ -171,6 +194,8 @@ impl Cache {
         s.id = crate::share::new_token();
         // Keep encrypted and plain twins together for deduplication.
         if s.names.len() > CHUNK && !s.has_twins {
+            let remaining = s.names.len() - FIRST;
+            s.pages.resize_with(remaining.div_ceil(page_size(remaining)), InFlight::default);
             s.chunks.resize_with((s.names.len() - FIRST).div_ceil(CHUNK), InFlight::default);
         }
         let s = Arc::new(s);
@@ -193,6 +218,11 @@ impl Cache {
         // the accumulated list, never splice together different directory versions.
         if !s.id.is_empty() && !s.chunks.is_empty() {
             match page {
+                Some("adaptive") => {
+                    batch.next = s.cursors(0);
+                    names = &names[..FIRST];
+                    flight = &s.preview;
+                }
                 Some("" | "chunks") => {
                     batch.next = Some(if page == Some("chunks") { format!("{}.0", s.id) } else { s.id.clone() });
                     names = &names[..FIRST];
@@ -204,7 +234,16 @@ impl Cache {
                     flight = &s.tail;
                 }
                 Some(cursor) => {
-                    if let Some((id, n)) = cursor.split_once('.') {
+                    if let Some((id, n)) = cursor.split_once('~') {
+                        if let Some(index) = n.parse::<usize>().ok().filter(|&i| id == s.id && i < s.pages.len()) {
+                            let size = page_size(names.len() - FIRST);
+                            let start = FIRST + index * size;
+                            names = &names[start..(start + size).min(names.len())];
+                            batch.append = true;
+                            batch.next = s.cursors(index + 1);
+                            flight = &s.pages[index];
+                        }
+                    } else if let Some((id, n)) = cursor.split_once('.') {
                         if let Some(index) = n.parse::<usize>().ok().filter(|&i| id == s.id && i < s.chunks.len()) {
                             let start = FIRST + index * CHUNK;
                             let end = (start + CHUNK).min(names.len());
@@ -224,6 +263,9 @@ impl Cache {
             model::deduplicate_twins(dir, &mut rows, |row| &row.0);
             rows
         });
+        if batch.next.is_some() {
+            *self.continued.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        }
         Ok(batch)
     }
 }
@@ -348,5 +390,15 @@ fn parallel_batches_preserve_order_and_do_not_lose_remainders() {
         for enabled in [false, true] {
             assert_eq!(parallel(&input, enabled, |part| part.to_vec()), input);
         }
+    }
+}
+
+#[test]
+fn adaptive_batches_cover_the_tail_with_bounded_round_trips() {
+    for (count, requests) in [(1001, 2), (4250, 2), (4251, 3), (10_000, 3), (16_251, 4), (200_000, 26)] {
+        let remaining: usize = count - FIRST;
+        let size = page_size(remaining);
+        assert!(size <= 8000);
+        assert_eq!(1 + remaining.div_ceil(size), requests);
     }
 }

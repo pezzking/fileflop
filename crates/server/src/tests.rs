@@ -2377,9 +2377,18 @@ fn the_server_lets_in_only_who_signed_in() {
         assert_eq!(chunks.about.unwrap(), combined.about);
         let invalid = page(&format!("{token}99999999999999999999999"));
         assert!(!invalid.append && invalid.next.is_none() && invalid.entries.len() == 10_000);
+        let preview = page("adaptive");
+        let (left, right) = preview.next.as_deref().unwrap().split_once(',').unwrap();
+        let second = page(right);
+        let first = page(left);
+        assert!(first.append && second.append && second.next.is_none());
+        assert_eq!(first.next.as_deref(), Some(right));
+        assert_eq!((preview.entries.len(), first.entries.len(), second.entries.len()), (250, 4875, 4875));
+        assert!(preview.entries.iter().chain(&first.entries).chain(&second.entries).map(|e| &e.path).eq(combined.entries.iter().map(|e| &e.path)));
+        assert!(preview.about.unwrap().into_iter().chain(first.about.unwrap()).chain(second.about.unwrap()).eq(combined.about));
         // A new name invalidates the cursor. Return a replacement, never a mismatched tail.
         std::fs::write(big.join("added.txt"), b"new").unwrap();
-        let replacement = page(&token);
+        let replacement = page(right);
         assert!(!replacement.append && replacement.next.is_none());
         assert_eq!(replacement.entries.len(), 10_001);
         std::fs::write(big.join("added.txt"), b"edited").unwrap();

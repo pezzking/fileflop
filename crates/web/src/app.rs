@@ -640,6 +640,50 @@ impl FolderPages {
     }
 }
 
+// Keep at most one out-of-order response. Consume the first as soon as it
+// arrives and ignore the sibling after a replacement or a failed request.
+#[derive(Default)]
+struct PagePair {
+    pages: FolderPages,
+    waiting: Option<Result<Page, String>>,
+    first_done: bool,
+    finished: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum PageStep {
+    Wait,
+    Preview,
+    Next(String),
+    Complete,
+}
+
+impl PagePair {
+    fn arrive(&mut self, second: bool, paired: bool, result: Result<Page, String>) -> Result<PageStep, String> {
+        if self.finished {
+            return Ok(PageStep::Wait);
+        }
+        if second && !self.first_done {
+            self.waiting = Some(result);
+            return Ok(PageStep::Wait);
+        }
+        // A terminal response or error retires both callbacks. If the second
+        // reply came early, merge it now without sorting an intermediate list.
+        self.finished = true;
+        let Some(mut next) = self.pages.add(result?) else { return Ok(PageStep::Complete) };
+        if paired && !second {
+            self.first_done = true;
+            let Some(reply) = self.waiting.take() else {
+                self.finished = false;
+                return Ok(PageStep::Preview);
+            };
+            let Some(after) = self.pages.add(reply?) else { return Ok(PageStep::Complete) };
+            next = after;
+        }
+        Ok(PageStep::Next(next))
+    }
+}
+
 /// The index of the whole place: what it is of (the place's id, hidden files shown), when it was asked for (while it
 /// is on its way), when it came, and since when it may be behind.
 #[derive(Default)]
@@ -2033,33 +2077,44 @@ impl FileflopApp {
         let with_about = self.about_wanted();
         let about = if with_about { "1" } else { "0" };
         let url = net::url("/api/list/page", &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("about", about), ("me", &net::page_name())]);
-        self.list_page(generation, asked, dir, url, "chunks".into(), FolderPages::default());
+        self.list_page(generation, asked, dir, url, "adaptive".into(), FolderPages::default());
     }
 
-    fn list_page(&self, generation: u64, asked: u64, dir: PathBuf, url: String, cursor: String, mut pages: FolderPages) {
-        self.get(format!("{url}&cursor={cursor}"), move |app, r: Result<Page, String>| {
-            if generation != app.generation || asked != app.lists_asked || app.place != Place::Files(dir.clone()) {
-                return;
-            }
-            let page = match r {
-                Ok(page) => page,
-                Err(e) => {
-                    if pages.shown > 0 { app.items.clear(); }
-                    return app.receive_list(generation, asked, dir, Err(e), None);
+    fn list_page(&self, generation: u64, asked: u64, dir: PathBuf, url: String, cursor: String, pages: FolderPages) {
+        let pair = Rc::new(RefCell::new(PagePair { pages, ..Default::default() }));
+        let (first, second) = cursor.split_once(',').map_or((cursor.as_str(), None), |(a, b)| (a, Some(b)));
+        let paired = second.is_some();
+        for (index, token) in std::iter::once(first).chain(second).enumerate() {
+            let (pair, dir, url) = (pair.clone(), dir.clone(), url.clone());
+            self.get(format!("{url}&cursor={token}"), move |app, result| {
+                if generation != app.generation || asked != app.lists_asked || app.place != Place::Files(dir.clone()) {
+                    return;
                 }
-            };
-            let Some(next) = pages.add(page) else {
-                let rows = pages.rows;
-                return app.receive_list(generation, asked, dir, Ok(rows.entries), rows.about);
-            };
-            // Double the preview between sorts. Only a complete listing may prune
-            // selections, populate the tree or decide that an address is missing.
-            let rows = &pages.rows;
-            if rows.entries.len() >= 2 * pages.shown && app.preview_list(&dir, rows, pages.shown > 0) {
-                pages.shown = rows.entries.len();
-            }
-            app.list_page(generation, asked, dir, url, next, pages);
-        });
+                let mut pair = pair.borrow_mut();
+                let step = pair.arrive(index == 1, paired, result);
+                let pages = &mut pair.pages;
+                match step {
+                    Ok(PageStep::Wait) => return,
+                    Ok(PageStep::Complete) => {
+                        let rows = std::mem::take(&mut pages.rows);
+                        return app.receive_list(generation, asked, dir, Ok(rows.entries), rows.about);
+                    }
+                    Err(e) => {
+                        if pages.shown > 0 { app.items.clear(); }
+                        return app.receive_list(generation, asked, dir, Err(e), None);
+                    }
+                    _ => {}
+                }
+                // Only a complete listing may prune selections or populate the tree.
+                let rows = &pages.rows;
+                if rows.entries.len() >= 2 * pages.shown && app.preview_list(&dir, rows, pages.shown > 0) {
+                    pages.shown = rows.entries.len();
+                }
+                if let Ok(PageStep::Next(next)) = step {
+                    app.list_page(generation, asked, dir, url, next, std::mem::take(pages));
+                }
+            });
+        }
     }
 
     fn preview_list(&mut self, dir: &Path, first: &Page, growing: bool) -> bool {
@@ -3740,6 +3795,33 @@ mod tests {
     fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
         Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    #[test]
+    fn parallel_pages_wait_for_the_first_and_stop_after_replacement() {
+        use super::{Page, PagePair, PageStep};
+        let page = |name, next: Option<&str>| Ok(Page {
+            entries: vec![entry(name, false, 1)], append: true, next: next.map(String::from), ..Default::default()
+        });
+        for reverse in [false, true] {
+            let mut pair = PagePair::default();
+            let first = page("/a", Some("b"));
+            let second = page("/b", Some("c,d"));
+            if reverse {
+                assert_eq!(pair.arrive(true, true, second), Ok(PageStep::Wait));
+                assert_eq!(pair.arrive(false, true, first), Ok(PageStep::Next("c,d".into())));
+            } else {
+                assert_eq!(pair.arrive(false, true, first), Ok(PageStep::Preview));
+                assert_eq!(pair.arrive(true, true, second), Ok(PageStep::Next("c,d".into())));
+            }
+            assert_eq!(pair.pages.rows.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        }
+        let mut pair = PagePair::default();
+        assert_eq!(pair.arrive(false, true, Ok(Page::default())), Ok(PageStep::Complete));
+        assert_eq!(pair.arrive(true, true, Err("late".into())), Ok(PageStep::Wait));
+        let mut pair = PagePair::default();
+        assert_eq!(pair.arrive(true, true, Err("failed".into())), Ok(PageStep::Wait));
+        assert_eq!(pair.arrive(false, true, page("/a", Some("b"))), Err("failed".into()));
     }
 
     #[test]
