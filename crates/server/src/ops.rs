@@ -85,26 +85,38 @@ pub fn place_new(tmp: &Path, to: &Path) -> Result<bool, String> {
     }
 }
 
-/// `place_new` without second names (or across disks): an empty file is made at `to` only when nothing is
-/// there, then `tmp` is renamed over that one, or copied into it.
+// Copy across volumes under a reserved, invisible name. Publish only a
+// complete file, with an exclusive rename where links aren't available.
 pub(crate) fn place_new_unlinked(tmp: &Path, to: &Path) -> Result<bool, String> {
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(to) {
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
-        Err(e) => return Err(err(e)),
-    }
-    if std::fs::rename(tmp, to).is_ok() {
-        return Ok(true);
-    }
-    match std::fs::copy(tmp, to) {
-        Ok(_) => {
+    let beside = to.with_file_name(format!("{}{}", model::SAVING_PREFIX, crate::share::new_token()));
+    let mut input = std::fs::File::open(tmp).map_err(err)?;
+    let mut out = std::fs::File::create_new(&beside).map_err(err)?;
+    let result = (|| -> std::io::Result<()> {
+        let expected = input.metadata()?.len();
+        if std::io::copy(&mut input, &mut out)? != expected {
+            return Err(std::io::Error::other("The file changed while being copied."));
+        }
+        out.sync_all()?;
+        drop(out);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            use rustix::fs::{renameat_with, RenameFlags, CWD};
+            match renameat_with(CWD, &beside, CWD, to, RenameFlags::NOREPLACE) {
+                Ok(()) => return Ok(()),
+                Err(rustix::io::Errno::EXIST) => return Err(std::io::ErrorKind::AlreadyExists.into()),
+                Err(_) => {}
+            }
+        }
+        std::fs::hard_link(&beside, to)
+    })();
+    let _ = std::fs::remove_file(beside);
+    match result {
+        Ok(()) => {
             let _ = std::fs::remove_file(tmp);
             Ok(true)
         }
-        Err(e) => {
-            let _ = std::fs::remove_file(to);
-            Err(err(e))
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(err(e)),
     }
 }
 

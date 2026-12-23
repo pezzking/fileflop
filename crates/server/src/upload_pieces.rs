@@ -6,9 +6,8 @@
 //!
 //! The unfinished bytes are kept in Fileflop's own folder `<data>/parts/<person>/<id>`, with a note beside it
 //! (`<id>.json`: place, folder, name, size, changed, started), never in a home or a section, so they are never
-//! listed, searched, shared or synced. For an encrypted place they are kept readable there and the file is
-//! encrypted only when whole, while it is put in place; the readable part is removed right after, also when
-//! that fails. Every route checks the place, the upload right and the folder as an upload does, at the start
+//! listed, searched, shared or synced. For an encrypted place each piece is sealed independently before its offset is committed.
+//! The final file is assembled as a stream. Every route checks the place, the upload right and the folder as an upload does, at the start
 //! and again at the finish. An id is one person's: another's is answered as one that isn't there. What is
 //! held counts against the place's quota and the disk. At most `MOST_EACH` per person; untouched for
 //! `UNTOUCHED` they are removed (at the start of the server and every hour).
@@ -69,6 +68,10 @@ struct Note {
     /// The page wants no notes in the finish's answer (as `notes=no` of an upload).
     #[serde(default)]
     no_notes: bool,
+    #[serde(default)]
+    digest: String,
+    #[serde(default)]
+    sealed: bool,
 }
 
 /// What `start` is asked: where, what, how big.
@@ -81,6 +84,7 @@ pub(crate) struct Ask {
     pub size: u64,
     pub changed: u64,
     pub no_notes: bool,
+    pub digest: String,
 }
 
 // ───────────────────────── where they are kept ─────────────────────────
@@ -114,7 +118,12 @@ fn read_note(dir: &Path, id: &str) -> Option<Note> {
 
 /// The bytes there are of an upload.
 fn have_of(dir: &Path, id: &str) -> Option<u64> {
-    std::fs::metadata(dir.join(id)).ok().filter(|m| m.is_file()).map(|m| m.len())
+    let part = dir.join(id);
+    let md = part.metadata().ok()?;
+    if md.is_dir() {
+        return crate::store::own_json::<u64>(&part.join("offset")).ok();
+    }
+    md.is_file().then_some(md.len())
 }
 
 /// Every unfinished upload of a person, with its note.
@@ -135,6 +144,7 @@ use reservations::held_for;
 
 fn remove(dir: &Path, id: &str) {
     let _ = std::fs::remove_file(dir.join(id));
+    let _ = std::fs::remove_dir_all(dir.join(id));
     let _ = std::fs::remove_file(note_path(dir, id));
     let _ = std::fs::remove_file(dir.join(format!("{id}.sealing")));
     reservations::removed(dir, id);
@@ -157,6 +167,11 @@ struct Slot {
 type Slots = Mutex<HashMap<String, Arc<Mutex<Slot>>>>;
 static SLOTS: std::sync::LazyLock<Slots> = std::sync::LazyLock::new(Default::default);
 static DONE: std::sync::LazyLock<Mutex<HashMap<String, (Instant, OpResult)>>> = std::sync::LazyLock::new(Default::default);
+
+#[cfg(test)]
+pub(crate) fn forget_receipt(user: &User, id: &str) {
+    DONE.lock().unwrap().remove(&key(user, id));
+}
 
 fn key(user: &User, id: &str) -> String {
     format!("{}/{id}", user.id)
@@ -260,7 +275,7 @@ fn number(req: &Request, name: &str) -> Result<u64, Answer> {
 
 pub fn start(req: Request, app: &App, user: &User) {
     let r = (|| {
-        let ask = Ask { root: q(&req, "root"), dir: q(&req, "dir"), name: q(&req, "name"), sub: q(&req, "sub"), size: number(&req, "size")?, changed: q(&req, "changed").parse().unwrap_or(0), no_notes: q(&req, "notes") == "no" };
+        let ask = Ask { digest: q(&req, "sha256"), root: q(&req, "root"), dir: q(&req, "dir"), name: q(&req, "name"), sub: q(&req, "sub"), size: number(&req, "size")?, changed: q(&req, "changed").parse().unwrap_or(0), no_notes: q(&req, "notes") == "no" };
         if !q(&req, "into").is_empty() {
             return Err(bad("Pasted files go up in one piece."));
         }
@@ -284,13 +299,18 @@ pub(crate) fn begin(app: &App, user: &User, ask: Ask) -> Result<Held, Answer> {
         shown.push(part.trim());
     }
     // Asked before anything arrives: a name that can't be there, or an encrypted place without a key.
-    crate::sealed::target(&shown.join(ask.name.trim())).map_err(bad)?;
+    let like = crate::sealed::target(&shown.join(ask.name.trim())).map_err(bad)?;
+    let sealed = crate::model::is_sealed_name(&like);
+    if !ask.digest.is_empty() && (ask.digest.len() != 64 || !ask.digest.bytes().all(|c| c.is_ascii_hexdigit())) {
+        return Err(bad("Invalid SHA-256 digest."));
+    }
     let dir = person_dir(user)?;
     let all = reservations::starting(&dir);
-    let same = all.iter().find(|(_, n)| n.root == ask.root && n.dir == ask.dir && n.name == ask.name && n.sub == ask.sub && n.size == ask.size && n.changed == ask.changed);
+    let same = all.iter().find(|(_, n)| n.root == ask.root && n.dir == ask.dir && n.name == ask.name && n.sub == ask.sub && n.size == ask.size && n.changed == ask.changed && n.digest == ask.digest && n.sealed == sealed);
     if let Some((id, _)) = same {
         if let Some(have) = have_of(&dir, id) {
             room_for(app, &p, held_for(&dir, &ask.root, id), ask.size, ask.size.saturating_sub(have))?;
+            if have > 0 { crate::performance::RESUMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
             return Ok(Held { id: id.clone(), have });
         }
     }
@@ -306,8 +326,13 @@ pub(crate) fn begin(app: &App, user: &User, ask: Ask) -> Result<Held, Answer> {
     let room = |e: std::io::Error| problem(500, &format!("The server has no room to work: {e}"));
     std::fs::create_dir_all(&dir).map_err(room)?;
     let id = new_id();
-    std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&id)).map_err(room)?;
-    let note = Note { root: ask.root, dir: ask.dir, name: ask.name, sub: ask.sub, size: ask.size, changed: ask.changed, started: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), no_notes: ask.no_notes };
+    if !valid_id(&id) { return Err(problem(500, "Could not allocate an upload ID.")); }
+    if sealed {
+        std::fs::create_dir(dir.join(&id)).map_err(room)?;
+    } else {
+        std::fs::File::create_new(dir.join(&id)).map_err(room)?;
+    }
+    let note = Note { sealed, digest: ask.digest, root: ask.root, dir: ask.dir, name: ask.name, sub: ask.sub, size: ask.size, changed: ask.changed, started: SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), no_notes: ask.no_notes };
     if let Err(e) = crate::store::write_own_json(&note_path(&dir, &id), &note) {
         remove(&dir, &id);
         return Err(problem(500, &format!("The server has no room to work: {e}")));
@@ -319,7 +344,11 @@ pub fn piece(mut req: Request, app: &App, user: &User) {
     let r = (|| {
         let (id, at) = (q(&req, "id"), number(&req, "at")?);
         let said = req.body_length().map(|n| n as u64);
-        add(app, user, &id, at, said, req.as_reader())
+        let mut transfer = crate::performance::UPLOAD.start();
+        let held = add(app, user, &id, at, said, req.as_reader())?;
+        transfer.bytes = held.have.saturating_sub(at);
+        transfer.complete = true;
+        Ok(held)
     })();
     match r {
         Ok(held) => crate::http::respond(req, http::json(&held)),
@@ -345,11 +374,44 @@ pub(crate) fn add(app: &App, user: &User, id: &str, at: u64, said: Option<u64>, 
         return Err(bad(TOO_MUCH));
     }
     // Still the person's place, and still allowed (an admin may have taken the right away meanwhile).
-    let (p, _) = api::upload_target(app, user, &note.root, &note.dir, &note.name)?;
+    let (p, top) = api::upload_target(app, user, &note.root, &note.dir, &note.name)?;
+    let like = crate::sealed::target(&top.join(note.name.trim())).map_err(bad)?;
+    if crate::model::is_sealed_name(&like) != note.sealed {
+        return Err(problem(422, "Encryption settings changed. Restart the upload."));
+    }
     let coming = said.unwrap_or(left);
     let total = have.saturating_add(coming);
     let _piece = reservations::reserve(&dir, &note.root, id, total, &turn, |others| room_for(app, &p, others, total, coming))?;
     let room = |e: std::io::Error| problem(500, &format!("The server has no room to work: {e}"));
+    if note.sealed {
+        let folder = dir.join(id);
+        let tmp = folder.join(format!("pending-{}", turn.turn));
+        let result = (|| {
+            let mut out = crate::sealed::create(&tmp, &like).map_err(|e| problem(500, &e))?;
+            let mut take = body.take(coming.saturating_add(1));
+            let mut buffer = vec![0; 256 * 1024];
+            let mut got = 0;
+            loop {
+                let n = take.read(&mut buffer).map_err(|_| bad("The piece was interrupted."))?;
+                if n == 0 { break; }
+                got += n as u64;
+                if got > coming { return Err(bad(TOO_MUCH)); }
+                if !turn.while_mine(|| {}) { return Err(gone()); }
+                out.write_all(&buffer[..n]).map_err(room)?;
+            }
+            if said.is_some_and(|s| s != got) { return Err(bad("The piece was interrupted.")); }
+            out.finish_kept().map_err(room)?;
+            let mut committed = Ok(());
+            if !turn.while_mine(|| {
+                committed = std::fs::rename(&tmp, folder.join(at.to_string())).map_err(room)
+                    .and_then(|_| crate::store::write_own_json(&folder.join("offset"), &(at + got)).map_err(|e| problem(500, &e)));
+            }) { return Err(gone()); }
+            committed?;
+            Ok(Held { id: id.into(), have: at + got })
+        })();
+        let _ = std::fs::remove_file(tmp);
+        return result;
+    }
     let mut f = std::fs::OpenOptions::new().append(true).open(dir.join(id)).map_err(|_| gone())?;
     let mut buf = vec![0u8; 256 * 1024];
     let mut got = 0u64;
@@ -416,6 +478,12 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
             return Ok(r.clone());
         }
     }
+    let receipt = crate::store::parts_dir().join(".completed").join(format!("{}-{id}", user.id));
+    if receipt.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < REMEMBERED) {
+        if let Some(result) = crate::store::own_json::<Option<OpResult>>(&receipt).map_err(|e| problem(500, &e))? {
+            return Ok(result);
+        }
+    }
     let note = read_note(&dir, id).ok_or_else(gone)?;
     let turn = Turn::take(&k, true)?;
     let have = have_of(&dir, id).ok_or_else(gone)?;
@@ -435,57 +503,79 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
     let name = note.name.trim();
     let like = crate::sealed::target(&into.join(name)).map_err(bad)?;
     let part = dir.join(id);
-    let placed = if crate::model::is_sealed_name(&like) {
-        if crate::store::disk_of(&dir).is_some_and(|d| note.size > d.free) {
-            return Err(problem(507, NO_DISK));
-        }
-        let sealing = dir.join(format!("{id}.sealing"));
-        let sealed = seal(&part, &sealing, &like, &turn);
-        // The readable part goes right after, also when encrypting failed. (The note stays until the file is in
-        // place: a finish asked again meanwhile waits for this one, rather than finding nothing.)
-        let _ = std::fs::remove_file(&part);
-        if let Err(e) = sealed {
-            remove(&dir, id);
+    if note.sealed != crate::model::is_sealed_name(&like) {
+        return Err(problem(422, "Encryption settings changed. Restart the upload."));
+    }
+    let sealing = dir.join(format!("{id}.sealing"));
+    if note.sealed || !note.digest.is_empty() {
+        if let Err(e) = verify(&part, &sealing, &like, &turn, &note) {
+            if e.status_code().0 == 422 {
+                crate::performance::VERIFY_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                remove(&dir, id);
+            } else {
+                // A full disk or temporary key failure must not discard committed pieces.
+                let _ = std::fs::remove_file(&sealing);
+            }
             return Err(e);
         }
-        let made = crate::ops::place_written(&sealing, &into, name);
-        if made.is_err() {
-            remove(&dir, id);
-        }
-        made
-    } else {
-        crate::ops::place_written(&part, &into, name)
-    };
-    let made = placed.map_err(|e| problem(500, &e))?;
+    }
+    let source = if note.sealed { &sealing } else { &part };
+    let made = crate::ops::place_written(source, &into, name).map_err(|e| problem(500, &e))?;
     crate::room::came_in(&p.base, note.size);
+    let result = api::uploaded(app, user, page, &p, &into, &made, made_in, !note.no_notes);
+    // Keep a small restart-safe acknowledgement, without a copy of the folder's metadata.
+    let ack = OpResult { text: result.text.clone(), problems: Vec::new(), select: result.select.clone(), meta: Default::default() };
+    let saved = crate::store::write_own_json(&receipt, &ack);
+    DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(k.clone(), (Instant::now(), result.clone()));
     remove(&dir, id);
     drop(turn);
     SLOTS.lock().unwrap_or_else(|e| e.into_inner()).remove(&k);
-    let result = api::uploaded(app, user, page, &p, &into, &made, made_in, !note.no_notes);
-    DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(k, (Instant::now(), result.clone()));
+    if saved.is_err() { eprintln!("fileflop: could not persist an upload receipt"); }
     Ok(result)
 }
 
-/// Encrypts the readable part into `sealing`, as the file `like` will be.
-fn seal(part: &Path, sealing: &Path, like: &Path, turn: &Turn) -> Result<(), Answer> {
-    let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
-    let mut from = std::fs::File::open(part).map_err(|_| gone())?;
-    let mut w = crate::sealed::create(sealing, like).map_err(room)?;
-    let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        let n = match from.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(room(e.to_string())),
+/// Check the plaintext digest as we assemble sealed pieces, or read the plain upload once.
+fn verify(part: &Path, sealing: &Path, like: &Path, turn: &Turn, note: &Note) -> Result<(), Answer> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let mut out = if note.sealed {
+        if crate::store::disk_of(part).is_some_and(|d| note.size > d.free) { return Err(problem(507, NO_DISK)); }
+        Some(crate::sealed::create(sealing, like).map_err(|e| problem(500, &e))?)
+    } else { None };
+    let mut buf = vec![0; 256 * 1024];
+    let mut at = 0;
+    let damaged = || problem(422, "Upload verification failed. Choose the file again.");
+    while at < note.size {
+        let mut reader: Box<dyn Read> = if note.sealed {
+            let (f, len) = crate::sealed::own_open(&part.join(at.to_string())).map_err(|e| match e {
+                crate::sealed::NotOpened::Broken | crate::sealed::NotOpened::Plain => damaged(),
+                _ => problem(500, "Could not read the encrypted upload. Try again later."),
+            })?;
+            if !matches!(f, crate::sealed::AnyFile::Sealed(_)) || len == 0 { return Err(damaged()); }
+            Box::new(f)
+        } else {
+            Box::new(std::fs::File::open(part).map_err(|_| gone())?)
         };
-        w.write_all(&buf[..n]).map_err(|e| room(e.to_string()))?;
-        // (Dropped meanwhile: stopped.)
-        if !turn.while_mine(|| {}) {
-            return Err(gone());
+        let before = at;
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| match e.kind() {
+                std::io::ErrorKind::InvalidData => damaged(),
+                _ => problem(500, "Could not read the upload. Try again later."),
+            })?;
+            if n == 0 { break; }
+            if !turn.while_mine(|| {}) { return Err(gone()); }
+            at += n as u64;
+            if at > note.size { return Err(damaged()); }
+            if !note.digest.is_empty() { hash.update(&buf[..n]); }
+            if let Some(w) = &mut out { w.write_all(&buf[..n]).map_err(|e| problem(500, &e.to_string()))?; }
         }
+        if at == before || !note.sealed && at != note.size { return Err(damaged()); }
     }
-    w.finish().map_err(|e| room(e.to_string()))
+    if !note.digest.is_empty() && !note.digest.eq_ignore_ascii_case(&format!("{:x}", hash.finalize())) {
+        return Err(damaged());
+    }
+    if let Some(w) = out { w.finish_kept().map_err(|e| problem(500, &e.to_string()))?; }
+    Ok(())
 }
 
 pub fn drop_it(req: Request, _app: &App, user: &User) {
@@ -516,6 +606,12 @@ pub fn clean(now: SystemTime) -> usize {
     let age = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().map(|t| now.duration_since(t).unwrap_or_default());
     for person in people.flatten() {
         let dir = person.path();
+        if person.file_name() == ".completed" {
+            for item in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if age(&item.path()).is_some_and(|a| a >= REMEMBERED) { let _ = std::fs::remove_file(item.path()); }
+            }
+            continue;
+        }
         if !dir.is_dir() {
             continue;
         }
@@ -539,10 +635,11 @@ pub fn clean(now: SystemTime) -> usize {
             }
             // (Something of before half made, or not Fileflop's: only once it is a while old, as a note is
             // written beside first and then put in place.)
-            let whole = valid_id(&id) && bytes.is_file() && note.is_file();
+            let whole = valid_id(&id) && (bytes.is_file() || bytes.is_dir()) && note.is_file();
             let untouched = [age(&bytes), age(&note)].into_iter().flatten().min().unwrap_or_default();
             if whole && untouched >= UNTOUCHED || !whole && (bytes.exists() || note.exists()) && untouched >= SEALING_LEFT {
                 let _ = std::fs::remove_file(&bytes);
+                if valid_id(&id) { let _ = std::fs::remove_dir_all(&bytes); }
                 let _ = std::fs::remove_file(&note);
                 reservations::removed(&dir, &id);
                 gone += 1;

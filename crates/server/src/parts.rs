@@ -11,9 +11,13 @@ use tiny_http::{Header, Method, Request, Response, StatusCode};
 /// What marks this file as it is now (an `ETag`): another once it is written again.
 pub fn mark(path: &Path) -> Option<String> {
     let md = std::fs::metadata(path).ok()?;
+    mark_of(&md)
+}
+
+pub fn mark_of(md: &std::fs::Metadata) -> Option<String> {
     let at = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
     #[cfg(unix)]
-    let file = std::os::unix::fs::MetadataExt::ino(&md);
+    let file = std::os::unix::fs::MetadataExt::ino(md);
     #[cfg(not(unix))]
     let file = 0;
     Some(format!("\"{:x}-{at:x}-{file:x}\"", md.len()))
@@ -104,19 +108,23 @@ pub fn send<R: Read + Seek + Send + 'static>(req: Request, mut from: R, len: u64
                 if from.seek(SeekFrom::Start(first)).is_err() {
                     return crate::http::respond(req, crate::http::problem(500, "This file couldn't be read."));
                 }
+                crate::performance::RANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 status = 206;
                 sent = last - first + 1;
                 headers.push(header("Content-Range", &format!("bytes {first}-{last}/{len}")));
             }
         }
     }
-    let whole = Whole { from, left: sent, to: req.remote_addr().copied() };
+    let mut transfer = crate::performance::DOWNLOAD.start();
+    transfer.complete = sent == 0 || *req.method() == Method::Head;
+    let whole = Whole { transfer, from, left: sent, to: req.remote_addr().copied() };
     // (The length is always said: the library would leave it out of longer answers.)
     crate::http::respond(req, Response::new(StatusCode(status), headers, whole, Some(sent as usize), None).with_chunked_threshold(usize::MAX));
 }
 
 /// Reads exactly as much as was said. When there is less, the connection ends, and so does the download.
 struct Whole<R> {
+    transfer: crate::performance::Transfer,
     from: R,
     left: u64,
     to: Option<SocketAddr>,
@@ -131,6 +139,8 @@ impl<R: Read> Read for Whole<R> {
         match self.from.read(&mut buf[..most]) {
             Ok(n) if n > 0 => {
                 self.left -= n as u64;
+                self.transfer.bytes += n as u64;
+                self.transfer.complete = self.left == 0;
                 Ok(n)
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Err(e),

@@ -807,18 +807,20 @@ fn file(req: Request, app: &App, user: &User) {
     };
     if path.is_dir() {
         // A folder is handed out as a zip file, sent while it is made.
-        return crate::download::send_zip(req, &format!("{name}.zip"), &[ops::ZipItem { path, within, hidden }], None);
+        let Some(req) = crate::download::archive::resume(req, app, user) else { return };
+        let root = q(&req, "root");
+        let paths = vec![q(&req, "path")];
+        return crate::download::archive::send(req, user, root, paths, format!("{name}.zip"), vec![ops::ZipItem { path, within, hidden }], None);
     }
-    let mark = crate::parts::mark(&path);
     match q(&req, "mode").as_str() {
         "inline" => send_inline(req, &path, &name),
         "raw" => match sealed::open_any(&path) {
-            Ok((f, len)) => crate::parts::send(req, f, len, mark, vec![header("Content-Type", "application/octet-stream"), header("Cache-Control", "private, no-cache")]),
+            Ok((f, len)) => { let mark = f.mark(); crate::parts::send(req, f, len, mark, vec![header("Content-Type", "application/octet-stream"), header("Cache-Control", "private, no-cache")]) },
             Err(e) => respond(req, unread(e)),
         },
         // (Why an encrypted file can't be opened is said in words, not as a page that says it isn't there.)
         _ => match sealed::open_any(&path) {
-            Ok((f, len)) => crate::share::send_from(req, f, len, mark, &name),
+            Ok((f, len)) => { let mark = f.mark(); crate::share::send_from(req, f, len, mark, &name) },
             Err(e) => respond(req, unread(e)),
         },
     }
@@ -1394,6 +1396,7 @@ pub(crate) fn put_upload(app: &App, p: &Place, dir: &Path, name: &str, body: &mu
     let scratch = Scratch::new()?;
     let tmp = scratch.0.join("upload");
     let room = |e: String| problem(500, &format!("The server has no room to work: {e}"));
+    let mut transfer = crate::performance::UPLOAD.start();
     let mut w = sealed::create(&tmp, &like).map_err(room)?;
     let left = room_for_upload(app, p, said)?;
     if let Some((left, limit)) = left {
@@ -1414,6 +1417,8 @@ pub(crate) fn put_upload(app: &App, p: &Place, dir: &Path, name: &str, body: &mu
     }
     crate::room::came_in(&p.base, n);
     let made = ops::place_written(&tmp, dir, name.trim()).map_err(|e| problem(500, &e))?;
+    transfer.bytes = n;
+    transfer.complete = true;
     Ok((made, n))
 }
 

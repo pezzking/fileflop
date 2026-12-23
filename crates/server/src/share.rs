@@ -160,9 +160,8 @@ pub fn attachment(name: &str) -> String {
 
 pub fn send_file(req: Request, path: &Path, name: &str) {
     // (A sealed file is sent as its content.)
-    let mark = crate::parts::mark(path);
     match crate::sealed::open_any(path) {
-        Ok((file, len)) => send_from(req, file, len, mark, name),
+        Ok((file, len)) => { let mark = file.mark(); send_from(req, file, len, mark, name) },
         Err(_) => not_found(req),
     }
 }

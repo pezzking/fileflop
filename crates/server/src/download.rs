@@ -5,6 +5,15 @@
 //!
 //! Also here: zip files sent as they are made (`send_zip`), for folder downloads too.
 
+pub(crate) mod archive;
+
+pub fn watch_archives() {
+    let _ = std::thread::Builder::new().name("fileflop-archives".into()).spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(60));
+        archive::clean();
+    });
+}
+
 use crate::accounts::User;
 use crate::api::{need, place_and_path, rights, Place, NO_DOWNLOAD};
 use crate::http::{self, json, problem, read_json, respond, Answer, App};
@@ -170,6 +179,7 @@ pub fn prepare(mut req: Request, app: &App, user: &User) {
 /// `GET /api/ticket/<ticket>`: the download, once. A ticket that is unknown, used, too old or of another
 /// session is "not there".
 pub fn redeem(req: Request, app: &App, user: &User, id: &str) {
+    let Some(req) = archive::resume(req, app, user) else { return };
     let ticket = TICKETS.lock().unwrap().remove(id);
     let session = http::session_of(&req);
     let Some(t) = ticket.filter(|t| t.made.elapsed() < TICKET_LIFE && t.user == user.id && Some(&t.session) == session.as_ref()) else {
@@ -191,7 +201,7 @@ pub fn redeem(req: Request, app: &App, user: &User, id: &str) {
         return crate::share::send_file(req, &things[0].1, &t.name);
     }
     let items: Vec<ZipItem> = things.into_iter().map(|(p, path)| ZipItem { hidden: !p.lent(), path, within: p.folder }).collect();
-    send_zip(req, &t.name, &items, t.password.as_deref());
+    archive::send(req, user, t.root, t.paths, t.name, items, t.password);
 }
 
 /// Hands out a zip of `items` while it is made: it starts at once, and nothing is kept on disk. Should
@@ -216,7 +226,7 @@ fn zip_now(req: Request, name: &str, items: &[ZipItem], password: Option<&str>) 
     if out.write_all(head.as_bytes()).and_then(|_| out.flush()).is_err() || head_only {
         return;
     }
-    let mut body = Pieces { out, buf: Vec::with_capacity(PIECE), framed: pieces };
+    let mut body = Pieces { transfer: crate::performance::DOWNLOAD.start(), out, buf: Vec::with_capacity(PIECE), framed: pieces };
     match ops::zip_stream(items, &mut body, password) {
         Ok(_) => body.end(),
         Err(e) => {
@@ -228,6 +238,7 @@ fn zip_now(req: Request, name: &str, items: &[ZipItem], password: Option<&str>) 
 
 /// What a zip is written into: the answer, in pieces ("chunked").
 struct Pieces {
+    transfer: crate::performance::Transfer,
     out: Box<dyn Write + Send>,
     buf: Vec<u8>,
     framed: bool,
@@ -245,15 +256,15 @@ impl Pieces {
         } else {
             self.out.write_all(&self.buf)?;
         }
+        self.transfer.bytes += self.buf.len() as u64;
         self.buf.clear();
         self.out.flush()
     }
 
     /// The whole zip went out: the last piece, and the mark of the end.
     fn end(mut self) {
-        if self.send().is_ok() && self.framed {
-            let _ = self.out.write_all(b"0\r\n\r\n").and_then(|_| self.out.flush());
-        }
+        self.transfer.complete = self.send().is_ok()
+            && (!self.framed || self.out.write_all(b"0\r\n\r\n").and_then(|_| self.out.flush()).is_ok());
     }
 
     /// It didn't: instead of the mark of the end, a piece that can't be read, so the browser drops the
@@ -322,20 +333,20 @@ mod tests {
                 Ok(())
             }
         }
-        let mut p = Pieces { out: Box::new(Into(out.clone())), buf: Vec::new(), framed: true };
+        let mut p = Pieces { transfer: crate::performance::DOWNLOAD.start(), out: Box::new(Into(out.clone())), buf: Vec::new(), framed: true };
         p.write_all(b"hello").unwrap();
         p.send().unwrap();
         p.write_all(b"more").unwrap();
         p.fail();
         assert_eq!(&*out.lock().unwrap(), b"5\r\nhello\r\nstop\r\n");
-        let mut p = Pieces { out: Box::new(Into(out.clone())), buf: Vec::new(), framed: true };
+        let mut p = Pieces { transfer: crate::performance::DOWNLOAD.start(), out: Box::new(Into(out.clone())), buf: Vec::new(), framed: true };
         out.lock().unwrap().clear();
         p.write_all(b"abc").unwrap();
         p.end();
         assert_eq!(&*out.lock().unwrap(), b"3\r\nabc\r\n0\r\n\r\n");
         // Without pieces (HTTP/1.0) a failure adds nothing: the connection just ends.
         out.lock().unwrap().clear();
-        let mut p = Pieces { out: Box::new(Into(out.clone())), buf: Vec::new(), framed: false };
+        let mut p = Pieces { transfer: crate::performance::DOWNLOAD.start(), out: Box::new(Into(out.clone())), buf: Vec::new(), framed: false };
         p.write_all(b"abc").unwrap();
         p.send().unwrap();
         p.fail();

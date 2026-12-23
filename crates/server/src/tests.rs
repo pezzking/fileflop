@@ -3470,6 +3470,17 @@ fn downloads_stream_and_encrypt(port: u16, root: &std::path::Path, home: &str, s
     let names: Vec<String> = zip_contents(&body).into_iter().map(|(n, _)| n).collect();
     assert_eq!(names, ["Enc/", "Enc/Sub/", "Enc/Sub/Deeper/", "Enc/Sub/Deeper/three.bin", "Enc/Sub/two.txt", "Enc/one.txt"]);
 
+    // The browser opts into a bounded ZIP snapshot. A second request reads the
+    // same bytes, even though building the archive again could change them.
+    let resume = format!("/api/file?root={home}&path=/Enc&mode=download&resume=1");
+    let (status, head, zip) = ask(port, "GET", &resume, &me, b"");
+    assert_eq!(status, 200);
+    assert!(head.contains("Accept-Ranges: bytes") && head.contains("Content-Length:"), "{head}");
+    assert_eq!(zip_contents(&zip).len(), 6);
+    let (status, _, tail) = ask(port, "GET", &resume, &[("Cookie", session), ("Range", "bytes=17-")], b"");
+    assert_eq!(status, 206);
+    assert_eq!(tail, &zip[17..]);
+
     // The default password: checked, kept in a file of its own that only Fileflop reads, never sent back.
     let set = |pw: Option<&str>| ask(port, "POST", "/api/prefs/zip-password", &admin, serde_json::to_string(&fileflop_shared::api::ZipPasswordSet { password: pw.map(String::from) }).unwrap().as_bytes());
     let (status, _, body) = said(set(Some("short")));
@@ -3530,6 +3541,17 @@ fn downloads_stream_and_encrypt(port: u16, root: &std::path::Path, home: &str, s
     assert_eq!(files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Enc/Sub/Deeper/three.bin", "Enc/Sub/two.txt", "Enc/one.txt"]);
     assert_eq!(files[2].1, b"ONE");
     assert_eq!(said(fetch(session, &r.ticket)).0, 404, "a ticket works once");
+
+    let (_, prepared, _) = ready(&admin, asking(&["/Enc"], Some(true), r#""Mine""#));
+    let resume = format!("/api/ticket/{}?resume=2", prepared.unwrap().ticket);
+    let (status, _, archive) = ask(port, "GET", &resume, &me, b"");
+    assert_eq!(status, 200);
+    assert_eq!(opens_with(&archive, DEFAULT).len(), 3);
+    assert_eq!(ask(port, "GET", &resume, &me, b"").0, 404);
+    assert_eq!(ask(port, "GET", &resume, &[("Cookie", member), ("Range", "bytes=3-")], b"").0, 410);
+    let (status, _, tail) = ask(port, "GET", &resume, &[("Cookie", session), ("Range", "bytes=3-")], b"");
+    assert_eq!(status, 206);
+    assert_eq!(tail, &archive[3..]);
 
     // A typed one; and several things in one zip.
     let (_, r, _) = ready(&admin, asking(&["/Enc/one.txt", "/single.txt"], Some(true), r#"{"Typed":"typed for this one"}"#));

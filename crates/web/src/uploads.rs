@@ -117,6 +117,7 @@ struct Line {
     /// Started and not answered yet, and how many of those are bigger than `SMALL`.
     on_way: usize,
     big_on_way: usize,
+    limit: Option<usize>,
     /// (Starting the next files right now: an answer that comes meanwhile leaves it to that.)
     pumping: bool,
     stopped: bool,
@@ -126,7 +127,7 @@ impl Line {
     /// May a file of this size start now?
     fn room_for(&self, size: u64) -> bool {
         let most = if size <= SMALL && self.big_on_way == 0 { AT_ONCE_SMALL } else { AT_ONCE };
-        self.on_way < most
+        self.on_way < self.limit.unwrap_or(most).min(most)
     }
 }
 
@@ -166,9 +167,9 @@ fn pump(line: &Rc<RefCell<Line>>, id: u64, later: &Later) {
         };
         if pieces::in_pieces(size, &url) {
             let start_url = pieces::start_url(&url, size, changed_of(&body));
-            let chain = Rc::new(RefCell::new(Chain { batch: id, i, file: body, start_url, plan: Pieces::new(size), last_id: None, now: None, stopped: false, done: Some(Box::new(done)), later: later.clone() }));
+            let chain = Rc::new(RefCell::new(Chain { batch: id, i, line: Rc::downgrade(line), piece: pieces::PIECE, since: Instant::now(), file: body, start_url, plan: Pieces::new(size), last_id: None, now: None, stopped: false, done: Some(Box::new(done)), later: later.clone() }));
             line.borrow_mut().chains.push((i, chain.clone()));
-            step(&chain);
+            prepare(chain);
             continue;
         }
         let on_progress = later.clone();
@@ -193,6 +194,9 @@ fn pump(line: &Rc<RefCell<Line>>, id: u64, later: &Later) {
 /// A file going up in pieces: one request after the other, each started from the answer of the one before
 /// (beside the page's frames, as `Line` is). What to send next is `Pieces`'; this sends it and sorts the answers.
 struct Chain {
+    line: Weak<RefCell<Line>>,
+    piece: u64,
+    since: Instant,
     batch: u64,
     i: usize,
     /// The whole file, sliced for each piece.
@@ -286,6 +290,60 @@ fn slice(file: &Body, at: u64, to: u64) -> Option<Body> {
     }
 }
 
+// Read one small slice at a time. Never hold a borrow across an await:
+// cancellation must still work while the file is being identified.
+fn prepare(chain: Rc<RefCell<Chain>>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let file = match &chain.borrow().file {
+            Body::File(f) => Some(f.clone()),
+            _ => None,
+        };
+        if let Some(file) = file {
+            net::spawn(async move {
+                use sha2::{Digest, Sha256};
+                let mut hash = Sha256::new();
+                let mut at = 0;
+                let size = file.size() as u64;
+                while at < size {
+                    if chain.borrow().stopped { return; }
+                    let to = (at + 2_000_000).min(size);
+                    let bytes = match file.slice_with_f64_and_f64(at as f64, to as f64) {
+                        Ok(blob) => wasm_bindgen_futures::JsFuture::from(blob.array_buffer()).await.ok(),
+                        Err(_) => None,
+                    };
+                    let Some(bytes) = bytes else {
+                        let done = chain.borrow_mut().done.take();
+                        if let Some(done) = done { done(Err(t("That file can't be read.").into())); }
+                        return;
+                    };
+                    hash.update(js_sys::Uint8Array::new(&bytes).to_vec());
+                    at = to;
+                }
+                chain.borrow_mut().start_url.push_str(&format!("&sha256={:x}", hash.finalize()));
+                step(&chain);
+            });
+            return;
+        }
+    }
+    step(&chain);
+}
+
+// Target short requests without exceeding the existing proxy limit.
+fn tune(piece: u64, seconds: f64, failed: bool) -> u64 {
+    if failed || seconds > 5.0 { (piece / 2).max(1_000_000) }
+    else if seconds < 1.5 { (piece * 2).min(pieces::PIECE) }
+    else { piece }
+}
+
+#[test]
+fn tuning_stays_within_the_proxy_limit() {
+    assert_eq!(tune(16_000_000, 6.0, false), 8_000_000);
+    assert_eq!(tune(1_000_000, 0.1, true), 1_000_000);
+    assert_eq!(tune(8_000_000, 0.5, false), 16_000_000);
+    assert_eq!(tune(16_000_000, 0.5, false), 16_000_000);
+}
+
 /// Sends what the file needs next.
 fn step(c: &Rc<RefCell<Chain>>) {
     let (url, body, asked, batch, i, later, size) = {
@@ -296,7 +354,7 @@ fn step(c: &Rc<RefCell<Chain>>) {
         let id = ch.plan.id.clone().unwrap_or_default();
         let (url, body, asked) = match ch.plan.next() {
             Next::Start => (ch.start_url.clone(), Some(Body::Empty), Asked::Start),
-            Next::Piece { at, to } => (net::url("/api/upload/piece", &[("id", &id), ("at", &at.to_string())]), slice(&ch.file, at, to), Asked::Piece(at)),
+            Next::Piece { at, to } => (net::url("/api/upload/piece", &[("id", &id), ("at", &at.to_string())]), slice(&ch.file, at, to.min(at.saturating_add(ch.piece))), Asked::Piece(at)),
             Next::Finish => (net::url("/api/upload/finish", &[("id", &id)]), Some(Body::Empty), Asked::Finish),
         };
         (url, body, asked, ch.batch, ch.i, ch.later.clone(), ch.plan.size)
@@ -311,6 +369,7 @@ fn step(c: &Rc<RefCell<Chain>>) {
             on_progress(Box::new(move |app: &mut FileflopApp| app.upload_progress(batch, i, n)));
         }
     };
+    c.borrow_mut().since = Instant::now();
     let weak = Rc::downgrade(c);
     let done = move |answer: Result<(u16, Vec<u8>), String>| {
         if let Some(c) = weak.upgrade() {
@@ -375,6 +434,21 @@ fn heard(c: &Rc<RefCell<Chain>>, asked: Asked, answer: Result<(u16, Vec<u8>), St
                 done(Ok((409, t("That file changed on your computer while it was uploaded. Upload it again.").as_bytes().to_vec())));
             }
             return;
+        }
+    }
+    if matches!(asked, Asked::Piece(_)) {
+        let elapsed = ch.since.elapsed().as_secs_f64();
+        let failed = matches!(what, Heard::Cut);
+        ch.piece = tune(ch.piece, elapsed, failed);
+        if let Some(queue) = ch.line.upgrade() {
+            let mut line = queue.borrow_mut();
+            if failed || elapsed > 5.0 {
+                line.limit = Some(1);
+            } else if elapsed < 1.5 && line.limit.is_some() {
+                line.limit = line.limit.map(|n| n + 1).filter(|n| *n < AT_ONCE);
+                drop(line);
+                pump(&queue, ch.batch, &ch.later);
+            }
         }
     }
     let was_waiting = ch.plan.failed > 0;

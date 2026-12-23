@@ -298,7 +298,12 @@ mod browser {
         let Some(doc) = window().and_then(|w| w.document()) else { return };
         let Ok(a) = doc.create_element("a") else { return };
         let Ok(a) = a.dyn_into::<web_sys::HtmlAnchorElement>() else { return };
-        a.set_href(address);
+        if address.starts_with("/api/file?") || address.starts_with("/api/ticket/") {
+            let join = if address.contains('?') { '&' } else { '?' };
+            a.set_href(&format!("{address}{join}resume={}", js_sys::Date::now()));
+        } else {
+            a.set_href(address);
+        }
         a.set_download("");
         a.click();
     }

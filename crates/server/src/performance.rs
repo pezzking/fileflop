@@ -2,6 +2,7 @@
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+#[derive(Default)]
 pub struct Timing {
     count: AtomicU64,
     total: AtomicU64,
@@ -37,6 +38,50 @@ impl Drop for Timer<'_> {
     }
 }
 
+// Request-level totals. A download is counted as read when handed to HTTP,
+// which cannot confirm a browser saved it to disk.
+#[derive(Default)]
+pub struct Transfers {
+    active: AtomicU64,
+    bytes: AtomicU64,
+    failed: AtomicU64,
+    elapsed: Timing,
+}
+
+impl Transfers {
+    pub fn start(&'static self) -> Transfer {
+        self.active.fetch_add(1, Relaxed);
+        Transfer { totals: self, started: Instant::now(), bytes: 0, complete: false }
+    }
+
+    fn snapshot(&self) -> serde_json::Value {
+        serde_json::json!({"active": self.active.load(Relaxed), "bytes": self.bytes.load(Relaxed),
+            "failed": self.failed.load(Relaxed), "duration": self.elapsed.snapshot()})
+    }
+}
+
+pub struct Transfer {
+    totals: &'static Transfers,
+    started: Instant,
+    pub bytes: u64,
+    pub complete: bool,
+}
+
+impl Drop for Transfer {
+    fn drop(&mut self) {
+        self.totals.active.fetch_sub(1, Relaxed);
+        self.totals.bytes.fetch_add(self.bytes, Relaxed);
+        self.totals.elapsed.record(self.started.elapsed());
+        if !self.complete { self.totals.failed.fetch_add(1, Relaxed); }
+    }
+}
+
+pub static UPLOAD: std::sync::LazyLock<Transfers> = std::sync::LazyLock::new(Default::default);
+pub static DOWNLOAD: std::sync::LazyLock<Transfers> = std::sync::LazyLock::new(Default::default);
+pub static RESUMES: AtomicU64 = AtomicU64::new(0);
+pub static RANGES: AtomicU64 = AtomicU64::new(0);
+pub static VERIFY_ERRORS: AtomicU64 = AtomicU64::new(0);
+
 pub static QUEUED: AtomicU64 = AtomicU64::new(0);
 pub static ACTIVE: AtomicU64 = AtomicU64::new(0);
 pub static REJECTED: AtomicU64 = AtomicU64::new(0);
@@ -56,6 +101,9 @@ pub static SAVE: Timing = Timing::new();
 
 pub fn snapshot() -> serde_json::Value {
     serde_json::json!({
+        "uploads": UPLOAD.snapshot(), "downloads": DOWNLOAD.snapshot(),
+        "upload_resumes": RESUMES.load(Relaxed), "download_ranges": RANGES.load(Relaxed),
+        "upload_verification_errors": VERIFY_ERRORS.load(Relaxed),
         "workers": crate::http::WORKERS, "queue_capacity": crate::http::QUEUE_CAPACITY,
         "queued": QUEUED.load(Relaxed), "active": ACTIVE.load(Relaxed), "rejected": REJECTED.load(Relaxed),
         "queue_wait": WAIT.snapshot(), "worker_time": WORK.snapshot(), "listing": LIST.snapshot(),

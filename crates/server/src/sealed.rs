@@ -101,7 +101,6 @@ impl Keys {
         Keys::default()
     }
 
-    #[cfg(test)]
     pub fn of(key: Key) -> Keys {
         Keys { now: Some(key), old: Vec::new(), wrong: false }
     }
@@ -541,6 +540,16 @@ fn keys_at(path: &Path) -> std::sync::Arc<Keys> {
     let owner = crate::model::sealing_at(path).map(|(o, _)| o);
     let all = KEYS.read().unwrap_or_else(|e| e.into_inner());
     all.iter().find(|(o, _)| Some(*o) == owner).map(|(_, k)| k.clone()).unwrap_or_default()
+}
+
+impl AnyFile {
+    pub fn mark(&self) -> Option<String> {
+        let file = match self {
+            Self::Plain(f) => f,
+            Self::Sealed(reader) => reader.inner.get_ref(),
+        };
+        crate::parts::mark_of(&file.metadata().ok()?)
+    }
 }
 
 /// Opens a file of a place as its content, and says how long that is. A file is opened as a sealed one only

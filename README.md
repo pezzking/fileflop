@@ -288,8 +288,9 @@ disk or the storage directly sees names and folders, not what is in the files. G
 FTP server, S3 bucket or SMB share; or use the On/Off switch each place has on the control panel's Encryption page
 (what the environment sets can't be changed there). Files
 are encrypted as they arrive and stored with `.ffenc` after their name; in Fileflop they look and work as always.
-A file uploaded in pieces (bigger than 32 MB) waits readable in `/data/parts` until all of it is there and is
-encrypted as it is put in place, the readable copy removed right after.
+For new resumable uploads to encrypted places, Fileflop encrypts each piece in `/data/parts` before
+acknowledging it. It assembles the final encrypted file without a readable copy on disk. Allow enough
+room for both copies during assembly. Older unfinished uploads may still have readable parts until cleanup.
 Files that were there before stay readable until they are saved again, or until an admin presses "Encrypt what is
 here now" on the control panel's Encryption page; that page also decrypts a place again and moves everything to a
 new key. **Without the key the files are lost: keep a copy of it elsewhere.** It doesn't protect against whoever runs the server. A server that has a key also
@@ -465,7 +466,19 @@ The sidebar waits for the current folder before starting a recursive scan. Folde
 search scans share a limit of twelve extra threads, with up to three helpers per batch. Background
 indexing also avoids starting parallel reads for 250 ms after a listing offers another batch.
 
-On `/api/performance`, `listing_names` measures directory reads and sorting on cache misses.
+On `/api/performance`, `uploads` and `downloads` report active requests, bytes, failures and durations
+in microseconds. Upload pieces count individually. Download bytes measure server reads, so they cannot
+confirm a browser saved a file. Compare successive byte counts over time to measure throughput.
+`upload_resumes`, `upload_verification_errors` and `download_ranges` count resumed starts, failed
+verification and partial responses, including media seeks.
+
+To test recovery locally, run `cargo build -p fileflop-server --bin fileflop` followed by
+`python3 scripts/check-transfers.py` from the repository root. The script starts a disposable loopback
+server, interrupts a 36 MiB upload, restarts twice and checks the resumed file and ZIP against the
+original SHA-256. It deliberately cuts both downloads, so two incomplete transfers are expected.
+The rates include local disk and server work and do not predict network speeds.
+
+`listing_names` measures directory reads and sorting on cache misses.
 `listing_metadata` measures file detail reads for a batch. To spot stalls on network storage,
 `listing_stat_over_50ms` tracks individual metadata calls taking at least 50 ms.
 `joined_listings` counts requests that shared an in-progress batch. For background search, `index_walk` measures discovery and `index_content` measures
@@ -498,8 +511,13 @@ mounts), what it shares, when, when it expires and its downloads, with "Revoke".
 shown. Links have no passwords. "New links work for" sets the days a new link works (30 at first; "Never end" too);
 links made before keep their own last day.
 
-**Downloads** of a file show how far they are, and one that broke off goes on where it was (not a folder or an
-encrypted download: those are made while they are sent).
+**Downloads.** Use the browser’s downloads panel to see progress and resume interrupted transfers.
+For folders and password-protected ZIPs, the signed-in page requests a temporary archive. Fileflop stores
+up to four encrypted snapshots under `/data/work`, each limited to 2 GiB and a share of free space.
+A snapshot can be resumed in the same session for up to 15 minutes. Its key lives only in memory.
+After a restart, expiry or eviction, start the download again. Fileflop checks access again on resume.
+If preparation takes more than 20 seconds of writing or runs out of budget, Fileflop falls back to
+streaming. An interrupted stream needs a fresh download.
 
 **Encrypted downloads**: "Download encrypted…" in the menu of a file or folder gives a zip file whose files are
 locked with a password (AES-256). Windows Explorer and the macOS Finder can't open such a zip: use a program such
@@ -508,8 +526,7 @@ zip downloads (folders and several files at once), or always encrypt every downl
 zip of its own). The names of the files and folders inside stay readable; only what is in the files is locked. A default password is optional; without one, Fileflop makes a password for each encrypted download
 and shows it once. The default password is kept readable by Fileflop only, in
 `/data/config/prefs/<person's id>.secret.json` (file mode 0600), never shown again, logged or put in an address.
-Only downloads from the page are encrypted; sharing links and API keys download as before. Folder downloads start
-at once: the zip is made while it is sent.
+Only downloads from the page are encrypted; sharing links and API keys download as before. Clients that do not request a snapshot receive a streamed ZIP.
 
 **E-mail** (control panel, E-mail): the mail server's name and port, its security (TLS, usually
 port 465, or STARTTLS, usually 587; no TLS only to a mail server on the same computer), the name and password
@@ -629,9 +646,14 @@ Holding Alt copies instead of moving; a move can be taken back for a few seconds
 never overwritten: both are kept. Files dragged in from your computer land in the folder they are dropped on.
 An upload that takes more than a moment shows a card at the bottom right with how far it is, the speed and the
 time left, and Cancel (a file cut off is not kept); leaving the page while one runs asks first. Files bigger than
-32 MB go up in pieces of 16 MB and go on where they stopped: when the connection drops, the card says "Waiting for
+32 MB use resumable uploads. The browser first reads the file in small slices to calculate SHA-256,
+which the server checks before publishing. Pieces vary from 1 to 16 MB, with fewer simultaneous files on
+slow connections. When the connection drops, the card says "Waiting for
 the connection…" and the upload goes on by itself once it is back; after a reload, choose or drop the same file into
-the same folder again and it goes on from where it was. What has arrived of an unfinished file waits in
+the same folder again and it goes on from where it was. A completion receipt kept for one hour lets a
+retry recover after a server restart. Across volumes the server copies to a hidden staging file and
+publishes it only when complete. The destination must support exclusive rename or hard links.
+What has arrived of an unfinished file waits in
 `/data/parts`, outside everyone's files, counts towards the quota of the place it goes to, and is removed after
 three days untouched (Cancel removes it at once; at most 20 unfinished files per person). When you upload several files to the same place at once, each
 piece reserves room while it arrives. After an interruption only the bytes received count. A folder dropped
@@ -681,7 +703,7 @@ person in a shared section, or by another program in a folder that is open (look
 this each page keeps one connection to the server open (`/api/events`). A proxy in front of Fileflop must pass
 that answer on as it comes (no buffering) and not cut it within half a minute; if it can't, the page looks again
 by itself every half minute. Fileflop runs as one server: two copies behind one address wouldn't tell each other.
-Uploads are big requests: a proxy must let `/api/upload`, `/api/upload/piece` (pieces of 16 MB), `/api/remote/upload`
+Uploads are big requests: a proxy must let `/api/upload`, `/api/upload/piece` (pieces up to 16 MB), `/api/remote/upload`
 and `/api/edit/save` through without a small body limit, as `deploy/kubernetes/ingress.yaml` does.
 
 **The audit log** (control panel, Audit log) lists who signed in and from which address, refused sign-ins,

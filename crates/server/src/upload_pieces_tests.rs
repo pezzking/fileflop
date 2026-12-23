@@ -271,7 +271,13 @@ fn an_upload_in_pieces_into_an_encrypted_place_is_encrypted_when_whole_and_nothi
     }
     assert_eq!(at, film.len() as u64);
     let parts = crate::store::parts_dir().join(&alice.id);
-    assert!(parts.join(&held.id).is_file(), "kept readable while it isn't whole (the owner's choice)");
+    let staged = parts.join(&held.id);
+    for offset in ["0", "1000000", "2000000"] {
+        let bytes = std::fs::read(staged.join(offset)).unwrap();
+        assert!(bytes.starts_with(b"FFENC1"));
+        assert!(!bytes.windows(marker.len()).any(|w| w == marker));
+    }
+    assert_eq!(begin(&app, &alice, ask("Film.mov")).unwrap_or_else(|_| panic!("resume")).have, at);
     let done = end(&app, &alice, &held.id, "page").unwrap_or_else(|a| panic!("finished: {}", a.status_code().0));
     assert_eq!(done.text, "Added \"Film.mov\"");
     let made = home.join("Film.mov.ffenc");
@@ -307,18 +313,36 @@ fn an_upload_in_pieces_into_an_encrypted_place_is_encrypted_when_whole_and_nothi
         drop(busy);
     }
     let first = end(&app, &alice, &held.id, "page").unwrap_or_else(|_| panic!("finished"));
+    crate::upload_pieces::forget_receipt(&alice, &held.id);
     let again = end(&app, &alice, &held.id, "page").unwrap_or_else(|_| panic!("asked again"));
     assert_eq!((first.text.as_str(), again.text.as_str()), ("Added \"Twice.mov\"", "Added \"Twice.mov\""));
     assert!(home.join("Twice.mov.ffenc").is_file() && !home.join("Twice (2).mov.ffenc").exists());
 
-    // Encrypting fails: the readable part goes all the same.
+    // A temporary assembly failure keeps sealed pieces available for retry.
     let held = begin(&app, &alice, ask("Broken.mov")).unwrap_or_else(|_| panic!("started"));
     add(&app, &alice, &held.id, 0, None, &mut &film[..]).unwrap_or_else(|_| panic!("a piece"));
     std::fs::create_dir_all(parts.join(format!("{}.sealing", held.id))).unwrap();
     assert!(end(&app, &alice, &held.id, "page").is_err());
-    assert!(!parts.join(&held.id).exists(), "the readable part is removed also when it fails");
+    assert!(parts.join(&held.id).is_dir());
     let _ = std::fs::remove_dir_all(parts.join(format!("{}.sealing", held.id)));
+    assert!(end(&app, &alice, &held.id, "").is_ok());
     assert_eq!(readable(&d), Vec::<std::path::PathBuf>::new());
+
+    // Identical metadata cannot join two different files. Reject wrong bytes before publication.
+    use sha2::{Digest, Sha256};
+    let mut good = ask("Check.mov");
+    good.digest = format!("{:x}", Sha256::digest(&film));
+    let mut other = good.clone();
+    other.digest = "0".repeat(64);
+    let held = begin(&app, &alice, good).unwrap_or_else(|_| panic!("good"));
+    let bad = begin(&app, &alice, other).unwrap_or_else(|_| panic!("other"));
+    assert_ne!(bad.id, held.id);
+    for id in [&bad.id, &held.id] {
+        add(&app, &alice, id, 0, None, &mut &film[..]).unwrap_or_else(|_| panic!("piece"));
+    }
+    assert_eq!(end(&app, &alice, &bad.id, "").err().unwrap().status_code().0, 422);
+    assert!(!home.join("Check.mov.ffenc").exists());
+    assert!(end(&app, &alice, &held.id, "").is_ok());
 
     // Cancelled: nothing readable left either.
     let held = begin(&app, &alice, ask("Gone.mov")).unwrap_or_else(|_| panic!("started"));
