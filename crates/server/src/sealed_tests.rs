@@ -120,6 +120,24 @@ fn readable_with(dir: &Path, words: &str) -> Vec<PathBuf> {
 }
 
 #[test]
+fn listing_keeps_the_newer_of_each_pair_and_unpaired_files() {
+    let w = world("listing-pairs", key());
+    let home = w.home();
+    for name in ["one.txt", "two.txt", "three.txt"] {
+        let path = home.join(name);
+        let encrypted = sealed::write(&path, b"text").unwrap();
+        if name != "three.txt" {
+            std::fs::write(&path, b"plain").unwrap();
+            let older = if name == "one.txt" { path } else { encrypted };
+            std::fs::File::open(older).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        }
+    }
+    let mut paths: Vec<_> = model::list_dir(&home, false).into_iter().map(|e| e.path).collect();
+    paths.sort();
+    assert_eq!(paths, [home.join("one.txt.ffenc"), home.join("three.txt.ffenc"), home.join("two.txt")]);
+}
+
+#[test]
 fn a_new_file_is_sealed_on_the_disk_and_shown_under_its_name() {
     let w = world("new", key());
     let home = w.home();

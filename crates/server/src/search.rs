@@ -381,17 +381,24 @@ impl Search {
 
     fn save(&self) {
         let Some(d) = &self.dir else { return };
-        let text = {
+        let table = {
             let mut ix = self.index.lock().unwrap();
             if !ix.changed {
                 return;
             }
             ix.changed = false;
-            let docs: Vec<Doc> = ix.docs.iter().flatten().cloned().collect();
-            serde_json::to_vec(&Table { next: ix.next_stored, docs }).unwrap_or_default()
+            Table { next: ix.next_stored, docs: ix.docs.iter().flatten().cloned().collect() }
         };
-        if make_private_dir(d).is_ok() {
-            let _ = write_private(&d.join("files.json"), &text);
+        // Only the index thread saves. Leave any changes made since the snapshot pending, too.
+        let write = || -> std::io::Result<()> {
+            let text = serde_json::to_vec(&table).map_err(std::io::Error::other)?;
+            drop(table);
+            make_private_dir(d)?;
+            write_private(&d.join("files.json"), &text)
+        };
+        if let Err(error) = write() {
+            self.index.lock().unwrap().changed = true;
+            eprintln!("Could not save the search index, will retry on the next pass: {error}");
         }
     }
 }
@@ -1400,6 +1407,24 @@ mod tests {
         alice: User,
         riley: User,
         casey: User,
+    }
+
+    #[test]
+    fn failed_index_save_is_retried_without_another_change() {
+        let w = world("save-retry");
+        let s = &w.app.search;
+        let dir = s.dir.as_ref().unwrap();
+        make_private_dir(dir).unwrap();
+        let file = dir.join("files.json");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        s.index.lock().unwrap().changed = true;
+        s.save();
+        assert!(s.index.lock().unwrap().changed);
+        std::fs::remove_dir(&file).unwrap();
+        s.save();
+        assert!(file.is_file());
+        assert!(!s.index.lock().unwrap().changed);
     }
 
     fn world(tag: &str) -> World {

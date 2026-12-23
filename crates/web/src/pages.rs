@@ -173,7 +173,7 @@ impl FileflopApp {
             return;
         }
         let mut shares = self.my_shares.clone();
-        shares.sort_by(|a, b| model::natural_cmp(&a.path, &b.path).then_with(|| a.receiver().cmp(&b.receiver())));
+        shares.sort_by_cached_key(|s| (model::NaturalKey::new(&s.path), s.receiver()));
         for s in shares {
             card(ui, &pal, |ui| {
                 ui.set_min_width(ui.available_width());

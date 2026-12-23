@@ -1631,7 +1631,7 @@ fn join(path: &str, name: &str) -> String {
 fn remote_list(req: Request, app: &App, user: &User) {
     let r = remote_mount(&req, app, user).and_then(|m| {
         let mut list: Vec<RemoteEntry> = remote::list(&m, &q(&req, "path")).map_err(|e| problem(502, &e))?.into_iter().map(|e| RemoteEntry { name: e.name, is_dir: e.is_dir, size: e.size, modified: e.modified }).collect();
-        list.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| model::natural_cmp(&a.name, &b.name)));
+        list.sort_by_cached_key(|e| (!e.is_dir, model::NaturalKey::new(&e.name)));
         Ok(list)
     });
     reply(req, r);
@@ -2407,7 +2407,7 @@ fn folders_under(top: &Path, asked: &str) -> Result<FolderList, Answer> {
     let path = Some(asked.trim()).filter(|a| !a.is_empty()).and_then(|a| Path::new(a).canonicalize().ok()).filter(|p| p.starts_with(&top)).unwrap_or_else(|| top.clone());
     let rd = std::fs::read_dir(&path).map_err(|_| problem(403, "That folder can't be opened."))?;
     let mut names: Vec<String> = rd.flatten().filter(|i| i.path().is_dir()).map(|i| i.file_name().to_string_lossy().to_string()).filter(|n| n != OWN_DIR).collect();
-    names.sort_by(|a, b| model::natural_cmp(a, b));
+    names.sort_by_cached_key(|name| model::NaturalKey::new(name));
     let parent = if path == top { None } else { path.parent().map(|p| p.display().to_string()) };
     Ok(FolderList { path: path.display().to_string(), parent, folders: names })
 }

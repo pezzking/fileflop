@@ -9,7 +9,7 @@ use crate::theme::{font, mono, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, CornerRadius, Frame, Margin, RichText, Stroke, Ui};
 use fileflop_shared::api::{KeyAnswer, KeyInfo, KeyLimit, KeyOp, KeyPlace};
-use fileflop_shared::model::{human_time, natural_cmp, Entry};
+use fileflop_shared::model::{human_time, Entry, NaturalKey};
 use std::sync::{Arc, Mutex};
 
 pub const PAGE: super::Page = super::Page {
@@ -762,7 +762,7 @@ impl FileflopApp {
                 match r {
                     Ok(all) => {
                         let mut names: Vec<String> = all.into_iter().filter(|e| e.is_dir).map(|e| e.name).collect();
-                        names.sort_by(|a, b| natural_cmp(a, b));
+                        names.sort_by_cached_key(|name| NaturalKey::new(name));
                         l.folders = Some(names);
                     }
                     Err(e) => l.error = Some(e),

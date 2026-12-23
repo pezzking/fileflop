@@ -715,7 +715,7 @@ fn call(r: &Reach, tool: &Tool, a: &Args) -> Said<Vec<String>> {
             }
             let mut all = model::list_dir(&dir, false);
             all.retain(|e| inside(&p, &only, &e.path));
-            all.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| model::natural_cmp(&a.name, &b.name)));
+            all.sort_by_cached_key(|e| (!e.is_dir, model::NaturalKey::new(&e.name)));
             let count = all.len();
             let items: Vec<Value> = all.into_iter().take(MOST_LISTED).map(|e| about_entry(&p, e)).collect();
             let mut v = json!({ "place": p.root.name, "items": items });

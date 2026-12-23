@@ -156,7 +156,7 @@ fn grants_of(a: &Accounts, owner: &str, pad: &str) -> Vec<PadGrant> {
         })
         .collect();
     // Groups first, then people, each by name.
-    v.sort_by(|x, y| x.group.is_empty().cmp(&y.group.is_empty()).then(crate::model::natural_cmp(&x.name.to_lowercase(), &y.name.to_lowercase())));
+    v.sort_by_cached_key(|x| (x.group.is_empty(), crate::model::NaturalKey::new(&x.name)));
     v
 }
 

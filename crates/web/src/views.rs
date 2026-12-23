@@ -2104,9 +2104,8 @@ impl FileflopApp {
         ui.add_space(12.0);
         ui.label(RichText::new(line).font(font(13.0)).color(pal.subtle));
         ui.add_space(6.0);
-        let files: Vec<&Entry> = self.items.iter().filter(|e| !e.is_dir).collect();
-        let size: u64 = files.iter().map(|e| e.size).sum();
-        for (label, value) in [(t("Shown here"), crate::app::count_words(self.items.len())), (t("Files"), format!("{} · {}", files.len(), model::human_size(size)))] {
+        let (files, size) = self.file_totals();
+        for (label, value) in [(t("Shown here"), crate::app::count_words(self.items.len())), (t("Files"), format!("{} · {}", files, model::human_size(size)))] {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let (cell, _) = ui.allocate_exact_size(egui::vec2(90.0, 18.0), Sense::hover());

@@ -213,6 +213,8 @@ fn percent_decode(s: &str) -> Option<String> {
 }
 
 pub struct Viewer {
+    /// Checked against the path on every step, as the list can change while looking.
+    position: Option<usize>,
     pub entry: Entry,
     pub content: ViewContent,
     pub zoom: f32,
@@ -648,7 +650,6 @@ struct Picked {
     size: u64,
     /// Where the one selected thing is in the list, when exactly one is.
     single: Option<usize>,
-    folders: usize,
 }
 
 pub struct FileflopApp {
@@ -713,6 +714,7 @@ pub struct FileflopApp {
     list_taken: u64,
     pub selection: Tracked<BTreeSet<PathBuf>>,
     picked: RefCell<Picked>,
+    file_totals: RefCell<Option<(u64, usize, u64)>>,
     anchor: Option<PathBuf>,
     pub index: Tracked<Vec<Entry>>,
     pub index_ready: bool,
@@ -853,6 +855,7 @@ impl FileflopApp {
             list_taken: 0,
             selection: Tracked::default(),
             picked: Default::default(),
+            file_totals: Default::default(),
             anchor: None,
             index: Tracked::default(),
             index_ready: false,
@@ -2454,13 +2457,28 @@ impl FileflopApp {
 
     /// How many folders the list shows.
     pub fn folder_count(&self) -> usize {
-        self.picked().folders
+        self.items.len() - self.file_totals().0
+    }
+
+    /// Visible files and their total size depend on the list alone, even when selection changes.
+    pub(crate) fn file_totals(&self) -> (usize, u64) {
+        let version = self.items.version();
+        let mut cached = self.file_totals.borrow_mut();
+        if let Some((at, count, size)) = *cached {
+            if at == version {
+                return (count, size);
+            }
+        }
+        let (count, size) = self.items.iter().filter(|e| !e.is_dir)
+            .fold((0, 0u64), |(n, bytes), e| (n + 1, bytes.saturating_add(e.size)));
+        *cached = Some((version, count, size));
+        (count, size)
     }
 
     fn picked(&self) -> std::cell::Ref<'_, Picked> {
         let at = (self.items.version(), self.selection.version());
         if self.picked.borrow().at != Some(at) {
-            let mut p = Picked { at: Some(at), folders: self.items.iter().filter(|e| e.is_dir).count(), ..Default::default() };
+            let mut p = Picked { at: Some(at), ..Default::default() };
             if !self.selection.is_empty() {
                 let mut paths = Vec::with_capacity(self.selection.len());
                 for (i, e) in self.items.iter().enumerate() {
@@ -3311,7 +3329,7 @@ impl FileflopApp {
             Kind::Program => ViewContent::Nothing(t("A program or installer: download it to use it.").into()),
             _ => ViewContent::Nothing(t("Fileflop can't show this kind of file itself.").into()),
         };
-        self.viewer = Some(Viewer { entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default(), shaped: Default::default() });
+        self.viewer = Some(Viewer { position: None, entry: e, content, zoom: 1.0, pan: egui::Vec2::ZERO, find: Default::default(), shaped: Default::default() });
     }
 
     /// A picture a Markdown file in `dir` shows, by the address written in it: only one beside it in the
@@ -3346,14 +3364,22 @@ impl FileflopApp {
     /// Steps to the next or previous file of the list while looking at one.
     pub fn viewer_step(&mut self, by: i32) {
         let Some(v) = &self.viewer else { return };
-        let files: Vec<&Entry> = self.items.iter().filter(|e| !e.is_dir).collect();
-        let Some(i) = files.iter().position(|e| e.path == v.entry.path) else { return };
-        let j = i as i32 + by;
-        if j >= 0 && (j as usize) < files.len() {
-            let e = files[j as usize].clone();
-            self.selection.clear();
-            self.selection.insert(e.path.clone());
-            self.open_viewer(e);
+        let current = |e: &Entry| !e.is_dir && e.path == v.entry.path;
+        let position = v.position.filter(|&i| self.items.get(i).is_some_and(current));
+        let Some(i) = position.or_else(|| self.items.iter().position(current)) else { return };
+        let file = |&j: &usize| !self.items[j].is_dir;
+        let next = match by.cmp(&0) {
+            std::cmp::Ordering::Less => (0..i).rev().filter(file).nth(by.unsigned_abs() as usize - 1),
+            std::cmp::Ordering::Greater => (i + 1..self.items.len()).filter(file).nth(by as usize - 1),
+            std::cmp::Ordering::Equal => Some(i),
+        };
+        let Some(j) = next else { return };
+        let e = self.items[j].clone();
+        self.selection.clear();
+        self.selection.insert(e.path.clone());
+        self.open_viewer(e);
+        if let Some(v) = &mut self.viewer {
+            v.position = Some(j);
         }
     }
 
@@ -3723,6 +3749,7 @@ mod tests {
         let mut app = FileflopApp::new(&egui::Context::default());
         *app.items = vec![entry("/a.txt", false, 1), entry("/b", true, 0), entry("/c.jpg", false, 4)];
         assert!(app.selected().is_empty() && app.folder_count() == 1);
+        assert_eq!(app.file_totals(), (2, 5));
         app.selection.insert(PathBuf::from("/c.jpg"));
         app.selection.insert(PathBuf::from("/a.txt"));
         // In the list's order, with their size; asking again gives the same, without working it out again.
@@ -3732,6 +3759,7 @@ mod tests {
         assert!(app.single().is_none());
         // The list changes: what is gone from it is no longer selected.
         app.items.retain(|e| e.name != "a.txt");
+        assert_eq!(app.file_totals(), (1, 4));
         assert_eq!(*app.selected(), vec![PathBuf::from("/c.jpg")]);
         assert_eq!(app.single().map(|e| e.name.as_str()), None, "two are still in the selection");
         app.selection.remove(Path::new("/a.txt"));
@@ -3784,6 +3812,22 @@ mod tests {
         assert_eq!(found(&app), vec![("t1".into(), Some(1)), ("t2".into(), Some(7))]);
         app.meta.links.remove(0);
         assert_eq!(found(&app), vec![("t2".into(), Some(7))]);
+    }
+
+    #[test]
+    fn viewer_skips_folders_and_recovers_after_reordering() {
+        let mut app = FileflopApp::new(&egui::Context::default());
+        *app.items = vec![entry("/a.jpg", false, 1), entry("/b", true, 0), entry("/c.jpg", false, 4)];
+        app.open_viewer(app.items[0].clone());
+        app.viewer_step(1);
+        assert_eq!(app.viewer.as_ref().unwrap().entry.name, "c.jpg");
+        app.viewer_step(1);
+        assert_eq!(app.viewer.as_ref().unwrap().entry.name, "c.jpg");
+        app.items.reverse();
+        app.viewer_step(1);
+        assert_eq!(app.viewer.as_ref().unwrap().entry.name, "a.jpg");
+        app.viewer_step(-1);
+        assert_eq!(app.viewer.as_ref().unwrap().entry.name, "c.jpg");
     }
 
     #[test]

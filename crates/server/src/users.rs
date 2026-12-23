@@ -246,7 +246,7 @@ fn folders(app: &App, mount: &str, path: &str) -> Result<MountFolders, String> {
         .filter(|n| !n.starts_with('.'))
         .filter(|n| crate::share::inside(&top, &real.join(n)).is_some_and(|p| p.is_dir()))
         .collect();
-    folders.sort_by(|a, b| fileflop_shared::model::natural_cmp(a, b));
+    folders.sort_by_cached_key(|name| fileflop_shared::model::NaturalKey::new(name));
     Ok(MountFolders { mount: m.id.clone(), mount_name: m.name.clone(), path: fileflop_shared::model::rel(&top, &real), folders, writable: homes::writable(&real) })
 }
 

@@ -73,7 +73,7 @@ pub(crate) fn grants(app: &App, user: &User) -> Vec<(String, CollectionGrant)> {
             Receiver::Group { id } => Some((s.collection.clone(), CollectionGrant { person: String::new(), group: id.clone(), name: a.group(id)?.name.clone() })),
         })
         .collect();
-    v.sort_by(|x, y| x.1.group.is_empty().cmp(&y.1.group.is_empty()).then(crate::model::natural_cmp(&x.1.name.to_lowercase(), &y.1.name.to_lowercase())));
+    v.sort_by_cached_key(|x| (x.1.group.is_empty(), crate::model::NaturalKey::new(&x.1.name)));
     v
 }
 

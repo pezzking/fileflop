@@ -25,7 +25,8 @@ fn bad(text: &str) -> Answer {
 pub fn people(app: &App, user: &User) -> Vec<Person> {
     let a = app.accounts.lock().unwrap();
     let mut v: Vec<Person> = a.users.iter().filter(|u| u.id != user.id && u.works()).map(|u| Person { name: u.name.clone(), display: u.display.clone() }).collect();
-    v.sort_by(|x, y| model::natural_cmp(&x.shown_name().to_lowercase(), &y.shown_name().to_lowercase()));
+    drop(a);
+    v.sort_by_cached_key(|x| model::NaturalKey::new(x.shown_name()));
     v
 }
 
@@ -33,7 +34,8 @@ pub fn people(app: &App, user: &User) -> Vec<Person> {
 pub fn groups(app: &App) -> Vec<GroupName> {
     let a = app.accounts.lock().unwrap();
     let mut v: Vec<GroupName> = a.groups.iter().map(|g| GroupName { id: g.id.clone(), name: g.name.clone() }).collect();
-    v.sort_by(|x, y| model::natural_cmp(&x.name.to_lowercase(), &y.name.to_lowercase()));
+    drop(a);
+    v.sort_by_cached_key(|x| model::NaturalKey::new(&x.name));
     v
 }
 

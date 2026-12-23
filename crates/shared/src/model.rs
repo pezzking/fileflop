@@ -279,13 +279,18 @@ pub fn list_dir(dir: &Path, show_hidden: bool) -> Vec<Entry> {
     // Both kinds of one name (a crash between writing one and removing the other, or another program): the
     // newer one is the file, as `newer_of_twins` says for every other request too.
     if sealing_of(dir).is_some() {
-        let twins: Vec<PathBuf> = out.iter().filter(|e| is_sealed_name(&e.path)).filter_map(|e| sealed_twin(&e.path)).filter(|plain| out.iter().any(|o| &o.path == plain)).collect();
-        for plain in twins {
-            let loser = match newer_of_twins(&plain) {
-                Some(winner) if winner == plain => sealed_twin(&plain),
-                _ => Some(plain),
-            };
-            out.retain(|e| Some(&e.path) != loser.as_ref());
+        use std::collections::HashSet;
+        let paths: HashSet<&Path> = out.iter().map(|e| e.path.as_path()).collect();
+        let mut losers = HashSet::new();
+        for e in out.iter().filter(|e| is_sealed_name(&e.path)) {
+            let Some(plain) = sealed_twin(&e.path) else { continue };
+            if paths.contains(plain.as_path()) {
+                let keep_plain = newer_of_twins(&plain).as_ref() == Some(&plain);
+                losers.insert(if keep_plain { e.path.clone() } else { plain });
+            }
+        }
+        if !losers.is_empty() {
+            out.retain(|e| !losers.contains(&e.path));
         }
     }
     out

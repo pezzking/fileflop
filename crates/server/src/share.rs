@@ -264,7 +264,7 @@ pub fn handle(req: Request, places: &[PathBuf], sharing: bool, works: impl Fn(&P
         return None;
     }
     let mut files: Vec<_> = model::walk(&target, false, LIST_CAP).into_iter().filter(|e| !e.is_dir).collect();
-    files.sort_by(|a, b| model::natural_cmp(&model::rel(&target, &a.path), &model::rel(&target, &b.path)));
+    files.sort_by_cached_key(|e| model::NaturalKey::new(&model::rel(&target, &e.path)));
     let mut list = String::new();
     for f in &files {
         let rel = model::rel(&target, &f.path);
