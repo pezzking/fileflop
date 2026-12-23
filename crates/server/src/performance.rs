@@ -46,6 +46,7 @@ pub static WAIT: Timing = Timing::new();
 pub static WORK: Timing = Timing::new();
 pub static LIST: Timing = Timing::new();
 pub static NAMES: Timing = Timing::new();
+pub static SLOW_STAT: Timing = Timing::new();
 pub static METADATA: Timing = Timing::new();
 pub static JOINED: AtomicU64 = AtomicU64::new(0);
 pub static WALK: Timing = Timing::new();
@@ -58,6 +59,7 @@ pub fn snapshot() -> serde_json::Value {
         "workers": crate::http::WORKERS, "queue_capacity": crate::http::QUEUE_CAPACITY,
         "queued": QUEUED.load(Relaxed), "active": ACTIVE.load(Relaxed), "rejected": REJECTED.load(Relaxed),
         "queue_wait": WAIT.snapshot(), "worker_time": WORK.snapshot(), "listing": LIST.snapshot(),
+        "listing_stat_over_50ms": SLOW_STAT.snapshot(),
         "listing_names": NAMES.snapshot(), "listing_metadata": METADATA.snapshot(), "joined_listings": JOINED.load(Relaxed),
         "index_walk": WALK.snapshot(), "index_content": CONTENT.snapshot(),
         "index_scan": SCAN.snapshot(), "incomplete_scans": INCOMPLETE.load(Relaxed),

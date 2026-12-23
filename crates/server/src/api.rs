@@ -1983,6 +1983,8 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
     let admin = user.is_admin();
     let only_admin = || if admin { Ok(()) } else { Err(refused()) };
     let noted = crate::log::of_admin(app, user, &body);
+    let rebuild = matches!(body, AdminOp::RebuildSearch);
+    let search_change = rebuild || matches!(body, AdminOp::SetSearch { .. });
     let new_password = if let AdminOp::SetPassword { id, .. } = &body { Some(id.clone()) } else { None };
     let from = crate::log::address(&req);
     let r: Result<(), Answer> = (|| {
@@ -2380,9 +2382,14 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
             // People who were removed or switched off hear nothing more; everyone else looks again at
             // which places they have.
             app.hub.keep_people(&app.accounts.lock().unwrap());
-            app.hub.places_changed(&http::page_of(&req));
-            // Places may have come or gone: the index looks through them all again.
-            app.search.jobs.everything();
+            // Rebuilding changes no settings and must not invalidate open folder snapshots.
+            if !rebuild {
+                app.hub.places_changed(&http::page_of(&req));
+            }
+            // Search operations already scheduled their own scan in search::admin.
+            if !search_change {
+                app.search.jobs.everything();
+            }
             admin_get(req, app, user)
         }
         Err(a) => respond(req, a),

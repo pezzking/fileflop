@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 const MAX_NAMES: usize = 200_000;
 const LIFETIME: Duration = Duration::from_secs(30);
 const FIRST: usize = 250;
+const CHUNK: usize = 1000;
 
 #[derive(PartialEq)]
 struct Stamp {
@@ -70,6 +71,7 @@ struct Snapshot {
     full: InFlight,
     preview: InFlight,
     tail: InFlight,
+    chunks: Vec<InFlight>,
     names: Vec<std::ffi::OsString>,
 }
 
@@ -160,12 +162,17 @@ impl Cache {
             full: Default::default(),
             preview: Default::default(),
             tail: Default::default(),
+            chunks: Vec::new(),
         };
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !same || state.0 != epoch || s.names.len() > MAX_NAMES {
             return Ok(Arc::new(s));
         }
         s.id = crate::share::new_token();
+        // Keep encrypted and plain twins together for deduplication.
+        if s.names.len() > CHUNK && !s.has_twins {
+            s.chunks.resize_with((s.names.len() - FIRST).div_ceil(CHUNK), InFlight::default);
+        }
         let s = Arc::new(s);
         state.1.push_back(s.clone());
         while state.1.len() > 32 || state.1.iter().map(|s| s.names.len()).sum::<usize>() > MAX_NAMES {
@@ -180,27 +187,37 @@ impl Cache {
         let s = self.snapshot(dir, hidden)?;
         let mut names = s.names.as_slice();
         let mut batch = Batch::default();
-        // Keep twins together. A stale continuation returns a complete replacement.
-        if !s.id.is_empty() && names.len() > 1000 && !s.has_twins {
+        let mut flight = &s.full;
+        // An empty cursor preserves the two-response protocol for already open tabs.
+        // Each chunk has its own in-flight reads. Invalid or expired cursors replace
+        // the accumulated list, never splice together different directory versions.
+        if !s.id.is_empty() && !s.chunks.is_empty() {
             match page {
-                Some("") => {
-                    batch.next = Some(s.id.clone());
+                Some("" | "chunks") => {
+                    batch.next = Some(if page == Some("chunks") { format!("{}.0", s.id) } else { s.id.clone() });
                     names = &names[..FIRST];
+                    flight = &s.preview;
                 }
                 Some(id) if id == s.id => {
                     batch.append = true;
                     names = &names[FIRST..];
+                    flight = &s.tail;
                 }
-                _ => {}
+                Some(cursor) => {
+                    if let Some((id, n)) = cursor.split_once('.') {
+                        if let Some(index) = n.parse::<usize>().ok().filter(|&i| id == s.id && i < s.chunks.len()) {
+                            let start = FIRST + index * CHUNK;
+                            let end = (start + CHUNK).min(names.len());
+                            batch.append = true;
+                            batch.next = (end < names.len()).then(|| format!("{}.{}", s.id, index + 1));
+                            names = &names[start..end];
+                            flight = &s.chunks[index];
+                        }
+                    }
+                }
+                None => {}
             }
         }
-        let flight = if batch.append {
-            &s.tail
-        } else if batch.next.is_some() {
-            &s.preview
-        } else {
-            &s.full
-        };
         batch.rows = flight.read(|| {
             let _timer = crate::performance::METADATA.time();
             let mut rows = metadata(dir, names);
@@ -234,7 +251,13 @@ fn metadata(dir: &Path, names: &[std::ffi::OsString]) -> Vec<(Entry, u64)> {
             .iter()
             .filter_map(|name| {
                 let path = dir.join(name);
-                let md = path.metadata().ok()?;
+                let start = Instant::now();
+                let result = path.metadata();
+                let elapsed = start.elapsed();
+                if elapsed >= Duration::from_millis(50) {
+                    crate::performance::SLOW_STAT.record(elapsed);
+                }
+                let md = result.ok()?;
                 let created = md.created().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
                 Some((Entry::from_metadata(&path, &md)?, created))
             })

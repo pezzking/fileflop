@@ -2358,10 +2358,28 @@ fn the_server_lets_in_only_who_signed_in() {
         let rest = page(&cursor);
         assert!(rest.append && rest.next.is_none());
         assert!(first.entries.iter().chain(&rest.entries).map(|e| &e.path).eq(combined.entries.iter().map(|e| &e.path)));
-        assert!(first.about.unwrap().into_iter().chain(rest.about.unwrap()).eq(combined.about));
+        assert!(first.about.unwrap().into_iter().chain(rest.about.unwrap()).eq(combined.about.iter().cloned()));
+        let mut chunks = page("chunks");
+        assert_eq!(chunks.entries.len(), 250);
+        let token = chunks.next.clone().unwrap();
+        let mut sizes = Vec::new();
+        while let Some(next) = chunks.next.take() {
+            let part = page(&next);
+            assert!(part.append && part.next.as_ref() != Some(&next));
+            sizes.push(part.entries.len());
+            assert!(sizes.len() <= 10);
+            chunks.entries.extend(part.entries);
+            chunks.about.as_mut().unwrap().extend(part.about.unwrap());
+            chunks.next = part.next;
+        }
+        assert_eq!(sizes, [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 750]);
+        assert!(chunks.entries.iter().map(|e| &e.path).eq(combined.entries.iter().map(|e| &e.path)));
+        assert_eq!(chunks.about.unwrap(), combined.about);
+        let invalid = page(&format!("{token}99999999999999999999999"));
+        assert!(!invalid.append && invalid.next.is_none() && invalid.entries.len() == 10_000);
         // A new name invalidates the cursor. Return a replacement, never a mismatched tail.
         std::fs::write(big.join("added.txt"), b"new").unwrap();
-        let replacement = page(&cursor);
+        let replacement = page(&token);
         assert!(!replacement.append && replacement.next.is_none());
         assert_eq!(replacement.entries.len(), 10_001);
         std::fs::write(big.join("added.txt"), b"edited").unwrap();

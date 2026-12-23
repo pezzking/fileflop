@@ -8,6 +8,7 @@ use crate::net::{self, Body};
 use crate::theme::{self, Pal};
 use eframe::egui;
 use fileflop_shared::api::*;
+use fileflop_shared::columns::Page;
 use fileflop_shared::meta::{EncryptDownloads, Meta, Prefs, ServerSettings};
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
@@ -616,6 +617,28 @@ impl Thumbs {
 }
 
 // ───────────────────────── the page ─────────────────────────
+
+#[derive(Default)]
+struct FolderPages {
+    rows: Page,
+    shown: usize,
+}
+
+impl FolderPages {
+    fn add(&mut self, mut page: Page) -> Option<String> {
+        let next = page.next.take();
+        if page.append {
+            self.rows.entries.extend(page.entries);
+            if let (Some(a), Some(b)) = (&mut self.rows.about, page.about) {
+                a.extend(b);
+            }
+        } else {
+            // A stale cursor returns a complete replacement.
+            self.rows = page;
+        }
+        next
+    }
+}
 
 /// The index of the whole place: what it is of (the place's id, hidden files shown), when it was asked for (while it
 /// is on its way), when it came, and since when it may be behind.
@@ -2010,45 +2033,37 @@ impl FileflopApp {
         let with_about = self.about_wanted();
         let about = if with_about { "1" } else { "0" };
         let url = net::url("/api/list/page", &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("about", about), ("me", &net::page_name())]);
-        self.get(url.clone(), move |app, r: Result<fileflop_shared::columns::Page, String>| {
+        self.list_page(generation, asked, dir, url, "chunks".into(), FolderPages::default());
+    }
+
+    fn list_page(&self, generation: u64, asked: u64, dir: PathBuf, url: String, cursor: String, mut pages: FolderPages) {
+        self.get(format!("{url}&cursor={cursor}"), move |app, r: Result<Page, String>| {
             if generation != app.generation || asked != app.lists_asked || app.place != Place::Files(dir.clone()) {
                 return;
             }
-            let mut first = match r {
+            let page = match r {
                 Ok(page) => page,
-                Err(e) => return app.receive_list(generation, asked, dir, Err(e), None),
-            };
-            let Some(cursor) = first.next.take() else {
-                return app.receive_list(generation, asked, dir, Ok(first.entries), first.about);
-            };
-            // Leave an existing full list intact on refresh. Only the complete answer can
-            // prune selections, populate the tree or decide that an address is missing.
-            let preview = app.preview_list(&dir, &first);
-            app.get(format!("{url}&cursor={cursor}"), move |app, r: Result<fileflop_shared::columns::Page, String>| {
-                if generation != app.generation || asked != app.lists_asked || app.place != Place::Files(dir.clone()) {
-                    return;
+                Err(e) => {
+                    if pages.shown > 0 { app.items.clear(); }
+                    return app.receive_list(generation, asked, dir, Err(e), None);
                 }
-                let mut last = match r {
-                    Ok(page) => page,
-                    Err(e) => {
-                        if preview { app.items.clear(); }
-                        return app.receive_list(generation, asked, dir, Err(e), None);
-                    }
-                };
-                if last.append {
-                    first.entries.append(&mut last.entries);
-                    if let (Some(a), Some(b)) = (&mut first.about, &mut last.about) {
-                        a.append(b);
-                    }
-                    last = first;
-                }
-                app.receive_list(generation, asked, dir, Ok(last.entries), last.about);
-            });
+            };
+            let Some(next) = pages.add(page) else {
+                let rows = pages.rows;
+                return app.receive_list(generation, asked, dir, Ok(rows.entries), rows.about);
+            };
+            // Double the preview between sorts. Only a complete listing may prune
+            // selections, populate the tree or decide that an address is missing.
+            let rows = &pages.rows;
+            if rows.entries.len() >= 2 * pages.shown && app.preview_list(&dir, rows, pages.shown > 0) {
+                pages.shown = rows.entries.len();
+            }
+            app.list_page(generation, asked, dir, url, next, pages);
         });
     }
 
-    fn preview_list(&mut self, dir: &Path, first: &fileflop_shared::columns::Page) -> bool {
-        if !self.items.is_empty() {
+    fn preview_list(&mut self, dir: &Path, first: &Page, growing: bool) -> bool {
+        if !growing && !self.items.is_empty() {
             return false;
         }
         if let Some(about) = &first.about {
@@ -3728,6 +3743,26 @@ mod tests {
     }
 
     #[test]
+    fn folder_pages_grow_until_a_stale_cursor_replaces_them() {
+        use fileflop_shared::columns::{About, Page};
+        let page = |path: &str, append, next: Option<&str>| Page {
+            entries: vec![entry(path, false, 1)],
+            about: Some(vec![About { path: path.into(), ..Default::default() }]),
+            append,
+            next: next.map(String::from),
+        };
+        let mut pages = super::FolderPages::default();
+        assert_eq!(pages.add(page("/one", false, Some("a"))).as_deref(), Some("a"));
+        assert_eq!(pages.add(page("/two", true, Some("b"))).as_deref(), Some("b"));
+        assert_eq!(pages.rows.entries.len(), 2);
+        assert_eq!(pages.rows.about.as_ref().unwrap()[1].path, PathBuf::from("/two"));
+        assert!(pages.add(page("/new", false, None)).is_none());
+        assert_eq!(pages.rows.entries.len(), 1);
+        assert_eq!(pages.rows.entries[0].name, "new");
+        assert_eq!(pages.rows.about.unwrap().len(), 1);
+    }
+
+    #[test]
     fn a_preview_preserves_selection_and_does_not_replace_a_full_list() {
         let mut app = FileflopApp::new(&egui::Context::default());
         let dir = PathBuf::from("/");
@@ -3739,12 +3774,12 @@ mod tests {
             next: Some("example".into()),
             append: false,
         };
-        assert!(app.preview_list(&dir, &first));
+        assert!(app.preview_list(&dir, &first, false));
         assert_eq!(app.created_of(&app.items[0]), 100);
         assert!(app.selection.contains(&PathBuf::from("/later.txt")));
         assert!(!app.tree_cache.contains_key(&dir));
         app.take_list(dir.clone(), vec![entry("/later.txt", false, 2)], None);
-        assert!(!app.preview_list(&dir, &first));
+        assert!(!app.preview_list(&dir, &first, false));
         assert_eq!(app.items[0].name, "later.txt");
     }
 

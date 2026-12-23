@@ -159,7 +159,7 @@ pub struct Listing {
     pub about: Vec<About>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Page {
     pub entries: Vec<crate::model::Entry>,
     pub about: Option<Vec<About>>,
