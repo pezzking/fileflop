@@ -19,7 +19,7 @@ impl Drop for Scratch {
     }
 }
 
-fn app_with(a: Accounts) -> App {
+pub(crate) fn app_with(a: Accounts) -> App {
     App {
         accounts: crate::http::Lock::new(a),
         settings: crate::http::Lock::new(Default::default()),

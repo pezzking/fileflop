@@ -559,41 +559,40 @@ fn sign_in(mut req: Request, app: &App) {
 
 // ───────────────────────── reading ─────────────────────────
 
-fn list(req: Request, app: &App, user: &User) {
-    let r = (|| {
-        let p = place_of(&req, app, user)?;
-        let dir = p.find(&q(&req, "path"))?;
-        if !dir.is_dir() {
-            return Err(gone());
-        }
-        // The page says which folder it shows, so changes made there by other programs reach it too.
-        app.hub.showing(&user.id, &http::page_of(&req), &dir);
-        let mut all = model::list_dir(&dir, q(&req, "hidden") == "1");
-        // In someone else's folder, a link that leads out of it isn't listed: not even its size or date.
-        if p.shared() {
-            all.retain(|e| inside(&p.folder, &e.path).is_some());
-        }
-        Ok(all.into_iter().map(|e| p.entry(e)).collect::<Vec<_>>())
-    })();
-    reply(req, r);
+enum Listing {
+    Entries,
+    About,
+    Both,
 }
 
-/// For the list's columns "Created", "Created by" and "Changed by": what is known of each thing of a folder,
-/// asked once for the folder (never once per row), checked as the listing is.
-fn list_about(req: Request, app: &App, user: &User) {
-    let r = (|| {
+/// The browser normally asks for both in one pass. About alone is for columns enabled later.
+fn list(req: Request, app: &App, user: &User, wanted: Listing) {
+    let answer = (|| -> Result<Answer, Answer> {
         let p = place_of(&req, app, user)?;
         let dir = p.find(&q(&req, "path"))?;
         if !dir.is_dir() {
             return Err(gone());
         }
+        if !matches!(wanted, Listing::About) {
+            app.hub.showing(&user.id, &http::page_of(&req), &dir);
+        }
+        let _timer = crate::performance::LIST.time();
         let mut all = model::list_dir(&dir, q(&req, "hidden") == "1");
+        // Apply the same boundary before looking up authors and before returning entries.
         if p.shared() {
             all.retain(|e| inside(&p.folder, &e.path).is_some());
         }
-        Ok(crate::authors::about(app, &p, &all))
+        let entries = |items: Vec<model::Entry>| items.into_iter().map(|e| p.entry(e)).collect::<Vec<_>>();
+        Ok(match wanted {
+            Listing::Entries => json(&entries(all)),
+            Listing::About => json(&crate::authors::about(app, &p, &all)),
+            Listing::Both => {
+                let about = crate::authors::about(app, &p, &all);
+                json(&fileflop_shared::columns::Listing { entries: entries(all), about })
+            }
+        })
     })();
-    reply(req, r);
+    respond(req, answer.unwrap_or_else(|error| error));
 }
 
 fn index(req: Request, app: &App, user: &User) {
@@ -2485,7 +2484,8 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         return respond(req, problem(403, NO_PAD));
     }
     match (route, post) {
-        ("list", false) => list(req, app, &user),
+        ("list", false) => list(req, app, &user, Listing::Entries),
+        ("list/with-about", false) => list(req, app, &user, Listing::Both),
         ("index", false) => index(req, app, &user),
         ("meta", false) => meta(req, app, &user),
         ("size", false) => size(req, app, &user),
@@ -2493,7 +2493,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("thumb", false) => picture(req, app, &user, thumbs::THUMB_EDGE),
         ("preview", false) => picture(req, app, &user, thumbs::PREVIEW_EDGE),
         ("detail", false) => detail(req, app, &user),
-        ("list/about", false) => list_about(req, app, &user),
+        ("list/about", false) => list(req, app, &user, Listing::About),
         ("text", false) => text(req, app, &user),
         ("head", false) => head(req, app, &user),
         // The page's own editor for text and code files (editors.rs).
@@ -2592,6 +2592,8 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("meaning-try", true) => meaning_try(req, app, &user),
         ("mail-log", false) if user.is_admin() => reply(req, Ok(crate::mail::log_for_admin(app))),
         ("mail-log", false) => respond(req, refused()),
+        ("performance", false) if user.is_admin() => respond(req, json(&crate::performance::snapshot())),
+        ("performance", false) => respond(req, refused()),
         ("log", false) if user.is_admin() => {
             let page = {
                 let a = app.accounts.lock().unwrap();

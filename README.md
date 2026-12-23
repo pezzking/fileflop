@@ -123,6 +123,10 @@ by other programs when the folder is open in a page, or within ten minutes. An a
 the index) or rebuilds it in the control panel, Search. The field above the list of pads finds words anywhere
 in your pads.
 
+When the server cannot read a folder, it keeps its index entries and checks again on the next full scan.
+Search still checks access and reads the file before showing a match. Index changes are saved after three
+quiet seconds, with a checkpoint due after 30 seconds of continuous changes. A running scan finishes first.
+
 **Search by meaning.** Off until an admin gives Fileflop an embedding server (control panel, Search, or
 `FILEFLOP_EMBEDDINGS_…`): any that answers `/v1/embeddings` as OpenAI does, such as Text Embeddings Inference, Ollama
 or vLLM. Search then also finds files and pads about the same thing in other words or another language: at most ten,
@@ -438,6 +442,13 @@ until then nothing is refused for its quota. At the foot of the side list a smal
 "12.4 GB of 50.0 GB used" with a quota, else the disk it is on ("420 GB free of 2.0 TB"), red from 90 %; and a lock says
 whether new files there are stored encrypted. Deleting a group takes it out of shared sections and external storage and ends what was shared with it; a section or
 mount that was only for groups then stays closed to everyone but admins.
+
+**Server performance.** The 16 request workers have room for 64 waiting requests. When that queue fills,
+the server returns HTTP 503 with a five-second retry delay. A normal `/healthz` check bypasses the queue.
+Signed-in admins can open `/api/performance` for current queue depth, active workers, rejected requests,
+incomplete scans and index write failures. Queue wait, worker handling, folder listings, index scans and
+index saves each report a count, total time and longest time in microseconds since startup. Worker timings
+exclude dedicated transfer threads. The counters contain no filenames or account details and reset on restart.
 
 **The control panel** opens with how everything stands: what needs an admin (mail that failed, storage that can't be
 reached, a disk almost full), a line for each area, and the free space on the disk of `/data`. "Find a setting" goes

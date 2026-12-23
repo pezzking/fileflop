@@ -11,7 +11,7 @@ use crate::share::header;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tiny_http::{Request, Response};
@@ -132,16 +132,26 @@ pub fn body_in_memory(req: &Request) -> bool {
 
 /// The one thread that takes every request: the health check is answered here, a request whose body is all in
 /// goes to the workers, any other gets a thread of its own.
-pub fn door(server: &tiny_http::Server, app: &Arc<App>, workers: &Sender<Request>) {
+pub fn door(server: &tiny_http::Server, app: &Arc<App>, workers: &SyncSender<(Request, Instant)>) {
     while let Ok(req) = server.recv() {
         let in_memory = body_in_memory(&req);
         let path = req.url().split('?').next().unwrap_or("");
         if path == "/healthz" && in_memory {
             let _ = req.respond(problem(200, "ok"));
         } else if in_memory && !LONG_WORK.contains(&path) {
-            if let Err(back) = workers.send(req) {
-                drop(back);
-                return;
+            use crate::performance as perf;
+            use std::sync::atomic::Ordering::Relaxed;
+            // Count before publishing: a worker may take the request immediately.
+            perf::QUEUED.fetch_add(1, Relaxed);
+            if let Err(error) = workers.try_send((req, Instant::now())) {
+                perf::QUEUED.fetch_sub(1, Relaxed);
+                match error {
+                    TrySendError::Full((req, _)) => {
+                        perf::REJECTED.fetch_add(1, Relaxed);
+                        let _ = req.respond(problem(503, TOO_MANY_REQUESTS).with_header(header("Retry-After", "5")));
+                    }
+                    TrySendError::Disconnected(_) => return,
+                }
             }
         } else {
             let from = crate::log::address(&req);
@@ -265,6 +275,25 @@ pub fn long(req: Request, work: impl FnOnce(Request) + Send + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_queue_refuses_work_but_keeps_answering_health_checks() {
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let port = server.server_addr().to_ip().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        let serving = server.clone();
+        let worker = std::thread::spawn(move || {
+            let app = Arc::new(crate::notes_tests::app_with(Default::default()));
+            door(&serving, &app, &tx);
+        });
+        let (status, headers, _) = crate::tests::ask(port, "GET", "/api/state", &[], b"");
+        assert_eq!(status, 503);
+        assert!(headers.to_ascii_lowercase().contains("retry-after: 5"));
+        assert_eq!(crate::tests::ask(port, "GET", "/healthz", &[], b"").0, 200);
+        drop(rx);
+        server.unblock();
+        worker.join().unwrap();
+    }
 
     #[test]
     fn long_answers_are_counted_in_all_and_per_person() {

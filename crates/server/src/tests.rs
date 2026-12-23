@@ -2279,6 +2279,7 @@ fn the_server_lets_in_only_who_signed_in() {
 
     // Nothing without signing in.
     assert_eq!(get(port, "/api/list?root=x&path=/").0, 401);
+    assert_eq!(get(port, "/api/performance").0, 401);
     assert_eq!(get(port, "/api/comments?root=x&path=/").0, 401);
     let json = [("Content-Type", "application/json")];
     let good = br#"{"name":"admin","password":"a long test password"}"#;
@@ -2327,6 +2328,18 @@ fn the_server_lets_in_only_who_signed_in() {
         assert_eq!(status, 200);
         let about: Vec<fileflop_shared::columns::About> = serde_json::from_slice(&body).unwrap();
         assert_eq!(about.len(), 10_000);
+        let (status, _, body) = ask(port, "GET", &format!("/api/list/with-about?root={home_id}&path=/Big"), &me, b"");
+        assert_eq!(status, 200);
+        let combined: fileflop_shared::columns::Listing = serde_json::from_slice(&body).unwrap();
+        assert_eq!(combined.entries.len(), 10_000);
+        assert_eq!(combined.about.len(), combined.entries.len());
+        assert!(combined.entries.iter().zip(&combined.about).all(|(e, a)| e.path == a.path && e.name != ".hidden"));
+        let (status, _, body) = ask(port, "GET", "/api/performance", &me, b"");
+        assert_eq!(status, 200);
+        let stats: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(stats["listing"]["count"].as_u64().unwrap() >= 3);
+        assert_eq!(stats["queue_capacity"], crate::http::QUEUE_CAPACITY);
+        assert!(!String::from_utf8_lossy(&body).contains(home_id));
         assert!(about.iter().all(|a| a.path.starts_with("/Big") && a.made_by.is_none() && a.changed_by.is_none()), "put there outside Fileflop: nobody is named");
         // (The file system of the computer running the tests may not say when files were made: not checked.)
         assert!(took < std::time::Duration::from_secs(5), "{took:?}");
@@ -2753,8 +2766,9 @@ fn member_homes_can_be_switched_off(port: u16, root: &std::path::Path, session: 
         let text = String::from_utf8_lossy(body);
         assert!(!text.contains("RILEYS-OWN") && !text.contains("mine.txt") && !text.contains("Inner"), "{what}: {text}");
     };
+    assert_eq!(get_as(member, "/api/performance").0, 403);
     for path in ["/", "/Aside", "/Aside/mine.txt"] {
-        for what in ["list", "list/about", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit", "edit/made", "as-pdf"] {
+        for what in ["list", "list/about", "list/with-about", "index", "meta", "size", "thumb", "preview", "detail", "text", "head", "text/open", "zip", "comments", "edit", "edit/made", "as-pdf"] {
             let (status, _, body) = get_as(member, &format!("/api/{what}?root={home}&path={path}"));
             refused(&format!("{what} {path}"), status, &body);
         }

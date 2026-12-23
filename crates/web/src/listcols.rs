@@ -1,7 +1,7 @@
 //! The list's columns beside the name: which are shown in a window this wide and how wide each is (the
 //! person's own widths, `fileflop_shared::columns`), which a narrow window leaves out, the line between two
 //! heads that is pulled, and what the cells of the columns show. "Created", "Created by" and "Changed by" come
-//! from the server once per folder (`GET /api/list/about`), only while one of them is shown.
+//! with the listing or when a column is enabled later, only while one of them is shown.
 
 use crate::app::{FileflopApp, Place};
 use crate::lang::t;
@@ -168,6 +168,14 @@ impl AboutState {
     /// The folder shown was read (again).
     pub fn listed(&mut self) {
         self.listed += 1;
+        self.asking = false;
+    }
+
+    pub(crate) fn included(&mut self, root: String, dir: PathBuf, all: Vec<About>) {
+        self.of = Some((root, dir));
+        self.asking = false;
+        self.asked = self.listed;
+        self.by_path = all.into_iter().map(|a| (a.path.clone(), a)).collect();
     }
 
     /// Whether to ask now for the folder `of`: once for each of its listings, and not while one is on its way
@@ -190,7 +198,7 @@ impl AboutState {
 
 impl FileflopApp {
     /// Is what the server tells about a folder's things needed now?
-    fn about_wanted(&self) -> bool {
+    pub(crate) fn about_wanted(&self) -> bool {
         let s = &self.settings;
         (s.col_created || s.col_made_by || s.col_changed_by || s.sort_key == SortKey::Created) && matches!(self.place, Place::Files(_))
     }
@@ -207,8 +215,9 @@ impl FileflopApp {
         }
         let hidden = if self.settings.show_hidden { "1" } else { "0" };
         let url = net::url("/api/list/about", &[("root", &of.0), ("path", &dir.to_string_lossy()), ("hidden", hidden)]);
+        let listed = self.about.listed;
         self.get(url, move |app, r: Result<Vec<About>, String>| {
-            if app.about.of.as_ref() != Some(&of) {
+            if app.about.of.as_ref() != Some(&of) || app.about.listed != listed {
                 return;
             }
             app.about.asking = false;
@@ -482,6 +491,9 @@ mod tests {
         assert!(a.to_ask(docs.clone(), false));
         a.asking = false;
         assert!(a.to_ask(home.clone(), false), "back in the first folder with its listing kept: asked, once");
+        a.listed();
+        a.included(home.0.clone(), home.1.clone(), Vec::new());
+        assert!(!a.to_ask(home, false), "the listing already included the columns");
     }
 
     #[test]

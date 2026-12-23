@@ -2002,12 +2002,28 @@ impl FileflopApp {
         self.lists_asked += 1;
         let (generation, asked) = (self.generation, self.lists_asked);
         let hidden = if self.settings.show_hidden { "1" } else { "0" };
-        let url = net::url("/api/list", &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("me", &net::page_name())]);
-        self.get(url, move |app, r: Result<Vec<Entry>, String>| app.list_came(generation, asked, dir, r));
+        let with_about = self.about_wanted();
+        let route = if with_about { "/api/list/with-about" } else { "/api/list" };
+        let url = net::url(route, &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("me", &net::page_name())]);
+        if with_about {
+            self.get(url, move |app, r: Result<fileflop_shared::columns::Listing, String>| {
+                let (entries, about) = match r {
+                    Ok(list) => (Ok(list.entries), Some(list.about)),
+                    Err(e) => (Err(e), None),
+                };
+                app.receive_list(generation, asked, dir, entries, about);
+            });
+        } else {
+            self.get(url, move |app, r| app.list_came(generation, asked, dir, r));
+        }
     }
 
     /// A folder's list came. It is taken when it is of what is shown now and no list asked later came first.
     pub(crate) fn list_came(&mut self, generation: u64, asked: u64, dir: PathBuf, r: Result<Vec<Entry>, String>) {
+        self.receive_list(generation, asked, dir, r, None);
+    }
+
+    fn receive_list(&mut self, generation: u64, asked: u64, dir: PathBuf, r: Result<Vec<Entry>, String>, about: Option<Vec<fileflop_shared::columns::About>>) {
         if self.generation != generation || self.place != Place::Files(dir.clone()) || asked < self.list_taken {
             return;
         }
@@ -2017,7 +2033,7 @@ impl FileflopApp {
         }
         match r {
             Ok(items) => {
-                self.take_list(dir.clone(), items);
+                self.take_list(dir.clone(), items, about);
                 self.address_listed(&dir);
             }
             Err(e) => {
@@ -2032,8 +2048,11 @@ impl FileflopApp {
     }
 
     /// What is in the folder shown arrived.
-    fn take_list(&mut self, dir: PathBuf, mut items: Vec<Entry>) {
+    fn take_list(&mut self, dir: PathBuf, mut items: Vec<Entry>, about: Option<Vec<fileflop_shared::columns::About>>) {
         self.about.listed();
+        if let Some(all) = about {
+            self.about.included(self.root_id(), dir.clone(), all);
+        }
         self.sort_items(&mut items);
         self.columns_heard(&dir, &items);
         let mut folders: Vec<(PathBuf, String)> = items.iter().filter(|e| e.is_dir).map(|e| (e.path.clone(), e.name.clone())).collect();
@@ -2055,7 +2074,7 @@ impl FileflopApp {
     #[cfg(test)]
     pub(crate) fn measure_take_list(&mut self, dir: PathBuf, items: Vec<Entry>) {
         self.place = Place::Files(dir.clone());
-        self.take_list(dir, items);
+        self.take_list(dir, items, None);
     }
 
     #[cfg(test)]
@@ -3682,9 +3701,13 @@ mod tests {
         assert_eq!(app.lists_asked, 2);
         let (old, new) = (vec![entry("/a.txt", false, 1)], vec![entry("/a.txt", false, 1), entry("/Trip", true, 0)]);
         let generation = app.generation;
-        app.list_came(generation, 2, dir.clone(), Ok(new.clone()));
+        let about = |created| vec![fileflop_shared::columns::About {
+            path: "/a.txt".into(), created, made_by: None, changed_by: None,
+        }];
+        app.receive_list(generation, 2, dir.clone(), Ok(new.clone()), Some(about(200)));
         assert!(!app.listing);
-        app.list_came(generation, 1, dir.clone(), Ok(old));
+        app.receive_list(generation, 1, dir.clone(), Ok(old), Some(about(100)));
+        assert_eq!(app.created_of(&new[0]), 200);
         assert_eq!(app.items.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Trip", "a.txt"]);
         assert_eq!(app.tree_cache.get(&dir).map(|f| f.len()), Some(1), "the new folder is in the tree");
         // In order, each is taken.

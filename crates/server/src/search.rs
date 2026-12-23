@@ -115,6 +115,7 @@ struct Doc {
 struct Table {
     next: u64,
     docs: Vec<Doc>,
+    roots: BTreeMap<PathBuf, PathBuf>,
 }
 
 #[derive(Default)]
@@ -130,12 +131,15 @@ struct Index {
     next_stored: u64,
     /// Read from `files.json` at the start: files read before, taken over by the first look through all
     /// folders when they are still the same, without running a helper program again.
-    before: HashMap<PathBuf, Doc>,
+    before: BTreeMap<PathBuf, Doc>,
+    /// Configured roots and their last real paths, including roots reached through a link.
+    roots: BTreeMap<PathBuf, PathBuf>,
     loaded: bool,
     /// Every folder has been looked through once.
     ready: bool,
     /// The last look through all folders stopped at `WALK_MOST`.
     walk_cut: bool,
+    unreadable: bool,
     changed: bool,
 }
 
@@ -288,7 +292,7 @@ impl Jobs {
     /// Waits for work as `wait` does; when it is only some folders, what else is told within `gather` is added.
     fn wait_gathered(&self, most: Duration, gather: Duration) -> Queue {
         let mut q = self.wait(most);
-        if !q.all && !q.again && !gather.is_zero() {
+        if !q.dirs.is_empty() && !q.all && !q.again && !gather.is_zero() {
             std::thread::sleep(gather);
             let more = std::mem::take(&mut *self.queue.lock().unwrap());
             q.dirs.extend(more.dirs);
@@ -298,14 +302,13 @@ impl Jobs {
         q
     }
 
-    /// Waits for work, at most `most`; with nothing asked by then, it is a look through everything.
+    /// An empty queue on timeout lets the index thread save without walking the disk.
     fn wait(&self, most: Duration) -> Queue {
         let start = Instant::now();
         let mut q = self.queue.lock().unwrap();
         while q.dirs.is_empty() && !q.all && !q.again {
             let left = most.saturating_sub(start.elapsed());
             if left.is_zero() {
-                q.all = true;
                 break;
             }
             q = self.bell.wait_timeout(q, left).unwrap().0;
@@ -376,18 +379,21 @@ impl Search {
         // (The list and the kept words are sealed when the server has a key; what can't be opened is read again.)
         let table: Table = crate::sealed::own_read(&d.join("files.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         ix.next_stored = table.next;
+        ix.roots = table.roots;
         ix.before = table.docs.into_iter().map(|d| (d.path.clone(), d)).collect();
     }
 
     fn save(&self) {
         let Some(d) = &self.dir else { return };
+        let _timer;
         let table = {
             let mut ix = self.index.lock().unwrap();
             if !ix.changed {
                 return;
             }
+            _timer = crate::performance::SAVE.time();
             ix.changed = false;
-            Table { next: ix.next_stored, docs: ix.docs.iter().flatten().cloned().collect() }
+            Table { next: ix.next_stored, roots: ix.roots.clone(), docs: ix.docs.iter().flatten().chain(ix.before.values()).cloned().collect() }
         };
         // Only the index thread saves. Leave any changes made since the snapshot pending, too.
         let write = || -> std::io::Result<()> {
@@ -397,6 +403,7 @@ impl Search {
             write_private(&d.join("files.json"), &text)
         };
         if let Err(error) = write() {
+            crate::performance::SAVE_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.index.lock().unwrap().changed = true;
             eprintln!("Could not save the search index, will retry on the next pass: {error}");
         }
@@ -434,13 +441,54 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+// Wait for a quiet spell, but keep writing checkpoints during continuous uploads.
+const SAVE_QUIET: Duration = Duration::from_secs(3);
+const SAVE_MAX: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct Checkpoint {
+    first: Option<Instant>,
+    due: Option<Instant>,
+}
+
+impl Checkpoint {
+    fn changed(&mut self, now: Instant) {
+        let first = *self.first.get_or_insert(now);
+        self.due = Some((now + SAVE_QUIET).min(first + SAVE_MAX));
+    }
+}
+
 /// Starts the index thread, and has the hub tell it of changes.
 pub fn start(app: Arc<App>) {
     let _ = app.hub.search.set(app.search.jobs.clone());
     app.search.jobs.everything();
-    std::thread::spawn(move || loop {
-        let q = app.search.jobs.wait_gathered(FULL_EVERY, GATHER);
-        work(&app, q);
+    std::thread::spawn(move || {
+        let mut full = Instant::now() + FULL_EVERY;
+        let mut save = Checkpoint::default();
+        loop {
+            let wake = save.due.unwrap_or(full).min(full);
+            let mut q = app.search.jobs.wait_gathered(wake.saturating_duration_since(Instant::now()), GATHER);
+            q.all |= Instant::now() >= full;
+            let all = q.all;
+            if all || q.again || !q.dirs.is_empty() {
+                work(&app, q);
+                if all {
+                    full = Instant::now() + FULL_EVERY;
+                }
+                if app.search.index.lock().unwrap().changed {
+                    save.changed(Instant::now());
+                }
+            }
+            if save.due.is_some_and(|due| Instant::now() >= due) {
+                save = Checkpoint::default();
+                if on(&app) {
+                    app.search.save();
+                    if app.search.index.lock().unwrap().changed {
+                        save.due = Some(Instant::now() + SAVE_MAX);
+                    }
+                }
+            }
+        }
     });
 }
 
@@ -449,6 +497,9 @@ pub fn start(app: Arc<App>) {
 pub fn catch_up(app: &App) {
     let q = app.search.jobs.take();
     work(app, q);
+    if on(app) {
+        app.search.save();
+    }
 }
 
 pub(crate) fn on(app: &App) -> bool {
@@ -477,15 +528,31 @@ fn work(app: &App, mut q: Queue) {
         q.all = true;
     }
     *s.busy.lock().unwrap() = true;
-    let roots = roots_of(app, &s.skip);
+    let _timer = crate::performance::SCAN.time();
+    let mut failed = HashSet::new();
+    let roots = roots_of(app, &s.skip, &mut failed);
     let tops: Vec<PathBuf> = if q.all { roots.clone() } else { q.dirs.iter().filter(|d| within(d, &roots)).cloned().collect() };
-    sync(app, &tops, &roots, q.all);
+    let complete = sync(app, &tops, &roots, q.all, &mut failed);
+    if !complete || !failed.is_empty() {
+        crate::performance::INCOMPLETE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     if q.all && on(app) {
         let gone: Vec<u64> = {
             let mut ix = s.index.lock().unwrap();
             ix.ready = true;
-            let before = std::mem::take(&mut ix.before);
-            before.into_values().filter_map(|d| d.stored).collect()
+            let mut gone = Vec::new();
+            if complete {
+                let old = ix.before.len();
+                ix.before.retain(|path, doc| {
+                    if unavailable(path, &failed) {
+                        return true;
+                    }
+                    gone.extend(doc.stored);
+                    false
+                });
+                ix.changed |= ix.before.len() != old;
+            }
+            gone
         };
         for n in gone {
             if let Some(p) = s.text_path(n) {
@@ -500,9 +567,6 @@ fn work(app: &App, mut q: Queue) {
         if dead > 1000 && dead > ix.live {
             ix.pack();
         }
-    }
-    if on(app) {
-        s.save();
     }
     *s.busy.lock().unwrap() = false;
     s.meaning.files_read();
@@ -574,7 +638,10 @@ fn text_now(app: &App, d: &Doc) -> Option<String> {
 /// Removes texts in `text/` that no file of the index has.
 fn sweep_text(s: &Search) {
     let Some(d) = &s.dir else { return };
-    let kept: HashSet<u64> = s.index.lock().unwrap().docs.iter().flatten().filter_map(|d| d.stored).collect();
+    let kept: HashSet<u64> = {
+        let ix = s.index.lock().unwrap();
+        ix.docs.iter().flatten().chain(ix.before.values()).filter_map(|d| d.stored).collect()
+    };
     let Ok(rd) = std::fs::read_dir(d.join("text")) else { return };
     for item in rd.flatten() {
         let n = item.path().file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok());
@@ -586,12 +653,48 @@ fn sweep_text(s: &Search) {
 
 /// The folders whose files are read: every person's home, the shared sections, and mounts of folders of
 /// this computer. Not FTP or network mounts, nor Fileflop's own folders.
-fn roots_of(app: &App, skip: &[PathBuf]) -> Vec<PathBuf> {
-    let folders: Vec<PathBuf> = {
+fn roots_of(app: &App, skip: &[PathBuf], failed: &mut HashSet<PathBuf>) -> Vec<PathBuf> {
+    let folders: Vec<(PathBuf, bool)> = {
         let a = app.accounts.lock().unwrap();
-        a.users.iter().map(|u| u.home.clone()).chain(a.sections.iter().map(|s| s.folder.clone())).chain(a.mounts.iter().filter(|m| m.kind == MountKind::Folder).map(|m| m.folder.clone())).collect()
+        a.users.iter().map(|u| (u.home.clone(), true))
+            .chain(a.sections.iter().map(|s| (s.folder.clone(), false)))
+            .chain(a.mounts.iter().filter(|m| m.kind == MountKind::Folder).map(|m| (m.folder.clone(), false))).collect()
     };
-    let mut roots: Vec<PathBuf> = folders.into_iter().filter_map(|f| f.canonicalize().ok()).filter(|f| f.is_dir() && !skip.iter().any(|s| f.starts_with(s))).collect();
+    let mut resolved = BTreeMap::new();
+    let mut missing = Vec::new();
+    for (folder, home) in folders {
+        match folder.canonicalize() {
+            Ok(path) if path.is_dir() => {
+                if !skip.iter().any(|s| path.starts_with(s)) {
+                    resolved.insert(folder, path);
+                }
+            }
+            result => {
+                // A home may not have been created yet. Older snapshots have no root mapping.
+                let new_home = home && result.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                let fallback = folder.parent().and_then(|p| p.canonicalize().ok())
+                    .zip(folder.file_name()).map(|(parent, name)| parent.join(name)).unwrap_or_else(|| folder.clone());
+                missing.push((folder, fallback, new_home));
+            }
+        }
+    }
+    let mut roots: Vec<PathBuf> = resolved.values().cloned().collect();
+    {
+        let mut ix = app.search.index.lock().unwrap();
+        for (folder, fallback, new_home) in missing {
+            if let Some(real) = ix.roots.get(&folder) {
+                failed.insert(real.clone());
+                resolved.insert(folder, real.clone());
+            } else if !new_home || ix.by_path.range(fallback.clone()..).next().is_some_and(|(p, _)| p.starts_with(&fallback))
+                || ix.before.range(fallback.clone()..).next().is_some_and(|(p, _)| p.starts_with(&fallback)) {
+                failed.insert(fallback);
+            }
+        }
+        if ix.roots != resolved {
+            ix.roots = resolved;
+            ix.changed = true;
+        }
+    }
     roots.sort();
     roots.dedup();
     roots
@@ -659,14 +762,21 @@ fn inode(_md: &std::fs::Metadata) -> (u64, u64) {
 
 /// The files below `top` that may hold text: no hidden names, no links followed, only plain files.
 /// False when it stopped at `most`.
-fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, most: usize) -> bool {
+fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, most: usize, failed: &mut HashSet<PathBuf>) -> bool {
     let mut stack = vec![top.to_path_buf()];
     while let Some(dir) = stack.pop() {
         if skip.iter().any(|s| dir.starts_with(s)) || ["/proc", "/sys", "/dev"].iter().any(|s| dir == Path::new(s)) {
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for item in rd.flatten() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            failed.insert(dir);
+            continue;
+        };
+        for item in rd {
+            let Ok(item) = item else {
+                failed.insert(dir.clone());
+                continue;
+            };
             *count += 1;
             if *count > most {
                 return false;
@@ -676,7 +786,10 @@ fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, mo
                 continue;
             }
             let path = item.path();
-            let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
+            let Ok(md) = std::fs::symlink_metadata(&path) else {
+                failed.insert(path);
+                continue;
+            };
             if md.is_dir() {
                 stack.push(path);
             } else if model::is_sealed_name(&path) && !crate::sealed::own_can_seal() {
@@ -695,9 +808,13 @@ fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, mo
     true
 }
 
+fn unavailable(path: &Path, failed: &HashSet<PathBuf>) -> bool {
+    !failed.is_empty() && path.ancestors().any(|p| failed.contains(p))
+}
+
 /// Looks through the folders `tops` (all of them when `all`: then files no longer in any root go), takes
 /// note of what went or moved, and reads what is new or changed.
-fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
+fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool, failed: &mut HashSet<PathBuf>) -> bool {
     let s = &app.search;
     // A folder inside another one that is looked through anyway is left out.
     let mut tops: Vec<PathBuf> = tops.to_vec();
@@ -708,7 +825,7 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
     let mut count = 0;
     let mut complete = true;
     for t in &tops {
-        complete &= walk(t, &s.skip, &mut seen, &mut count, WALK_MOST);
+        complete &= walk(t, &s.skip, &mut seen, &mut count, WALK_MOST, failed);
     }
     let mut read: Vec<(Seen, Option<Doc>)> = Vec::new();
     let mut drop_text = Vec::new();
@@ -716,6 +833,9 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
         let mut ix = s.index.lock().unwrap();
         if all {
             ix.walk_cut = !complete;
+            ix.unreadable = !failed.is_empty();
+        } else if !failed.is_empty() {
+            ix.unreadable = true;
         }
         let mut known: Vec<(PathBuf, u32)> = tops.iter().flat_map(|t| ix.under(t)).collect();
         if all {
@@ -727,7 +847,7 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
         let mut gone = Vec::new();
         if complete {
             for (p, id) in &known {
-                if !here.contains(p.as_path()) {
+                if !here.contains(p.as_path()) && !unavailable(p, failed) {
                     match ix.docs[*id as usize].as_ref() {
                         Some(d) if d.ino != 0 => {
                             moved.insert((d.dev, d.ino), *id);
@@ -772,7 +892,7 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
     let helpers = app.helpers();
     for (f, before) in read {
         if !on(app) {
-            return;
+            return false;
         }
         let Some((doc, text)) = take_in(s, f, before, &helpers) else { continue };
         let mut words = HashSet::new();
@@ -802,6 +922,7 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool) {
             }
         }
     }
+    complete
 }
 
 /// Reads a file's text (or takes what was read before the server started): the note to keep, and the
@@ -1284,6 +1405,9 @@ pub(crate) fn info(app: &App) -> SearchInfo {
             *by_how.entry(d.how).or_default() += 1;
         }
         i.files = by_how.get(&How::Read).copied().unwrap_or(0) + by_how.get(&How::Cut).copied().unwrap_or(0);
+        if ix.unreadable {
+            i.notes.push("Some folders or files could not be checked. The next full scan will try again.".into());
+        }
         if ix.walk_cut {
             i.notes.push(format!("There are more than {WALK_MOST} files and folders: only the first ones are searched inside."));
         }
@@ -1622,6 +1746,66 @@ mod tests {
         assert_eq!(paths(app, alice, &home(alice), "quokka"), ["/new.txt"]);
         assert!(crate::store::load_settings().search);
         crate::store::TEST_ROOT.with(|r| *r.borrow_mut() = None);
+    }
+
+    #[test]
+    fn checkpoints_wait_for_quiet_but_do_not_starve() {
+        let now = Instant::now();
+        let mut save = Checkpoint::default();
+        save.changed(now);
+        assert_eq!(save.due, Some(now + SAVE_QUIET));
+        save.changed(now + Duration::from_secs(1));
+        assert_eq!(save.due, Some(now + Duration::from_secs(1) + SAVE_QUIET));
+        save.changed(now + SAVE_MAX - Duration::from_secs(1));
+        assert_eq!(save.due, Some(now + SAVE_MAX));
+        let q = Jobs::default().wait_gathered(Duration::ZERO, GATHER);
+        assert!(q.dirs.is_empty() && !q.all && !q.again);
+    }
+
+    #[test]
+    fn missing_root_survives_a_scan_and_restart_while_other_deletions_are_seen() {
+        let w = world("offline");
+        let app = &w.app;
+        let home_path = w.alice.home.canonicalize().unwrap();
+        let file = home_path.join("Projects/plan.md");
+        let offline = w.d.join("offline");
+        std::fs::rename(&home_path, &offline).unwrap();
+        let removed = w.riley.home.join("Mine/r.txt").canonicalize().unwrap();
+        std::fs::remove_file(&removed).unwrap();
+        app.search.jobs.everything();
+        catch_up(app);
+        {
+            let ix = app.search.index.lock().unwrap();
+            assert!(ix.unreadable && ix.by_path.contains_key(&file));
+            assert!(!ix.by_path.contains_key(&removed));
+        }
+        let accounts = std::mem::take(&mut *app.accounts.lock().unwrap());
+        let restarted = app_with(accounts, &w.d.join("data"));
+        restarted.search.jobs.everything();
+        catch_up(&restarted);
+        assert!(restarted.search.index.lock().unwrap().before.contains_key(&file));
+        std::fs::rename(offline, &home_path).unwrap();
+        restarted.search.jobs.everything();
+        catch_up(&restarted);
+        assert_eq!(paths(&restarted, &w.alice, &home(&w.alice), "walrus"), ["/Projects/plan.md"]);
+        let ix = restarted.search.index.lock().unwrap();
+        assert!(!ix.before.contains_key(&file));
+        assert!(!ix.unreadable);
+    }
+
+    #[test]
+    fn failed_subfolder_scan_does_not_forget_its_files() {
+        let w = world("partial");
+        let app = &w.app;
+        let projects = w.alice.home.join("Projects").canonicalize().unwrap();
+        std::fs::rename(&projects, w.d.join("away")).unwrap();
+        app.search.jobs.folders([&projects]);
+        catch_up(app);
+        let file = projects.join("plan.md");
+        assert!(app.search.index.lock().unwrap().by_path.contains_key(&file));
+        app.search.jobs.everything();
+        catch_up(app);
+        assert!(!app.search.index.lock().unwrap().by_path.contains_key(&file));
     }
 
     #[test]

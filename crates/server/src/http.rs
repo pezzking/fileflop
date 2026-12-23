@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 use tiny_http::{Method, Request, Response, Server};
 
 /// Requests handled at the same time.
-const WORKERS: usize = 16;
+pub(crate) const WORKERS: usize = 16;
+pub(crate) const QUEUE_CAPACITY: usize = 4 * WORKERS;
 /// A sign-in lasts this long without being used.
 /// A sign-in at the provider has this long to come back.
 const PROVIDER_SECONDS: u64 = 600;
@@ -262,15 +263,22 @@ pub fn start(addr: &str, alone: bool, env: &crate::env::Env) -> Result<(u16, Vec
     }
     // One thread takes every request (door.rs): the health check is answered there; a request whose body is
     // in goes to the workers; one whose body is still coming gets a thread of its own.
-    let (to_workers, queue) = std::sync::mpsc::channel::<Request>();
+    let (to_workers, queue) = std::sync::mpsc::sync_channel::<(Request, std::time::Instant)>(QUEUE_CAPACITY);
     let queue = Arc::new(Mutex::new(queue));
     let mut workers = Vec::new();
     for _ in 0..WORKERS {
         let (queue, app) = (queue.clone(), app.clone());
         workers.push(std::thread::spawn(move || loop {
             let next = queue.lock().unwrap_or_else(|p| p.into_inner()).recv();
-            let Ok(req) = next else { return };
+            let Ok((req, queued)) = next else { return };
+            use crate::performance as perf;
+            use std::sync::atomic::Ordering::Relaxed;
+            perf::QUEUED.fetch_sub(1, Relaxed);
+            perf::WAIT.record(queued.elapsed());
+            perf::ACTIVE.fetch_add(1, Relaxed);
+            let _timer = perf::WORK.time();
             guarded(|| handle(req, &app));
+            perf::ACTIVE.fetch_sub(1, Relaxed);
         }));
     }
     {

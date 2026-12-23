@@ -151,3 +151,10 @@ mod tests {
         assert_eq!(columns_width(9000.0), COLUMNS_MOST);
     }
 }
+
+/// One directory snapshot for the browser when author or creation columns are needed.
+#[derive(Serialize, Deserialize)]
+pub struct Listing {
+    pub entries: Vec<crate::model::Entry>,
+    pub about: Vec<About>,
+}

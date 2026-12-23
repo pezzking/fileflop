@@ -26,6 +26,7 @@ mod convert;
 mod converted;
 mod demo;
 mod door;
+mod performance;
 mod download;
 mod env;
 mod export;
