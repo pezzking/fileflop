@@ -612,7 +612,8 @@ time left, and Cancel (a file cut off is not kept); leaving the page while one r
 the connection…" and the upload goes on by itself once it is back; after a reload, choose or drop the same file into
 the same folder again and it goes on from where it was. What has arrived of an unfinished file waits in
 `/data/parts`, outside everyone's files, counts towards the quota of the place it goes to, and is removed after
-three days untouched (Cancel removes it at once; at most 20 unfinished files per person). A folder dropped
+three days untouched (Cancel removes it at once; at most 20 unfinished files per person). When you upload several files to the same place at once, each
+piece reserves room while it arrives. After an interruption only the bytes received count. A folder dropped
 on the page starts going while it is still being read (the card counts the files found), files keep going while
 the tab is in the background, and the folder shown fills in every few seconds as they arrive.
 

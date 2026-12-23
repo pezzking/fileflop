@@ -367,48 +367,9 @@ impl Search {
             }
         }
     }
-
-    /// Reads `files.json` once.
-    fn load(&self) {
-        let mut ix = self.index.lock().unwrap();
-        if ix.loaded {
-            return;
-        }
-        ix.loaded = true;
-        let Some(d) = &self.dir else { return };
-        // (The list and the kept words are sealed when the server has a key; what can't be opened is read again.)
-        let table: Table = crate::sealed::own_read(&d.join("files.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        ix.next_stored = table.next;
-        ix.roots = table.roots;
-        ix.before = table.docs.into_iter().map(|d| (d.path.clone(), d)).collect();
-    }
-
-    fn save(&self) {
-        let Some(d) = &self.dir else { return };
-        let _timer;
-        let table = {
-            let mut ix = self.index.lock().unwrap();
-            if !ix.changed {
-                return;
-            }
-            _timer = crate::performance::SAVE.time();
-            ix.changed = false;
-            Table { next: ix.next_stored, roots: ix.roots.clone(), docs: ix.docs.iter().flatten().chain(ix.before.values()).cloned().collect() }
-        };
-        // Only the index thread saves. Leave any changes made since the snapshot pending, too.
-        let write = || -> std::io::Result<()> {
-            let text = serde_json::to_vec(&table).map_err(std::io::Error::other)?;
-            drop(table);
-            make_private_dir(d)?;
-            write_private(&d.join("files.json"), &text)
-        };
-        if let Err(error) = write() {
-            crate::performance::SAVE_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            self.index.lock().unwrap().changed = true;
-            eprintln!("Could not save the search index, will retry on the next pass: {error}");
-        }
-    }
 }
+
+mod persistence;
 
 /// A folder only Fileflop's user may open.
 pub(crate) fn make_private_dir(d: &Path) -> std::io::Result<()> {

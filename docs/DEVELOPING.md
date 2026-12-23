@@ -4,6 +4,45 @@ Fileflop is a server (Rust) and a page drawn with [egui](https://github.com/emil
 one Docker image. You need Rust (stable, <https://rustup.rs>) and, for the image, Docker with buildx. The tests need
 no network.
 
+## Performance checks
+
+Run the following command to see the measurements from the workspace tests.
+
+```sh
+cargo test -p fileflop-server performance_ -- --nocapture --test-threads=1
+```
+
+- Upload accounting compares 100 lookups across 20 unfinished uploads with a fresh disk scan for each lookup.
+  The per-person cache in `upload_pieces/reservations.rs` reconciles on upload start, piece completion or
+  interruption. The hourly cleanup evicts idle caches. A restart reloads the byte counts on first use.
+- Search persistence in `search/persistence.rs` compares a 10,000-document snapshot with a batch of 100
+  replacements. The test replays the batch against the original snapshot and checks the resulting bytes.
+  The server keeps atomic snapshots. A journal would also need recovery from partial writes, deletions,
+  compaction and cleanup of extracted text after a crash.
+- Folder listings in `performance.rs` compare encoding and decoding all entries with the first 250 after
+  a global name sort. The test uses 10,000, 50,000 and 100,000 synthetic entries. It excludes directory
+  reads, compression, network and browser rendering. Paging would need a stable snapshot across requests
+  and support for selection, filtering and sorting across unloaded rows.
+
+The tests run in the ordinary CI suite. Size ratios and correctness checks are portable. Time limits catch
+large regressions only. Compare timings on the same machine and build profile.
+
+### Local reference measurements
+
+Median of three runs on Apple Silicon with the optimized Cargo test profile. These are isolated operations
+on synthetic data, with warm filesystem caches. They do not measure upload throughput or page load time.
+
+| Operation | Baseline | Alternative |
+|---|---:|---:|
+| 100 lookups across 20 uploads | 64.11 ms scanning disk | 0.035 ms cached |
+| Write 100 changes among 10,000 documents | 2.09 ms snapshot | 0.22 ms replacement batch |
+| Encode and decode 100,000 entries or the first 250 | 30.59 ms full listing | 0.090 ms first page |
+
+The snapshot was 1,207,810 bytes and the batch 11,681 bytes. The local saving was under 2 ms per
+checkpoint, so keep snapshots until larger deployments show sustained write pressure. The uncompressed
+listing fell from 11,877,781 to 28,531 bytes for a first page, but the global sort still took 17.28 ms.
+Prioritize measuring actual browser transfer and memory use on large folders before changing the listing API.
+
 ## Build and run
 
 Without Docker, against a scratch data folder (never your own home folder):

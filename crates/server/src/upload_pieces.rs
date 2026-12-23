@@ -130,15 +130,14 @@ fn all_of(dir: &Path) -> Vec<(String, Note)> {
         .collect()
 }
 
-/// The bytes a person holds in unfinished uploads into the place `root`, but the one `except`.
-fn held_for(dir: &Path, root: &str, except: &str) -> u64 {
-    all_of(dir).iter().filter(|(id, n)| n.root == root && id != except).filter_map(|(id, _)| have_of(dir, id)).sum()
-}
+mod reservations;
+use reservations::held_for;
 
 fn remove(dir: &Path, id: &str) {
     let _ = std::fs::remove_file(dir.join(id));
     let _ = std::fs::remove_file(note_path(dir, id));
     let _ = std::fs::remove_file(dir.join(format!("{id}.sealing")));
+    reservations::removed(dir, id);
 }
 
 // ───────────────────────── one at a time per upload ─────────────────────────
@@ -233,8 +232,7 @@ fn stop_working(key: &str) {
 
 /// Refuses when `adding` more bytes (with what the person holds in other unfinished uploads into the same place)
 /// don't fit in the place's quota, or on the disk of the parts folder.
-fn room_for(app: &App, p: &api::Place, dir: &Path, root: &str, id: &str, total: u64, adding: u64) -> Result<(), Answer> {
-    let others = held_for(dir, root, id);
+fn room_for(app: &App, p: &api::Place, others: u64, total: u64, adding: u64) -> Result<(), Answer> {
     if let Some((left, limit)) = api::room_for_upload(app, p, Some(total.saturating_add(others)))? {
         if total.saturating_add(others) > left {
             return Err(api::no_room(p, left.saturating_sub(others), limit));
@@ -288,15 +286,15 @@ pub(crate) fn begin(app: &App, user: &User, ask: Ask) -> Result<Held, Answer> {
     // Asked before anything arrives: a name that can't be there, or an encrypted place without a key.
     crate::sealed::target(&shown.join(ask.name.trim())).map_err(bad)?;
     let dir = person_dir(user)?;
-    let all = all_of(&dir);
+    let all = reservations::starting(&dir);
     let same = all.iter().find(|(_, n)| n.root == ask.root && n.dir == ask.dir && n.name == ask.name && n.sub == ask.sub && n.size == ask.size && n.changed == ask.changed);
     if let Some((id, _)) = same {
         if let Some(have) = have_of(&dir, id) {
-            room_for(app, &p, &dir, &ask.root, id, ask.size, ask.size.saturating_sub(have))?;
+            room_for(app, &p, held_for(&dir, &ask.root, id), ask.size, ask.size.saturating_sub(have))?;
             return Ok(Held { id: id.clone(), have });
         }
     }
-    room_for(app, &p, &dir, &ask.root, "", ask.size, ask.size)?;
+    room_for(app, &p, held_for(&dir, &ask.root, ""), ask.size, ask.size)?;
     // At most so many at once: the oldest goes.
     let mut all = all;
     all.sort_by_key(|(_, n)| n.started);
@@ -349,7 +347,8 @@ pub(crate) fn add(app: &App, user: &User, id: &str, at: u64, said: Option<u64>, 
     // Still the person's place, and still allowed (an admin may have taken the right away meanwhile).
     let (p, _) = api::upload_target(app, user, &note.root, &note.dir, &note.name)?;
     let coming = said.unwrap_or(left);
-    room_for(app, &p, &dir, &note.root, id, have.saturating_add(coming), coming)?;
+    let total = have.saturating_add(coming);
+    let _piece = reservations::reserve(&dir, &note.root, id, total, &turn, |others| room_for(app, &p, others, total, coming))?;
     let room = |e: std::io::Error| problem(500, &format!("The server has no room to work: {e}"));
     let mut f = std::fs::OpenOptions::new().append(true).open(dir.join(id)).map_err(|_| gone())?;
     let mut buf = vec![0u8; 256 * 1024];
@@ -365,9 +364,9 @@ pub(crate) fn add(app: &App, user: &User, id: &str, at: u64, said: Option<u64>, 
                 break;
             }
         };
-        if got + n as u64 > left {
+        if got + n as u64 > coming {
             // (Never past the size promised: what fits is kept, the rest refused.)
-            let fits = (left - got) as usize;
+            let fits = (coming - got) as usize;
             let mut failed = None;
             if !turn.while_mine(|| failed = f.write_all(&buf[..fits]).err()) {
                 return Err(gone());
@@ -458,10 +457,10 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
         crate::ops::place_written(&part, &into, name)
     };
     let made = placed.map_err(|e| problem(500, &e))?;
+    crate::room::came_in(&p.base, note.size);
     remove(&dir, id);
     drop(turn);
     SLOTS.lock().unwrap_or_else(|e| e.into_inner()).remove(&k);
-    crate::room::came_in(&p.base, note.size);
     let result = api::uploaded(app, user, page, &p, &into, &made, made_in, !note.no_notes);
     DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(k, (Instant::now(), result.clone()));
     Ok(result)
@@ -545,12 +544,14 @@ pub fn clean(now: SystemTime) -> usize {
             if whole && untouched >= UNTOUCHED || !whole && (bytes.exists() || note.exists()) && untouched >= SEALING_LEFT {
                 let _ = std::fs::remove_file(&bytes);
                 let _ = std::fs::remove_file(&note);
+                reservations::removed(&dir, &id);
                 gone += 1;
             }
         }
         // (An empty folder of a person goes too.)
         let _ = std::fs::remove_dir(&dir);
     }
+    reservations::expire();
     gone
 }
 

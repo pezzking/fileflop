@@ -57,3 +57,31 @@ pub fn snapshot() -> serde_json::Value {
         "index_save": SAVE.snapshot(), "index_save_errors": SAVE_ERRORS.load(Relaxed)
     })
 }
+
+#[test]
+fn performance_folder_pages() {
+    use fileflop_shared::model::{sort, Entry, Kind, SortKey};
+    use std::time::{Duration, Instant};
+    for count in [10_000, 50_000, 100_000] {
+        let mut entries: Vec<_> = (0..count).rev().map(|i| {
+            let name = format!("Example {i}.txt");
+            Entry { path: format!("/Notes/{name}").into(), name, kind: Kind::Text, is_dir: false, size: 1024, modified: 100 }
+        }).collect();
+        let start = Instant::now();
+        sort(&mut entries, SortKey::Name, true);
+        let sorted = start.elapsed();
+        let start = Instant::now();
+        let full = serde_json::to_vec(&entries).unwrap();
+        let decoded: Vec<Entry> = serde_json::from_slice(&full).unwrap();
+        let whole = start.elapsed();
+        let start = Instant::now();
+        let page = serde_json::to_vec(&entries[..250]).unwrap();
+        let first: Vec<Entry> = serde_json::from_slice(&page).unwrap();
+        let initial = start.elapsed();
+        assert!(first.iter().map(|e| &e.path).eq(decoded.iter().take(250).map(|e| &e.path)));
+        assert_eq!(first[249].name, "Example 249.txt");
+        eprintln!("{count} entries: sort {sorted:?}, full JSON {} bytes {whole:?}, first 250 {} bytes {initial:?}", full.len(), page.len());
+        assert!(page.len() * 30 < full.len());
+        assert!(sorted + whole < Duration::from_secs(10));
+    }
+}
