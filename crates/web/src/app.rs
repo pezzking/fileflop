@@ -1885,6 +1885,10 @@ impl FileflopApp {
         if self.user.is_none() || self.no_places() || self.place == Place::Remote {
             return false;
         }
+        // A recursive scan for the sidebar must not compete with the folder being opened.
+        if self.listing && matches!(self.place, Place::Files(_)) && !matches!(self.dialog, Some(Dialog::Target { .. })) {
+            return false;
+        }
         let side = self.viewer.is_none() && self.text_editor.is_none() && self.compare.is_none() && self.place != Place::Panel && if self.tiny { self.side_open } else { self.settings.side };
         self.index_page() || side || matches!(self.dialog, Some(Dialog::Target { .. }))
     }
@@ -3815,6 +3819,11 @@ mod tests {
         assert!(!app.index_wanted(), "a folder without the side list");
         app.settings.side = true;
         assert!(app.index_wanted(), "the side list's tree and numbers");
+        app.listing = true;
+        assert!(!app.index_wanted(), "the open folder gets both batches before the sidebar scans");
+        app.place = super::Place::Search;
+        assert!(app.index_wanted(), "navigation to search takes priority");
+        app.listing = false;
         app.settings.side = false;
         for place in [super::Place::Photos, super::Place::Recent, super::Place::Search, super::Place::Starred, super::Place::Shared] {
             app.place = place;

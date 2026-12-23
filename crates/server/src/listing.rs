@@ -1,11 +1,11 @@
 //! Short-lived directory snapshots. Only names are retained. The caller resolves the
 //! place and checks access on every request, including continuations.
 use crate::model::{self, Entry};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, OnceLock, Weak,
 };
 use std::time::{Duration, Instant, SystemTime};
 
@@ -31,6 +31,35 @@ fn stamp(dir: &Path) -> Option<Stamp> {
     })
 }
 
+type Rows = Vec<(Entry, u64)>;
+
+/// Only concurrent callers share results. A later request always reads fresh metadata.
+#[derive(Default)]
+struct InFlight(Mutex<Weak<OnceLock<Rows>>>);
+
+impl InFlight {
+    fn acquire(&self) -> Arc<OnceLock<Rows>> {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(active) = slot.upgrade().filter(|v| v.get().is_none()) {
+            crate::performance::JOINED.fetch_add(1, Ordering::Relaxed);
+            active
+        } else {
+            let active = Arc::new(OnceLock::new());
+            *slot = Arc::downgrade(&active);
+            active
+        }
+    }
+
+    fn read(&self, fetch: impl FnOnce() -> Rows) -> Rows {
+        let flight = self.acquire();
+        flight.get_or_init(fetch);
+        match Arc::try_unwrap(flight) {
+            Ok(done) => done.into_inner().unwrap(),
+            Err(shared) => shared.get().unwrap().clone(),
+        }
+    }
+}
+
 struct Snapshot {
     dir: PathBuf,
     hidden: bool,
@@ -38,31 +67,71 @@ struct Snapshot {
     at: Instant,
     id: String,
     has_twins: bool,
+    full: InFlight,
+    preview: InFlight,
+    tail: InFlight,
     names: Vec<std::ffi::OsString>,
 }
 
 #[derive(Default)]
 pub struct Cache {
     state: Mutex<(u64, VecDeque<Arc<Snapshot>>)>,
+    active: AtomicUsize,
+    scans: Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>,
+}
+
+struct Active<'a>(&'a AtomicUsize);
+
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl Cache {
+    pub fn busy(&self) -> bool {
+        self.active.load(Ordering::Relaxed) != 0
+    }
+
     pub fn invalidate(&self, dirs: &[PathBuf], tree: Option<&Path>) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.0 = state.0.wrapping_add(1);
         state.1.retain(|s| !dirs.contains(&s.dir) && !tree.is_some_and(|p| s.dir.starts_with(p)));
     }
 
+    fn cached(&self, dir: &Path, hidden: bool, current: &Option<Stamp>) -> (u64, Option<Arc<Snapshot>>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.1.retain(|s| s.at.elapsed() < LIFETIME && (s.dir != dir || &s.stamp == current));
+        (state.0, state.1.iter().find(|s| s.dir == dir && s.hidden == hidden).cloned())
+    }
+
     fn snapshot(&self, dir: &Path, hidden: bool) -> std::io::Result<Arc<Snapshot>> {
-        let before = stamp(dir);
-        let epoch = {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.1.retain(|s| s.at.elapsed() < LIFETIME && (s.dir != dir || s.stamp == before));
-            if let Some(s) = state.1.iter().find(|s| s.dir == dir && s.hidden == hidden) {
-                return Ok(s.clone());
-            }
-            state.0
+        let mut before = stamp(dir);
+        let (_, hit) = self.cached(dir, hidden, &before);
+        if let Some(snapshot) = hit {
+            return Ok(snapshot);
+        }
+        // Serialize cold reads of this directory only. Never hold the cache lock over I/O.
+        let gate = {
+            let mut scans = self.scans.lock().unwrap_or_else(|e| e.into_inner());
+            scans.retain(|_, gate| gate.strong_count() > 0);
+            let gate = scans.get(dir).and_then(Weak::upgrade).unwrap_or_default();
+            scans.insert(dir.to_path_buf(), Arc::downgrade(&gate));
+            gate
         };
+        let _guard = match gate.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                let guard = gate.lock().unwrap_or_else(|e| e.into_inner());
+                before = stamp(dir);
+                guard
+            }
+        };
+        let (epoch, hit) = self.cached(dir, hidden, &before);
+        if let Some(snapshot) = hit {
+            return Ok(snapshot);
+        }
+        let _timer = crate::performance::NAMES.time();
         let mut names = Vec::new();
         for item in dir.read_dir()? {
             let name = item?.file_name();
@@ -80,13 +149,21 @@ impl Cache {
                     .is_some_and(|plain| names.binary_search_by(|n| n.as_os_str().cmp(std::ffi::OsStr::new(plain))).is_ok())
             });
         let same = before.is_some() && before == stamp(dir);
-        let mut s = Snapshot { dir: dir.into(), hidden, stamp: before, at: Instant::now(), id: String::new(), has_twins, names };
+        let mut s = Snapshot {
+            dir: dir.into(),
+            hidden,
+            stamp: before,
+            at: Instant::now(),
+            id: String::new(),
+            has_twins,
+            names,
+            full: Default::default(),
+            preview: Default::default(),
+            tail: Default::default(),
+        };
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !same || state.0 != epoch || s.names.len() > MAX_NAMES {
             return Ok(Arc::new(s));
-        }
-        if let Some(existing) = state.1.iter().find(|old| old.dir == dir && old.hidden == hidden && old.stamp == s.stamp) {
-            return Ok(existing.clone());
         }
         s.id = crate::share::new_token();
         let s = Arc::new(s);
@@ -98,6 +175,8 @@ impl Cache {
     }
 
     pub fn read(&self, dir: &Path, hidden: bool, page: Option<&str>) -> std::io::Result<Batch> {
+        self.active.fetch_add(1, Ordering::Relaxed);
+        let _active = Active(&self.active);
         let s = self.snapshot(dir, hidden)?;
         let mut names = s.names.as_slice();
         let mut batch = Batch::default();
@@ -115,8 +194,19 @@ impl Cache {
                 _ => {}
             }
         }
-        batch.rows = metadata(dir, names);
-        model::deduplicate_twins(dir, &mut batch.rows, |row| &row.0);
+        let flight = if batch.append {
+            &s.tail
+        } else if batch.next.is_some() {
+            &s.preview
+        } else {
+            &s.full
+        };
+        batch.rows = flight.read(|| {
+            let _timer = crate::performance::METADATA.time();
+            let mut rows = metadata(dir, names);
+            model::deduplicate_twins(dir, &mut rows, |row| &row.0);
+            rows
+        });
         Ok(batch)
     }
 }
@@ -150,9 +240,16 @@ fn metadata(dir: &Path, names: &[std::ffi::OsString]) -> Vec<(Entry, u64)> {
             })
             .collect::<Vec<_>>()
     };
-    if names.len() < 128 {
+    parallel(names, names.len() >= 128, read)
+}
+
+/// Use the same process-wide budget for interactive requests and background scans.
+/// Join in input order so the scan cap and index admission order stay deterministic.
+pub(crate) fn parallel<T: Sync, R: Send>(names: &[T], enable: bool, read: impl Fn(&[T]) -> Vec<R> + Sync) -> Vec<R> {
+    if !enable || names.len() < 4 {
         return read(names);
     }
+    let read = &read;
     std::thread::scope(|scope| {
         let mut jobs = Vec::new();
         let mut rest = names;
@@ -199,4 +296,34 @@ fn snapshots_respect_visibility_and_change_notifications() {
     let current = cache.snapshot(&dir, false).unwrap();
     cache.invalidate(&[], dir.parent());
     assert!(!Arc::ptr_eq(&current, &cache.snapshot(&dir, false).unwrap()));
+}
+
+#[test]
+fn overlapping_reads_share_only_the_same_unfinished_batch() {
+    let dir = crate::tests::scratch("listing-overlap");
+    let cache = Cache::default();
+    let snapshot = cache.snapshot(&dir, false).unwrap();
+    let first = snapshot.full.acquire();
+    let joined = snapshot.full.acquire();
+    assert!(Arc::ptr_eq(&first, &joined));
+    assert!(!Arc::ptr_eq(&first, &snapshot.preview.acquire()));
+    assert!(!Arc::ptr_eq(&first, &snapshot.tail.acquire()));
+    assert!(!Arc::ptr_eq(&first, &cache.snapshot(&dir, true).unwrap().full.acquire()));
+    cache.invalidate(std::slice::from_ref(&*dir), None);
+    assert!(!Arc::ptr_eq(&first, &cache.snapshot(&dir, false).unwrap().full.acquire()));
+    first.get_or_init(Vec::new);
+    assert!(joined.get().is_some());
+    assert!(!Arc::ptr_eq(&first, &snapshot.full.acquire()), "completed results must not hide an in-place edit");
+    assert!(cache.read(&dir.join("gone"), false, None).is_err());
+    assert!(!cache.busy());
+}
+
+#[test]
+fn parallel_batches_preserve_order_and_do_not_lose_remainders() {
+    for size in [0, 1, 3, 4, 17, 127, 250, 1025] {
+        let input: Vec<_> = (0..size).collect();
+        for enabled in [false, true] {
+            assert_eq!(parallel(&input, enabled, |part| part.to_vec()), input);
+        }
+    }
 }

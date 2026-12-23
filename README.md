@@ -124,6 +124,9 @@ the index) or rebuilds it in the control panel, Search. The field above the list
 in your pads.
 
 When the server cannot read a folder, it keeps its index entries and checks again on the next full scan.
+The indexer checks up to 256 directory entries at a time and can read ahead up to 64 plain text files
+of at most 64 KiB each. While someone is listing files, new search batches use a single reader. Document
+conversions and index updates run one at a time.
 Search still checks access and reads the file before showing a match. Index changes are saved after three
 quiet seconds, with a checkpoint due after 30 seconds of continuous changes. A running scan finishes first.
 
@@ -455,7 +458,14 @@ exclude dedicated transfer threads. The counters contain no filenames or account
 while the rest load. The final list uses your chosen sort order. The server caches only names for up to
 30 seconds, checks the directory for changes on each request and reads file details again. The cache
 holds at most 32 snapshots and 200,000 names. Expired or changed snapshots return a fresh full listing.
-Each request can use up to three extra threads for file details, with at most twelve extra across the server.
+Concurrent requests for the same batch share the file details being read. Later requests read them again.
+The sidebar waits for the current folder before starting a recursive scan. Folder listings and background
+search scans share a limit of twelve extra threads, with up to three helpers per batch.
+
+On `/api/performance`, `listing_names` measures directory reads and sorting on cache misses.
+`listing_metadata` measures file detail reads, and `joined_listings` counts requests that shared an
+in-progress batch. For background search, `index_walk` measures discovery and `index_content` measures
+reading changed files and updating the in-memory index. These are parts of the total `index_scan` time.
 
 **The control panel** opens with how everything stands: what needs an admin (mail that failed, storage that can't be
 reached, a disk almost full), a line for each area, and the free space on the disk of `/data`. "Find a setting" goes

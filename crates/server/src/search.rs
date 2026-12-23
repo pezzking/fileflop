@@ -1,4 +1,4 @@
-//! Searching inside files: an index of the words in people's files, built by one thread of its own and
+//! Searching inside files: an index of the words in people's files, updated by one writer with bounded read helpers and
 //! kept under the data folder (`<data>/index`, readable by Fileflop's user only).
 //!
 //! What is read: plain text and code, files without a known kind that look like text, PDFs (Ghostscript),
@@ -722,8 +722,8 @@ fn inode(_md: &std::fs::Metadata) -> (u64, u64) {
 }
 
 /// The files below `top` that may hold text: no hidden names, no links followed, only plain files.
-/// False when it stopped at `most`.
-fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, most: usize, failed: &mut HashSet<PathBuf>) -> bool {
+/// False when it stopped at `most` or search was switched off.
+fn walk(app: &App, top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, most: usize, failed: &mut HashSet<PathBuf>) -> bool {
     let mut stack = vec![top.to_path_buf()];
     while let Some(dir) = stack.pop() {
         if skip.iter().any(|s| dir.starts_with(s)) || ["/proc", "/sys", "/dev"].iter().any(|s| dir == Path::new(s)) {
@@ -733,36 +733,65 @@ fn walk(top: &Path, skip: &[PathBuf], out: &mut Vec<Seen>, count: &mut usize, mo
             failed.insert(dir);
             continue;
         };
-        for item in rd {
-            let Ok(item) = item else {
-                failed.insert(dir.clone());
-                continue;
-            };
-            *count += 1;
-            if *count > most {
+        let mut rd = rd.peekable();
+        while rd.peek().is_some() {
+            if !on(app) {
                 return false;
             }
-            let name = item.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || model::is_own(&name) {
-                continue;
+            // Bound temporary memory even when a single directory fills the entire walk cap.
+            let mut candidates = Vec::new();
+            for item in rd.by_ref().take(256) {
+                let Ok(item) = item else {
+                    failed.insert(dir.clone());
+                    continue;
+                };
+                *count += 1;
+                if *count > most {
+                    break;
+                }
+                let name = item.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with('.') || model::is_own(&name) {
+                    continue;
+                }
+                let path = item.path();
+                // Directory entries often already carry the type. Avoid a stat for directories,
+                // links and files whose contents search never reads.
+                match item.file_type() {
+                    Ok(kind) if kind.is_dir() => {
+                        stack.push(path);
+                        continue;
+                    }
+                    Ok(kind) if !kind.is_file() => continue,
+                    Err(_) => {
+                        failed.insert(path);
+                        continue;
+                    }
+                    _ => {}
+                }
+                if model::is_sealed_name(&path) && !crate::sealed::own_can_seal() {
+                    continue;
+                }
+                if let Some(reader) = reader_of(&model::shown_name(&path)) {
+                    candidates.push((path, reader));
+                }
             }
-            let path = item.path();
-            let Ok(md) = std::fs::symlink_metadata(&path) else {
-                failed.insert(path);
-                continue;
-            };
-            if md.is_dir() {
-                stack.push(path);
-            } else if model::is_sealed_name(&path) && !crate::sealed::own_can_seal() {
-                // The words of a sealed file aren't kept by a server that can't seal them. (Its name is found.)
-                continue;
-            } else if md.is_file() && md.len() > 0 {
-                // (A sealed file is read by the kind its own name says.)
-                let name = model::shown_name(&path);
-                if let Some(reader) = reader_of(&name) {
+            let parallel = candidates.len() >= 64 && !app.hub.listings.busy();
+            let metadata = crate::listing::parallel(&candidates, parallel, |chunk| {
+                chunk.iter().map(|(path, _)| path.symlink_metadata()).collect()
+            });
+            for ((path, reader), result) in candidates.into_iter().zip(metadata) {
+                let Ok(md) = result else {
+                    failed.insert(path);
+                    continue;
+                };
+                if md.is_file() && md.len() > 0 {
                     let (dev, ino) = inode(&md);
                     out.push(Seen { path, size: md.len(), modified: nanos(&md), dev, ino, reader });
                 }
+            }
+            if *count > most {
+                return false;
             }
         }
     }
@@ -780,13 +809,23 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool, failed: &mut 
     // A folder inside another one that is looked through anyway is left out.
     let mut tops: Vec<PathBuf> = tops.to_vec();
     tops.sort();
-    tops.dedup();
-    let tops: Vec<PathBuf> = tops.iter().filter(|t| !tops.iter().any(|o| o != *t && t.starts_with(o))).cloned().collect();
+    // Paths sort by component, so descendants immediately follow the parent. Keep the
+    // last retained ancestor instead of comparing every pair in a large upload.
+    tops.dedup_by(|next, previous| next.starts_with(previous));
     let mut seen = Vec::new();
     let mut count = 0;
     let mut complete = true;
-    for t in &tops {
-        complete &= walk(t, &s.skip, &mut seen, &mut count, WALK_MOST, failed);
+    {
+        let _timer = crate::performance::WALK.time();
+        for t in &tops {
+            if !walk(app, t, &s.skip, &mut seen, &mut count, WALK_MOST, failed) {
+                complete = false;
+                break;
+            }
+        }
+    }
+    if !on(app) {
+        return false;
     }
     let mut read: Vec<(Seen, Option<Doc>)> = Vec::new();
     let mut drop_text = Vec::new();
@@ -851,44 +890,84 @@ fn sync(app: &App, tops: &[PathBuf], roots: &[PathBuf], all: bool, failed: &mut 
         }
     }
     let helpers = app.helpers();
-    for (f, before) in read {
+    let _timer = crate::performance::CONTENT.time();
+    let mut read = read.into_iter();
+    while read.len() > 0 {
         if !on(app) {
             return false;
         }
-        let Some((doc, text)) = take_in(s, f, before, &helpers) else { continue };
-        let mut words = HashSet::new();
-        if let Some(t) = &text {
-            words_of(t, |w| {
-                if words.len() < WORDS_PER_FILE {
-                    words.insert(w.into());
-                }
-            });
-        }
-        let mut ix = s.index.lock().unwrap();
-        let mut doc = doc;
-        if doc.how.searched() && ix.text_bytes + doc.bytes > MOST_TEXT {
-            doc.how = How::Full;
-            words.clear();
-            if let Some(n) = doc.stored.take() {
-                if let Some(p) = s.text_path(n) {
-                    let _ = std::fs::remove_file(p);
-                }
+        let batch: Vec<_> = read.by_ref().take(64).collect();
+        // Only small plain files are prefetched. Keep conversion, decryption, quota decisions
+        // and index writes on the owner thread. Reconsider interactive demand every batch.
+        let parallel = !app.hub.listings.busy() && batch.iter().filter(|(f, old)| prefetchable(f, old.as_ref())).take(8).count() == 8;
+        let texts = if parallel {
+            crate::listing::parallel(&batch, true, |chunk| {
+                chunk.iter().map(|(f, old)| prefetch(f, old.as_ref())).collect()
+            })
+        } else {
+            std::iter::repeat_with(|| None).take(batch.len()).collect()
+        };
+        for ((f, before), text) in batch.into_iter().zip(texts) {
+            if !on(app) {
+                return false;
             }
-        }
-        let old = ix.add(doc, &words);
-        drop(ix);
-        for n in old {
-            if let Some(p) = s.text_path(n) {
-                let _ = std::fs::remove_file(p);
+            if let Some((doc, text)) = take_in(s, f, before, &helpers, text) {
+                insert_document(s, doc, text);
             }
         }
     }
     complete
 }
 
+const PREFETCH_MAX: u64 = 64 * 1024;
+
+fn prefetchable(f: &Seen, old: Option<&Doc>) -> bool {
+    f.size <= PREFETCH_MAX && f.reader == Reader::Plain && !model::is_sealed_name(&f.path)
+        && old.is_none_or(|d| d.how.searched() && d.stored.is_none())
+}
+
+fn prefetch(f: &Seen, old: Option<&Doc>) -> Option<Vec<u8>> {
+    if !prefetchable(f, old) {
+        return None;
+    }
+    // A file can grow since the walk. Limit each read independently and fall back to
+    // the regular reader if its size changed. No partial result is admitted.
+    let mut bytes = Vec::with_capacity(f.size as usize + 1);
+    open_text(&f.path).ok()?.take(f.size + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 == f.size).then_some(bytes)
+}
+
+fn insert_document(s: &Search, mut doc: Doc, text: Option<String>) {
+    let mut words = HashSet::new();
+    if let Some(t) = &text {
+        words_of(t, |w| {
+            if words.len() < WORDS_PER_FILE {
+                words.insert(w.into());
+            }
+        });
+    }
+    let mut ix = s.index.lock().unwrap();
+    if doc.how.searched() && ix.text_bytes + doc.bytes > MOST_TEXT {
+        doc.how = How::Full;
+        words.clear();
+        if let Some(n) = doc.stored.take() {
+            if let Some(p) = s.text_path(n) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+    let old = ix.add(doc, &words);
+    drop(ix);
+    for n in old {
+        if let Some(p) = s.text_path(n) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Reads a file's text (or takes what was read before the server started): the note to keep, and the
 /// text. None: nothing to keep (its helper program isn't there; it may be later).
-fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Option<(Doc, Option<String>)> {
+fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers, prefetched: Option<Vec<u8>>) -> Option<(Doc, Option<String>)> {
     if let Some(b) = before {
         match (b.how.searched(), b.stored) {
             (true, Some(n)) => {
@@ -903,7 +982,11 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
         }
     }
     let mut doc = Doc { path: f.path.clone(), size: f.size, modified: f.modified, dev: f.dev, ino: f.ino, how: How::Read, stored: None, bytes: 0 };
-    let text = match read_words(&f.path, f.reader, f.size, helpers) {
+    let result = match prefetched {
+        Some(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        None => read_words(&f.path, f.reader, f.size, helpers),
+    };
+    let text = match result {
         Ok(None) => return None,
         Ok(Some(t)) => t,
         Err(how) => {
@@ -933,11 +1016,16 @@ fn take_in(s: &Search, f: Seen, before: Option<Doc>, helpers: &Helpers) -> Optio
 fn read_words(path: &Path, reader: Reader, size: u64, helpers: &Helpers) -> Result<Option<String>, How> {
     match reader {
         Reader::Plain => read_text(path).map(Some).map_err(|_| How::Failed),
-        Reader::Maybe => match looks_like_text(path) {
-            Some(true) => read_text(path).map(Some).map_err(|_| How::Failed),
-            Some(false) => Err(How::NotText),
-            None => Err(How::Failed),
-        },
+        Reader::Maybe => {
+            // Sniff and read on the same handle. In particular, do not open twice on NFS.
+            let mut file = open_text(path).map_err(|_| How::Failed)?;
+            let mut bytes = Vec::new();
+            file.by_ref().take(4096).read_to_end(&mut bytes).map_err(|_| How::Failed)?;
+            if !looks_like_text(&bytes) {
+                return Err(How::NotText);
+            }
+            finish_text(file, bytes).map(Some).map_err(|_| How::Failed)
+        }
         Reader::Pdf | Reader::Zipped | Reader::Old if size > SOURCE_MOST => Err(How::TooBig),
         Reader::Pdf => pdf_text(path, helpers),
         Reader::Zipped => zipped_text(path).map(Some).ok_or(How::Failed),
@@ -994,12 +1082,28 @@ fn cut_text(mut text: String) -> (String, bool) {
     (text, true)
 }
 
-/// The start of a person's file as text (one byte more than `TEXT_MOST`, so a cut is noticed). A sealed
-/// file is read as its content.
+/// Search reads a bounded stream and doesn't need a second stat to find its length.
+fn open_text(path: &Path) -> std::io::Result<crate::sealed::AnyFile> {
+    if model::is_sealed_name(path) {
+        return crate::sealed::open_any(path).map(|(f, _)| f).map_err(|e| std::io::Error::other(e.sentence()));
+    }
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    options.open(path).map(crate::sealed::AnyFile::Plain)
+}
+
 fn read_text(path: &Path) -> std::io::Result<String> {
-    let (f, _) = crate::sealed::open_any(path).map_err(|e| std::io::Error::other(e.sentence()))?;
-    let mut bytes = Vec::new();
-    f.take(TEXT_MOST as u64 + 1).read_to_end(&mut bytes)?;
+    finish_text(open_text(path)?, Vec::new())
+}
+
+fn finish_text(file: impl Read, mut bytes: Vec<u8>) -> std::io::Result<String> {
+    // One byte beyond the limit lets cut_text report truncation.
+    file.take((TEXT_MOST + 1 - bytes.len()) as u64).read_to_end(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -1008,19 +1112,9 @@ fn kept_text(path: &Path) -> Option<String> {
     crate::sealed::own_text(path)
 }
 
-/// A file of no known kind is text when its start has no zero bytes and is UTF-8. None: not readable.
-fn looks_like_text(path: &Path) -> Option<bool> {
-    let (f, _) = crate::sealed::open_any(path).ok()?;
-    let mut bytes = Vec::new();
-    f.take(4096).read_to_end(&mut bytes).ok()?;
-    if bytes.contains(&0) {
-        return Some(false);
-    }
-    Some(match std::str::from_utf8(&bytes) {
-        Ok(_) => true,
-        // Cut in the middle of a letter at the end is fine.
-        Err(e) => e.error_len().is_none(),
-    })
+/// The sample may end in the middle of a UTF-8 character.
+fn looks_like_text(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && std::str::from_utf8(bytes).err().is_none_or(|e| e.error_len().is_none())
 }
 
 /// The text of a PDF, by Ghostscript. Ok(None): Ghostscript isn't there or isn't allowed.
@@ -1752,6 +1846,80 @@ mod tests {
         let ix = restarted.search.index.lock().unwrap();
         assert!(!ix.before.contains_key(&file));
         assert!(!ix.unreadable);
+    }
+
+    #[test]
+    #[ignore = "local timing exercise with 10,000 scratch files"]
+    fn measure_large_search_scan() {
+        let w = world("measure-large-scan");
+        let dir = w.alice.home.join("Batch");
+        std::fs::create_dir(&dir).unwrap();
+        for i in 0..10_000 {
+            std::fs::write(dir.join(format!("Document {i}.txt")), format!("document number {i}")).unwrap();
+        }
+        let real = dir.canonicalize().unwrap();
+        for pass in ["initial", "unchanged"] {
+            let start = Instant::now();
+            let mut failed = HashSet::new();
+            assert!(sync(&w.app, std::slice::from_ref(&real), &[], false, &mut failed));
+            assert!(failed.is_empty());
+            eprintln!("{pass} scan of 10,000 files: {:?}", start.elapsed());
+            assert_eq!(w.app.search.index.lock().unwrap().under(&real).len(), 10_000);
+        }
+    }
+
+    #[test]
+    fn batched_scans_keep_limits_visibility_and_incremental_updates() {
+        let w = world("batched-scan");
+        let app = &w.app;
+        let dir = w.alice.home.join("Batch");
+        std::fs::create_dir(&dir).unwrap();
+        for i in 0..513 {
+            std::fs::write(dir.join(format!("{i}.txt")), format!("quartznumber{i}")).unwrap();
+        }
+        std::fs::write(dir.join(".skip.txt"), "hiddenmarker").unwrap();
+        std::fs::write(dir.join("skip.jpg"), "picturemarker").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(w.riley.home.join("Mine/r.txt"), dir.join("link.txt")).unwrap();
+        let mut seen = Vec::new();
+        let mut failed = HashSet::new();
+        assert!(!walk(app, &dir, &[], &mut seen, &mut 0, 100, &mut failed));
+        assert!(seen.len() <= 100 && failed.is_empty());
+        seen.clear();
+        assert!(walk(app, &dir, &[], &mut seen, &mut 0, WALK_MOST, &mut failed));
+        assert_eq!(seen.len(), 513);
+        assert!(seen.iter().all(|f| prefetchable(f, None)));
+        let real = dir.canonicalize().unwrap();
+        let refresh = || {
+            app.search.jobs.folders([&real]);
+            catch_up(app);
+        };
+        refresh();
+        let find = |word| paths(app, &w.alice, &home(&w.alice), word);
+        assert_eq!(find("quartznumber512"), ["/Batch/512.txt"]);
+        assert!(find("hiddenmarker").is_empty() && find("picturemarker").is_empty());
+        std::fs::write(dir.join("512.txt"), "freshmarker").unwrap();
+        std::fs::remove_file(dir.join("509.txt")).unwrap();
+        refresh();
+        assert_eq!(find("freshmarker"), ["/Batch/512.txt"]);
+        assert!(find("quartznumber512").is_empty() && find("quartznumber509").is_empty());
+    }
+
+    #[test]
+    fn bounded_reads_handle_growth_and_split_utf8_samples() {
+        let w = world("bounded-read");
+        let path = w.alice.home.join("sample");
+        let f = Seen { path: path.clone(), size: 3, modified: 0, dev: 0, ino: 0, reader: Reader::Plain };
+        std::fs::write(&path, "abc").unwrap();
+        assert_eq!(prefetch(&f, None).unwrap(), b"abc");
+        let text = format!("{}é more", "x".repeat(4095));
+        std::fs::write(&path, &text).unwrap();
+        assert!(prefetch(&f, None).is_none());
+        let read = || read_words(&path, Reader::Maybe, 0, &w.app.helpers());
+        assert_eq!(read().unwrap(), Some(text));
+        std::fs::write(&path, b"not\0text").unwrap();
+        assert_eq!(read(), Err(How::NotText));
+        assert!(!prefetchable(&Seen { size: PREFETCH_MAX + 1, ..f }, None));
     }
 
     #[test]
