@@ -1996,6 +1996,7 @@ impl FileflopApp {
     /// Asks for what's in one folder.
     fn list_folder(&mut self, dir: PathBuf) {
         if self.items_dir.as_ref() != Some(&dir) {
+            self.items_dir = None;
             self.items.clear();
         }
         self.listing = true;
@@ -2003,22 +2004,60 @@ impl FileflopApp {
         let (generation, asked) = (self.generation, self.lists_asked);
         let hidden = if self.settings.show_hidden { "1" } else { "0" };
         let with_about = self.about_wanted();
-        let route = if with_about { "/api/list/with-about" } else { "/api/list" };
-        let url = net::url(route, &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("me", &net::page_name())]);
-        if with_about {
-            self.get(url, move |app, r: Result<fileflop_shared::columns::Listing, String>| {
-                let (entries, about) = match r {
-                    Ok(list) => (Ok(list.entries), Some(list.about)),
-                    Err(e) => (Err(e), None),
+        let about = if with_about { "1" } else { "0" };
+        let url = net::url("/api/list/page", &[("root", &self.root_id()), ("path", &dir.to_string_lossy()), ("hidden", hidden), ("about", about), ("me", &net::page_name())]);
+        self.get(url.clone(), move |app, r: Result<fileflop_shared::columns::Page, String>| {
+            if generation != app.generation || asked != app.lists_asked || app.place != Place::Files(dir.clone()) {
+                return;
+            }
+            let mut first = match r {
+                Ok(page) => page,
+                Err(e) => return app.receive_list(generation, asked, dir, Err(e), None),
+            };
+            let Some(cursor) = first.next.take() else {
+                return app.receive_list(generation, asked, dir, Ok(first.entries), first.about);
+            };
+            // Leave an existing full list intact on refresh. Only the complete answer can
+            // prune selections, populate the tree or decide that an address is missing.
+            let preview = app.preview_list(&dir, &first);
+            app.get(format!("{url}&cursor={cursor}"), move |app, r: Result<fileflop_shared::columns::Page, String>| {
+                if generation != app.generation || asked != app.lists_asked || app.place != Place::Files(dir.clone()) {
+                    return;
+                }
+                let mut last = match r {
+                    Ok(page) => page,
+                    Err(e) => {
+                        if preview { app.items.clear(); }
+                        return app.receive_list(generation, asked, dir, Err(e), None);
+                    }
                 };
-                app.receive_list(generation, asked, dir, entries, about);
+                if last.append {
+                    first.entries.append(&mut last.entries);
+                    if let (Some(a), Some(b)) = (&mut first.about, &mut last.about) {
+                        a.append(b);
+                    }
+                    last = first;
+                }
+                app.receive_list(generation, asked, dir, Ok(last.entries), last.about);
             });
-        } else {
-            self.get(url, move |app, r| app.list_came(generation, asked, dir, r));
-        }
+        });
     }
 
-    /// A folder's list came. It is taken when it is of what is shown now and no list asked later came first.
+    fn preview_list(&mut self, dir: &Path, first: &fileflop_shared::columns::Page) -> bool {
+        if !self.items.is_empty() {
+            return false;
+        }
+        if let Some(about) = &first.about {
+            self.about.included(self.root_id(), dir.to_path_buf(), about.clone());
+        }
+        let mut items = first.entries.clone();
+        self.sort_items(&mut items);
+        self.keep_rated(&mut items);
+        *self.items = items;
+        true
+    }
+
+    #[cfg(test)]
     pub(crate) fn list_came(&mut self, generation: u64, asked: u64, dir: PathBuf, r: Result<Vec<Entry>, String>) {
         self.receive_list(generation, asked, dir, r, None);
     }
@@ -3682,6 +3721,27 @@ mod tests {
     fn entry(path: &str, is_dir: bool, size: u64) -> Entry {
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
         Entry { path: PathBuf::from(path), kind: kind_of(&name, is_dir), name, is_dir, size, modified: 0 }
+    }
+
+    #[test]
+    fn a_preview_preserves_selection_and_does_not_replace_a_full_list() {
+        let mut app = FileflopApp::new(&egui::Context::default());
+        let dir = PathBuf::from("/");
+        app.place = super::Place::Files(dir.clone());
+        app.selection.insert("/later.txt".into());
+        let first = fileflop_shared::columns::Page {
+            entries: vec![entry("/first.txt", false, 1)],
+            about: Some(vec![fileflop_shared::columns::About { path: "/first.txt".into(), created: 100, ..Default::default() }]),
+            next: Some("example".into()),
+            append: false,
+        };
+        assert!(app.preview_list(&dir, &first));
+        assert_eq!(app.created_of(&app.items[0]), 100);
+        assert!(app.selection.contains(&PathBuf::from("/later.txt")));
+        assert!(!app.tree_cache.contains_key(&dir));
+        app.take_list(dir.clone(), vec![entry("/later.txt", false, 2)], None);
+        assert!(!app.preview_list(&dir, &first));
+        assert_eq!(app.items[0].name, "later.txt");
     }
 
     /// While files of an upload arrive the folder is read again now and then; a reading asked earlier whose

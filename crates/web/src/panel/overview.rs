@@ -336,6 +336,29 @@ pub fn head_line(f: &Facts) -> String {
     s
 }
 
+#[derive(serde::Deserialize)]
+struct Timing {
+    count: u64,
+    total_us: u64,
+}
+
+impl Timing {
+    fn mean_ms(&self) -> f64 {
+        self.total_us as f64 / self.count.max(1) as f64 / 1000.0
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Performance {
+    workers: u64,
+    active: u64,
+    queued: u64,
+    queue_capacity: u64,
+    queue_wait: Timing,
+    listing: Timing,
+    index_scan: Timing,
+}
+
 /// The start page's own state.
 #[derive(Default)]
 pub struct StartState {
@@ -344,6 +367,9 @@ pub struct StartState {
     /// What takes the room (`GET /api/admin/usage`), and when it was last asked.
     pub usage: Option<Result<Usage, String>>,
     pub usage_at: Option<f64>,
+    performance: Option<Result<Performance, String>>,
+    performance_at: Option<f64>,
+    pending: bool,
 }
 
 /// Asked again after this long while the page is shown.
@@ -468,6 +494,8 @@ impl FileflopApp {
             });
             ui.add_space(gap);
         }
+        self.performance_card(ui);
+        ui.add_space(gap);
         self.usage_card(ui);
         if let Some((page, adding)) = go {
             self.start_go(page, adding);
@@ -494,6 +522,46 @@ impl FileflopApp {
 }
 
 impl FileflopApp {
+    fn performance_card(&mut self, ui: &mut Ui) {
+        let now = ui.input(|i| i.time);
+        let state = &mut self.panel.start;
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(5));
+        if !state.pending && state.performance_at.is_none_or(|at| now - at >= 5.0) {
+            state.pending = true;
+            state.performance_at = Some(now);
+            self.get("/api/performance".into(), |app, result| {
+                app.panel.start.pending = false;
+                app.panel.start.performance = Some(result);
+            });
+        }
+        let pal = self.pal;
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, t("Server performance"), &pal);
+            let stats = match &self.panel.start.performance {
+                Some(Ok(stats)) => stats,
+                Some(Err(_)) => return small(ui, t("Not known: the server didn't answer."), &pal),
+                None => return small(ui, t("Working…"), &pal),
+            };
+            let bar = |ui: &mut Ui, label: &str, value: &str, fraction: f64, color| {
+                ui.add_space(5.0);
+                small(ui, &format!("{label}  ·  {value}"), &pal);
+                ui.add(egui::ProgressBar::new(fraction as f32).desired_height(6.0).fill(color));
+            };
+            for (label, used, capacity) in [(t("Active workers"), stats.active, stats.workers), (t("Queued requests"), stats.queued, stats.queue_capacity)] {
+                bar(ui, label, &format!("{used} / {capacity}"), used as f64 / capacity.max(1) as f64, pal.accent);
+            }
+            ui.add_space(12.0);
+            small(ui, t("Average time since startup"), &pal);
+            let times = [(t("Queue wait"), &stats.queue_wait), (t("Folder listings"), &stats.listing), (t("Index scans"), &stats.index_scan)];
+            let longest = times.iter().map(|(_, time)| time.mean_ms()).fold(f64::EPSILON, f64::max);
+            for (label, time) in times {
+                let value = if time.count == 0 { "—".into() } else { format!("{:.2} ms", time.mean_ms()) };
+                bar(ui, label, &value, time.mean_ms() / longest, pal.good);
+            }
+        });
+    }
+
     /// Asks what takes the room when it is due: every `AGAIN`, and every few seconds while it is being counted.
     fn usage_due(&mut self, ui: &Ui) {
         let now = ui.input(|i| i.time);

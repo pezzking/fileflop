@@ -1,0 +1,44 @@
+{
+  "Server performance": {
+    "nl": "Serverprestaties",
+    "de": "Serverleistung",
+    "fr": "Performances du serveur",
+    "es": "Rendimiento del servidor"
+  },
+  "Active workers": {
+    "nl": "Actieve werkthreads",
+    "de": "Aktive Worker",
+    "fr": "Threads actifs",
+    "es": "Hilos activos"
+  },
+  "Queued requests": {
+    "nl": "Verzoeken in de wachtrij",
+    "de": "Anfragen in der Warteschlange",
+    "fr": "Requêtes en attente",
+    "es": "Solicitudes en cola"
+  },
+  "Average time since startup": {
+    "nl": "Gemiddelde tijd sinds het opstarten",
+    "de": "Durchschnittliche Dauer seit dem Start",
+    "fr": "Durée moyenne depuis le démarrage",
+    "es": "Tiempo medio desde el inicio"
+  },
+  "Queue wait": {
+    "nl": "Wachttijd",
+    "de": "Wartezeit",
+    "fr": "Temps en file d’attente",
+    "es": "Espera en cola"
+  },
+  "Folder listings": {
+    "nl": "Mapinhoud ophalen",
+    "de": "Ordner auflisten",
+    "fr": "Lecture des dossiers",
+    "es": "Lectura de carpetas"
+  },
+  "Index scans": {
+    "nl": "Indexscans",
+    "de": "Indexscans",
+    "fr": "Analyses de l’index",
+    "es": "Análisis del índice"
+  }
+}

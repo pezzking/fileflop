@@ -262,12 +262,12 @@ fn last_change(a: &Author, is_dir: bool, time: u64) -> Option<&Did> {
 /// number of things. Who made and changed it follows the rules of the details panel (`detail`); when it was
 /// made is the time noted when it was made here, else the file system's own whenever it gives one (the details
 /// panel is stricter: it leaves that out when it isn't clearly older than the last change).
-pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<fileflop_shared::columns::About> {
+pub(crate) fn about(app: &App, p: &Place, entries: &[(model::Entry, u64)]) -> Vec<fileflop_shared::columns::About> {
     let b = open(&p.base);
     let (authors, mut names): (Vec<Author>, HashMap<String, Option<String>>) = {
         let mut o = b.lock().unwrap_or_else(|e| e.into_inner());
         o.used = Instant::now();
-        let authors: Vec<Author> = entries.iter().map(|e| o.book.items.get(&p.noted(&e.path)).cloned().unwrap_or_default()).collect();
+        let authors: Vec<Author> = entries.iter().map(|(e, _)| o.book.items.get(&p.noted(&e.path)).cloned().unwrap_or_default()).collect();
         let names = authors.iter().flat_map(|a| [&a.made, &a.changed]).flatten().map(|d| (d.by.clone(), o.book.names.get(&d.by).cloned())).collect();
         (authors, names)
     };
@@ -284,9 +284,9 @@ pub(crate) fn about(app: &App, p: &Place, entries: &[model::Entry]) -> Vec<filef
     entries
         .iter()
         .zip(authors)
-        .map(|(e, a)| fileflop_shared::columns::About {
-            path: p.entry(model::Entry { path: e.path.clone(), ..e.clone() }).path,
-            created: a.made.as_ref().map(|d| d.at).or_else(|| std::fs::metadata(&e.path).ok().map(|m| seconds(m.created())).filter(|b| *b > 0)).unwrap_or(0),
+        .map(|((e, created), a)| fileflop_shared::columns::About {
+            path: p.virt(&e.path),
+            created: a.made.as_ref().map_or(*created, |d| d.at),
             made_by: a.made.as_ref().and_then(name),
             changed_by: last_change(&a, e.is_dir, e.modified).and_then(name),
         })

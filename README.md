@@ -445,10 +445,17 @@ mount that was only for groups then stays closed to everyone but admins.
 
 **Server performance.** The 16 request workers have room for 64 waiting requests. When that queue fills,
 the server returns HTTP 503 with a five-second retry delay. A normal `/healthz` check bypasses the queue.
-Signed-in admins can open `/api/performance` for current queue depth, active workers, rejected requests,
+The control panel overview shows worker and queue use and average request queue, folder listing and
+index scan times. It refreshes every five seconds while open. Signed-in admins can open `/api/performance` for current queue depth, active workers, rejected requests,
 incomplete scans and index write failures. Queue wait, worker handling, folder listings, index scans and
 index saves each report a count, total time and longest time in microseconds since startup. Worker timings
 exclude dedicated transfer threads. The counters contain no filenames or account details and reset on restart.
+
+**Large folders.** For folders with more than 1,000 visible entries the browser can show the first 250
+while the rest load. The final list uses your chosen sort order. The server caches only names for up to
+30 seconds, checks the directory for changes on each request and reads file details again. The cache
+holds at most 32 snapshots and 200,000 names. Expired or changed snapshots return a fresh full listing.
+Each request can use up to three extra threads for file details, with at most twelve extra across the server.
 
 **The control panel** opens with how everything stands: what needs an admin (mail that failed, storage that can't be
 reached, a disk almost full), a line for each area, and the free space on the disk of `/data`. "Find a setting" goes

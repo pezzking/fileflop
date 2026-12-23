@@ -997,7 +997,7 @@ impl FileflopApp {
                     let rated = if self.min_rating < 5 { tf("rated {n} or more", &[("n", &self.min_rating)]) } else { tf("rated {n}", &[("n", &self.min_rating)]) };
                     line.push_str(&format!("  ·  {rated}"));
                 }
-                if self.busy > 0 {
+                if self.busy > 0 || (self.listing && matches!(self.place, Place::Files(_))) {
                     line.push_str(&format!("  ·  {}", t("Working…")));
                 }
                 ui.add_space(4.0);

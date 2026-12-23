@@ -42,6 +42,7 @@ struct Listener {
 
 #[derive(Default)]
 pub struct Hub {
+    pub listings: crate::listing::Cache,
     listeners: Mutex<Vec<Listener>>,
     next: Mutex<u64>,
     /// Folders shown by pages whose connection isn't there yet: a page asks for its folder first, and connects
@@ -134,6 +135,7 @@ impl Hub {
     /// Something changed in these real folders (all inside one place). Every open page whose person may
     /// see a place that holds them is told, in that person's own names for it; not the page that did it.
     pub fn changed(&self, accounts: &Accounts, folders: &[PathBuf], everything_in: Option<&Path>, from: &str) {
+        self.listings.invalidate(folders, everything_in);
         if let Some(jobs) = self.search.get() {
             match everything_in {
                 Some(top) => jobs.folders([&top.to_path_buf()]),
@@ -177,6 +179,7 @@ impl Hub {
 
     /// The places people have changed (a section or mount added or removed, a person changed).
     pub fn places_changed(&self, from: &str) {
+        self.listings.invalidate(&[], Some(Path::new("")));
         self.send(|l| if !from.is_empty() && l.page == from { None } else { Some(News::Places) });
     }
 
@@ -247,6 +250,7 @@ impl Hub {
             let before = seen.replace(*sign);
             match before {
                 Some(b) if b != *sign => {
+                    self.listings.invalidate(std::slice::from_ref(folder), None);
                     if let Some(jobs) = self.search.get() {
                         jobs.folders([&*folder]);
                     }
@@ -269,12 +273,13 @@ fn looks_like(folder: &Path) -> u64 {
         Err(_) => return 0,
     }
     let Ok(rd) = std::fs::read_dir(folder) else { return h.finish() };
-    let mut entries: Vec<(std::ffi::OsString, u64, u128)> = Vec::new();
-    for item in rd.flatten() {
-        if entries.len() >= MOST_WATCHED_ENTRIES {
-            // Too many to look at one by one: the folder's own date has to do.
-            return h.finish();
-        }
+    // Check the limit before issuing thousands of metadata requests on a network mount.
+    let items: Vec<_> = rd.flatten().take(MOST_WATCHED_ENTRIES + 1).collect();
+    if items.len() > MOST_WATCHED_ENTRIES {
+        return h.finish();
+    }
+    let mut entries = Vec::with_capacity(items.len());
+    for item in items {
         let (size, changed) = item.metadata().map(|m| (m.len(), date(&m))).unwrap_or((0, 0));
         entries.push((item.file_name(), size, changed));
     }

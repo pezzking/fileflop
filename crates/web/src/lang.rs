@@ -45,6 +45,7 @@ pub const PARTS: &[(&str, &str)] = &[
     ("plan-055.json", include_str!("../lang/plan-055.json")),
     ("plan-056.json", include_str!("../lang/plan-056.json")),
     ("plan-058.json", include_str!("../lang/plan-058.json")),
+    ("performance.json", include_str!("../lang/performance.json")),
     ("plan-061.json", include_str!("../lang/plan-061.json")),
 ];
 

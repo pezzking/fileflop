@@ -234,7 +234,10 @@ pub struct Entry {
 #[cfg(not(target_arch = "wasm32"))]
 impl Entry {
     pub fn from_path(path: &Path) -> Option<Entry> {
-        let md = std::fs::metadata(path).ok()?;
+        Self::from_metadata(path, &std::fs::metadata(path).ok()?)
+    }
+
+    pub fn from_metadata(path: &Path, md: &std::fs::Metadata) -> Option<Entry> {
         path.file_name()?;
         // A sealed file: under its own name, with the size of its content.
         let sealed = is_sealed_name(path);
@@ -276,13 +279,19 @@ pub fn list_dir(dir: &Path, show_hidden: bool) -> Vec<Entry> {
             out.push(e);
         }
     }
+    deduplicate_twins(dir, &mut out, |e| e);
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn deduplicate_twins<T>(dir: &Path, out: &mut Vec<T>, entry: impl Fn(&T) -> &Entry) {
     // Both kinds of one name (a crash between writing one and removing the other, or another program): the
     // newer one is the file, as `newer_of_twins` says for every other request too.
     if sealing_of(dir).is_some() {
         use std::collections::HashSet;
-        let paths: HashSet<&Path> = out.iter().map(|e| e.path.as_path()).collect();
+        let paths: HashSet<&Path> = out.iter().map(|row| entry(row).path.as_path()).collect();
         let mut losers = HashSet::new();
-        for e in out.iter().filter(|e| is_sealed_name(&e.path)) {
+        for e in out.iter().map(&entry).filter(|e| is_sealed_name(&e.path)) {
             let Some(plain) = sealed_twin(&e.path) else { continue };
             if paths.contains(plain.as_path()) {
                 let keep_plain = newer_of_twins(&plain).as_ref() == Some(&plain);
@@ -290,10 +299,9 @@ pub fn list_dir(dir: &Path, show_hidden: bool) -> Vec<Entry> {
             }
         }
         if !losers.is_empty() {
-            out.retain(|e| !losers.contains(&e.path));
+            out.retain(|row| !losers.contains(&entry(row).path));
         }
     }
-    out
 }
 
 /// Of a name that is there both plain and sealed, the one that is the file: the one changed last (the sealed

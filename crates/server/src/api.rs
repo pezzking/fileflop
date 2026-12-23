@@ -563,6 +563,7 @@ enum Listing {
     Entries,
     About,
     Both,
+    Page,
 }
 
 /// The browser normally asks for both in one pass. About alone is for columns enabled later.
@@ -577,13 +578,20 @@ fn list(req: Request, app: &App, user: &User, wanted: Listing) {
             app.hub.showing(&user.id, &http::page_of(&req), &dir);
         }
         let _timer = crate::performance::LIST.time();
-        let mut all = model::list_dir(&dir, q(&req, "hidden") == "1");
+        let cursor = matches!(wanted, Listing::Page).then(|| q(&req, "cursor"));
+        let batch = app.hub.listings.read(&dir, q(&req, "hidden") == "1", cursor.as_deref())
+            .map_err(|_| refused())?;
+        let mut all = batch.rows;
         // Apply the same boundary before looking up authors and before returning entries.
         if p.shared() {
-            all.retain(|e| inside(&p.folder, &e.path).is_some());
+            all.retain(|(e, _)| inside(&p.folder, &e.path).is_some());
         }
-        let entries = |items: Vec<model::Entry>| items.into_iter().map(|e| p.entry(e)).collect::<Vec<_>>();
+        let entries = |items: Vec<(model::Entry, u64)>| items.into_iter().map(|(e, _)| p.entry(e)).collect::<Vec<_>>();
         Ok(match wanted {
+            Listing::Page => {
+                let about = (q(&req, "about") == "1").then(|| crate::authors::about(app, &p, &all));
+                json(&fileflop_shared::columns::Page { entries: entries(all), about, next: batch.next, append: batch.append })
+            }
             Listing::Entries => json(&entries(all)),
             Listing::About => json(&crate::authors::about(app, &p, &all)),
             Listing::Both => {
@@ -2485,6 +2493,7 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
     }
     match (route, post) {
         ("list", false) => list(req, app, &user, Listing::Entries),
+        ("list/page", false) => list(req, app, &user, Listing::Page),
         ("list/with-about", false) => list(req, app, &user, Listing::Both),
         ("index", false) => index(req, app, &user),
         ("meta", false) => meta(req, app, &user),

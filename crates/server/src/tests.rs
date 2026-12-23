@@ -2346,6 +2346,26 @@ fn the_server_lets_in_only_who_signed_in() {
         eprintln!("list/about of 10,000 files: {took:?}");
         let hidden: Vec<fileflop_shared::columns::About> = serde_json::from_slice(&ask(port, "GET", &format!("/api/list/about?root={home_id}&path=/Big&hidden=1"), &me, b"").2).unwrap();
         assert_eq!(hidden.len(), 10_001);
+        let page = |cursor: &str| {
+            let url = format!("/api/list/page?root={home_id}&path=/Big&about=1&cursor={cursor}");
+            let (status, _, body) = ask(port, "GET", &url, &me, b"");
+            assert_eq!(status, 200);
+            serde_json::from_slice::<fileflop_shared::columns::Page>(&body).unwrap()
+        };
+        let first = page("");
+        assert_eq!(first.entries.len(), 250);
+        let cursor = first.next.unwrap();
+        let rest = page(&cursor);
+        assert!(rest.append && rest.next.is_none());
+        assert!(first.entries.iter().chain(&rest.entries).map(|e| &e.path).eq(combined.entries.iter().map(|e| &e.path)));
+        assert!(first.about.unwrap().into_iter().chain(rest.about.unwrap()).eq(combined.about));
+        // A new name invalidates the cursor. Return a replacement, never a mismatched tail.
+        std::fs::write(big.join("added.txt"), b"new").unwrap();
+        let replacement = page(&cursor);
+        assert!(!replacement.append && replacement.next.is_none());
+        assert_eq!(replacement.entries.len(), 10_001);
+        std::fs::write(big.join("added.txt"), b"edited").unwrap();
+        assert_eq!(page("").entries.iter().find(|e| e.name == "added.txt").unwrap().size, 6);
         std::fs::remove_dir_all(&big).unwrap();
     }
     for bad in ["/../../outside.txt", "..%2F..%2Foutside.txt", "/.fileflop/meta.json"] {
