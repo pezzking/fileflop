@@ -270,7 +270,9 @@ For LDAP, set the Maintainer group (DN) in Control panel → Sign-in or set
 Membership is checked at LDAP sign-in. Admin takes precedence if both groups match. Leave the group empty
 to manage Maintainers by hand. Keep at least one working Admin.
 
-**What takes the room.** The control panel's Overview shows the disk of the server in three rings: by kind of file,
+**What takes the room.** Admins and Maintainers can view and refresh the same storage metrics in
+Control panel → Overview, including totals for shared sections they cannot browse. Audit log access
+is independent. The Overview shows the disk of the server in three rings: by kind of file,
 by person (the six biggest, then the others) and by place (everyone's own files, each shared section, the trash,
 everything else on the disk, and what is free). Fileflop counts this by itself in the background, a little after it
 starts and every six hours, or when an admin presses "Count again"; opening the page never starts a count. External storage is not

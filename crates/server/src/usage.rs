@@ -3,8 +3,8 @@
 //! seconds after the start, again every six hours and when an admin presses "Count again", and keeps the answer
 //! in memory with its time.
 //!
-//!   GET  /api/admin/usage          the last answer (`Usage`), admins only
-//!   POST /api/admin/usage/count    wakes the thread; the answer as it stands (admins only, `X-Fileflop` as always)
+//!   GET  /api/admin/usage          the last answer (`Usage`), admins and maintainers
+//!   POST /api/admin/usage/count    wakes the thread; the answer as it stands (admins and maintainers, `X-Fileflop` as always)
 //!
 //! Neither is open to keys (not in `keys::may_reach`).
 //!
@@ -62,7 +62,7 @@ pub fn now() -> Usage {
 /// The two routes (`admin/usage`, `admin/usage/count`).
 pub fn route(req: tiny_http::Request, user: &crate::accounts::User, post: bool) {
     if !user.is_admin() {
-        return respond(req, problem(403, "Only admins can do that."));
+        return respond(req, problem(403, "Only admins and maintainers can do that."));
     }
     if post {
         let mut k = kept();
@@ -351,7 +351,7 @@ pub(crate) mod tests {
         assert_eq!(whose, vec![p("alice", "Alice Example"), p("bob", "bob"), p("dave", "dave"), Whose::Section("Team".into())]);
     }
 
-    /// From the whole-server test: the routes are an admin's only, never a key's, and "Count again" counts.
+    /// From the whole-server test: admins and maintainers see the same totals and can count again.
     pub(crate) fn usage_holds(port: u16, session: &str, member: &str) {
         let admin = [("Cookie", session), (CHANGE_HEADER, "admin-page"), ("Content-Type", "application/json")];
         let riley = [("Cookie", member), (CHANGE_HEADER, "riley-page"), ("Content-Type", "application/json")];
@@ -365,6 +365,20 @@ pub(crate) mod tests {
         let key = format!("Bearer {}", serde_json::from_slice::<serde_json::Value>(&b).unwrap()["made"].as_str().unwrap());
         assert_eq!(ask(port, "GET", "/api/admin/usage", &[("Authorization", key.as_str())], b"").0, 403);
         assert_eq!(ask(port, "POST", "/api/admin/usage/count", &[("Authorization", key.as_str()), (CHANGE_HEADER, "1")], b"").0, 403);
+        // Include a section Riley cannot browse. Its totals must still appear in the overview.
+        use fileflop_shared::api::{AdminOp, AdminView};
+        let edit = |op: AdminOp| {
+            let (status, _, body) = ask(port, "POST", "/api/admin", &admin, &serde_json::to_vec(&op).unwrap());
+            assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+            serde_json::from_slice::<AdminView>(&body).unwrap()
+        };
+        let view = edit(AdminOp::AddSection { name: "Private metrics".into(), folder: String::new(), writable: true, everyone: false, groups: vec![] });
+        let section = view.sections.iter().find(|s| s.name == "Private metrics").unwrap();
+        let id = view.users.iter().find(|u| u.name == "riley").unwrap().id.clone();
+        let role = |maintainer| AdminOp::SetRole { id: id.clone(), admin: false, maintainer };
+        let upload = format!("/api/upload?root={}&dir=/&name=private.txt", section.id);
+        assert_eq!(ask(port, "POST", &upload, &admin, b"private").0, 200);
+
         // Count again: told at once that it counts, then the answer.
         let (status, _, b) = ask(port, "POST", "/api/admin/usage/count", &admin, b"");
         assert_eq!(status, 200);
@@ -380,5 +394,18 @@ pub(crate) mod tests {
         };
         assert!(u.homes > 0 && !u.people.is_empty() && !u.kinds.is_empty(), "{u:?}");
         assert!(u.ago.unwrap() < 30);
+        assert!(u.sections.iter().any(|s| s.name == section.name && s.bytes == 7));
+
+        edit(role(true));
+        let (status, _, body) = ask(port, "GET", "/api/admin/usage", &riley, b"");
+        assert_eq!(status, 200);
+        let metrics: Usage = serde_json::from_slice(&body).unwrap();
+        assert_eq!(metrics, Usage { ago: metrics.ago, ..u });
+        assert_eq!(ask(port, "GET", "/api/performance", &riley, b"").0, 200);
+        assert!(matches!(ask(port, "GET", &format!("/api/list?root={}&path=/", section.id), &riley, b"").0, 403 | 404));
+        assert_eq!(ask(port, "POST", "/api/admin/usage/count", &riley, b"").0, 200);
+        edit(role(false));
+        assert_eq!(ask(port, "GET", "/api/admin/usage", &riley, b"").0, 403);
+        edit(AdminOp::RemovePlace { id: section.id.clone(), section: true });
     }
 }
