@@ -425,13 +425,14 @@ impl FileflopApp {
     fn group_page(&mut self, ui: &mut Ui, g: &GroupView) {
         let pal = self.pal;
         let mut ops: Vec<AdminOp> = Vec::new();
+        let protected = g.audit_log && self.user.as_ref().is_some_and(|u| u.maintainer);
         let n = g.members.len();
         let mut line = vec![tn(n, "1 person", "{n} people"), (if g.directory { t("synced at sign-in") } else { t("chosen here") }).to_string()];
         let off = rights_words(&g.rights);
         if !off.is_empty() {
             line.push(off);
         }
-        if self.place_head(ui, t("Groups"), &g.id, &g.name, &[], &line.join(" · "), super::sections::Renamed::Group, true) {
+        if self.place_head(ui, t("Groups"), &g.id, &g.name, &[], &line.join(" · "), super::sections::Renamed::Group, !protected) {
             self.forms.groups.open = None;
             self.forms.renaming = None;
             return;
@@ -443,6 +444,10 @@ impl FileflopApp {
             |app, ui| {
                 card(ui, &pal, |ui| {
                     ui.set_min_width(ui.available_width());
+                    if protected {
+                        small(ui, t("Only admins can change audit group membership."), &pal);
+                        ui.disable();
+                    }
                     caption(ui, t("People in this group"), &pal);
                     ui.add_space(4.0);
                     // Who is in it: a switch of two (it saves at once), not a box of a form.
@@ -468,7 +473,7 @@ impl FileflopApp {
                     let d = app.forms.groups.draft_of(g);
                     for u in &people {
                         let on = d.members.contains(&u.id);
-                        let right = if u.admin { t("admin").to_string() } else if !u.shown_name().eq_ignore_ascii_case(&u.name) { u.name.clone() } else { String::new() };
+                        let right = if u.maintainer { t("Maintainer").to_string() } else if u.admin { t("admin").to_string() } else if !u.shown_name().eq_ignore_ascii_case(&u.name) { u.name.clone() } else { String::new() };
                         if tick_row(ui, u.shown_name(), &right, on, &pal) {
                             if on {
                                 d.members.retain(|m| *m != u.id);
@@ -488,10 +493,13 @@ impl FileflopApp {
                     }
                 });
             },
-            |app, ui| app.rights_card(ui, &g.id, true, &g.rights, t("Permissions"), ""),
+            |app, ui| {
+                app.rights_card(ui, &g.id, true, &g.rights, t("Permissions"), "");
+                app.audit_grant(ui, &g.id, true, g.audit_log);
+            },
         );
         // (Last, alone at the right under a line, so it isn't pressed in passing; what it means is asked.)
-        if view_end(ui, t("Delete group"), None, &pal) {
+        if !protected && view_end(ui, t("Delete group"), None, &pal) {
             self.dialog = Some(crate::app::Dialog::RemoveGroup { id: g.id.clone(), name: g.name.clone() });
         }
 
@@ -675,6 +683,24 @@ impl FileflopApp {
         small(ui, t("Only these groups see it. Admins always do."), pal);
     }
 
+    pub fn audit_grant(&mut self, ui: &mut Ui, id: &str, group: bool, mut allow: bool) {
+        if !self.user.as_ref().is_some_and(|u| u.admin && !u.maintainer) {
+            return;
+        }
+        let pal = self.pal;
+        ui.add_space(10.0);
+        card(ui, &pal, |ui| {
+            ui.set_min_width(ui.available_width());
+            caption(ui, t("Audit log"), &pal);
+            if ui.checkbox(&mut allow, t("Allow viewing the audit log")).changed() {
+                self.admin_op(AdminOp::SetAuditLog { id: id.into(), group, allow }, |app, result| match result {
+                    Ok(()) => app.toast(t("Saved")),
+                    Err(e) => app.oops(e),
+                });
+            }
+        });
+    }
+
     /// The rights card on a person's form, with the groups they are in.
     pub fn person_rights(&mut self, ui: &mut Ui, id: &str, admin: bool, current: &Rights) {
         if admin {
@@ -682,7 +708,11 @@ impl FileflopApp {
             card(ui, &pal, |ui| {
                 ui.set_min_width(ui.available_width());
                 caption(ui, t("Permissions"), &pal);
-                small(ui, t("Admins have every permission; storage quotas don't apply to them."), &pal);
+                if self.admin.users.iter().any(|u| u.id == id && u.maintainer) {
+                    small(ui, t("Maintainers manage Fileflop and use shared sections as members. Admin takes priority."), &pal);
+                } else {
+                    small(ui, t("Admins have every permission; storage quotas don't apply to them."), &pal);
+                }
             });
             return;
         }

@@ -413,7 +413,7 @@ impl FileflopApp {
             caption(ui, t("Your account"), &pal);
             ui.add_space(4.0);
             if let Some(me) = self.user.clone() {
-                ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.is_admin() { t("admin") } else { t("member") })).font(font(13.5)).color(pal.text));
+                ui.label(RichText::new(format!("{}  ·  {}  ·  {}", me.shown_name(), me.name, if me.maintainer { t("Maintainer") } else if me.is_admin() { t("admin") } else { t("member") })).font(font(13.5)).color(pal.text));
                 ui.label(RichText::new(if me.has_password { t("You sign in with a password.") } else if me.directory { t("You sign in with your directory password.") } else if me.linked { t("You sign in at your organisation.") } else { t("You have no password yet.") }).font(font(12.5)).color(pal.subtle));
                 ui.add_space(6.0);
                 // (Wrapped, so a narrow window shows it all rather than widen the page.)

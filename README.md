@@ -259,6 +259,17 @@ directory), groups, shared sections for everyone or for chosen groups, external 
 Fileflop's own two. Admins set up users, sign-in, shared sections, external storage and previews in the control panel, at the foot
 of the sidebar; everyone's own password (changed by typing the current one too) and looks are in My settings. The look follows your system until you choose one: Sand when it is light, Ember when it is dark. At the top right are the zoom of the whole page (80 to 200 %; a click on the number goes back to 100 %), the palette button for the themes, and your name, which opens Settings and Sign out. When there is little room the zoom moves into the palette's panel and only your letter is shown. Theme and zoom follow you to every browser.
 
+**Maintainers.** Choose Maintainer in Control panel → Users when adding or editing a user. Maintainers can
+manage other accounts, groups, section permissions and server settings. They cannot promote their own
+account to Admin. In the file browser they see and edit shared sections only as allowed for everyone or for
+their groups. Give this role only to trusted operators. They can grant themselves section access, create
+another admin or change sign-in settings.
+
+For LDAP, set the Maintainer group (DN) in Control panel → Sign-in or set
+`FILEFLOP_LDAP_MAINTAINER_GROUP=cn=maintainers,ou=groups,dc=example,dc=com`. The environment locks the field.
+Membership is checked at LDAP sign-in. Admin takes precedence if both groups match. Leave the group empty
+to manage Maintainers by hand. Keep at least one working Admin.
+
 **What takes the room.** The control panel's Overview shows the disk of the server in three rings: by kind of file,
 by person (the six biggest, then the others) and by place (everyone's own files, each shared section, the trash,
 everything else on the disk, and what is free). Fileflop counts this by itself in the background, a little after it
@@ -558,7 +569,7 @@ from the environment stay in memory: never written to `/data`, never in the outp
 | Variables | What they set |
 |---|---|
 | `FILEFLOP_OIDC_ENABLED`, `_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CREATE_ACCOUNTS`, `_GROUPS`, `_GROUPS_SCOPE`, `_CA_CERT` | Sign-in through your organisation (OpenID Connect). `_GROUPS`: names with commas; then only people whose `groups` claim holds one of them, or who are named on the Sign-in page, may sign in there. The groups stay when the variable goes, and can then be changed on that page (`_MEMBER_GROUP` of LDAP too). `_GROUPS_SCOPE=0`: don't ask the provider for the scope `groups`. `_CA_CERT`: for a provider whose certificate a private CA made, that CA's certificate (PEM), a file in `/data`; then only that CA is trusted there |
-| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account of all logins of a person, at the provider and in the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
+| `FILEFLOP_LDAP_ENABLED`, `_ADDRESS`, `_STARTTLS`, `_BIND_DN`, `_BIND_PASSWORD`, `_BASE`, `_FILTER`, `_ID_ATTRIBUTE`, `_NAME_ATTRIBUTE`, `_MEMBER_GROUP`, `_ADMIN_GROUP`, `_MAINTAINER_GROUP`, `_JOIN_BY_NAME`, `_CREATE_ACCOUNTS`, `_JOIN_PROVIDER`, `_JOIN_CLAIM`, `_JOIN_ATTRIBUTE`, `_CA_CERT` | Sign-in through a directory (LDAP); `_MEMBER_GROUP` takes several DNs separated by `;`; `_CA_CERT` is the CA certificate's file in `/data`; `_JOIN_PROVIDER=1` makes one account of all logins of a person, at the provider and in the directory, matching the provider's claim `_JOIN_CLAIM` (`preferred_username`) with the directory's attribute `_JOIN_ATTRIBUTE` (`uid`) |
 | `FILEFLOP_OIDC_USERNAME_CLAIM`, `FILEFLOP_LDAP_USERNAME_CLAIM` | What the people named under "Who may sign in" are compared with: a claim of the provider (`preferred_username`) and an attribute of the directory (the one in `_FILTER`). Only set here; they switch nothing on |
 | `FILEFLOP_MAIL_ENABLED`, `_HOST`, `_PORT`, `_SECURITY` (`tls`, `starttls`, `none`), `_USER`, `_PASSWORD`, `_FROM_ADDRESS`, `_FROM_NAME`, `_PUBLIC_URL` | E-mail; `_PUBLIC_URL` is what links in mails start with |
 | `FILEFLOP_EMBEDDINGS_URL`, `_MODEL`, `_KEY`, `_QUERY_PREFIX`, `_TEXT_PREFIX`, `_ENCRYPTED` (1: also what is kept encrypted), `_CA_CERT` (a private CA's certificate, a file in `/data`, trusted besides the public CAs; not set: the CA files of sign-in), `_ENABLED` | Search by meaning: the embedding server |
@@ -706,6 +717,12 @@ that answer on as it comes (no buffering) and not cut it within half a minute; i
 by itself every half minute. Fileflop runs as one server: two copies behind one address wouldn't tell each other.
 Uploads are big requests: a proxy must let `/api/upload`, `/api/upload/piece` (pieces up to 16 MB), `/api/remote/upload`
 and `/api/edit/save` through without a small body limit, as `deploy/kubernetes/ingress.yaml` does.
+
+**Audit log access.** Only Admins have access by default. In Control panel → Users or Groups, an Admin can
+turn on “Allow viewing the audit log” for a person or group. A direct grant or any group grant is enough.
+Members with access get an Audit log entry in the sidebar without other control panel permissions.
+Maintainers also need a grant. Only Admins can assign this permission or change the membership,
+name or sync settings of groups with this permission. Directory sync still applies.
 
 **The audit log** (control panel, Audit log) lists who signed in and from which address, refused sign-ins,
 uploads, downloads (from Fileflop and through sharing links), renames, moves, copies, the trash, new folders and

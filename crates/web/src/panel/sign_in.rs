@@ -18,7 +18,7 @@ pub const PAGE: super::Page = super::Page {
         (super::access::SCREEN_CAPTION, &[tl("SSO first"), tl("Password first")]),
         (super::access::WHO_CAPTION, &[tl("OIDC groups"), tl("LDAP groups"), tl("People"), tl("Usernames"), tl("Others may ask for access")]),
         (OIDC_CAPTION, &["OpenID Connect", tl("OIDC sign-in"), tl("Issuer URL"), tl("Client ID"), tl("Client secret"), tl("Redirect URI"), tl("Create an account on first sign-in"), tl("\"groups\" scope"), tl("CA certificate")]),
-        (LDAP_CAPTION, &[tl("LDAP sign-in"), "Active Directory", tl("Server URL"), "StartTLS", tl("Bind DN"), tl("Bind password"), tl("User base DN"), tl("User filter"), tl("Unique ID attribute"), tl("Display name attribute"), tl("Admin group"), tl("CA certificate"), tl("Server"), tl("Finding people"), tl("Existing accounts"), tl("Match existing accounts by username"), tl("Link the accounts of one person"), tl("OIDC claim"), tl("Matching LDAP attribute"), tl("Test sign-in")]),
+        (LDAP_CAPTION, &[tl("LDAP sign-in"), "Active Directory", tl("Server URL"), "StartTLS", tl("Bind DN"), tl("Bind password"), tl("User base DN"), tl("User filter"), tl("Unique ID attribute"), tl("Display name attribute"), tl("Admin group"), tl("Maintainer group (DN)"), tl("CA certificate"), tl("Server"), tl("Finding people"), tl("Existing accounts"), tl("Match existing accounts by username"), tl("Link the accounts of one person"), tl("OIDC claim"), tl("Matching LDAP attribute"), tl("Test sign-in")]),
     ],
     env: &[(super::access::WHO_CAPTION, SIGN_IN_GROUPS), (super::access::WHO_CAPTION, &[SIGN_IN_APPROVAL]), (OIDC_CAPTION, OIDC), (OIDC_CAPTION, &["FILEFLOP_PUBLIC_URL"]), (LDAP_CAPTION, LDAP)],
     tag: Some(FileflopApp::sign_in_tag),
@@ -354,7 +354,8 @@ impl FileflopApp {
                 );
                 sub_caption(ui, t("Accounts"), &pal);
                 env_field(ui, &env, LDAP_ADMIN_GROUP, t("Admin group (DN)"), &mut f.settings.admin_group, false, "cn=admins,ou=groups,dc=example,dc=com", &pal);
-                small(ui, t("Its members are admins here. Empty: admins are made by hand."), &pal);
+                env_field(ui, &env, LDAP_MAINTAINER_GROUP, t("Maintainer group (DN)"), &mut f.settings.maintainer_group, false, "cn=maintainers,ou=groups,dc=example,dc=com", &pal);
+                small(ui, t("Maintainers manage Fileflop and use shared sections as members. Admin takes priority."), &pal);
                 ui.add_space(2.0);
                 env_check(ui, &env, LDAP_CREATE_ACCOUNTS, &mut f.settings.create_accounts, t("Create an account on first sign-in (as a member)"), &pal);
                 sub_caption(ui, t("Existing accounts"), &pal);

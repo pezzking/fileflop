@@ -417,6 +417,7 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
         g.text(LDAP_NAME_ATTRIBUTE, &l.name_attribute, env(LDAP_NAME_ATTRIBUTE));
         g.text(LDAP_MEMBER_GROUP, &l.member_group, env(LDAP_MEMBER_GROUP));
         g.text(LDAP_ADMIN_GROUP, &l.admin_group, env(LDAP_ADMIN_GROUP));
+        g.text(LDAP_MAINTAINER_GROUP, &l.maintainer_group, env(LDAP_MAINTAINER_GROUP));
         g.var(LDAP_JOIN_BY_NAME, flag(l.join_by_name), env(LDAP_JOIN_BY_NAME));
         g.var(LDAP_CREATE_ACCOUNTS, flag(l.create_accounts), env(LDAP_CREATE_ACCOUNTS));
         g.var(LDAP_JOIN_PROVIDER, flag(l.join_provider), env(LDAP_JOIN_PROVIDER));
@@ -751,6 +752,7 @@ struct LdapOut {
     name_attribute: String,
     member_group: String,
     admin_group: String,
+    maintainer_group: String,
     join_by_name: bool,
     create_accounts: bool,
     join_provider: bool,
@@ -896,6 +898,7 @@ struct GroupOut {
     members_from_sign_in: bool,
     /// Their sign-in names.
     members: Vec<String>,
+    audit_log: bool,
     rights: RightsOut,
 }
 
@@ -926,6 +929,7 @@ struct UserOut {
     ways_in: Vec<&'static str>,
     /// Chosen on the person's page; empty: where the default put them.
     files_in: String,
+    audit_log: bool,
     rights: RightsOut,
 }
 
@@ -1017,6 +1021,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 name_attribute: l.name_attribute.clone(),
                 member_group: l.member_group.clone(),
                 admin_group: l.admin_group.clone(),
+                maintainer_group: l.maintainer_group.clone(),
                 join_by_name: l.join_by_name,
                 create_accounts: l.create_accounts,
                 join_provider: l.join_provider,
@@ -1099,6 +1104,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 name: g.name.clone(),
                 members_from_sign_in: g.directory,
                 members: g.members.iter().filter_map(|id| a.user(id).map(|u| u.name.clone())).collect(),
+                audit_log: g.audit_log,
                 rights: rights_out(&g.rights),
             })
             .collect(),
@@ -1124,13 +1130,14 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 UserOut {
                     name: u.name.clone(),
                     display_name: u.display.clone(),
-                    role: if u.role == Role::Admin { "admin" } else { "member" },
+                    role: match u.role { Role::Admin => "admin", Role::Maintainer => "maintainer", Role::Member => "member" },
                     enabled: !u.disabled,
                     waiting_for_approval: u.waiting,
                     approved: u.approved,
                     last_day: u.ends_on.clone(),
                     ways_in: ways,
                     files_in,
+                    audit_log: u.audit_log,
                     rights: rights_out(&u.rights),
                 }
             })

@@ -125,7 +125,7 @@ impl FileflopApp {
 
     fn log_page(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        let view = kept::<LogView>(ui, "activity-log");
+        let view = kept::<LogView>(ui, &format!("activity-log-{}", self.user.as_ref().map(|u| u.id.as_str()).unwrap_or_default()));
         if !std::mem::replace(&mut view.lock().unwrap().people_asked, true) && self.admin.users.is_empty() {
             self.load_admin();
         }
@@ -152,7 +152,13 @@ impl FileflopApp {
             } else if v.typed.trim() != v.words {
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FIND_PAUSE));
             }
-            let people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), if u.display.trim().is_empty() { u.name.clone() } else { u.display.trim().to_string() })).collect();
+            let mut people: Vec<(String, String)> = self.admin.users.iter().map(|u| (u.id.clone(), if u.display.trim().is_empty() { u.name.clone() } else { u.display.trim().to_string() })).collect();
+            // A log reader has no user directory. Offer the people in the events already shown.
+            if !self.is_admin() {
+                people = v.events.iter().filter(|e| !e.who_id.is_empty()).map(|e| (e.who_id.clone(), e.who_shown().to_string())).collect();
+                people.sort();
+                people.dedup_by(|a, b| a.0 == b.0);
+            }
             let who = people.iter().find(|(id, _)| *id == v.who).map(|(_, n)| n.clone()).unwrap_or_else(|| t("All people").into());
             let b = soft_button(ui, &who, Some(Icon::Down), &pal, false);
             egui::Popup::menu(&b).show(|ui| {

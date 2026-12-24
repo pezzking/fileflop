@@ -1,4 +1,34 @@
 {
+  "Only admins can change audit group membership.": {
+    "nl": "Alleen beheerders kunnen het lidmaatschap van auditgroepen wijzigen.",
+    "de": "Nur Administratoren können die Mitglieder von Auditgruppen ändern.",
+    "fr": "Seuls les administrateurs peuvent modifier les membres des groupes d’audit.",
+    "es": "Solo los administradores pueden cambiar los miembros de los grupos de auditoría."
+  },
+  "Allow viewing the audit log": {
+    "nl": "Toegang tot het auditlogboek",
+    "de": "Zugriff auf das Auditprotokoll erlauben",
+    "fr": "Autoriser la consultation du journal d’audit",
+    "es": "Permitir ver el registro de auditoría"
+  },
+  "Maintainer": {
+    "nl": "Onderhouder",
+    "de": "Betreuer",
+    "fr": "Mainteneur",
+    "es": "Mantenedor"
+  },
+  "Maintainer group (DN)": {
+    "nl": "Onderhoudersgroep (DN)",
+    "de": "Betreuergruppe (DN)",
+    "fr": "Groupe des mainteneurs (DN)",
+    "es": "Grupo de mantenedores (DN)"
+  },
+  "Maintainers manage Fileflop and use shared sections as members. Admin takes priority.": {
+    "nl": "Onderhouders beheren Fileflop en gebruiken gedeelde secties als leden. Beheerder heeft voorrang.",
+    "de": "Betreuer verwalten Fileflop und nutzen freigegebene Bereiche wie Mitglieder. Die Administratorrolle hat Vorrang.",
+    "fr": "Les mainteneurs gèrent Fileflop et utilisent les sections partagées comme les membres. Le rôle administrateur est prioritaire.",
+    "es": "Los mantenedores administran Fileflop y usan las secciones compartidas como miembros. El rol de administrador tiene prioridad."
+  },
   "Allow editing (admins always can)": {
     "nl": "Bewerken toestaan (beheerders altijd)",
     "de": "Bearbeiten erlauben (Administratoren immer)",

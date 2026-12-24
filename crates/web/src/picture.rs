@@ -159,11 +159,11 @@ pub fn take(picture: Picture) -> Result<(), String> {
     let share = std::env::var("FILEFLOP_SHOT_SHARE").is_ok();
     let password = format!("{}-member", picture.password);
     if member || share {
-        ask("/api/admin", &fileflop_shared::api::AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.clone(), admin: false })?;
+        ask("/api/admin", &fileflop_shared::api::AdminOp::AddPerson { maintainer: false, name: "riley".into(), display: "Riley".into(), password: password.clone(), admin: false })?;
     }
     if share {
         use fileflop_shared::api::{AdminOp, ShareOp};
-        ask("/api/admin", &AdminOp::AddPerson { name: "jo".into(), display: "Jo".into(), password: password.clone(), admin: false })?;
+        ask("/api/admin", &AdminOp::AddPerson { maintainer: false, name: "jo".into(), display: "Jo".into(), password: password.clone(), admin: false })?;
         ask("/api/share", &ShareOp::Give { path: "/Projects".into(), to: vec!["riley".into()], writable: false, groups: Vec::new() })?;
         ask("/api/share", &ShareOp::Give { path: "/Photos".into(), to: vec!["jo".into()], writable: true, groups: Vec::new() })?;
     }
@@ -422,7 +422,7 @@ fn sample_people(picture: &Picture) -> Result<(), String> {
         ("taylor", "Taylor Stone", "taylor@example.com", "", "", "", false, true),
     ];
     for (name, display, _, _, _, _, admin, _) in people {
-        ask("/api/admin", &AdminOp::AddPerson { name: name.into(), display: display.into(), password: password.clone(), admin })?;
+        ask("/api/admin", &AdminOp::AddPerson { maintainer: name == "casey", name: name.into(), display: display.into(), password: password.clone(), admin })?;
     }
     for (name, _, _, _, _, _, _, signs_in) in people {
         if signs_in {
@@ -486,7 +486,7 @@ fn sample_comments(picture: &Picture, password: &str, add_riley: bool) -> Result
     use fileflop_shared::api::{AdminOp, RootKind, ShareOp, State};
     use fileflop_shared::comments::{CommentOp, CommentRequest};
     if add_riley {
-        ask("/api/admin", &AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
+        ask("/api/admin", &AdminOp::AddPerson { maintainer: false, name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
     }
     ask("/api/share", &ShareOp::Give { path: "/Documents".into(), to: vec!["riley".into()], writable: false, groups: Vec::new() })?;
     let root_of = |kind: RootKind| -> Result<String, String> {
@@ -1057,7 +1057,7 @@ fn sample_shared_pads(picture: &Picture, password: &str, add_riley: bool) -> Res
     use fileflop_shared::api::{AdminOp, GroupName};
     use fileflop_shared::pad::{PadGrant, PadInfo, PadNew, PadShareSet};
     if add_riley {
-        ask("/api/admin", &AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
+        ask("/api/admin", &AdminOp::AddPerson { maintainer: false, name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
     }
     ask("/api/admin", &AdminOp::AddGroup { name: "Kitchen".into() })?;
     let got = |url: &str| -> Result<Vec<u8>, String> {
@@ -1094,7 +1094,7 @@ fn sample_shared_collections(picture: &Picture, password: &str, add_riley: bool)
     use fileflop_shared::api::{AdminOp, GroupName};
     use fileflop_shared::collections::{CollectionDone, CollectionGrant, CollectionOp, CollectionView};
     if add_riley {
-        ask("/api/admin", &AdminOp::AddPerson { name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
+        ask("/api/admin", &AdminOp::AddPerson { maintainer: false, name: "riley".into(), display: "Riley".into(), password: password.into(), admin: false })?;
     }
     ask("/api/admin", &AdminOp::AddGroup { name: "Photographers".into() })?;
     let got = |url: &str| -> Result<Vec<u8>, String> {

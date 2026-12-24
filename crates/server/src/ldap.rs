@@ -58,6 +58,8 @@ pub struct Settings {
     pub username_attribute: String,
     /// Members of this group are admins, the others members (its DN). Empty: admins are made by hand.
     pub admin_group: String,
+    #[serde(default)]
+    pub maintainer_group: String,
     /// Someone of the directory whose sign-in name is already an account's joins that account.
     pub join_by_name: bool,
     /// Someone of the directory who signs in for the first time gets an account.
@@ -88,6 +90,7 @@ impl Default for Settings {
             users: Vec::new(),
             username_attribute: String::new(),
             admin_group: String::new(),
+            maintainer_group: String::new(),
             join_by_name: false,
             create_accounts: false,
             join_provider: false,
@@ -126,6 +129,7 @@ pub struct Person {
     pub company: String,
     /// In the admin group, when one is set. None: no admin group.
     pub admin: Option<bool>,
+    pub maintainer: Option<bool>,
     /// The names (`cn`) of the directory's groups the person is in, when they were asked for (some
     /// Fileflop group is filled by the directory). None: not asked; Fileflop's groups stay as they are.
     pub groups: Option<Vec<String>>,
@@ -476,7 +480,7 @@ impl Directory {
         let join_value = if s.join_provider { text(s.join_attribute.trim()) } else { String::new() };
         let company = COMPANY.iter().map(|a| text(a)).find(|v| !v.is_empty()).unwrap_or_default();
         let username = username_attribute.as_deref().map(text).unwrap_or_default();
-        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, company, admin: None, groups: None, join_value, username }))
+        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, company, admin: None, maintainer: None, groups: None, join_value, username }))
     }
 
     /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`. An empty `name`:
@@ -563,6 +567,10 @@ impl Directory {
         if !s.admin_group.trim().is_empty() {
             let admins = self.group_dn(s, &s.admin_group)?;
             person.admin = Some(self.in_group(&admins, &person.dn, name)?);
+        }
+        if !s.maintainer_group.trim().is_empty() {
+            let group = self.group_dn(s, &s.maintainer_group)?;
+            person.maintainer = Some(self.in_group(&group, &person.dn, name)?);
         }
         Ok(member)
     }
@@ -966,6 +974,7 @@ pub fn view(s: &Settings) -> DirectoryView {
             id_attribute: s.id_attribute.clone(),
             name_attribute: s.name_attribute.clone(),
             admin_group: s.admin_group.clone(),
+            maintainer_group: s.maintainer_group.clone(),
             join_by_name: s.join_by_name,
             create_accounts: s.create_accounts,
             join_provider: s.join_provider,
@@ -1003,6 +1012,7 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
         users: old.users.clone(),
         username_attribute: old.username_attribute.clone(),
         admin_group: n.admin_group.trim().to_string(),
+        maintainer_group: n.maintainer_group.trim().to_string(),
         join_by_name: n.join_by_name,
         create_accounts: n.create_accounts,
         join_provider: n.join_provider,
@@ -1044,7 +1054,7 @@ fn shot_person(name: &str) -> Option<Person> {
         _ => return None,
     };
     let id = name.replace('@', "-at-");
-    Some(Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: None, groups: None, join_value: String::new(), username: String::new() })
+    Some(Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: None, maintainer: None, groups: None, join_value: String::new(), username: String::new() })
 }
 
 /// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account
@@ -1103,7 +1113,7 @@ pub fn try_it(app: &crate::http::App, t: fileflop_shared::api::DirectoryTry) -> 
             match a.user_for_ldap(&t.name, &p, &scratch) {
                 Ok(u) => {
                     let new = app.accounts.lock().unwrap().user(&u.id).is_none();
-                    let role = if u.is_admin() { "an admin" } else { "a member" };
+                    let role = if u.role == crate::accounts::Role::Maintainer { "a maintainer" } else if u.is_admin() { "an admin" } else { "a member" };
                     format!("{how}: {shown}. Would sign in as \"{}\", {role}{}.", u.name, if new { ", in a new account" } else { "" })
                 }
                 Err(e) => format!("{how}: {shown}. But: {e}"),
@@ -1179,7 +1189,7 @@ mod tests {
 
     #[test]
     fn people_named_or_in_a_group_may_sign_in() {
-        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), company: String::new(), admin: None, groups: None, username: username.into(), join_value: String::new() };
+        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: username.into(), join_value: String::new() };
         let in_staff = |g: &str| Ok(g == "staff");
         let nobody = |_: &str| Ok(false);
         let mut s = Settings::default();

@@ -9,15 +9,38 @@ use crate::icons::Icon;
 use crate::theme::{font, Pal};
 use crate::widgets::*;
 use eframe::egui::{self, Align2, CornerRadius, Margin, Pos2, Rect, RichText, Sense, Stroke, Ui};
-use fileflop_shared::api::{AdminOp, UserView};
+use fileflop_shared::api::{AccountRole, AdminOp, UserView};
 use fileflop_shared::env::{HOME_QUOTA_MB, HOME_TEMPLATE, LDAP_SYNC_HOURS};
 use std::cmp::Ordering;
+
+fn role_of(u: &UserView) -> AccountRole {
+    AccountRole::from_flags(u.admin, u.maintainer)
+}
+
+fn role_name(u: &UserView) -> &'static str {
+    match role_of(u) {
+        AccountRole::Member => t("Member"),
+        AccountRole::Maintainer => t("Maintainer"),
+        AccountRole::Admin => t("Admin"),
+    }
+}
+
+fn choose_role(ui: &mut Ui, role: &mut AccountRole, allow_admin: bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t("Role"));
+        ui.radio_value(role, AccountRole::Member, t("Member"));
+        ui.radio_value(role, AccountRole::Maintainer, t("Maintainer"));
+        if allow_admin {
+            ui.radio_value(role, AccountRole::Admin, t("Admin"));
+        }
+    });
+}
 
 pub const PAGE: super::Page = super::Page {
     id: "people", title: tl("Users"), line: tl("Accounts that can sign in, their role, where their files are, and when they expire."), icon: Icon::Person, draw: FileflopApp::people_page,
     kind: super::Kind::List,
     words: &[
-        ("", &[tl("Find a user"), tl("New user"), tl("Username"), tl("Full name"), tl("Admin: can open the control panel"), tl("E-mail"), tl("Company"), tl("Account expires"), tl("Note"), tl("Set password"), tl("Make admin"), tl("Disable"), tl("Linked sign-in"), tl("Delete account"), tl("Waiting for approval"), tl("Approve"), tl("Refuse"), tl("Choose a folder…"), tl("Back to the default")]),
+        ("", &[tl("Find a user"), tl("New user"), tl("Username"), tl("Full name"), tl("Maintainer"), tl("E-mail"), tl("Company"), tl("Account expires"), tl("Note"), tl("Set password"), tl("Role"), tl("Disable"), tl("Linked sign-in"), tl("Delete account"), tl("Waiting for approval"), tl("Approve"), tl("Refuse"), tl("Choose a folder…"), tl("Back to the default")]),
         (tl("Where new users' files go"), &[tl("Fileflop's own storage"), tl("Folder for each user, inside it")]),
         (tl("Storage quota for everyone's files"), &[tl("Limit how much each user's files may hold")]),
         (tl("Accounts from the directory"), &[tl("Sync users now")]),
@@ -58,7 +81,7 @@ impl Column {
             Column::Name => 0.0,
             Column::Email => 160.0,
             Column::Company => 104.0,
-            Column::Role => 66.0,
+            Column::Role => 98.0,
             Column::Made => 92.0,
             Column::LastSignIn => 124.0,
             Column::EndsOn => 92.0,
@@ -223,7 +246,7 @@ fn sorted(users: &[UserView], search: &str, sort: Column, down: bool) -> Vec<Use
             Column::Name => flip(a.shown_name().to_lowercase().cmp(&b.shown_name().to_lowercase())),
             Column::Email => by_text(&a.email, &b.email, down),
             Column::Company => by_text(&a.company, &b.company, down),
-            Column::Role => flip(b.admin.cmp(&a.admin)),
+            Column::Role => flip(role_of(b).cmp(&role_of(a))),
             Column::Made => flip(a.made.cmp(&b.made)),
             Column::LastSignIn => flip(a.last_sign_in.cmp(&b.last_sign_in)),
             Column::EndsOn => by_text(&a.ends_on, &b.ends_on, down),
@@ -373,7 +396,7 @@ impl FileflopApp {
                 second.push(t("expired").to_string());
             }
             if role_in_name {
-                second.push(if u.admin { t("admin") } else { t("member") }.to_string());
+                second.push(role_name(&u).to_string());
             }
             if email_in_name && !u.email.is_empty() {
                 second.push(u.email.clone());
@@ -385,7 +408,7 @@ impl FileflopApp {
                 let (text, ink) = match c {
                     Column::Email => (u.email.clone(), pal.subtle),
                     Column::Company => (u.company.clone(), pal.subtle),
-                    Column::Role => ((if u.admin { t("Admin") } else { t("Member") }).to_string(), pal.subtle),
+                    Column::Role => (role_name(&u).to_string(), pal.subtle),
                     Column::Made => (day_of(u.made, t("not known")), pal.subtle),
                     Column::LastSignIn => (last_sign_in(u.last_sign_in), pal.subtle),
                     Column::EndsOn => (if u.ends_on.is_empty() { "—".into() } else { last_day(&u.ends_on) }, if u.ended { pal.danger } else { pal.subtle }),
@@ -513,7 +536,7 @@ impl FileflopApp {
             field_pair(ui, |ui| _ = field(ui, t("Username"), &mut f.user_name, false, "riley", &pal), |ui| _ = field(ui, t("Full name (optional)"), &mut f.user_display, false, "Riley Reader", &pal));
             field(ui, t("Password"), &mut self.forms.user_password, true, t("At least 8 characters"), &pal);
             ui.add_space(2.0);
-            ui.checkbox(&mut self.forms.user_admin, t("Admin: can open the control panel"));
+            choose_role(ui, &mut self.forms.user_role, true);
             if let Some(e) = &self.forms.user_error {
                 note(ui, e, true, &pal);
             }
@@ -525,7 +548,7 @@ impl FileflopApp {
             }
             if ok {
                 let f = &self.forms;
-                let op = AdminOp::AddPerson { name: f.user_name.clone(), display: f.user_display.clone(), password: f.user_password.clone(), admin: f.user_admin };
+                let op = AdminOp::AddPerson { name: f.user_name.clone(), display: f.user_display.clone(), password: f.user_password.clone(), admin: f.user_role == AccountRole::Admin, maintainer: f.user_role == AccountRole::Maintainer };
                 let who = if f.user_display.trim().is_empty() { f.user_name.trim().to_string() } else { f.user_display.trim().to_string() };
                 let name = f.user_name.trim().to_string();
                 self.admin_op(op, move |app, r| match r {
@@ -535,7 +558,7 @@ impl FileflopApp {
                         app.forms.user_name.clear();
                         app.forms.user_display.clear();
                         app.forms.user_password.clear();
-                        app.forms.user_admin = false;
+                        app.forms.user_role = AccountRole::Member;
                         app.forms.user_error = None;
                         app.forms.adding = None;
                         app.toast(tf("{name} added", &[("name", &who)]));
@@ -551,7 +574,7 @@ impl FileflopApp {
         let pal = self.pal;
         let me = self.user.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         let mut ops: Vec<AdminOp> = Vec::new();
-        let mut tags = vec![((if u.admin { t("Admin") } else { t("Member") }).to_string(), pal.subtle)];
+        let mut tags = vec![(role_name(u).to_string(), pal.subtle)];
         if u.id == me {
             tags.push((t("you").into(), pal.subtle));
         }
@@ -585,6 +608,9 @@ impl FileflopApp {
                 app.person_account_card(ui, u, &me, &mut ops);
                 ui.add_space(10.0);
                 app.person_rights(ui, &u.id, u.admin, &u.rights);
+                if !u.admin || u.maintainer {
+                    app.audit_grant(ui, &u.id, false, u.audit_log);
+                }
             },
         );
 
@@ -721,8 +747,10 @@ impl FileflopApp {
             caption(ui, t("Account"), &pal);
             ui.add_space(4.0);
             // One fact a row, with what changes it at the right; each acts at once.
-            if fact_row(ui, t("Role"), if u.admin { t("Admin") } else { t("Member") }, Some(if u.admin { t("Make member") } else { t("Make admin") }), &pal) {
-                ops.push(AdminOp::SetRole { id: u.id.clone(), admin: !u.admin });
+            let mut role = role_of(u);
+            choose_role(ui, &mut role, u.id != me || !u.maintainer);
+            if role != role_of(u) {
+                ops.push(AdminOp::SetRole { id: u.id.clone(), admin: role == AccountRole::Admin, maintainer: role == AccountRole::Maintainer });
             }
             // (Someone who signs in through the organisation or the directory needs no Fileflop password;
             // one who has one already can still be given another.)
@@ -808,7 +836,7 @@ mod tests {
     use super::*;
 
     fn person(name: &str, email: &str, made: u64, admin: bool) -> UserView {
-        UserView { id: name.into(), name: name.into(), display: String::new(), admin, has_password: true, linked: false, disabled: false, home: String::new(), directory: false, email: email.into(), company: String::new(), note: String::new(), made, last_sign_in: 0, ends_on: String::new(), ended: false, rights: Default::default(), waiting: false, approved: false }
+        UserView { audit_log: false, maintainer: false, id: name.into(), name: name.into(), display: String::new(), admin, has_password: true, linked: false, disabled: false, home: String::new(), directory: false, email: email.into(), company: String::new(), note: String::new(), made, last_sign_in: 0, ends_on: String::new(), ended: false, rights: Default::default(), waiting: false, approved: false }
     }
 
     #[test]
@@ -848,11 +876,27 @@ mod tests {
     }
 
     #[test]
+    fn audit_readers_get_only_the_log_and_maintainers_need_a_grant() {
+        let mut app = FileflopApp::new(&egui::Context::default());
+        let mut me = fileflop_shared::api::Me { maintainer: false, audit_log: true, id: "reader".into(), name: "reader".into(), display: String::new(), admin: false, has_password: true, linked: false, directory: false };
+        app.user = Some(me.clone());
+        for page in crate::panel::pages() {
+            assert_eq!(app.may_open_panel_page(page.id), page.id == "log");
+        }
+        me.admin = true;
+        me.maintainer = true;
+        me.audit_log = false;
+        app.user = Some(me);
+        assert!(app.may_open_panel_page("people"));
+        assert!(!app.may_open_panel_page("log"));
+    }
+
+    #[test]
     fn people_waiting_for_approval_have_a_card_and_a_count_in_the_menu() {
         use fileflop_shared::api::Me;
         let ctx = egui::Context::default();
         let mut app = FileflopApp::new(&ctx);
-        app.user = Some(Me { id: "sam".into(), name: "sam".into(), display: String::new(), admin: true, has_password: true, linked: false, directory: false });
+        app.user = Some(Me { maintainer: false, audit_log: false, id: "sam".into(), name: "sam".into(), display: String::new(), admin: true, has_password: true, linked: false, directory: false });
         app.admin.users = vec![
             person("sam", "", 1, true),
             person("alice", "alice@example.com", 2, false),

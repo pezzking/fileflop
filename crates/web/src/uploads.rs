@@ -1423,7 +1423,7 @@ mod tests {
         use fileflop_shared::api::{Me, RootInfo, RootKind};
         let ctx = egui::Context::default();
         let mut app = FileflopApp::new(&ctx);
-        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
+        app.user = Some(Me { maintainer: false, audit_log: false, id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
         app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
         app.place = Place::Files(app.home.clone());
         app

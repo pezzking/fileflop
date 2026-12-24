@@ -256,6 +256,7 @@ fn set_field(p: &mut Parts, name: &str, v: &str) -> Result<(), String> {
         LDAP_NAME_ATTRIBUTE => l.name_attribute = t,
         LDAP_MEMBER_GROUP => l.member_group = t,
         LDAP_ADMIN_GROUP => l.admin_group = t,
+        LDAP_MAINTAINER_GROUP => l.maintainer_group = t,
         LDAP_JOIN_BY_NAME => l.join_by_name = flag(v)?,
         LDAP_CREATE_ACCOUNTS => l.create_accounts = flag(v)?,
         LDAP_JOIN_PROVIDER => l.join_provider = flag(v)?,
@@ -315,6 +316,7 @@ fn copy_field(to: &mut Parts, from: &Parts, name: &str) {
         LDAP_NAME_ATTRIBUTE => l.name_attribute = fl.name_attribute.clone(),
         LDAP_MEMBER_GROUP => l.member_group = fl.member_group.clone(),
         LDAP_ADMIN_GROUP => l.admin_group = fl.admin_group.clone(),
+        LDAP_MAINTAINER_GROUP => l.maintainer_group = fl.maintainer_group.clone(),
         LDAP_JOIN_BY_NAME => l.join_by_name = fl.join_by_name,
         LDAP_CREATE_ACCOUNTS => l.create_accounts = fl.create_accounts,
         LDAP_JOIN_PROVIDER => l.join_provider = fl.join_provider,
@@ -359,7 +361,7 @@ fn beside(secret: &str) -> &'static [&'static str] {
 /// Someone can always get in when the sign-in service or the directory is away: an admin with a password.
 /// (With no accounts yet, the first one is made with a password, and is an admin.)
 fn an_admin_can_get_in(a: &Accounts) -> bool {
-    a.users.is_empty() || a.users.iter().any(|u| u.password.is_some() && u.is_admin() && u.works())
+    a.users.is_empty() || a.users.iter().any(|u| u.password.is_some() && u.is_full_admin() && u.works())
 }
 
 /// Nobody comes in through a provider or a directory before the first admin is made on Fileflop's own page,

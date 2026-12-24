@@ -433,9 +433,9 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
     let group = |id: &str| a.group(id).map(|g| g.name.clone()).unwrap_or_default();
     let place = |id: &str| a.sections.iter().find(|s| s.id == id).map(|s| s.name.clone()).or_else(|| a.mounts.iter().find(|m| m.id == id).map(|m| m.name.clone())).unwrap_or_default();
     let (kind, to, detail) = match op {
-        AdminOp::AddPerson { name, admin, .. } => (LogKind::People, name.trim().to_string(), format!("Added a person ({})", if *admin { "admin" } else { "member" })),
+        AdminOp::AddPerson { name, admin, maintainer, .. } => (LogKind::People, name.trim().to_string(), format!("Added a person ({})", if *maintainer { "maintainer" } else if *admin { "admin" } else { "member" })),
         AdminOp::SetPassword { id, .. } => (LogKind::People, name(id), if *id == user.id { "Changed their own password".into() } else { "Set a new password".into() }),
-        AdminOp::SetRole { id, admin } => (LogKind::People, name(id), if *admin { "Made admin".into() } else { "Made member".into() }),
+        AdminOp::SetRole { id, admin, maintainer } => (LogKind::People, name(id), if *maintainer { "Made maintainer".into() } else if *admin { "Made admin".into() } else { "Made member".into() }),
         AdminOp::SetDisabled { id, disabled } => (LogKind::People, name(id), if *disabled { "Disabled the account".into() } else { "Enabled the account".into() }),
         AdminOp::Approve { id } => (LogKind::People, name(id), "Approved the account".into()),
         AdminOp::Refuse { id } => (LogKind::People, name(id), "Refused the account".into()),
@@ -463,6 +463,7 @@ pub fn of_admin(app: &App, user: &User, op: &AdminOp) -> Option<LogEvent> {
         AdminOp::RemoveGroup { id } => (LogKind::People, group(id), "Removed a group".into()),
         AdminOp::SetMembers { id, members } => (LogKind::People, group(id), format!("Changed group members ({})", if members.len() == 1 { "1 person".to_string() } else { format!("{} people", members.len()) })),
         AdminOp::SetGroupDirectory { id, directory } => (LogKind::People, group(id), if *directory { "Group set to sync at sign-in".into() } else { "Group set to manual".into() }),
+        AdminOp::SetAuditLog { id, group: is_group, allow } => (LogKind::People, if *is_group { group(id) } else { name(id) }, if *allow { "Granted audit log access".into() } else { "Revoked audit log access".into() }),
         AdminOp::SetRights { id, group: true, .. } => (LogKind::People, group(id), "Changed a group's permissions".into()),
         AdminOp::SetRights { id, .. } => (LogKind::People, name(id), "Changed a person's permissions".into()),
         AdminOp::SaveMail(s) => (LogKind::Settings, String::new(), format!("Saved the mail settings ({})", if s.enabled { "on" } else { "off" })),

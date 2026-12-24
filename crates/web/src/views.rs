@@ -400,7 +400,7 @@ impl FileflopApp {
 
         let at_home = matches!(&self.place, Place::Files(_));
         // Everything between the button and the bottom lines scrolls together, however many places there are.
-        let bottom = 84.0 + (crate::room::HEIGHT - 30.0) + if self.is_admin() { 36.0 } else { 0.0 };
+        let bottom = 84.0 + (crate::room::HEIGHT - 30.0) + if self.is_admin() || self.may_open_panel_page("log") { 36.0 } else { 0.0 };
         let scrolled = ScrollArea::vertical().id_salt("side").max_height((ui.available_height() - bottom).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         // The person's places and the fixed rows, then the folders other people shared with them, the collections and
@@ -447,6 +447,9 @@ impl FileflopApp {
         if self.is_admin() && nav_row(ui, Icon::Sliders, t("Control panel"), None, self.place == Place::Panel, &pal).on_hover_text(t("Users, sign-in, shared sections, external storage, previews")).clicked() {
             // In a small window its list comes first.
             self.panel.show_list = true;
+            self.actions.push(Action::Go(Place::Panel));
+        } else if !self.is_admin() && self.may_open_panel_page("log") && nav_row(ui, Icon::Clock, t("Audit log"), None, false, &pal).clicked() {
+            self.panel_page("log", None);
             self.actions.push(Action::Go(Place::Panel));
         }
         ui.horizontal(|ui| {
@@ -742,7 +745,7 @@ impl FileflopApp {
     /// The person's name, and what they may do.
     fn person_words(&self) -> (String, &'static str) {
         let name = self.user.as_ref().map(|u| u.shown_name().to_string()).unwrap_or_default();
-        (name, if self.is_admin() { t("Administrator") } else { t("Member") })
+        (name, if self.user.as_ref().is_some_and(|u| u.maintainer) { t("Maintainer") } else if self.is_admin() { t("Administrator") } else { t("Member") })
     }
 
     fn chip_width(&self, ui: &Ui, full: bool) -> f32 {

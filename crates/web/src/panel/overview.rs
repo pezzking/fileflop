@@ -202,7 +202,7 @@ pub fn tiles(f: &Facts) -> Vec<Tile> {
     // Users.
     // (Someone waiting for approval isn't a user yet.)
     let users: Vec<&fileflop_shared::api::UserView> = a.users.iter().filter(|u| !u.waiting).collect();
-    let admins = users.iter().filter(|u| u.admin).count();
+    let admins = users.iter().filter(|u| u.admin && !u.maintainer).count();
     let off = users.iter().filter(|u| u.disabled).count();
     let ended = users.iter().filter(|u| u.ended).count();
     let asking = a.users.len() - users.len();

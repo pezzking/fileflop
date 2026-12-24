@@ -309,7 +309,7 @@ pub struct Forms {
     pub user_name: String,
     pub user_display: String,
     pub user_password: String,
-    pub user_admin: bool,
+    pub user_role: fileflop_shared::api::AccountRole,
     pub user_error: Option<String>,
     /// The user whose password is being set again, and the new one.
     pub reset: Option<(String, String)>,
@@ -366,7 +366,7 @@ impl Default for Forms {
             user_name: String::new(),
             user_display: String::new(),
             user_password: String::new(),
-            user_admin: false,
+            user_role: Default::default(),
             user_error: None,
             reset: None,
             my_password: String::new(),
@@ -1590,6 +1590,10 @@ impl FileflopApp {
     pub fn root_name(&self) -> String {
         // (The server names a person's own place "My files", in English: shown in the page's language.)
         self.roots.get(self.root).map(|r| if r.kind == fileflop_shared::api::RootKind::Home && r.name == "My files" { crate::lang::t("My files").to_string() } else { r.name.clone() }).unwrap_or_else(|| crate::lang::t("My files").into())
+    }
+
+    pub fn may_open_panel_page(&self, page: &str) -> bool {
+        self.user.as_ref().is_some_and(|u| if page == "log" { u.audit_log } else { u.admin })
     }
 
     pub fn is_admin(&self) -> bool {
@@ -3873,7 +3877,7 @@ mod tests {
         use fileflop_shared::api::{Me, RootInfo, RootKind};
         let ctx = egui::Context::default();
         let mut app = FileflopApp::new(&ctx);
-        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
+        app.user = Some(Me { maintainer: false, audit_log: false, id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
         app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
         let dir = PathBuf::from("/");
         app.place = Place::Files(dir.clone());
@@ -3929,7 +3933,7 @@ mod tests {
         use fileflop_shared::api::{Me, RootInfo, RootKind};
         let mut app = FileflopApp::new(&egui::Context::default());
         assert!(!app.index_wanted(), "nobody is signed in");
-        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: String::new(), admin: false, has_password: true, linked: false, directory: false });
+        app.user = Some(Me { maintainer: false, audit_log: false, id: "u1".into(), name: "alice".into(), display: String::new(), admin: false, has_password: true, linked: false, directory: false });
         app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
         app.place = super::Place::Files(PathBuf::from("/Notes"));
         app.settings.side = false;

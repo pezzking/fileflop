@@ -72,6 +72,7 @@ fn everything(d: &Path, secret: impl Fn(&str) -> String) -> Accounts {
     l.id_attribute = "entryUUID".into();
     l.name_attribute = "cn".into();
     l.member_group = "cn=files,ou=groups,dc=example,dc=com".into();
+    l.maintainer_group = "cn=ops,ou=groups,dc=example,dc=com".into();
     l.admin_group = "cn=admins,ou=groups,dc=example,dc=com".into();
     l.join_by_name = true;
     l.create_accounts = true;
@@ -274,6 +275,7 @@ fn the_env_file_read_back_gives_the_same_settings() {
     assert!(!p.config.client_secret.is_empty());
     let (x, y) = (&a.ldap, &b.ldap);
     assert_eq!((y.enabled, &y.address, y.starttls, &y.bind_dn, &y.base, &y.filter, &y.id_attribute, &y.name_attribute), (x.enabled, &x.address, x.starttls, &x.bind_dn, &x.base, &x.filter, &x.id_attribute, &x.name_attribute));
+    assert_eq!(y.maintainer_group, x.maintainer_group);
     assert_eq!((&y.member_group, &y.admin_group, y.join_by_name, y.create_accounts, y.join_provider, &y.join_claim, &y.join_attribute), (&x.member_group, &x.admin_group, x.join_by_name, x.create_accounts, x.join_provider, &x.join_claim, &x.join_attribute));
     let (x, y) = (&a.mail, &b.mail);
     assert_eq!((y.enabled, &y.host, y.port, y.security, &y.user, &y.from_address, &y.from_name, &y.public_url), (x.enabled, &x.host, x.port, x.security, &x.user, &x.from_address, &x.from_name, &x.public_url));

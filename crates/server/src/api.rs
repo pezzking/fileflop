@@ -211,8 +211,8 @@ pub(crate) fn q(req: &Request, name: &str) -> String {
 
 // ───────────────────────── who and where ─────────────────────────
 
-fn me(u: &User) -> Me {
-    Me { id: u.id.clone(), name: u.name.clone(), display: u.display.clone(), admin: u.is_admin(), has_password: u.password.is_some(), linked: u.has_oidc(), directory: u.has_ldap() }
+fn me(a: &accounts::Accounts, u: &User) -> Me {
+    Me { maintainer: u.role == Role::Maintainer, audit_log: a.may_read_audit_log(&u.id), id: u.id.clone(), name: u.name.clone(), display: u.display.clone(), admin: u.is_admin(), has_password: u.password.is_some(), linked: u.has_oidc(), directory: u.has_ldap() }
 }
 
 fn kind(k: accounts::RootKind) -> RootKind {
@@ -422,11 +422,11 @@ fn whole(req: &Request, n: u64) -> Result<u64, Answer> {
 // ───────────────────────── the start ─────────────────────────
 
 fn state(app: &App, user: Option<&User>, req: &Request) -> State {
-    let (first_run, provider, directory, sign_in_first, mut roots, remotes, reach) = {
+    let (first_run, provider, directory, sign_in_first, mut roots, remotes, reach, me) = {
         let a = app.accounts.lock().unwrap();
         let roots: Vec<RootInfo> = user.map(|u| a.roots_for(u).into_iter().map(|r| RootInfo { away: String::new(), id: r.id, name: r.name, kind: kind(r.kind), writable: r.writable, owner: r.owner_name }).collect()).unwrap_or_default();
         let remotes = user.map(|u| a.remote_mounts_for(u).into_iter().map(|m| RemoteInfo { id: m.id, name: m.name, writable: m.writable, kind: shared_kind(m.kind) }).collect()).unwrap_or_default();
-        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, a.sign_in_first, roots, remotes, user.map(|u| crate::homes::reach(&a, u)))
+        (a.users.is_empty(), a.provider.enabled, a.ldap.enabled, a.sign_in_first, roots, remotes, user.map(|u| crate::homes::reach(&a, u)), user.map(|u| me(&a, u)))
     };
     // Whether the person's own files can be reached, looked at without holding the accounts (homes.rs).
     if let (Some(u), Some(reach)) = (user, reach) {
@@ -440,7 +440,7 @@ fn state(app: &App, user: Option<&User>, req: &Request) -> State {
         version: env!("CARGO_PKG_VERSION").into(),
         newest: user.filter(|u| u.is_admin()).and_then(|_| crate::newer::newest(app)),
         first_run,
-        me: user.map(me),
+        me,
         roots,
         remotes,
         prefs: user.map(|u| store::prefs_for(&u.id, &app.settings.lock().unwrap().start)).unwrap_or_default(),
@@ -1818,6 +1818,8 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
                     name: u.name.clone(),
                     display: u.display.clone(),
                     admin: u.is_admin(),
+                    audit_log: u.audit_log,
+                    maintainer: u.role == Role::Maintainer,
                     has_password: u.password.is_some(),
                     linked: u.has_oidc(),
                     disabled: u.disabled,
@@ -1843,12 +1845,13 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
             .sections
             .iter()
             .filter_map(|s| {
-                let writable = a.section_for(s, user)?;
+                // Maintainers manage every section. File access is checked separately in roots_for.
                 Some(if admin {
                     // (Its own switch, or the one of Fileflop's storage it is kept in.)
                     let sealing = s.folder.canonicalize().ok().and_then(|f| model::sealing_of(&f));
                     SectionView { id: s.id.clone(), name: s.name.clone(), folder: s.folder.display().to_string(), writable: s.writable, everyone: s.everyone, groups: s.groups.clone(), encrypt: sealing == Some(true), opens_encrypted: sealing == Some(false), quota_mb: s.quota_mb }
                 } else {
+                    let writable = a.section_for(s, user)?;
                     SectionView { id: s.id.clone(), name: s.name.clone(), folder: String::new(), writable, everyone: true, groups: Vec::new(), encrypt: false, opens_encrypted: false, quota_mb: 0 }
                 })
             })
@@ -1904,7 +1907,7 @@ pub(crate) fn admin_view(app: &App, user: &User) -> AdminView {
         } else {
             AccessView::default()
         },
-        groups: if admin { a.groups.iter().map(|g| GroupView { id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
+        groups: if admin { a.groups.iter().map(|g| GroupView { audit_log: g.audit_log, id: g.id.clone(), name: g.name.clone(), members: g.members.clone(), directory: g.directory, rights: g.rights.clone() }).collect() } else { Vec::new() },
         mail: if admin { crate::mail::view(&a.mail, &app.public_url) } else { Default::default() },
         meaning: if admin { crate::meaning::view(&a.meaning) } else { Default::default() },
         env: if admin { a.env.view() } else { Default::default() },
@@ -2047,10 +2050,16 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
             _ => {}
         }
         let mut a = app.accounts.lock().unwrap();
+        // Renaming a synced group changes its membership source too.
+        if let AdminOp::SetMembers { id, .. } | AdminOp::SetGroupDirectory { id, .. } | AdminOp::RenameGroup { id, .. } | AdminOp::RemoveGroup { id } = &body {
+            if a.group(id).is_some_and(|g| g.audit_log) && !a.user(&user.id).is_some_and(User::is_full_admin) {
+                return Err(refused());
+            }
+        }
         match body {
-            AdminOp::AddPerson { name, display, password, admin: make_admin } => {
+            AdminOp::AddPerson { name, display, password, admin: make_admin, maintainer } => {
                 only_admin()?;
-                let u = a.add_person(&name, &display, &password, if make_admin { Role::Admin } else { Role::Member }, &store::homes_dir()).map_err(bad)?;
+                let u = a.add_person(&name, &display, &password, Role::from_flags(make_admin, maintainer), &store::homes_dir()).map_err(bad)?;
                 // (Under a mounted source only when it is there: homes.rs.)
                 let _ = crate::homes::reach(&a, &u).make();
             }
@@ -2080,9 +2089,9 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
                 }
                 a.set_password(&id, &password).map_err(bad)?;
             }
-            AdminOp::SetRole { id, admin: make_admin } => {
+            AdminOp::SetRole { id, admin: make_admin, maintainer } => {
                 only_admin()?;
-                a.set_role(&id, if make_admin { Role::Admin } else { Role::Member }).map_err(bad)?;
+                a.change_role(user, &id, Role::from_flags(make_admin, maintainer)).map_err(bad)?;
             }
             AdminOp::SetDisabled { id, disabled } => {
                 only_admin()?;
@@ -2296,6 +2305,16 @@ fn admin_post(mut req: Request, app: &App, user: &User) {
             AdminOp::SetGroupDirectory { id, directory } => {
                 only_admin()?;
                 a.groups.iter_mut().find(|g| g.id == id).ok_or_else(gone)?.directory = directory;
+            }
+            AdminOp::SetAuditLog { id, group, allow } => {
+                if !a.user(&user.id).is_some_and(User::is_full_admin) {
+                    return Err(refused());
+                }
+                if group {
+                    a.groups.iter_mut().find(|g| g.id == id).ok_or_else(gone)?.audit_log = allow;
+                } else {
+                    a.users.iter_mut().find(|u| u.id == id).ok_or_else(gone)?.audit_log = allow;
+                }
             }
             AdminOp::SetRights { id, group, rights } => {
                 only_admin()?;
@@ -2615,14 +2634,16 @@ pub fn handle(req: Request, app: &App, method: &Method, route: &str, by_key: Opt
         ("mail-log", false) => respond(req, refused()),
         ("performance", false) if user.is_admin() => respond(req, json(&crate::performance::snapshot())),
         ("performance", false) => respond(req, refused()),
-        ("log", false) if user.is_admin() => {
+        ("log", false) => {
             let page = {
                 let a = app.accounts.lock().unwrap();
+                if !a.may_read_audit_log(&user.id) {
+                    return respond(req, refused());
+                }
                 crate::log::for_admin(&req, &a)
             };
             reply(req, Ok(page))
         }
-        ("log", false) => respond(req, refused()),
         ("export/env" | "export/json", false) => crate::export::answer(req, app, &user, route),
         ("log/mine", false) => {
             let page = {

@@ -296,8 +296,10 @@ impl FileflopApp {
     /// The whole window while the control panel is open.
     pub fn panel_ui(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        if !self.is_admin() {
-            // Someone who is no longer an admin: back to the files.
+        if !self.may_open_panel_page(self.panel.page) && self.is_admin() {
+            self.panel.page = overview::PAGE.id;
+        }
+        if !self.may_open_panel_page(self.panel.page) {
             self.panel.from = None;
             self.back_to_files();
             return;
@@ -335,7 +337,7 @@ impl FileflopApp {
             }
         }
         egui::CentralPanel::default().frame(Frame::new().fill(pal.bg).inner_margin(Margin { left: 18, right: 18, top: 12, bottom: 0 })).show(ui, |ui| {
-            if small_window && self.panel.show_list {
+            if small_window && self.panel.show_list && self.is_admin() {
                 ui.set_max_width(ui.available_width().min(480.0));
                 // (More pages than a small window is high: the list scrolls.)
                 // (The rows stop short of the scroll bar, so it never lies over the field or a row's end.)
@@ -349,7 +351,7 @@ impl FileflopApp {
             if small_window {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if icon_button(ui, Icon::Left, t("All pages of the control panel"), &pal, false, true).clicked() {
+                    if self.is_admin() && icon_button(ui, Icon::Left, t("All pages of the control panel"), &pal, false, true).clicked() {
                         self.panel.show_list = true;
                     }
                     ui.label(RichText::new(t("Control panel")).font(font(13.5)).color(pal.subtle));
@@ -403,6 +405,9 @@ impl FileflopApp {
             self.back_to_files();
         }
         ui.add_space(8.0);
+        if !self.is_admin() {
+            return;
+        }
         let open = self.find_setting(ui);
         ui.add_space(8.0);
         if let Some((id, caption)) = open {
@@ -429,7 +434,7 @@ impl FileflopApp {
         if self.panel.find != before {
             self.panel.lit = 0;
         }
-        let hits = finding::find(pages(), &self.panel.find);
+        let hits = finding::find(pages().filter(|p| self.may_open_panel_page(p.id)), &self.panel.find);
         // Keys: "/" goes to the field, the arrows through what was found, Enter opens it, Esc empties the field.
         let focused = field.has_focus();
         let mut enter = false;

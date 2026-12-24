@@ -713,6 +713,37 @@ fn accounts_from_before_groups_still_load() {
 
 /// Groups: sections and shares for groups, rights put together, filled by the directory, removed safely.
 #[test]
+fn maintainers_manage_accounts_but_need_section_grants() {
+    use crate::accounts::{Accounts, Role, Section};
+    use fileflop_shared::api::SectionGroup;
+    let d = scratch("maintainer");
+    let mut a = Accounts::default();
+    let admin = a.add_user("sam", "", None, Role::Admin, None, &d).unwrap();
+    let m = a.add_user("casey", "", None, Role::Maintainer, None, &d).unwrap();
+    assert!(m.is_admin() && !m.is_full_admin());
+    assert!(a.change_role(&m, &m.id, Role::Admin).is_err());
+    assert!(a.change_role(&admin, &admin.id, Role::Maintainer).is_err());
+    assert!(a.set_disabled(&admin.id, true).is_err());
+    let g = a.add_group("Design").unwrap();
+    a.sections.push(Section { id: "s1".into(), name: "Design".into(), folder: d.join("design"), encrypt: false, sealed: false, writable: true, everyone: false, groups: vec![SectionGroup { id: g.id.clone(), writable: false }], quota_mb: 0 });
+    let grant = |a: &Accounts| a.roots_for(&m).into_iter().find(|r| r.id == "s1").map(|r| r.writable);
+    assert_eq!(grant(&a), None);
+    assert_eq!(a.section_for(&a.sections[0], &admin), Some(true));
+    a.set_members(&g.id, std::slice::from_ref(&m.id)).unwrap();
+    assert_eq!(grant(&a), Some(false));
+    a.sections[0].groups[0].writable = true;
+    assert_eq!(grant(&a), Some(true));
+    a.set_members(&g.id, &[]).unwrap();
+    assert_eq!(grant(&a), None);
+    a.sections[0].everyone = true;
+    a.sections[0].writable = false;
+    assert_eq!(grant(&a), Some(false));
+    let other = a.add_user("riley", "", None, Role::Member, None, &d).unwrap();
+    a.change_role(&m, &other.id, Role::Admin).unwrap();
+    assert!(a.user(&other.id).unwrap().is_full_admin());
+}
+
+#[test]
 fn groups_give_sections_shares_and_rights() {
     use crate::accounts::{Accounts, Role, RootKind, Section};
     use fileflop_shared::api::{Rights, SectionGroup};
@@ -909,7 +940,7 @@ fn an_account_ends_after_its_last_day() {
     let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), email_unchecked: false, groups: None, username: None, join_value: None };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Oidc { issuer: who.issuer.clone(), subject: who.subject.clone(), join: None, groups: None });
     assert!(a.user_for_identity(&who, &d).unwrap_err().starts_with("This account ended"));
-    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), company: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
+    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::ldap(&person.id));
     assert!(a.user_for_ldap("riley", &person, &d).unwrap_err().starts_with("This account ended"));
     // Given more time, they are back.
@@ -950,7 +981,7 @@ fn providers_fill_in_name_and_address_but_never_overwrite() {
     assert_eq!((again.display.as_str(), again.email.as_str()), ("", "riley@example.com"));
     // The directory too.
     a.ldap.create_accounts = true;
-    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), company: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
+    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
     let c = a.user_for_ldap("casey", &casey, &d).unwrap();
     assert_eq!((c.display.as_str(), c.email.as_str()), ("Casey Example", "casey@example.com"));
     a.set_details(&c.id, Details::default()).unwrap();
@@ -967,7 +998,7 @@ fn directory_people_find_their_account() {
     let mut a = Accounts::default();
     let sam = a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let alice_local = a.add_user("alice", "", Some("long enough"), Role::Member, None, &d).unwrap();
-    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
+    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
 
     // Nobody new gets in unless the admin allowed it.
     assert!(a.user_for_ldap("alice", &alice, &d).is_err());
@@ -987,13 +1018,13 @@ fn directory_people_find_their_account() {
     let mut b = Accounts::default();
     let sam_admin = b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let bob_local = b.add_user("bob", "", None, Role::Member, None, &d).unwrap();
-    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), company: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
+    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
     b.ldap.join_by_name = true;
     let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
     assert_eq!(joined.id, bob_local.id);
     // An account with a password, an admin's here, is never joined by its name: no way in, and no second
     // account of that name.
-    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), company: String::new(), admin: Some(false), groups: None, username: String::new(), join_value: String::new() };
+    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), company: String::new(), admin: Some(false), maintainer: None, groups: None, username: String::new(), join_value: String::new() };
     assert!(b.user_for_ldap("sam", &sam_entry, &d).is_err());
     b.ldap.create_accounts = true;
     let other = b.user_for_ldap("sam", &sam_entry, &d).unwrap();
@@ -1007,7 +1038,7 @@ fn directory_people_find_their_account() {
 
     // The same person through OpenID Connect and LDAP: two accounts when not linked, one when linked.
     let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), email_unchecked: false, groups: None, username: None, join_value: None };
-    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), company: String::new(), admin: None, groups: None, username: String::new(), join_value: String::new() };
+    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
     a.provider.create_accounts = true;
     let by_oidc = a.user_for_identity(&who, &d).unwrap();
     let by_ldap = a.user_for_ldap("carol", &carol, &d).unwrap();
@@ -1035,10 +1066,14 @@ fn directory_people_find_their_account() {
     assert!(a.check_password("alice", "long enough").is_err());
 
     // With an admin group, the role follows it; the last admin is never made a member.
-    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), company: String::new(), admin: Some(true), groups: None, username: String::new(), join_value: String::new() };
+    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), company: String::new(), admin: Some(true), maintainer: None, groups: None, username: String::new(), join_value: String::new() };
     let dave_user = a.user_for_ldap("dave", &dave, &d).unwrap();
     assert!(dave_user.is_admin());
-    let dave_out = Person { admin: Some(false), ..dave.clone() };
+    let both = Person { maintainer: Some(true), ..dave.clone() };
+    assert_eq!(a.user_for_ldap("dave", &both, &d).unwrap().role, Role::Admin);
+    let ops = Person { admin: Some(false), ..both };
+    assert_eq!(a.user_for_ldap("dave", &ops, &d).unwrap().role, Role::Maintainer);
+    let dave_out = Person { admin: Some(false), maintainer: Some(false), ..dave.clone() };
     assert!(!a.user_for_ldap("dave", &dave_out, &d).unwrap().is_admin());
     a.set_role(&sam.id, Role::Member).unwrap_err();
     let mut c = Accounts::default();
@@ -1077,7 +1112,7 @@ mod join {
     }
 
     fn entry(id: &str, join: &str) -> Person {
-        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, groups: None, username: String::new(), join_value: join.into() }
+        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: join.into() }
     }
 
     /// A sign-in through the provider as the server makes it: the directory is asked (through `look`)
@@ -1378,7 +1413,7 @@ mod join {
         use crate::accounts::{NOT_IN_GROUP, WAITING};
         let d = scratch("ask-directory");
         let (m, homes) = asking(&d);
-        let alice = Person { email: "alice@example.com".into(), admin: Some(true), groups: Some(vec!["sales".into()]), ..entry("entryuuid:1", "alice") };
+        let alice = Person { email: "alice@example.com".into(), admin: Some(true), maintainer: None, groups: Some(vec!["sales".into()]), ..entry("entryuuid:1", "alice") };
         let g = m.lock().unwrap().add_group("sales").unwrap();
         m.lock().unwrap().groups.iter_mut().find(|x| x.id == g.id).unwrap().directory = true;
         let ask = |member: bool| crate::ldap::directory_sign_in_as(&m, "alice", &alice, member, &homes);
@@ -1655,7 +1690,7 @@ mod join {
         let (prod, joined) = provider_sign_in(&m, &login("sub-prod", "user-prod", &["prod"]), &many, &d).unwrap();
         assert!(joined && prod.id == dev.id && links(&prod) == (2, 0), "the second login at the provider");
         let mut a = m.into_inner().unwrap();
-        let dir = |id: &str, admin: bool| Person { admin: Some(admin), groups: Some(vec!["ops".into()]), ..entry(id, "ALICE@example.com") };
+        let dir = |id: &str, admin: bool| Person { admin: Some(admin), maintainer: None, groups: Some(vec!["ops".into()]), ..entry(id, "ALICE@example.com") };
         let (u, joined) = a.user_for_ldap_joined("user-prod", &dir("guid:prod", true), &d).unwrap();
         assert!(joined && u.id == dev.id && links(&u) == (2, 1) && u.is_admin());
         let (u, joined) = a.user_for_ldap_joined("user-dev", &dir("guid:dev", false), &d).unwrap();
@@ -2538,6 +2573,7 @@ fn the_server_lets_in_only_who_signed_in() {
     the_log_holds_what_happened_and_no_secret(port, &root, home_id, &session, &member);
     crate::export::tests::export_holds(port, &root, &session, &member, ENV_MAIL_SECRET);
 
+    audit_grants(port, &session, &member);
     member_homes_can_be_switched_off(port, &root, &session, &member);
 
     members_add_storage_is_a_switch(port, &session, &member);
@@ -3437,6 +3473,49 @@ fn the_log_holds_what_happened_and_no_secret(port: u16, root: &std::path::Path, 
     let (_, _, body) = ask(port, "GET", "/api/log/mine", &[("Cookie", member)], b"");
     let theirs: fileflop_shared::api::LogPage = serde_json::from_slice(&body).unwrap();
     assert!(!theirs.events.is_empty() && theirs.events.iter().all(|e| e.who == "riley"));
+}
+
+/// Exercise role changes and revocation without signing the member out.
+fn audit_grants(port: u16, session: &str, member: &str) {
+    use fileflop_shared::api::{AdminOp, AdminView, State};
+    let post = |cookie: &str, op: AdminOp| ask(port, "POST", "/api/admin", &[("Cookie", cookie), (CHANGE_HEADER, "1"), ("Content-Type", "application/json")], &serde_json::to_vec(&op).unwrap()).0;
+    let view = |cookie: &str| serde_json::from_slice::<AdminView>(&ask(port, "GET", "/api/admin", &[("Cookie", cookie)], b"").2).unwrap();
+    let state = || serde_json::from_slice::<State>(&ask(port, "GET", "/api/state", &[("Cookie", member)], b"").2).unwrap();
+    let log = || ask(port, "GET", "/api/log", &[("Cookie", member)], b"").0;
+    let id = view(session).users.into_iter().find(|u| u.name == "riley").unwrap().id;
+    let direct = |allow| AdminOp::SetAuditLog { id: id.clone(), group: false, allow };
+    assert_eq!(log(), 403);
+    assert_eq!(post(member, direct(true)), 403);
+    assert_eq!(post(session, direct(true)), 200);
+    assert_eq!(log(), 200);
+    assert!(state().me.unwrap().audit_log && view(member).users.is_empty());
+    assert_eq!(post(session, direct(false)), 200);
+    assert_eq!(log(), 403);
+
+    let role = |admin, maintainer| AdminOp::SetRole { id: id.clone(), admin, maintainer };
+    assert_eq!(post(session, role(false, true)), 200);
+    assert!(state().me.unwrap().maintainer && !view(member).users.is_empty());
+    assert_ne!(post(member, role(true, false)), 200);
+    assert_eq!(post(member, direct(true)), 403);
+    assert_eq!(log(), 403);
+    assert_eq!(post(member, AdminOp::AddGroup { name: "Auditors".into() }), 200);
+    let g = view(session).groups.into_iter().find(|g| g.name == "Auditors").unwrap().id;
+    let members = |members| AdminOp::SetMembers { id: g.clone(), members };
+    let grant = |allow| AdminOp::SetAuditLog { id: g.clone(), group: true, allow };
+    assert_eq!(post(member, grant(true)), 403);
+    assert_eq!(post(session, grant(true)), 200);
+    assert_eq!(post(member, members(vec![id.clone()])), 403);
+    assert_eq!(post(member, AdminOp::SetGroupDirectory { id: g.clone(), directory: true }), 403);
+    assert_eq!(post(member, AdminOp::RenameGroup { id: g.clone(), name: "Staff".into() }), 403);
+    assert_eq!(post(member, AdminOp::RemoveGroup { id: g.clone() }), 403);
+    assert_eq!(log(), 403);
+    assert_eq!(post(session, members(vec![id.clone()])), 200);
+    assert_eq!(log(), 200);
+    assert_eq!(post(session, members(vec![])), 200);
+    assert_eq!(log(), 403);
+    assert_eq!(post(session, AdminOp::RemoveGroup { id: g }), 200);
+    assert_eq!(post(session, role(false, false)), 200);
+    assert!(view(member).users.is_empty());
 }
 
 /// Downloads (from `the_server_lets_in_only_who_signed_in`): a folder is streamed as a zip; encrypted

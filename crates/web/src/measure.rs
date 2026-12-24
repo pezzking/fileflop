@@ -69,7 +69,7 @@ fn made_up(files: usize, folders: usize) -> (Vec<Entry>, Vec<Entry>) {
 
 fn signed_in(ctx: &egui::Context) -> FileflopApp {
     let mut app = FileflopApp::new(ctx);
-    app.user = Some(Me { id: "u1".into(), name: "admin".into(), display: "Admin".into(), admin: false, has_password: true, linked: false, directory: false });
+    app.user = Some(Me { maintainer: false, audit_log: false, id: "u1".into(), name: "admin".into(), display: "Admin".into(), admin: false, has_password: true, linked: false, directory: false });
     app.roots = vec![RootInfo { id: "home".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
     app
 }

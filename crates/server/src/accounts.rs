@@ -77,11 +77,7 @@ pub fn group_names(text: &str) -> Vec<String> {
 /// A password needs at least this many characters.
 pub const MIN_PASSWORD: usize = 8;
 
-#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Role {
-    Admin,
-    Member,
-}
+pub use fileflop_shared::api::AccountRole as Role;
 
 /// A way in that belongs to a user, besides a password: an account at an OpenID Connect provider (its
 /// address and its own id for the person), or a person in the LDAP directory (the directory's own
@@ -112,12 +108,14 @@ pub enum Linked {
         groups: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         admin: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maintainer: Option<bool>,
     },
 }
 
 impl Linked {
     pub fn ldap(id: &str) -> Linked {
-        Linked::Ldap { id: id.to_string(), join: None, groups: None, admin: None }
+        Linked::Ldap { id: id.to_string(), join: None, groups: None, admin: None, maintainer: None }
     }
     /// The value the join compares, as it is compared: without spaces around it, whatever the capitals.
     fn join_key(&self) -> Option<String> {
@@ -132,7 +130,17 @@ fn ldap_link(person: &crate::ldap::Person, join_on: bool) -> Linked {
     if !join_on {
         return Linked::ldap(&person.id);
     }
-    Linked::Ldap { id: person.id.clone(), join: join_key(&person.join_value).map(|_| person.join_value.trim().to_string()), groups: person.groups.clone(), admin: person.admin }
+    Linked::Ldap { id: person.id.clone(), join: join_key(&person.join_value).map(|_| person.join_value.trim().to_string()), groups: person.groups.clone(), admin: person.admin, maintainer: person.maintainer }
+}
+
+fn directory_role(current: Role, admin: Option<bool>, maintainer: Option<bool>) -> Role {
+    if admin.unwrap_or(current == Role::Admin) {
+        Role::Admin
+    } else if maintainer.unwrap_or(current == Role::Maintainer) {
+        Role::Maintainer
+    } else {
+        Role::Member
+    }
 }
 
 fn join_key(value: &str) -> Option<String> {
@@ -164,6 +172,8 @@ fn read_links<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Linked>, D::
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct User {
+    #[serde(default)]
+    pub audit_log: bool,
     /// Made by Fileflop; folders are named after it, never after what a person typed.
     pub id: String,
     /// What the person types to sign in.
@@ -290,7 +300,12 @@ pub fn valid_email(text: &str) -> Result<String, String> {
 }
 
 impl User {
+    /// Control panel and administrative privileges, independent of section access.
     pub fn is_admin(&self) -> bool {
+        matches!(self.role, Role::Admin | Role::Maintainer)
+    }
+
+    pub fn is_full_admin(&self) -> bool {
         self.role == Role::Admin
     }
     pub fn shown_name(&self) -> &str {
@@ -426,6 +441,8 @@ pub struct Section {
 /// People put together by an admin, to give them sections and shares, and to switch rights off.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Group {
+    #[serde(default)]
+    pub audit_log: bool,
     /// Made by Fileflop ("g" and letters and digits).
     pub id: String,
     /// Unique, whatever the capitals (the directory and the provider name groups by it).
@@ -984,6 +1001,7 @@ impl Accounts {
         let id = new_id("u");
         let home_given = home.is_some();
         let user = User {
+            audit_log: false,
             home: home.unwrap_or_else(|| homes.join(&id)),
             id,
             name,
@@ -1431,7 +1449,8 @@ impl Accounts {
 
     /// What all the logins of account `i` say together, while the join is on: the groups of each, and admin
     /// when one of them is in the admin group (each as it was at that login's last sign-in).
-    fn rights_of_links(&self, i: usize) -> (Option<Vec<String>>, Option<bool>) {
+    fn rights_of_links(&self, i: usize) -> (Option<Vec<String>>, Option<bool>, Option<bool>) {
+        let mut maintainer = None;
         let (mut groups, mut admin): (Option<Vec<String>>, Option<bool>) = (None, None);
         for l in &self.users[i].links {
             let (Linked::Oidc { groups: g, .. } | Linked::Ldap { groups: g, .. }) = l;
@@ -1441,8 +1460,11 @@ impl Accounts {
             if let Linked::Ldap { admin: Some(a), .. } = l {
                 admin = Some(admin.unwrap_or(false) || *a);
             }
+            if let Linked::Ldap { maintainer: Some(m), .. } = l {
+                maintainer = Some(maintainer.unwrap_or(false) || *m);
+            }
         }
-        (groups, admin)
+        (groups, admin, maintainer)
     }
 
     /// Two accounts of one person, `a` and `b`, become one: the one made first is kept (with both ways in, the
@@ -1477,8 +1499,9 @@ impl Accounts {
         if no_real_name(&self.users[keep]) && !no_real_name(&other) {
             self.users[keep].display = other.display.clone();
         }
-        if other.role == Role::Admin {
-            self.users[keep].role = Role::Admin;
+        self.users[keep].audit_log |= other.audit_log;
+        if other.role == Role::Admin || self.users[keep].role == Role::Member {
+            self.users[keep].role = other.role;
         }
         for g in &mut self.groups {
             if g.members.iter().any(|m| *m == other.id) && !g.members.iter().any(|m| *m == kept.id) {
@@ -1578,15 +1601,12 @@ impl Accounts {
             let (i, more) = self.made_one_by_value(i, &person.join_value);
             joined |= more;
             directory_tells(&mut self.users[i], person, "");
-            let (groups, admin) = if on { self.rights_of_links(i) } else { (person.groups.clone(), person.admin) };
-            // (Without an admin group now, what a login said earlier doesn't count.)
-            if let Some(admin) = person.admin.and(admin) {
-                let id = self.users[i].id.clone();
-                if admin {
-                    self.users[i].role = Role::Admin;
-                } else if self.users[i].is_admin() && self.keeps_an_admin(&id).is_ok() {
-                    self.users[i].role = Role::Member;
-                }
+            let (groups, admin, maintainer) = if on { self.rights_of_links(i) } else { (person.groups.clone(), person.admin, person.maintainer) };
+            // Only a configured mapping controls its role. Ignore stale claims from other logins.
+            let current = &self.users[i];
+            let role = directory_role(current.role, person.admin.and(admin), person.maintainer.and(maintainer));
+            if !current.is_full_admin() || self.keeps_an_admin(&current.id).is_ok() {
+                self.users[i].role = role;
             }
             let u = self.users[i].clone();
             if let Some(names) = person.groups.as_ref().and(groups.as_ref()) {
@@ -1609,7 +1629,7 @@ impl Accounts {
     pub fn new_ldap_account(&mut self, typed: &str, person: &crate::ldap::Person, homes: &Path) -> Result<User, String> {
         let email = valid_email(&person.email).unwrap_or_default();
         let name = self.free_name(&typed.trim().to_lowercase());
-        let role = if person.admin == Some(true) { Role::Admin } else { Role::Member };
+        let role = directory_role(Role::Member, person.admin, person.maintainer);
         let user = self.add_linked(&name, &person.display, role, ldap_link(person, self.join_on()), homes)?;
         if let Some(names) = &person.groups {
             self.fill_groups(&user.id, names);
@@ -1652,7 +1672,7 @@ impl Accounts {
 
     /// Removing or switching off or demoting must leave at least one working admin.
     fn keeps_an_admin(&self, without: &str) -> Result<(), String> {
-        if self.users.iter().any(|u| u.id != without && u.is_admin() && u.works()) {
+        if self.users.iter().any(|u| u.id != without && u.is_full_admin() && u.works()) {
             Ok(())
         } else {
             Err("There must always be one admin left.".into())
@@ -1676,6 +1696,13 @@ impl Accounts {
         }
         self.keys.retain(|k| k.owner != id);
         Ok(())
+    }
+
+    pub fn change_role(&mut self, actor: &User, id: &str, role: Role) -> Result<(), String> {
+        if actor.id == id && role == Role::Admin && !self.user(id).is_some_and(User::is_full_admin) {
+            return Err("You can't make yourself an admin.".into());
+        }
+        self.set_role(id, role)
     }
 
     pub fn set_role(&mut self, id: &str, role: Role) -> Result<(), String> {
@@ -1783,7 +1810,7 @@ impl Accounts {
     /// for everyone, as the section says; else only members of its groups, changing when one of their
     /// groups may.
     pub fn section_for(&self, s: &Section, user: &User) -> Option<bool> {
-        if user.is_admin() {
+        if user.is_full_admin() {
             return Some(true);
         }
         if s.everyone {
@@ -1821,6 +1848,11 @@ impl Accounts {
 
     pub fn group(&self, id: &str) -> Option<&Group> {
         self.groups.iter().find(|g| g.id == id)
+    }
+
+    /// The audit log is an independent grant, never implied by panel access.
+    pub fn may_read_audit_log(&self, id: &str) -> bool {
+        self.user(id).is_some_and(|u| u.is_full_admin() || u.audit_log || self.groups.iter().any(|g| g.audit_log && g.members.iter().any(|m| m == id)))
     }
 
     pub fn in_group(&self, group: &str, user: &str) -> bool {
@@ -1887,7 +1919,7 @@ impl Accounts {
 
     pub fn add_group(&mut self, name: &str) -> Result<Group, String> {
         let name = self.group_name(name, "")?;
-        let g = Group { id: new_id("g"), name, members: Vec::new(), directory: false, rights: Rights::default() };
+        let g = Group { audit_log: false, id: new_id("g"), name, members: Vec::new(), directory: false, rights: Rights::default() };
         self.groups.push(g.clone());
         Ok(g)
     }

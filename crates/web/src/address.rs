@@ -444,7 +444,7 @@ impl FileflopApp {
             Where::Admin(page) => {
                 let start = crate::panel::PanelState::default().page;
                 let found = if page == start { Some(start) } else { crate::panel::pages().map(|p| p.id).find(|p| p == page) };
-                let Some(found) = found.filter(|_| self.is_admin()) else { return self.not_there() };
+                let Some(found) = found.filter(|id| self.may_open_panel_page(id)) else { return self.not_there() };
                 self.panel_page(found, None);
                 self.go(Place::Panel);
             }
@@ -828,7 +828,7 @@ mod tests {
         use crate::model::{kind_of, Entry};
         use fileflop_shared::api::{Me, RootInfo, RootKind};
         let mut app = FileflopApp::new(&egui::Context::default());
-        app.user = Some(Me { id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
+        app.user = Some(Me { maintainer: false, audit_log: false, id: "u1".into(), name: "alice".into(), display: "Alice".into(), admin: false, has_password: true, linked: false, directory: false });
         app.roots = vec![RootInfo { id: "home-u1".into(), name: "My files".into(), kind: RootKind::Home, writable: true, owner: String::new(), away: String::new() }];
         app.root = 0;
         let entry = |name: &str, is_dir: bool| Entry { path: PathBuf::from("/").join(name), kind: kind_of(name, is_dir), name: name.into(), is_dir, size: 1, modified: 0 };

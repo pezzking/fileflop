@@ -11,9 +11,28 @@ use std::path::PathBuf;
 /// another site makes without asking the server first (which it refuses), so it stops forged requests.
 pub const CHANGE_HEADER: &str = "X-Fileflop";
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AccountRole {
+    #[default]
+    Member,
+    Maintainer,
+    Admin,
+}
+
+impl AccountRole {
+    /// Older clients send only the admin flag. A maintainer also has panel access.
+    pub fn from_flags(admin: bool, maintainer: bool) -> Self {
+        if maintainer { Self::Maintainer } else if admin { Self::Admin } else { Self::Member }
+    }
+}
+
 /// Who is signed in, as the page sees it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Me {
+    #[serde(default)]
+    pub maintainer: bool,
+    #[serde(default)]
+    pub audit_log: bool,
     pub id: String,
     pub name: String,
     pub display: String,
@@ -372,6 +391,10 @@ pub struct RemoteRequest {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UserView {
+    #[serde(default)]
+    pub audit_log: bool,
+    #[serde(default)]
+    pub maintainer: bool,
     pub id: String,
     pub name: String,
     pub display: String,
@@ -824,7 +847,7 @@ pub struct SmbForm {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum AdminOp {
-    AddPerson { name: String, display: String, password: String, admin: bool },
+    AddPerson { #[serde(default)] maintainer: bool, name: String, display: String, password: String, admin: bool },
     /// Anyone may set their own; an admin anyone's. `current`: one's own password now, needed to change it
     /// (not for someone who has none yet, nor for an admin setting someone else's).
     SetPassword {
@@ -833,7 +856,8 @@ pub enum AdminOp {
         #[serde(default)]
         current: String,
     },
-    SetRole { id: String, admin: bool },
+    SetAuditLog { id: String, group: bool, allow: bool },
+    SetRole { #[serde(default)] maintainer: bool, id: String, admin: bool },
     SetDisabled { id: String, disabled: bool },
     RemoveUser { id: String },
     /// `everyone` false: only the `groups` see it.
@@ -1026,6 +1050,8 @@ pub struct DirectorySettings {
     pub id_attribute: String,
     pub name_attribute: String,
     pub admin_group: String,
+    #[serde(default)]
+    pub maintainer_group: String,
     pub join_by_name: bool,
     pub create_accounts: bool,
     /// One account for someone who signs in both at the organisation (OpenID Connect) and through the
@@ -1545,6 +1571,8 @@ pub struct SectionGroup {
 /// A group as an admin sees it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GroupView {
+    #[serde(default)]
+    pub audit_log: bool,
     pub id: String,
     pub name: String,
     /// Ids of people.
