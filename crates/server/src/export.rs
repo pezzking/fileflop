@@ -399,6 +399,9 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
     } else {
         g.note("Not set up.");
     }
+    g.text(OIDC_ADMIN_GROUP, &o.admin_group, true);
+    g.text(OIDC_MAINTAINER_GROUP, &o.maintainer_group, true);
+    g.text(OIDC_AUDITLOG_GROUP, &o.auditlog_group, true);
     g.text(OIDC_USERNAME_CLAIM, &o.username_claim, true);
     groups.push(g);
 
@@ -427,6 +430,7 @@ pub fn env_file(a: &Accounts, s: &ServerSettings, outside: &Outside) -> String {
     } else {
         g.note("Not set up.");
     }
+    g.text(LDAP_AUDITLOG_GROUP, &l.auditlog_group, true);
     g.text(LDAP_USERNAME_CLAIM, &l.username_attribute, true);
     if let Some(v) = outside.get(LDAP_SYNC_HOURS) {
         g.var(LDAP_SYNC_HOURS, v.trim(), true);
@@ -737,6 +741,9 @@ struct OidcOut {
     groups: String,
     groups_scope: bool,
     ca_cert: String,
+    admin_group: String,
+    maintainer_group: String,
+    auditlog_group: String,
     username_claim: String,
 }
 
@@ -759,6 +766,7 @@ struct LdapOut {
     join_claim: String,
     join_attribute: String,
     ca_cert: String,
+    auditlog_group: String,
     username_attribute: String,
     sync_hours: String,
 }
@@ -1008,6 +1016,9 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 groups: o.groups.clone(),
                 groups_scope: o.groups_scope,
                 ca_cert: o.config.ca_file.clone(),
+                admin_group: o.admin_group.clone(),
+                maintainer_group: o.maintainer_group.clone(),
+                auditlog_group: o.auditlog_group.clone(),
                 username_claim: o.username_claim.clone(),
             },
             directory: LdapOut {
@@ -1028,6 +1039,7 @@ pub fn export(a: &Accounts, s: &ServerSettings, outside: &Outside) -> Export {
                 join_claim: l.join_claim.clone(),
                 join_attribute: l.join_attribute.clone(),
                 ca_cert: l.ca_file.clone(),
+                auditlog_group: l.auditlog_group.clone(),
                 username_attribute: l.username_attribute.clone(),
                 sync_hours: outside.get(LDAP_SYNC_HOURS).unwrap_or_default().trim().to_string(),
             },

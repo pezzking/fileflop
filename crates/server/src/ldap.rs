@@ -60,6 +60,8 @@ pub struct Settings {
     pub admin_group: String,
     #[serde(default)]
     pub maintainer_group: String,
+    #[serde(skip)]
+    pub auditlog_group: String,
     /// Someone of the directory whose sign-in name is already an account's joins that account.
     pub join_by_name: bool,
     /// Someone of the directory who signs in for the first time gets an account.
@@ -91,6 +93,7 @@ impl Default for Settings {
             username_attribute: String::new(),
             admin_group: String::new(),
             maintainer_group: String::new(),
+            auditlog_group: String::new(),
             join_by_name: false,
             create_accounts: false,
             join_provider: false,
@@ -130,6 +133,8 @@ pub struct Person {
     /// In the admin group, when one is set. None: no admin group.
     pub admin: Option<bool>,
     pub maintainer: Option<bool>,
+    /// The configured group whose membership the directory confirmed.
+    pub auditlog_group: Option<String>,
     /// The names (`cn`) of the directory's groups the person is in, when they were asked for (some
     /// Fileflop group is filled by the directory). None: not asked; Fileflop's groups stay as they are.
     pub groups: Option<Vec<String>>,
@@ -142,6 +147,10 @@ pub struct Person {
 }
 
 impl Settings {
+    pub fn maps_access(&self) -> bool {
+        !self.admin_group.is_empty() || !self.maintainer_group.is_empty() || !self.auditlog_group.is_empty()
+    }
+
     /// The attribute the list of people is compared with; None: the filter doesn't tell one, and none is set.
     pub fn username_attribute_used(&self) -> Option<String> {
         match self.username_attribute.trim() {
@@ -480,7 +489,7 @@ impl Directory {
         let join_value = if s.join_provider { text(s.join_attribute.trim()) } else { String::new() };
         let company = COMPANY.iter().map(|a| text(a)).find(|v| !v.is_empty()).unwrap_or_default();
         let username = username_attribute.as_deref().map(text).unwrap_or_default();
-        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, company, admin: None, maintainer: None, groups: None, join_value, username }))
+        Ok(Found::One(Person { id, dn: entry.dn.clone(), display, email, company, admin: None, maintainer: None, auditlog_group: None, groups: None, join_value, username }))
     }
 
     /// Whether the entry `dn` (signing in as `name`) is a member of the group `group`. An empty `name`:
@@ -572,6 +581,12 @@ impl Directory {
             let group = self.group_dn(s, &s.maintainer_group)?;
             person.maintainer = Some(self.in_group(&group, &person.dn, name)?);
         }
+        if !s.auditlog_group.is_empty() {
+            let group = self.group_dn(s, &s.auditlog_group)?;
+            if self.in_group(&group, &person.dn, name)? {
+                person.auditlog_group = Some(s.auditlog_group.clone());
+            }
+        }
         Ok(member)
     }
 
@@ -661,13 +676,10 @@ pub fn find_for_join(s: &Settings, value: &str) -> Result<Found, Failure> {
     let result = (|| {
         d.service_bind(s)?;
         let found = d.search_one(s, &join_filter(&s.join_attribute, value))?;
-        let Found::One(person) = found else { return Ok(found) };
+        let Found::One(mut person) = found else { return Ok(found) };
         // memberUid holds the sign-in name: the value only stands for it when the attribute is uid.
         let name = if s.join_attribute.trim().eq_ignore_ascii_case("uid") { value } else { "" };
-        let member = s.lets_in(&person, |g| {
-            let g = d.group_dn(s, g)?;
-            d.in_group(&g, &person.dn, name)
-        })?;
+        let member = d.groups(s, &mut person, name)?;
         if !member {
             return Ok(Found::NotMember);
         }
@@ -722,11 +734,11 @@ pub fn refresh_details(accounts: &crate::http::Lock<crate::accounts::Accounts>, 
 /// How the directory is asked for the join (`find_for_join`; tests give a made-up directory).
 pub type JoinLookup<'a> = &'a dyn Fn(&Settings, &str) -> Result<Found, Failure>;
 
-/// For a sign-in through the provider: the directory's entry to join, when the join is on, nobody has this
-/// provider account yet, and the directory finds exactly one entry (in the member group, when one is set).
+/// For a sign-in through the provider: the directory's entry to join, when the join is on, the directory
+/// finds exactly one entry (in the member group, when one is set).
 /// The accounts are only held to look, and let go before the directory is asked. Never fails: when the
 /// directory can't be reached or is set up wrong, one line goes to the server's output (never the value
-/// or a secret) and the sign-in goes on without a join.
+/// or a secret). Linked accounts with directory mappings require a verified match.
 pub fn entry_for_provider(accounts: &crate::http::Lock<crate::accounts::Accounts>, identity: &crate::oidc::Identity, look: JoinLookup) -> Option<Person> {
     let (s, value) = accounts.lock().unwrap().join_lookup_for(identity)?;
     match look(&s, &value) {
@@ -737,7 +749,7 @@ pub fn entry_for_provider(accounts: &crate::http::Lock<crate::accounts::Accounts
             None
         }
         Err(f) => {
-            eprintln!("fileflop: joining a sign-in through the organisation with the directory: {} The sign-in goes on without a join.", f.for_admin());
+            eprintln!("fileflop: joining a sign-in through the organisation with the directory: {}", f.for_admin());
             None
         }
     }
@@ -1013,6 +1025,7 @@ pub fn merged(old: &Settings, n: DirectorySettings) -> Settings {
         username_attribute: old.username_attribute.clone(),
         admin_group: n.admin_group.trim().to_string(),
         maintainer_group: n.maintainer_group.trim().to_string(),
+        auditlog_group: old.auditlog_group.clone(),
         join_by_name: n.join_by_name,
         create_accounts: n.create_accounts,
         join_provider: n.join_provider,
@@ -1054,7 +1067,7 @@ fn shot_person(name: &str) -> Option<Person> {
         _ => return None,
     };
     let id = name.replace('@', "-at-");
-    Some(Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: None, maintainer: None, groups: None, join_value: String::new(), username: String::new() })
+    Some(Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, join_value: String::new(), username: String::new() })
 }
 
 /// A sign-in through the directory, once it checked the password of `person` (typed as `name`): the account
@@ -1189,7 +1202,7 @@ mod tests {
 
     #[test]
     fn people_named_or_in_a_group_may_sign_in() {
-        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: username.into(), join_value: String::new() };
+        let who = |username: &str| Person { id: "1".into(), dn: "uid=x,dc=example,dc=com".into(), display: String::new(), email: String::new(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: username.into(), join_value: String::new() };
         let in_staff = |g: &str| Ok(g == "staff");
         let nobody = |_: &str| Ok(false);
         let mut s = Settings::default();

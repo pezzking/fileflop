@@ -163,7 +163,7 @@ fn take_in(app: &App, by: Option<&crate::accounts::User>, found: Result<crate::l
 fn sample_people() -> crate::ldap::Everyone {
     let one = |name: &str, display: &str, admin: bool| {
         let id = name.replace('@', "-at-");
-        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: Some(admin), maintainer: None, groups: None, username: String::new(), join_value: String::new() })
+        (name.to_string(), crate::ldap::Person { id: id.clone(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: name.into(), company: String::new(), admin: Some(admin), maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() })
     };
     crate::ldap::Everyone { people: vec![one("robin@example.com", "Robin Example", true), one("quinn@example.com", "Quinn Example", false), one("quinn@example.org", "Quinn Other", false), one("drew@example.com", "Drew Example", false)], skipped: 1 }
 }
@@ -251,7 +251,7 @@ mod tests {
     }
 
     fn person(id: &str, display: &str, admin: bool) -> Person {
-        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), company: String::new(), admin: Some(admin), maintainer: None, groups: Some(vec!["staff".into()]), username: String::new(), join_value: format!("{id}@example.com") }
+        Person { id: id.into(), dn: format!("uid={id},ou=people,dc=example,dc=com"), display: display.into(), email: format!("{id}@example.com"), company: String::new(), admin: Some(admin), maintainer: None, auditlog_group: None, groups: Some(vec!["staff".into()]), username: String::new(), join_value: format!("{id}@example.com") }
     }
 
     /// A scratch data folder for the thread, a first admin, and a mounted source "NAS" with "users" in it.

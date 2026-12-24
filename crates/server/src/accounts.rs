@@ -93,7 +93,7 @@ pub enum Linked {
         /// account. None: not known (files of before have none).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         join: Option<String>,
-        /// The groups the provider last sent for this login, kept while the join is on: someone with several
+        /// The groups the provider last sent for this login, kept for access mappings and the join: someone with several
         /// logins is in the groups of all of them (`rights_of_links`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         groups: Option<Vec<String>>,
@@ -110,12 +110,14 @@ pub enum Linked {
         admin: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         maintainer: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auditlog_group: Option<String>,
     },
 }
 
 impl Linked {
     pub fn ldap(id: &str) -> Linked {
-        Linked::Ldap { id: id.to_string(), join: None, groups: None, admin: None, maintainer: None }
+        Linked::Ldap { id: id.to_string(), join: None, groups: None, admin: None, maintainer: None, auditlog_group: None }
     }
     /// The value the join compares, as it is compared: without spaces around it, whatever the capitals.
     fn join_key(&self) -> Option<String> {
@@ -127,10 +129,14 @@ impl Linked {
 
 /// The way in of a person of the directory; with the join on, what it says about them is remembered with it.
 fn ldap_link(person: &crate::ldap::Person, join_on: bool) -> Linked {
-    if !join_on {
-        return Linked::ldap(&person.id);
+    Linked::Ldap {
+        id: person.id.clone(),
+        join: join_key(&person.join_value).filter(|_| join_on).map(|_| person.join_value.trim().to_string()),
+        groups: person.groups.clone().filter(|_| join_on),
+        admin: person.admin.filter(|_| join_on),
+        maintainer: person.maintainer.filter(|_| join_on),
+        auditlog_group: person.auditlog_group.clone(),
     }
-    Linked::Ldap { id: person.id.clone(), join: join_key(&person.join_value).map(|_| person.join_value.trim().to_string()), groups: person.groups.clone(), admin: person.admin, maintainer: person.maintainer }
 }
 
 fn directory_role(current: Role, admin: Option<bool>, maintainer: Option<bool>) -> Role {
@@ -607,17 +613,35 @@ pub struct Provider {
     /// `oidc::USERNAME_CLAIM`.
     #[serde(skip)]
     pub username_claim: String,
+    #[serde(skip)]
+    pub admin_group: String,
+    #[serde(skip)]
+    pub maintainer_group: String,
+    #[serde(skip)]
+    pub auditlog_group: String,
     /// The provider is asked for the scope `groups` too when groups are wanted (`Accounts::groups_scope`).
     pub groups_scope: bool,
 }
 
 impl Default for Provider {
     fn default() -> Provider {
-        Provider { enabled: false, config: oidc::Config::default(), create_accounts: false, groups: String::new(), users: Vec::new(), username_claim: String::new(), groups_scope: true }
+        Provider { enabled: false, config: oidc::Config::default(), create_accounts: false, groups: String::new(), users: Vec::new(), username_claim: String::new(), admin_group: String::new(), maintainer_group: String::new(), auditlog_group: String::new(), groups_scope: true }
     }
 }
 
 impl Provider {
+    fn maps_access(&self) -> bool {
+        !self.admin_group.is_empty() || !self.maintainer_group.is_empty() || !self.auditlog_group.is_empty()
+    }
+
+    /// Restrict OIDC grants to claims from this issuer. LDAP group names never match here.
+    fn in_claim(&self, user: &User, name: &str) -> bool {
+        !name.is_empty() && user.links.iter().any(|link| matches!(link,
+            Linked::Oidc { issuer, groups: Some(groups), .. }
+            if issuer.trim_end_matches('/') == self.config.issuer.trim_end_matches('/')
+                && groups.iter().any(|g| g.trim().eq_ignore_ascii_case(name))))
+    }
+
     /// The claim the list of people is compared with.
     pub fn username_claim_used(&self) -> &str {
         match self.username_claim.trim() {
@@ -1085,7 +1109,7 @@ impl Accounts {
     /// Whether the provider is asked for the scope `groups`: not switched off, and groups are wanted (only
     /// certain groups may sign in, or a group of Fileflop is filled at sign-in).
     pub fn groups_scope(&self) -> bool {
-        self.provider.groups_scope && (!group_names(&self.provider.groups).is_empty() || self.groups.iter().any(|g| g.directory))
+        self.provider.groups_scope && (self.provider.maps_access() || !group_names(&self.provider.groups).is_empty() || self.groups.iter().any(|g| g.directory))
     }
 
     /// Whether this person may sign in through the provider: they are named in the list of people, or their
@@ -1118,13 +1142,13 @@ impl Accounts {
     }
 
     /// Whether a sign-in through the provider should ask the directory for an entry to join: the join is on,
-    /// the person's account (if they have one) has no directory way in yet, and the provider sent the claim. The directory's settings
+    /// the provider sent the claim, and the link needs creating or refreshing. The directory's settings
     /// and the claim's value, to ask it with (without holding the accounts).
     pub fn join_lookup_for(&self, identity: &oidc::Identity) -> Option<(crate::ldap::Settings, String)> {
-        // (Someone whose account has the directory's way in already needs no asking.)
-        // (Unless their full name is still missing: the directory knows it.)
-        let whole = self.user_of_identity(identity).is_some_and(|i| self.users[i].password.is_some() || (self.users[i].has_ldap() && !no_real_name(&self.users[i])));
-        if !self.join_on() || whole || self.provider_lets_in(identity).is_err() {
+        // Refresh directory permissions even when an existing link already has a display name.
+        let whole = self.user_of_identity(identity).is_some_and(|i| self.users[i].password.is_some() || (self.users[i].has_ldap() && !self.ldap.maps_access() && !no_real_name(&self.users[i])));
+        let approved = self.ldap.maps_access() && self.user_of_identity(identity).is_some_and(|i| self.users[i].approved && self.users[i].has_ldap());
+        if !self.join_on() || whole || (!approved && self.provider_lets_in(identity).is_err()) {
             return None;
         }
         let value = identity.join_value.as_deref().map(str::trim).filter(|v| !v.is_empty())?;
@@ -1169,13 +1193,22 @@ impl Accounts {
         let join_on = self.join_on();
         // (Refreshed at every sign-in while the join is on; gone when the provider stopped sending it.)
         let join = identity.join_value.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
-        let link = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: join.clone().filter(|_| join_on), groups: identity.groups.clone().filter(|_| join_on) };
+        let link = Linked::Oidc { issuer: issuer.to_string(), subject: identity.subject.clone(), join: join.clone().filter(|_| join_on), groups: identity.groups.clone().filter(|_| join_on || self.provider.maps_access()) };
         let is_them = |l: &Linked| matches!(l, Linked::Oidc { issuer: i, subject, .. } if i.trim_end_matches('/') == issuer && *subject == identity.subject);
         let value = join.unwrap_or_default();
         let entry = entry.filter(|_| join_on);
         // The account that holds the directory's entry of this login, if one does.
         let holder = |a: &Accounts| entry.and_then(|p| a.users.iter().position(|u| u.links.iter().any(|l| matches!(l, Linked::Ldap { id, .. } if *id == p.id))));
         let own = self.user_of_identity(identity);
+        // Never reuse a linked account's old directory privileges after a failed or ambiguous lookup.
+        if join_on && self.ldap.maps_access() {
+            for i in own.into_iter().chain(self.joined_by(&value)) {
+                let u = &self.users[i];
+                if Self::may_join(u) && u.has_ldap() && !entry.is_some_and(|p| u.links.iter().any(|l| matches!(l, Linked::Ldap { id, .. } if *id == p.id))) {
+                    return Err("Could not verify the linked directory account.".into());
+                }
+            }
+        }
         match gate {
             // Named or in a group now: whatever of theirs waited for approval comes in.
             Gate::Named => {
@@ -1235,12 +1268,12 @@ impl Accounts {
         let mut i = found.ok_or("That user is gone.")?;
         self.users[i].may_come_in()?;
         // (Refreshed at every sign-in; gone when the provider stopped sending the value or the join is off. Groups
-        // it didn't send this time stay as they were.)
+        // it didn't send this time stay only when no OIDC access mappings depend on them.)
         for l in self.users[i].links.iter_mut().filter(|l| is_them(l)) {
             let before = if let Linked::Oidc { groups, .. } = l { groups.take() } else { None };
             *l = link.clone();
             if let Linked::Oidc { groups, .. } = l {
-                *groups = groups.take().or(before.filter(|_| join_on));
+                *groups = groups.take().or(before.filter(|_| join_on && !self.provider.maps_access()));
             }
         }
         // The directory's entry is joined to their account, and other accounts of the same person (made before
@@ -1264,8 +1297,28 @@ impl Accounts {
         if let Some(p) = entry {
             directory_tells(&mut self.users[i], p, &identity.name);
         }
+        let mut ldap_roles = (None, None);
+        if let Some(p) = entry.filter(|_| self.ldap.maps_access()) {
+            for l in &mut self.users[i].links {
+                if let Linked::Ldap { id, admin, maintainer, auditlog_group, .. } = l {
+                    if *id == p.id {
+                        *admin = p.admin;
+                        *maintainer = p.maintainer;
+                        *auditlog_group = p.auditlog_group.clone();
+                        ldap_roles = (p.admin, p.maintainer);
+                    }
+                }
+            }
+        }
+        let groups = if join_on {
+            let (groups, admin, maintainer) = self.rights_of_links(i);
+            ldap_roles = (ldap_roles.0.and(admin), ldap_roles.1.and(maintainer));
+            groups
+        } else {
+            identity.groups.clone()
+        };
+        self.apply_roles(i, ldap_roles, true);
         let u = self.users[i].clone();
-        let groups = if join_on { self.rights_of_links(i).0 } else { identity.groups.clone() };
         if let Some(names) = identity.groups.as_ref().and(groups.as_ref()) {
             self.fill_groups(&u.id, names);
         }
@@ -1602,12 +1655,7 @@ impl Accounts {
             joined |= more;
             directory_tells(&mut self.users[i], person, "");
             let (groups, admin, maintainer) = if on { self.rights_of_links(i) } else { (person.groups.clone(), person.admin, person.maintainer) };
-            // Only a configured mapping controls its role. Ignore stale claims from other logins.
-            let current = &self.users[i];
-            let role = directory_role(current.role, person.admin.and(admin), person.maintainer.and(maintainer));
-            if !current.is_full_admin() || self.keeps_an_admin(&current.id).is_ok() {
-                self.users[i].role = role;
-            }
+            self.apply_roles(i, (person.admin.and(admin), person.maintainer.and(maintainer)), on && self.users[i].has_oidc());
             let u = self.users[i].clone();
             if let Some(names) = person.groups.as_ref().and(groups.as_ref()) {
                 self.fill_groups(&u.id, names);
@@ -1668,6 +1716,22 @@ impl Accounts {
         let u = self.users.iter_mut().find(|u| u.id == user_id).ok_or("That user is gone.")?;
         u.links.retain(|l| matches!(l, Linked::Ldap { .. }) != ldap);
         Ok(())
+    }
+
+    /// Each configured mapping controls its own role. Either provider may grant it.
+    fn apply_roles(&mut self, i: usize, ldap: (Option<bool>, Option<bool>), oidc: bool) {
+        let u = &self.users[i];
+        let mapped = |directory: Option<bool>, group: &str| {
+            if oidc && !group.is_empty() {
+                Some(directory == Some(true) || self.provider.in_claim(u, group))
+            } else {
+                directory
+            }
+        };
+        let role = directory_role(u.role, mapped(ldap.0, &self.provider.admin_group), mapped(ldap.1, &self.provider.maintainer_group));
+        if !u.is_full_admin() || self.keeps_an_admin(&u.id).is_ok() {
+            self.users[i].role = role;
+        }
     }
 
     /// Removing or switching off or demoting must leave at least one working admin.
@@ -1852,7 +1916,12 @@ impl Accounts {
 
     /// The audit log is an independent grant, never implied by panel access.
     pub fn may_read_audit_log(&self, id: &str) -> bool {
-        self.user(id).is_some_and(|u| u.is_full_admin() || u.audit_log || self.groups.iter().any(|g| g.audit_log && g.members.iter().any(|m| m == id)))
+        self.user(id).is_some_and(|u| {
+            u.is_full_admin() || u.audit_log
+                || self.provider.in_claim(u, &self.provider.auditlog_group)
+                || u.links.iter().any(|l| matches!(l, Linked::Ldap { auditlog_group: Some(g), .. } if !g.is_empty() && *g == self.ldap.auditlog_group))
+                || self.groups.iter().any(|g| g.audit_log && g.members.iter().any(|m| m == id))
+        })
     }
 
     pub fn in_group(&self, group: &str, user: &str) -> bool {

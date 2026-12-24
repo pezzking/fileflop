@@ -422,6 +422,18 @@ pub fn apply(a: &mut Accounts, env: &Env) -> Applied {
         }
     }
     parts.put(a);
+    // These mappings alone must not enable a sign-in method or be saved as manual grants.
+    for (name, field) in [
+        (OIDC_ADMIN_GROUP, &mut a.provider.admin_group),
+        (OIDC_MAINTAINER_GROUP, &mut a.provider.maintainer_group),
+        (OIDC_AUDITLOG_GROUP, &mut a.provider.auditlog_group),
+        (LDAP_AUDITLOG_GROUP, &mut a.ldap.auditlog_group),
+    ] {
+        match env.value(name) {
+            Ok(value) => *field = value.unwrap_or_default().trim().to_string(),
+            Err(e) => out.push(e),
+        }
+    }
     // What the list of people who may sign in is compared with. Not part of `OIDC` and `LDAP`: one of these
     // alone switches nothing on.
     for (name, what) in [(OIDC_USERNAME_CLAIM, "claim"), (LDAP_USERNAME_CLAIM, "attribute")] {
@@ -626,7 +638,7 @@ fn languages(a: &mut Accounts, env: &Env, state: &mut State, out: &mut Vec<Strin
 fn known(name: &str) -> bool {
     let plain = name.strip_suffix("_FILE").filter(|n| is_secret(n)).unwrap_or(name);
     // (Not part of the sign-in settings: read by sync.rs, and on their own in `apply`.)
-    if [LDAP_SYNC_HOURS, OIDC_USERNAME_CLAIM, LDAP_USERNAME_CLAIM].contains(&plain) {
+    if [LDAP_SYNC_HOURS, OIDC_USERNAME_CLAIM, LDAP_USERNAME_CLAIM, OIDC_ADMIN_GROUP, OIDC_MAINTAINER_GROUP, OIDC_AUDITLOG_GROUP, LDAP_AUDITLOG_GROUP].contains(&plain) {
         return true;
     }
     if ["FILEFLOP_OIDC_", "FILEFLOP_LDAP_", "FILEFLOP_MAIL_", "FILEFLOP_EMBEDDINGS_"].iter().any(|p| plain.starts_with(p)) {

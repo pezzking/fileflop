@@ -940,7 +940,7 @@ fn an_account_ends_after_its_last_day() {
     let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Riley".into(), email: String::new(), email_unchecked: false, groups: None, username: None, join_value: None };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::Oidc { issuer: who.issuer.clone(), subject: who.subject.clone(), join: None, groups: None });
     assert!(a.user_for_identity(&who, &d).unwrap_err().starts_with("This account ended"));
-    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let person = Person { id: "entryuuid:1".into(), dn: "uid=riley,dc=example,dc=com".into(), display: "Riley".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
     a.users.iter_mut().find(|u| u.id == riley.id).unwrap().links.push(crate::accounts::Linked::ldap(&person.id));
     assert!(a.user_for_ldap("riley", &person, &d).unwrap_err().starts_with("This account ended"));
     // Given more time, they are back.
@@ -981,7 +981,7 @@ fn providers_fill_in_name_and_address_but_never_overwrite() {
     assert_eq!((again.display.as_str(), again.email.as_str()), ("", "riley@example.com"));
     // The directory too.
     a.ldap.create_accounts = true;
-    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let casey = Person { id: "entryuuid:9".into(), dn: "uid=casey,dc=example,dc=com".into(), display: "Casey Example".into(), email: "casey@example.com".into(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
     let c = a.user_for_ldap("casey", &casey, &d).unwrap();
     assert_eq!((c.display.as_str(), c.email.as_str()), ("Casey Example", "casey@example.com"));
     a.set_details(&c.id, Details::default()).unwrap();
@@ -998,7 +998,7 @@ fn directory_people_find_their_account() {
     let mut a = Accounts::default();
     let sam = a.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let alice_local = a.add_user("alice", "", Some("long enough"), Role::Member, None, &d).unwrap();
-    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let alice = Person { id: "entryuuid:1111".into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
 
     // Nobody new gets in unless the admin allowed it.
     assert!(a.user_for_ldap("alice", &alice, &d).is_err());
@@ -1018,13 +1018,13 @@ fn directory_people_find_their_account() {
     let mut b = Accounts::default();
     let sam_admin = b.add_user("sam", "", Some("long enough"), Role::Admin, None, &d).unwrap();
     let bob_local = b.add_user("bob", "", None, Role::Member, None, &d).unwrap();
-    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let bob = Person { id: "entryuuid:2222".into(), dn: "uid=bob,ou=people,dc=example,dc=com".into(), display: "Bob".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
     b.ldap.join_by_name = true;
     let joined = b.user_for_ldap("bob", &bob, &d).unwrap();
     assert_eq!(joined.id, bob_local.id);
     // An account with a password, an admin's here, is never joined by its name: no way in, and no second
     // account of that name.
-    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), company: String::new(), admin: Some(false), maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let sam_entry = Person { id: "entryuuid:5555".into(), dn: "uid=sam,ou=people,dc=example,dc=com".into(), display: "Sam".into(), email: String::new(), company: String::new(), admin: Some(false), maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
     assert!(b.user_for_ldap("sam", &sam_entry, &d).is_err());
     b.ldap.create_accounts = true;
     let other = b.user_for_ldap("sam", &sam_entry, &d).unwrap();
@@ -1038,7 +1038,7 @@ fn directory_people_find_their_account() {
 
     // The same person through OpenID Connect and LDAP: two accounts when not linked, one when linked.
     let who = Identity { issuer: "https://login.example.org".into(), subject: "abc".into(), name: "Carol".into(), email: String::new(), email_unchecked: false, groups: None, username: None, join_value: None };
-    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let carol = Person { id: "entryuuid:4444".into(), dn: "uid=carol,ou=people,dc=example,dc=com".into(), display: "Carol".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
     a.provider.create_accounts = true;
     let by_oidc = a.user_for_identity(&who, &d).unwrap();
     let by_ldap = a.user_for_ldap("carol", &carol, &d).unwrap();
@@ -1066,7 +1066,7 @@ fn directory_people_find_their_account() {
     assert!(a.check_password("alice", "long enough").is_err());
 
     // With an admin group, the role follows it; the last admin is never made a member.
-    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), company: String::new(), admin: Some(true), maintainer: None, groups: None, username: String::new(), join_value: String::new() };
+    let dave = Person { id: "entryuuid:5555".into(), dn: "uid=dave,ou=people,dc=example,dc=com".into(), display: "Dave".into(), email: String::new(), company: String::new(), admin: Some(true), maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: String::new() };
     let dave_user = a.user_for_ldap("dave", &dave, &d).unwrap();
     assert!(dave_user.is_admin());
     let both = Person { maintainer: Some(true), ..dave.clone() };
@@ -1112,7 +1112,7 @@ mod join {
     }
 
     fn entry(id: &str, join: &str) -> Person {
-        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, groups: None, username: String::new(), join_value: join.into() }
+        Person { id: id.into(), dn: "uid=alice,ou=people,dc=example,dc=com".into(), display: "Alice Example".into(), email: String::new(), company: String::new(), admin: None, maintainer: None, auditlog_group: None, groups: None, username: String::new(), join_value: join.into() }
     }
 
     /// A sign-in through the provider as the server makes it: the directory is asked (through `look`)
@@ -1128,6 +1128,63 @@ mod join {
 
     fn in_groups(subject: &str, groups: Option<&[&str]>) -> Identity {
         Identity { groups: groups.map(|g| g.iter().map(|s| s.to_string()).collect()), ..who(subject, None) }
+    }
+
+    #[test]
+    fn oidc_access_follows_current_claim_and_keeps_manual_audit_grants() {
+        use fileflop_shared::env::*;
+        let d = scratch("oidc-access");
+        let mut a = joining();
+        a.ldap.join_provider = false;
+        a.provider.create_accounts = true;
+        crate::env::apply(&mut a, &crate::env::Env::of(&[
+            (OIDC_ADMIN_GROUP, "admins"), (OIDC_MAINTAINER_GROUP, "ops"),
+            (OIDC_AUDITLOG_GROUP, "readers"), (LDAP_AUDITLOG_GROUP, "cn=readers"),
+        ]));
+        assert!(a.groups_scope());
+        assert_eq!(a.ldap.auditlog_group, "cn=readers");
+        let u = a.user_for_identity(&in_groups("one", Some(&["admins", "ops"])), &d).unwrap();
+        assert!(u.is_full_admin() && a.may_read_audit_log(&u.id));
+        let u = a.user_for_identity(&in_groups("one", Some(&["ops"])), &d).unwrap();
+        assert_eq!(u.role, Role::Maintainer);
+        assert!(!a.may_read_audit_log(&u.id));
+        let u = a.user_for_identity(&in_groups("one", Some(&["readers"])), &d).unwrap();
+        assert_eq!(u.role, Role::Member);
+        assert!(a.may_read_audit_log(&u.id) && !u.audit_log);
+        a.user_for_identity(&in_groups("one", None), &d).unwrap();
+        assert!(!a.may_read_audit_log(&u.id));
+        a.users.iter_mut().find(|x| x.id == u.id).unwrap().audit_log = true;
+        a.user_for_identity(&in_groups("one", Some(&[])), &d).unwrap();
+        assert!(a.may_read_audit_log(&u.id));
+    }
+
+    #[test]
+    fn linked_oidc_refreshes_directory_grants_and_requires_a_verified_entry() {
+        let d = scratch("joined-access");
+        let mut a = joining();
+        a.ldap.create_accounts = true;
+        a.ldap.admin_group = "admins".into();
+        a.ldap.auditlog_group = "readers".into();
+        a.provider.maintainer_group = "ops".into();
+        let mut p = entry("guid:1", "alice");
+        p.admin = Some(true);
+        p.auditlog_group = Some("readers".into());
+        let id = a.user_for_ldap_joined("alice", &p, &d).unwrap().0.id;
+        let login = Identity { groups: Some(vec!["ops".into()]), ..who("one", Some("alice")) };
+        let u = a.user_for_identity_joined(&login, Some(&p), &d).unwrap().0;
+        assert!(u.is_full_admin() && u.id == id);
+        assert!(a.join_lookup_for(&login).is_some());
+        assert!(a.user_for_identity_joined(&login, None, &d).is_err());
+        p.admin = Some(false);
+        let u = a.user_for_identity_joined(&login, Some(&p), &d).unwrap().0;
+        assert_eq!(u.role, Role::Maintainer);
+        assert!(a.may_read_audit_log(&id));
+        p.auditlog_group = None;
+        let u = a.user_for_ldap_joined("alice", &p, &d).unwrap().0;
+        assert_eq!(u.role, Role::Maintainer);
+        assert!(!a.may_read_audit_log(&id));
+        let u = a.user_for_identity_joined(&who("one", Some("alice")), Some(&p), &d).unwrap().0;
+        assert_eq!(u.role, Role::Member);
     }
 
     #[test]
@@ -1413,7 +1470,7 @@ mod join {
         use crate::accounts::{NOT_IN_GROUP, WAITING};
         let d = scratch("ask-directory");
         let (m, homes) = asking(&d);
-        let alice = Person { email: "alice@example.com".into(), admin: Some(true), maintainer: None, groups: Some(vec!["sales".into()]), ..entry("entryuuid:1", "alice") };
+        let alice = Person { email: "alice@example.com".into(), admin: Some(true), maintainer: None, auditlog_group: None, groups: Some(vec!["sales".into()]), ..entry("entryuuid:1", "alice") };
         let g = m.lock().unwrap().add_group("sales").unwrap();
         m.lock().unwrap().groups.iter_mut().find(|x| x.id == g.id).unwrap().directory = true;
         let ask = |member: bool| crate::ldap::directory_sign_in_as(&m, "alice", &alice, member, &homes);
@@ -1690,7 +1747,7 @@ mod join {
         let (prod, joined) = provider_sign_in(&m, &login("sub-prod", "user-prod", &["prod"]), &many, &d).unwrap();
         assert!(joined && prod.id == dev.id && links(&prod) == (2, 0), "the second login at the provider");
         let mut a = m.into_inner().unwrap();
-        let dir = |id: &str, admin: bool| Person { admin: Some(admin), maintainer: None, groups: Some(vec!["ops".into()]), ..entry(id, "ALICE@example.com") };
+        let dir = |id: &str, admin: bool| Person { admin: Some(admin), maintainer: None, auditlog_group: None, groups: Some(vec!["ops".into()]), ..entry(id, "ALICE@example.com") };
         let (u, joined) = a.user_for_ldap_joined("user-prod", &dir("guid:prod", true), &d).unwrap();
         assert!(joined && u.id == dev.id && links(&u) == (2, 1) && u.is_admin());
         let (u, joined) = a.user_for_ldap_joined("user-dev", &dir("guid:dev", false), &d).unwrap();

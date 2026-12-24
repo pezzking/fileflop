@@ -265,10 +265,25 @@ account to Admin. In the file browser they see and edit shared sections only as 
 their groups. Give this role only to trusted operators. They can grant themselves section access, create
 another admin or change sign-in settings.
 
-For LDAP, set the Maintainer group (DN) in Control panel → Sign-in or set
-`FILEFLOP_LDAP_MAINTAINER_GROUP=cn=maintainers,ou=groups,dc=example,dc=com`. The environment locks the field.
-Membership is checked at LDAP sign-in. Admin takes precedence if both groups match. Leave the group empty
-to manage Maintainers by hand. Keep at least one working Admin.
+**Access from groups.** Each setting takes one group. For OIDC use a value from the signed
+`groups` claim. For LDAP use a group DN or a unique group name.
+
+| Access | OIDC | LDAP |
+| --- | --- | --- |
+| Admin | `FILEFLOP_OIDC_ADMIN_GROUP=fileflop-admins` | `FILEFLOP_LDAP_ADMIN_GROUP=cn=fileflop-admins,ou=groups,dc=example,dc=com` |
+| Maintainer | `FILEFLOP_OIDC_MAINTAINER_GROUP=fileflop-maintainers` | `FILEFLOP_LDAP_MAINTAINER_GROUP=cn=fileflop-maintainers,ou=groups,dc=example,dc=com` |
+| Read the audit log | `FILEFLOP_OIDC_AUDITLOG_GROUP=fileflop-auditors` | `FILEFLOP_LDAP_AUDITLOG_GROUP=cn=fileflop-auditors,ou=groups,dc=example,dc=com` |
+
+These settings do not put anyone on the sign-in allowlist. Admin takes precedence and includes audit
+access. Maintainers need a separate audit grant. Direct and Fileflop group audit grants still work.
+LDAP roles can also be configured under Control panel → Sign-in unless locked by the environment.
+
+A configured role follows membership at sign-in. A missing OIDC groups claim gives no mapped access
+from that login. LDAP sign-in uses the last OIDC claims for linked logins. With automatic linking and
+LDAP access mappings, OIDC sign-in refreshes the matching directory entry. If an already linked
+directory account cannot be verified, that OIDC sign-in is refused. Keep a working local Admin.
+Before removing a role mapping, review assigned roles. Removing the setting returns that role to
+manual management and leaves the last assigned role in place.
 
 **What takes the room.** Admins and Maintainers can view and refresh the same storage metrics in
 Control panel → Overview, including totals for shared sections they cannot browse. Audit log access
