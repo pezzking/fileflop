@@ -110,6 +110,30 @@ impl Drop for Active<'_> {
     }
 }
 
+// Choose likely visible names before reading metadata. Keep only FIRST keys even
+// for very large folders. The browser handles folder grouping and custom sorts.
+fn prioritize_preview(names: &mut [std::ffi::OsString], sealed: bool) {
+    let mut best = std::collections::BinaryHeap::with_capacity(FIRST + 1);
+    for (i, name) in names.iter().enumerate() {
+        let text = name.to_string_lossy();
+        let shown = text.strip_suffix(model::SEALED_ENDING)
+            .filter(|plain| sealed && !plain.is_empty()).unwrap_or(&text);
+        let candidate = (model::NaturalKey::new(shown), i);
+        if best.len() < FIRST {
+            best.push(candidate);
+        } else if let Some(mut last) = best.peek_mut() {
+            if candidate < *last { *last = candidate; }
+        }
+    }
+    // Move selected entries in original index order so swaps cannot disturb
+    // a later source. All cursors continue to slice a single permutation.
+    let mut indices: Vec<_> = best.into_iter().map(|(_, i)| i).collect();
+    indices.sort_unstable();
+    for (to, from) in indices.into_iter().enumerate() {
+        names.swap(to, from);
+    }
+}
+
 impl Cache {
     pub fn busy(&self) -> bool {
         // Keep index helpers off the disk between the preview and its follow-ups.
@@ -166,12 +190,16 @@ impl Cache {
         }
         // A stable order also keeps the first visible batch predictable across refreshes.
         names.sort_unstable();
-        let has_twins = model::sealing_of(dir).is_some()
+        let sealed = model::sealing_of(dir).is_some();
+        let has_twins = sealed
             && names.iter().any(|name| {
                 name.to_str()
                     .and_then(|n| n.strip_suffix(model::SEALED_ENDING))
                     .is_some_and(|plain| names.binary_search_by(|n| n.as_os_str().cmp(std::ffi::OsStr::new(plain))).is_ok())
             });
+        if !has_twins && names.len() > CHUNK && names.len() <= MAX_NAMES {
+            prioritize_preview(&mut names, sealed);
+        }
         let same = before.is_some() && before == stamp(dir);
         let mut s = Snapshot {
             dir: dir.into(),
@@ -361,6 +389,19 @@ fn snapshots_respect_visibility_and_change_notifications() {
     let current = cache.snapshot(&dir, false).unwrap();
     cache.invalidate(&[], dir.parent());
     assert!(!Arc::ptr_eq(&current, &cache.snapshot(&dir, false).unwrap()));
+}
+
+#[test]
+fn cached_names_do_not_hide_an_external_edit() {
+    let dir = crate::tests::scratch("listing-in-place");
+    let file = dir.join("note.txt");
+    std::fs::write(&file, b"a").unwrap();
+    let cache = Cache::default();
+    let snapshot = cache.snapshot(&dir, false).unwrap();
+    assert_eq!(cache.read(&dir, false, None).unwrap().rows[0].0.size, 1);
+    std::fs::write(&file, b"longer").unwrap();
+    assert_eq!(cache.read(&dir, false, None).unwrap().rows[0].0.size, 6);
+    assert_eq!(snapshot.names.len(), 1);
 }
 
 #[test]

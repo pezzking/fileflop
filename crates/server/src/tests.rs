@@ -2378,6 +2378,9 @@ fn the_server_lets_in_only_who_signed_in() {
         let invalid = page(&format!("{token}99999999999999999999999"));
         assert!(!invalid.append && invalid.next.is_none() && invalid.entries.len() == 10_000);
         let preview = page("adaptive");
+        let mut visible = preview.entries.clone();
+        fileflop_shared::model::sort(&mut visible, fileflop_shared::model::SortKey::Name, true);
+        assert!(visible.iter().enumerate().all(|(i, e)| e.name == format!("file {i}.txt")));
         let (left, right) = preview.next.as_deref().unwrap().split_once(',').unwrap();
         let second = page(right);
         let first = page(left);

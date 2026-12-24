@@ -457,7 +457,8 @@ exclude dedicated transfer threads. The counters contain no filenames or account
 
 **Large folders.** For folders with more than 1,000 visible entries the browser can show the first 250
 and then fetch up to two batches at once, each with at most 8,000 entries. A folder with 10,000 files
-takes three requests, including the preview. The browser puts the batches back in order as they arrive.
+takes three requests, including the preview. The server prioritizes names in natural order
+(“file 2” before “file 10”). Folder grouping and custom sorts can move entries as more arrive. The browser puts the batches back in order as they arrive.
 Refreshing keeps the previous list visible until the new one is complete. The server caches only names for up to
 30 seconds, checks the directory for changes on each request and reads file details again. The cache
 holds at most 32 snapshots and 200,000 names. Expired or changed snapshots return a fresh full listing.
