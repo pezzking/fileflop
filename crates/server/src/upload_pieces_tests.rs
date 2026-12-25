@@ -264,6 +264,15 @@ fn an_upload_in_pieces_into_an_encrypted_place_is_encrypted_when_whole_and_nothi
     let marker = b"READABLE-WORDS-OF-THE-FILM ";
     let film: Vec<u8> = marker.iter().copied().cycle().take(3_000_000).collect();
     let ask = |name: &str| Ask { root: root.clone(), dir: "/".into(), name: name.into(), size: film.len() as u64, changed: 7, ..Default::default() };
+    // Switching off folder uploads also stops pieces of an upload already in progress.
+    let folder = Ask { sub: "Trip".into(), ..ask("Stop.mov") };
+    let stopped = begin(&app, &alice, folder).unwrap_or_else(|_| panic!("started"));
+    app.settings.lock().unwrap().folder_uploads = false;
+    let denied = add(&app, &alice, &stopped.id, 0, Some(1), &mut &film[..1]);
+    assert_eq!(denied.err().map(|a| a.status_code().0), Some(403));
+    app.settings.lock().unwrap().folder_uploads = true;
+    cancel(&alice, &stopped.id).unwrap_or_else(|_| panic!("cancel"));
+
     let held = begin(&app, &alice, ask("Film.mov")).unwrap_or_else(|_| panic!("started"));
     let mut at = 0u64;
     for chunk in film.chunks(1_000_000) {
@@ -312,11 +321,29 @@ fn an_upload_in_pieces_into_an_encrypted_place_is_encrypted_when_whole_and_nothi
         assert_eq!(end(&app, &alice, &held.id, "page").map(|_| ()).map_err(|a| a.status_code().0), Err(503));
         drop(busy);
     }
+    let mut meta = fileflop_shared::meta::Meta::default();
+    meta.notes.insert("Film.mov".into(), "Private note".into());
+    meta.save(&home).unwrap();
     let first = end(&app, &alice, &held.id, "page").unwrap_or_else(|_| panic!("finished"));
-    crate::upload_pieces::forget_receipt(&alice, &held.id);
     let again = end(&app, &alice, &held.id, "page").unwrap_or_else(|_| panic!("asked again"));
+    assert!(!first.meta.notes.is_empty());
+    assert!(again.meta.notes.is_empty(), "retries must not replay old folder metadata");
     assert_eq!((first.text.as_str(), again.text.as_str()), ("Added \"Twice.mov\"", "Added \"Twice.mov\""));
     assert!(home.join("Twice.mov.ffenc").is_file() && !home.join("Twice (2).mov.ffenc").exists());
+
+    // A receipt write failure still permits a retry without retaining folder metadata.
+    let held = begin(&app, &alice, Ask { size: 1, ..ask("Fallback.mov") }).unwrap_or_else(|_| panic!("started"));
+    add(&app, &alice, &held.id, 0, Some(1), &mut &film[..1]).unwrap_or_else(|_| panic!("a piece"));
+    let receipts = crate::store::parts_dir().join(".completed");
+    let backup = receipts.with_extension("bak");
+    std::fs::rename(&receipts, &backup).unwrap();
+    std::fs::write(&receipts, b"blocked").unwrap();
+    let first = end(&app, &alice, &held.id, "").unwrap_or_else(|_| panic!("finish"));
+    let again = end(&app, &alice, &held.id, "").unwrap_or_else(|_| panic!("retry"));
+    assert_eq!(first.select, again.select);
+    assert!(again.meta.notes.is_empty());
+    std::fs::remove_file(&receipts).unwrap();
+    std::fs::rename(backup, receipts).unwrap();
 
     // A temporary assembly failure keeps sealed pieces available for retry.
     let held = begin(&app, &alice, ask("Broken.mov")).unwrap_or_else(|_| panic!("started"));

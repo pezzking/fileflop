@@ -18,7 +18,7 @@ use crate::http::{self, problem, Answer, App};
 use fileflop_shared::api::OpResult;
 use fileflop_shared::pieces::Held;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -166,12 +166,10 @@ struct Slot {
 
 type Slots = Mutex<HashMap<String, Arc<Mutex<Slot>>>>;
 static SLOTS: std::sync::LazyLock<Slots> = std::sync::LazyLock::new(Default::default);
-static DONE: std::sync::LazyLock<Mutex<HashMap<String, (Instant, OpResult)>>> = std::sync::LazyLock::new(Default::default);
-
-#[cfg(test)]
-pub(crate) fn forget_receipt(user: &User, id: &str) {
-    DONE.lock().unwrap().remove(&key(user, id));
-}
+// Disk is the normal replay path. Only retain a bounded fallback when a receipt write fails.
+// Neither path may replay folder metadata after access changes.
+const MAX_FAILED_RECEIPTS: usize = 256;
+static FAILED_RECEIPTS: Mutex<VecDeque<(String, Instant, OpResult)>> = Mutex::new(VecDeque::new());
 
 fn key(user: &User, id: &str) -> String {
     format!("{}/{id}", user.id)
@@ -364,6 +362,7 @@ pub(crate) fn add(app: &App, user: &User, id: &str, at: u64, said: Option<u64>, 
         return Err(gone());
     }
     let note = read_note(&dir, id).ok_or_else(gone)?;
+    crate::control::gate(app, "upload", &note.sub)?;
     let turn = Turn::take(&key(user, id), false)?;
     let have = have_of(&dir, id).ok_or_else(gone)?;
     if at != have {
@@ -472,9 +471,11 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
     let k = key(user, id);
     // Asked again after its answer was lost: the same answer, never the file twice.
     {
-        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
-        done.retain(|_, (at, _)| at.elapsed() < REMEMBERED);
-        if let Some((_, r)) = done.get(&k) {
+        let mut failed = FAILED_RECEIPTS.lock().unwrap_or_else(|e| e.into_inner());
+        while failed.front().is_some_and(|(_, at, _)| at.elapsed() >= REMEMBERED) {
+            failed.pop_front();
+        }
+        if let Some((_, _, r)) = failed.iter().find(|(key, _, _)| key == &k) {
             return Ok(r.clone());
         }
     }
@@ -525,12 +526,17 @@ pub(crate) fn end(app: &App, user: &User, id: &str, page: &str) -> Result<OpResu
     let result = api::uploaded(app, user, page, &p, &into, &made, made_in, !note.no_notes);
     // Keep a small restart-safe acknowledgement, without a copy of the folder's metadata.
     let ack = OpResult { text: result.text.clone(), problems: Vec::new(), select: result.select.clone(), meta: Default::default() };
-    let saved = crate::store::write_own_json(&receipt, &ack);
-    DONE.lock().unwrap_or_else(|e| e.into_inner()).insert(k.clone(), (Instant::now(), result.clone()));
+    if crate::store::write_own_json(&receipt, &ack).is_err() {
+        eprintln!("fileflop: could not persist an upload receipt");
+        let mut failed = FAILED_RECEIPTS.lock().unwrap_or_else(|e| e.into_inner());
+        if failed.len() >= MAX_FAILED_RECEIPTS {
+            failed.pop_front();
+        }
+        failed.push_back((k.clone(), Instant::now(), ack));
+    }
     remove(&dir, id);
     drop(turn);
     SLOTS.lock().unwrap_or_else(|e| e.into_inner()).remove(&k);
-    if saved.is_err() { eprintln!("fileflop: could not persist an upload receipt"); }
     Ok(result)
 }
 
@@ -600,7 +606,9 @@ pub(crate) fn cancel(user: &User, id: &str) -> Result<bool, Answer> {
 /// and a note without bytes, and what an encryption that a stopped server left behind. Not one being worked on.
 pub fn clean(now: SystemTime) -> usize {
     let mut gone = 0;
-    SLOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, s| s.lock().unwrap_or_else(|e| e.into_inner()).working);
+    // A caller can hold the slot just before marking it working. Keep it until the last
+    // borrower leaves so a second writer cannot acquire an independent slot.
+    SLOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, s| Arc::strong_count(s) > 1);
     let Ok(people) = std::fs::read_dir(crate::store::parts_dir()) else { return 0 };
     // (How long ago it was changed; a file that isn't there has no age.)
     let age = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().map(|t| now.duration_since(t).unwrap_or_default());
@@ -616,13 +624,11 @@ pub fn clean(now: SystemTime) -> usize {
             continue;
         }
         let who = person.file_name().to_string_lossy().to_string();
-        let mut ids: Vec<String> = Vec::new();
+        let mut ids = HashSet::new();
         for item in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let name = item.file_name().to_string_lossy().to_string();
             let id = name.strip_suffix(".json").or_else(|| name.strip_suffix(".sealing")).unwrap_or(&name).to_string();
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
+            ids.insert(id);
         }
         for id in ids {
             if busy(&format!("{who}/{id}")) {

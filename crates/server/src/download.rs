@@ -10,6 +10,8 @@ pub(crate) mod archive;
 pub fn watch_archives() {
     let _ = std::thread::Builder::new().name("fileflop-archives".into()).spawn(|| loop {
         std::thread::sleep(Duration::from_secs(60));
+        // Release unused passwords and session identifiers even when no new tickets arrive.
+        TICKETS.lock().unwrap().retain(|_, t| t.made.elapsed() < TICKET_LIFE);
         archive::clean();
     });
 }
@@ -25,6 +27,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tiny_http::{Method, Request};
 
@@ -98,7 +101,7 @@ pub fn check_password(p: &str) -> Result<(), String> {
 
 /// The things a download names, each checked like any download: in the person's places, with links
 /// followed, and only with the right to download.
-fn found(app: &App, user: &User, root: &str, paths: &[String]) -> Result<Vec<(Place, PathBuf)>, Answer> {
+fn found(app: &App, user: &User, root: &str, paths: &[String]) -> Result<Vec<(Rc<Place>, PathBuf)>, Answer> {
     need(rights(app, user).download, NO_DOWNLOAD)?;
     if paths.is_empty() {
         return Err(problem(400, "Nothing to download."));
@@ -106,7 +109,17 @@ fn found(app: &App, user: &User, root: &str, paths: &[String]) -> Result<Vec<(Pl
     if paths.len() > 10_000 {
         return Err(problem(400, "That is too many things at once."));
     }
-    paths.iter().map(|p| place_and_path(app, user, root, p)).collect()
+    // A collection can span places. Resolve those entries individually, including share checks.
+    if root.starts_with(fileflop_shared::collections::ROOT_MARK) {
+        return paths.iter().map(|path| {
+            let (place, real) = place_and_path(app, user, root, path)?;
+            Ok((Rc::new(place), real))
+        }).collect();
+    }
+    // Resolve the root once per request, then check every path against it. Redemption and
+    // archive resume call this again so they still see permission changes.
+    let place = Rc::new(crate::api::place(app, user, root)?);
+    paths.iter().map(|path| Ok((Rc::clone(&place), place.find(path)?))).collect()
 }
 
 /// A thing's name as the person sees it: a place's own folder by the place's name.
@@ -200,7 +213,7 @@ pub fn redeem(req: Request, app: &App, user: &User, id: &str) {
     if !t.zipped {
         return crate::share::send_file(req, &things[0].1, &t.name);
     }
-    let items: Vec<ZipItem> = things.into_iter().map(|(p, path)| ZipItem { hidden: !p.lent(), path, within: p.folder }).collect();
+    let items: Vec<ZipItem> = things.into_iter().map(|(p, path)| ZipItem { hidden: !p.lent(), path, within: p.folder.clone() }).collect();
     archive::send(req, user, t.root, t.paths, t.name, items, t.password);
 }
 
