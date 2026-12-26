@@ -20,7 +20,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: fileflop
-          image: ghcr.io/pezzking/fileflop
+          image: ghcr.io/edicorai/fileflop
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

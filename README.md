@@ -2,7 +2,7 @@
 
 <img src="docs/images/icon.png" alt="" width="96" align="right">
 
-A short tour with pictures and tips: [pezzking.github.io/fileflop](https://pezzking.github.io/fileflop/).
+A short tour with pictures and tips: [edicorai.github.io/fileflop](https://edicorai.github.io/fileflop/).
 
 ![A folder of pictures shown as tiles, one selected, with its details](docs/images/files.png)
 
@@ -337,12 +337,12 @@ every browser; "Put back in the usual order" is in the same menu and in My setti
 as they are on disk, by name.
 
 One image for linux/amd64 and linux/arm64: a server (Rust) that holds the files, and the page it serves, drawn with
-egui in WebAssembly. Every release is on ghcr.io as `ghcr.io/pezzking/fileflop`.
+egui in WebAssembly. Every release is on ghcr.io as `ghcr.io/edicorai/fileflop`.
 
 ## Run it
 
 ```sh
-docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data ghcr.io/pezzking/fileflop
+docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data ghcr.io/edicorai/fileflop
 ```
 
 Then open http://localhost:8080 and make the first admin account (or set `FILEFLOP_ADMIN_PASSWORD` for the first
@@ -639,7 +639,7 @@ docker run -d --name fileflop -p 8080:8080 -v fileflop-data:/data -v /srv/team:/
   -e FILEFLOP_MAIL_USER=fileflop -e FILEFLOP_MAIL_PASSWORD_FILE=/run/secrets/mail-password \
   -v "$PWD/mail-password.txt:/run/secrets/mail-password:ro" \
   -e FILEFLOP_SECTION_1_NAME=Team -e FILEFLOP_SECTION_1_FOLDER=/mnt/team -e FILEFLOP_SECTION_1_WRITABLE=1 \
-  ghcr.io/pezzking/fileflop
+  ghcr.io/edicorai/fileflop
 ```
 
 On Kubernetes, plain settings come from a ConfigMap and secrets from a Secret mounted as files
@@ -661,7 +661,7 @@ On Kubernetes, plain settings come from a ConfigMap and secrets from a Secret mo
 ```
 
 A Compose file with configuration and a Kubernetes example that builds on these manifests from a folder of your
-own are on [the site](https://pezzking.github.io/fileflop/#run). Examples to start from, in [deploy/](deploy/):
+own are on [the site](https://edicorai.github.io/fileflop/#run). Examples to start from, in [deploy/](deploy/):
 
 - **One machine:** `docker compose -f deploy/docker-compose.yaml up -d`
 - **Kubernetes:** set your host in `deploy/kubernetes/ingress.yaml` and `deployment.yaml`, then

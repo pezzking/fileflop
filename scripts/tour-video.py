@@ -25,7 +25,7 @@ def end():
     centred(d, 510, "fileflop", head(84), (233, 234, 240))
     centred(d, 640, "free + open source file manager", body(34), (154, 160, 178))
     centred(d, 690, "one Docker image · your own server", body(30), (154, 160, 178))
-    centred(d, 780, "pezzking.github.io/fileflop", body(40), (125, 107, 255))
+    centred(d, 780, "edicorai.github.io/fileflop", body(40), (125, 107, 255))
     return im
 plan = [
     ("01", "your files, in the browser, on your own server", 4.2),

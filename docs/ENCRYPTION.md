@@ -141,7 +141,7 @@ line of their own. Encrypted FTP, S3 and SMB storage isn't looked into.
 The image can decrypt on its own:
 
 ```sh
-docker run --rm --user "$(id -u)" -v "$PWD:/work" ghcr.io/pezzking/fileflop \
+docker run --rm --user "$(id -u)" -v "$PWD:/work" ghcr.io/edicorai/fileflop \
   --decrypt --key-file /work/fileflop.key /work/from-the-storage /work/readable
 ```
 

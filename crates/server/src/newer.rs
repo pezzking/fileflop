@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The image's name in the registry, and where its versions are told.
-const IMAGE: &str = "pezzking/fileflop";
+const IMAGE: &str = "edicorai/fileflop";
 const REGISTRY: &str = "https://ghcr.io";
 const TIMEOUT_SECONDS: u64 = 15;
 const EVERY: Duration = Duration::from_secs(24 * 3600);

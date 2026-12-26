@@ -40,5 +40,5 @@ labels:
     includeSelectors: true
 
 images:
-  - name: ghcr.io/pezzking/fileflop
-    newTag: "0.12.0"
+  - name: ghcr.io/edicorai/fileflop
+    newTag: "0.14.2"

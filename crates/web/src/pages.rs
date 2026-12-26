@@ -383,13 +383,13 @@ impl FileflopApp {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(to));
                             }
                         };
-                        link(ui, "github.com/pezzking/fileflop", "https://github.com/pezzking/fileflop");
+                        link(ui, "github.com/edicorAi/fileflop", "https://github.com/edicorAi/fileflop");
                         if admin {
                             let dot = |ui: &mut Ui| ui.label(RichText::new("·").font(font(12.5)).color(pal.subtle));
                             dot(ui);
                             match newest {
                                 Some(v) if v != server_version => {
-                                    link(ui, &tf("Version {version} is out: what is new", &[("version", &v)]), &format!("https://github.com/pezzking/fileflop/releases/tag/v{v}"));
+                                    link(ui, &tf("Version {version} is out: what is new", &[("version", &v)]), &format!("https://github.com/edicorAi/fileflop/releases/tag/v{v}"));
                                 }
                                 Some(_) => {
                                     ui.label(RichText::new(t("This is the newest version")).font(font(12.5)).color(pal.subtle));

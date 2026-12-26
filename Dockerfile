@@ -81,7 +81,7 @@ ARG WITH_OFFICE=1
 
 LABEL org.opencontainers.image.title="Fileflop" \
       org.opencontainers.image.description="Fileflop - your files, tidy and close at hand" \
-      org.opencontainers.image.source="https://github.com/pezzking/fileflop" \
+      org.opencontainers.image.source="https://github.com/edicorAi/fileflop" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}"
 

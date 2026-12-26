@@ -106,7 +106,7 @@
       <a class="hide" href="#look">A look around</a>
       <a class="hide" href="#tips">Tips</a>
       <a href="#run">Run it</a>
-      <a href="https://github.com/pezzking/fileflop">GitHub</a>
+      <a href="https://github.com/edicorAi/fileflop">GitHub</a>
     </nav>
   </div>
 </header>
@@ -119,7 +119,7 @@
       editors and a scratchpad, with your files kept as plain files in a folder you choose.</p>
     <div class="buttons">
       <a class="btn main" href="#run">Run it</a>
-      <a class="btn" href="https://github.com/pezzking/fileflop">Source on GitHub</a>
+      <a class="btn" href="https://github.com/edicorAi/fileflop">Source on GitHub</a>
     </div>
     <p class="small" style="margin-top:14px">Open source, no account elsewhere, no statistics.</p>
     <div class="shot">
@@ -179,7 +179,7 @@
       <span>17 themes</span><span>API keys for other programs</span>
     </div>
     <p class="small" style="margin-top:14px">
-      <a href="https://github.com/pezzking/fileflop#readme">Everything Fileflop does</a></p>
+      <a href="https://github.com/edicorAi/fileflop#readme">Everything Fileflop does</a></p>
   </section>
 
   <section id="tips">
@@ -205,7 +205,7 @@
         <h3>Docker</h3>
         <p>Then open <code>http://localhost:8080</code> and make the first admin account.</p>
         <pre>docker run -d --name fileflop -p 8080:8080 \
-  -v fileflop-data:/data ghcr.io/pezzking/fileflop</pre>
+  -v fileflop-data:/data ghcr.io/edicorai/fileflop</pre>
       </div></div>
       <div class="card"><div class="body">
         <h3>Docker Compose</h3>
@@ -215,7 +215,7 @@
       <div class="card"><div class="body">
         <h3>Kubernetes</h3>
         <p>The manifests of the repository, as they are (<a href="#kubernetes">or with your own settings</a>):</p>
-        <pre>git clone https://github.com/pezzking/fileflop
+        <pre>git clone https://github.com/edicorAi/fileflop
 kubectl apply -k fileflop/deploy/kubernetes</pre>
       </div></div>
     </div>
@@ -228,7 +228,7 @@ kubectl apply -k fileflop/deploy/kubernetes</pre>
         <p class="cap"><span><b>compose.yaml</b>, to start with</span></p>
         <pre>services:
   fileflop:
-    image: ghcr.io/pezzking/fileflop
+    image: ghcr.io/edicorai/fileflop
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -253,7 +253,7 @@ volumes:
         <p class="cap"><span><b>compose.yaml</b>, with configuration</span></p>
         <pre>services:
   fileflop:
-    image: ghcr.io/pezzking/fileflop
+    image: ghcr.io/edicorai/fileflop
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -323,12 +323,12 @@ kind: Kustomization
 namespace: fileflop
 
 resources:
-  - https://github.com/pezzking/fileflop//deploy/kubernetes?ref=v0.12.0
+  - https://github.com/edicorAi/fileflop//deploy/kubernetes?ref=v0.14.2
 
 # The version to run
 images:
-  - name: ghcr.io/pezzking/fileflop
-    newTag: "0.12.0"
+  - name: ghcr.io/edicorai/fileflop
+    newTag: "0.14.2"
 
 # Plain settings: every name is in the README
 configMapGenerator:
@@ -408,9 +408,9 @@ kubectl -n fileflop rollout status deploy/fileflop</pre>
       </div>
     </div>
 
-    <p style="margin-top:22px"><a class="btn main" href="https://github.com/pezzking/fileflop#readme">Read how to set it up</a></p>
+    <p style="margin-top:22px"><a class="btn main" href="https://github.com/edicorAi/fileflop#readme">Read how to set it up</a></p>
     <p class="small">Put HTTPS in front of it before others reach it, and set <code>FILEFLOP_PUBLIC_URL</code> to the address people use.
-      <a href="https://github.com/pezzking/fileflop/releases">Release notes</a></p>
+      <a href="https://github.com/edicorAi/fileflop/releases">Release notes</a></p>
   </section>
 
 </main>
@@ -418,9 +418,9 @@ kubectl -n fileflop rollout status deploy/fileflop</pre>
 <footer>
   <div class="wrap">
     <span>Fileflop, Apache License 2.0</span>
-    <a href="https://github.com/pezzking/fileflop">GitHub</a>
-    <a href="https://github.com/pezzking/fileflop/releases">Releases</a>
-    <a href="https://github.com/pezzking/fileflop/pkgs/container/fileflop">The image</a>
+    <a href="https://github.com/edicorAi/fileflop">GitHub</a>
+    <a href="https://github.com/edicorAi/fileflop/releases">Releases</a>
+    <a href="https://github.com/orgs/edicorAi/packages/container/package/fileflop">The image</a>
   </div>
 </footer>
 <script>

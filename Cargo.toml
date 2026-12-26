@@ -3,12 +3,12 @@ members = ["crates/shared", "crates/server", "crates/web"]
 resolver = "2"
 
 [workspace.package]
-version = "0.14.1"
+version = "0.14.2"
 edition = "2021"
 description = "Fileflop - your files, tidy and close at hand"
 readme = "README.md"
 license = "Apache-2.0"
-repository = "https://github.com/pezzking/fileflop"
+repository = "https://github.com/edicorAi/fileflop"
 
 [workspace.dependencies]
 fileflop-shared = { path = "crates/shared" }

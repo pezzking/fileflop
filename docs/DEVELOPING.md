@@ -173,7 +173,7 @@ FILEFLOP_LAB_IMAGE=<registry>/<name> scripts/release.sh         # the release: t
 ```
 
 No release is built on GitHub: the image is built on your own computer for linux/amd64 and linux/arm64, tried in a
-registry of your own, and the release copies exactly that image to `ghcr.io/pezzking/fileflop:<version>` and
+registry of your own, and the release copies exactly that image to `ghcr.io/edicorai/fileflop:<version>` and
 `:latest`, makes the tag `v<version>` and the GitHub release with `docs/releases/<version>.md`. The version is the
 one in `Cargo.toml` (raise it first). The release asks before it pushes, and stops when `--lab` wasn't run on the
 commit being released. GitHub Actions only run the tests (`.github/workflows/ci.yml`).
@@ -336,7 +336,7 @@ commit being released. GitHub Actions only run the tests (`.github/workflows/ci.
 
 ## The page on GitHub Pages
 
-`docs/index.html` is the tour at pezzking.github.io/fileflop (GitHub Pages, from `main`, folder `/docs`), with its
+`docs/index.html` is the tour at edicorai.github.io/fileflop (GitHub Pages, from `main`, folder `/docs`), with its
 pictures in `docs/images/`. The pictures are made with `fileflop --screenshot` from the made-up sample files, at
 `FILEFLOP_SHOT_SIZE=1440x820` (the top one 1440x560), and scaled to 1800 wide with `sips -Z 1800`. Take them again
 when a screen they show changes.
